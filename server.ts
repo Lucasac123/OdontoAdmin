@@ -33,6 +33,37 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
+  app.post("/api/gemini", async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8";
+      if (!apiKey) {
+        return res.status(500).json({ error: { message: "GEMINI_API_KEY not configured on server" }});
+      }
+      
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey });
+      const { model, contents, config } = req.body;
+      
+      const responseStream = await ai.models.generateContentStream({
+        model,
+        contents,
+        config
+      });
+
+      res.setHeader('Content-Type', 'application/x-ndjson');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+
+      for await (const chunk of responseStream) {
+        res.write(JSON.stringify(chunk) + '\n');
+      }
+      res.end();
+    } catch (error: any) {
+      console.error("Gemini Express API Error:", error);
+      res.status(500).json({ error: { message: error.message || String(error), code: error.status || 500 }});
+    }
+  });
+
   app.post("/api/send-reminder", async (req, res) => {
     try {
       const { type, patient, message, date, time, senderEmail: customSenderEmail, senderName: customSenderName } = req.body;

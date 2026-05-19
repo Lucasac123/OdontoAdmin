@@ -39,8 +39,48 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AIHistoryModal } from '../components/AIHistoryModal';
 
-const API_KEY = process.env.GEMINI_API_KEY;
-const genAI = API_KEY ? new GoogleGenAI({ apiKey: API_KEY }) : null;
+// API key should not be exposed to client. We will proxy requests through our backend /api/gemini
+async function* fetchGeminiStream(payload: any) {
+  const res = await fetch('/api/gemini', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  
+  if (!res.ok) {
+    let errMessage = `HTTP ${res.status}`;
+    try {
+      const errorData = await res.json();
+      errMessage = errorData.error?.message || errMessage;
+    } catch(e) {}
+    throw new Error(errMessage);
+  }
+  
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("Response body is empty");
+  
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+       if (buffer.trim()) {
+         try { yield JSON.parse(buffer); } catch(e){}
+       }
+       break;
+    }
+    
+    buffer += decoder.decode(value, { stream: true });
+    let lines = buffer.split('\n');
+    buffer = lines.pop() || ''; 
+    
+    for (const line of lines) {
+       if (line.trim() === '') continue;
+       try { yield JSON.parse(line); } catch(e) { console.error("Parse error chunk:", line) }
+    }
+  }
+}
 
 const PRESETS = [
   {
@@ -523,8 +563,6 @@ export const AIAssistant: React.FC = () => {
       }
 
       // Fallback to Cloud Gemini (or if web search is required)
-      if (!genAI) throw new Error('Chave de API do Gemini não configurada.');
-      
       let systemInstruction = `INSTRUÇÃO DE SISTEMA: Você é um assistente especializado em odontologia. Ajude dentistas com diagnósticos, planos de tratamento, legislação e dúvidas gerais. Você também é capaz de ler fotos de fichas de papel e radiografias para criar ou atualizar fichas digitais de pacientes.`;
       
       if (actionPermission === 'ask') {
@@ -561,7 +599,7 @@ export const AIAssistant: React.FC = () => {
           }
       };
 
-      const responseStream = await genAI.models.generateContentStream({
+      const responseStream = fetchGeminiStream({
         model: selectedModel,
         contents: [
           ...chatMessages.map(m => ({
@@ -723,9 +761,7 @@ export const AIAssistant: React.FC = () => {
     setIsSearchError(false);
 
     try {
-      if (!genAI) throw new Error('Chave de API do Gemini não configurada.');
-      
-      const responseStream = await genAI.models.generateContentStream({ 
+      const responseStream = fetchGeminiStream({ 
         model: selectedModel,
         contents: searchQuery,
         config: {
@@ -961,7 +997,7 @@ export const AIAssistant: React.FC = () => {
          });
       }
 
-      const responseStream = await genAI.models.generateContentStream({
+      const responseStream = fetchGeminiStream({
         model: selectedModel,
         contents: [
           {
