@@ -51,9 +51,11 @@ async function* fetchGeminiStream(payload: any) {
     let errMessage = `HTTP ${res.status}`;
     try {
       const errorData = await res.json();
-      errMessage = errorData.error?.message || errMessage;
-    } catch(e) {}
-    throw new Error(errMessage);
+      throw new Error(JSON.stringify(errorData.error || errorData));
+    } catch(e) {
+      if (e instanceof Error && e.message !== `HTTP ${res.status}`) throw e;
+    }
+    throw new Error(JSON.stringify({ code: res.status, message: errMessage }));
   }
   
   const reader = res.body?.getReader();
@@ -502,11 +504,10 @@ export const AIAssistant: React.FC = () => {
       if (code === 429) {
         return "Limite de uso atingido. O plano gratuito do Gemini possui limites de requisições por minuto. Tente aguardar um momento ou trocar para um modelo mais leve (como o Lite) no topo da tela.";
       }
-      if (code === 503 || code === 500) {
-        return "O serviço está temporariamente indisponível devido à alta demanda. Por favor, tente novamente em alguns instantes.";
-      }
-      if (errorObj.message || errorObj.error?.message) {
-        message = errorObj.message || errorObj.error?.message;
+      if (errorObj.message || errorObj.error?.message || errorObj.details) {
+        message = errorObj.message || errorObj.error?.message || errorObj.details || message;
+      } else if (code === 503 || code === 500) {
+        return "O serviço está temporariamente indisponível devido à alta demanda. Por favor, tente novamente em alguns instantes. (" + code + ")";
       }
     } catch (e) {
       // Not a JSON string, continue with original message
@@ -613,14 +614,8 @@ export const AIAssistant: React.FC = () => {
         ],
         config: {
           tools: requiresWebSearch
-            ? [{ googleSearch: {} }]
-            : [{ functionDeclarations: [createPatientDeclaration] }],
-          toolConfig: {
-            // @ts-ignore
-            includeServerSideToolInvocations: true,
-            // @ts-ignore
-            include_server_side_tool_invocations: true
-          }
+            ? [{ googleSearch: {} } as any]
+            : [{ functionDeclarations: [createPatientDeclaration] }]
         }
       });
       
@@ -702,6 +697,26 @@ export const AIAssistant: React.FC = () => {
             }
             return updated;
          });
+      }
+
+      // Salva o histórico de chats
+      if (user) {
+        try {
+          const service = getDataService(storageLocation);
+          const history = await service.getData('ai_chat_sessions', user.uid) || { sessions: [] };
+          const title = chatMessages.length > 0 ? chatMessages[0].text.substring(0, 50) + '...' : userMessage.substring(0, 50) + '...';
+          
+          const newSession = {
+            title,
+            date: new Date().toISOString(),
+            messages: [...chatMessages, { role: 'user', text: userMessage }, { role: 'model', text: finalResponseMsg }]
+          };
+          
+          const newSessions = [newSession, ...history.sessions].slice(0, 30);
+          await service.saveData('ai_chat_sessions', user.uid, { sessions: newSessions });
+        } catch (err) {
+          console.error("Erro ao salvar histórico do chat", err);
+        }
       }
     } catch (error) {
       const errorMessage = formatAIError(error);

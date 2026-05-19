@@ -23,7 +23,7 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
 }) => {
   const { user } = useAuth();
   const { storageLocation } = useStorage();
-  const [activeTab, setActiveTab] = useState<'searches' | 'analyses' | 'chats'>('searches');
+  const [activeTab, setActiveTab] = useState<'chats' | 'searches' | 'analyses'>('chats');
   
   const [searches, setSearches] = useState<any[]>([]);
   const [analyses, setAnalyses] = useState<any[]>([]);
@@ -108,6 +108,18 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
 
         <div className="flex overflow-x-auto px-6 border-b border-zinc-100 dark:border-zinc-800 shrink-0 bg-zinc-50 dark:bg-zinc-900/50 scrollbar-hide">
           <button
+            onClick={() => setActiveTab('chats')}
+            className={`flex items-center gap-2 px-4 sm:px-6 py-3 font-medium text-sm transition-colors relative whitespace-nowrap ${
+              activeTab === 'chats' ? 'text-indigo-600 dark:text-indigo-400' : 'text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            Conversas
+            {activeTab === 'chats' && (
+              <motion.div layoutId="ai-hist-indicator" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
+            )}
+          </button>
+          <button
             onClick={() => setActiveTab('searches')}
             className={`flex items-center gap-2 px-4 sm:px-6 py-3 font-medium text-sm transition-colors relative whitespace-nowrap ${
               activeTab === 'searches' ? 'text-indigo-600 dark:text-indigo-400' : 'text-text-secondary hover:text-text-primary'
@@ -128,18 +140,6 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
             <ImageIcon className="w-4 h-4" />
             Análises
             {activeTab === 'analyses' && (
-              <motion.div layoutId="ai-hist-indicator" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
-            )}
-          </button>
-          <button
-            onClick={() => setActiveTab('chats')}
-            className={`flex items-center gap-2 px-4 sm:px-6 py-3 font-medium text-sm transition-colors relative whitespace-nowrap ${
-              activeTab === 'chats' ? 'text-indigo-600 dark:text-indigo-400' : 'text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4" />
-            Conversas
-            {activeTab === 'chats' && (
               <motion.div layoutId="ai-hist-indicator" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
             )}
           </button>
