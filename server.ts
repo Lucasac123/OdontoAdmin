@@ -35,17 +35,30 @@ async function startServer() {
 
   app.post("/api/gemini", async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8";
-      if (!apiKey) {
-        return res.status(500).json({ error: { message: "GEMINI_API_KEY not configured on server" }});
+      const customApiKey = req.headers['x-gemini-api-key'] as string;
+      const apiKey = (customApiKey && customApiKey.trim() !== '') ? customApiKey : (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
+      
+      const dummyKey = "AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8";
+      if (!apiKey || apiKey.trim() === "" || apiKey === dummyKey) {
+        return res.status(400).json({
+          error: {
+            code: "GEMINI_API_KEY_NOT_CONFIGURED",
+            message: "Chave de API do Gemini não configurada. Por favor, adicione sua própria chave de API do Gemini nas configurações do assistente de IA ou configure a variável de ambiente GEMINI_API_KEY."
+          }
+        });
       }
       
       const { GoogleGenAI } = await import('@google/genai');
       const ai = new GoogleGenAI({ apiKey });
       const { model, contents, config } = req.body;
       
+      let finalModel = model;
+      if (!finalModel || finalModel === 'gemini-3-flash-preview' || finalModel === 'gemini-3.1-pro-preview') {
+        finalModel = 'gemini-2.5-flash';
+      }
+
       const responseStream = await ai.models.generateContentStream({
-        model,
+        model: finalModel,
         contents,
         config
       });

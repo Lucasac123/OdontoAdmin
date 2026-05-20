@@ -1,25 +1,42 @@
 import { GoogleGenAI } from '@google/genai';
 
-export const config = {
-  runtime: 'edge', 
-};
+// Removed edge runtime to allow longer execution time on Vercel
+
 
 export default async function handler(req: Request) {
   if (req.method !== 'POST') {
     return new Response('Method not allowed', { status: 405 });
   }
-  
   try {
-    const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || "AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8";
-    if (!apiKey) {
-      return new Response(JSON.stringify({ error: { message: "GEMINI_API_KEY not configured on server" } }), { status: 500 });
+    const customApiKey = req.headers.get('x-gemini-api-key');
+    const apiKey = (customApiKey && customApiKey.trim() !== '') ? customApiKey : (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
+    
+    const dummyKey = "AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8";
+    if (!apiKey || apiKey.trim() === "" || apiKey === dummyKey) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: "GEMINI_API_KEY_NOT_CONFIGURED",
+            message: "Chave de API do Gemini não configurada. Por favor, adicione sua própria chave de API do Gemini nas configurações do assistente de IA ou configure a variável de ambiente GEMINI_API_KEY."
+          }
+        }), 
+        { 
+          status: 400, 
+          headers: { 'Content-Type': 'application/json' } 
+        }
+      );
     }
     
     const body = await req.json();
+    let model = body.model;
+    if (!model || model === 'gemini-3-flash-preview' || model === 'gemini-3.1-pro-preview') {
+      model = 'gemini-2.5-flash';
+    }
+
     const ai = new GoogleGenAI({ apiKey });
     
     const responseStream = await ai.models.generateContentStream({
-      model: body.model,
+      model: model,
       contents: body.contents,
       config: body.config
     });

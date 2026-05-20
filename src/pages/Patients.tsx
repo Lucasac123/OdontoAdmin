@@ -11,6 +11,7 @@ import { countries } from '../utils/countryCodes';
 import { formatPhoneNumber, cleanPhoneNumber } from '../utils/phoneUtils';
 
 export const Patients: React.FC = () => {
+  const containerVariants = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.08 } } };
   const [patients, setPatients] = useState<Patient[]>([]);
   const [dentists, setDentists] = useState<Dentist[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -273,7 +274,7 @@ export const Patients: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <motion.div variants={containerVariants} initial="hidden" animate="visible" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {filteredPatients.length === 0 ? (
           <div className="col-span-full bg-surface rounded-3xl p-12 text-center border border-zinc-200 dark:border-zinc-800">
             <div className="w-16 h-16 bg-zinc-100 dark:bg-zinc-800 rounded-2xl flex items-center justify-center mx-auto mb-4">
@@ -288,12 +289,13 @@ export const Patients: React.FC = () => {
               <motion.div 
                 key={patient.id}
                 layout
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
+                initial={{ opacity: 0, y: 20, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.2, delay: index * 0.05 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 30, delay: index * 0.06 }}
+                whileTap={{ scale: 0.97, transition: { type: 'spring', stiffness: 500, damping: 30 } }}
                 onClick={() => navigate(`/patients/${patient.id}`)}
-                className="group premium-card p-6 border-accent/5 hover:border-accent/40"
+                className="group premium-card p-6 border-accent/5 hover:border-accent/40 cursor-pointer"
               >
                 <div className="flex justify-between items-start mb-6">
                   <div className="flex items-center gap-4">
@@ -352,7 +354,7 @@ export const Patients: React.FC = () => {
             ))}
           </AnimatePresence>
         )}
-      </div>
+      </motion.div>
 
       <ConfirmModal
         isOpen={!!patientToDelete}

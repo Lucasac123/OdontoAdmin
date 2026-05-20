@@ -39,8 +39,11 @@ export const Dashboard: React.FC = () => {
     // Deduplicate just in case
     return Array.from(new Set(initial));
   });
-  const { addSyncTask } = useSync();
-  const navigate = useNavigate();
+  const containerVariants = {
+    hidden: { opacity: 0 },
+    visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
+  };
+
 
   const handleSaveQuickAccess = (links: string[]) => {
     const uniqueLinks = Array.from(new Set(links));
@@ -211,9 +214,15 @@ export const Dashboard: React.FC = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
-        <motion.div 
+      <motion.div
+        variants={containerVariants}
+        initial="hidden"
+        animate="visible"
+        className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6"
+      >
+                <motion.div 
           whileHover={{ y: -6 }}
+          whileTap={{ scale: 0.96 }}
           className="premium-card p-6 relative overflow-hidden group"
         >
           <div className="absolute top-0 right-0 w-32 h-32 bg-accent/5 rounded-bl-full -mr-12 -mt-12 transition-all group-hover:bg-accent/10 duration-500" />
@@ -275,7 +284,7 @@ export const Dashboard: React.FC = () => {
           <p className="text-sm font-semibold text-text-secondary">Pacientes</p>
           <p className="text-2xl sm:text-3xl xl:text-4xl font-black text-text-primary mt-1 tracking-tight truncate">{patients.length}</p>
         </motion.div>
-      </div>
+      </motion.div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 premium-card overflow-hidden !translate-y-0 hover:!shadow-premium">

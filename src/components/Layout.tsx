@@ -101,18 +101,34 @@ const SidebarContent = ({
         to="/ai-assistant"
         onClick={() => setIsMobileMenuOpen(false)}
         className={({ isActive }) =>
-          `flex items-center rounded-2xl ${
+          `flex items-center rounded-2xl relative ${
             isActive 
-              ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-bold border-l-4 border-indigo-500 shadow-premium dark:shadow-none' 
-              : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5'
+              ? 'text-indigo-600 dark:text-indigo-400 font-bold shadow-premium dark:shadow-none' 
+              : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white hover:bg-zinc-100/50 dark:hover:bg-white/5'
           } ${isCollapsed ? 'w-10 h-10 justify-center mx-auto' : 'px-4 py-3.5 w-full gap-3'}`
         }
         title="IA Assistente"
       >
-        <div className="w-5 h-5 flex items-center justify-center shrink-0">
-          <BrainCircuit className="w-5 h-5" />
-        </div>
-        {!isCollapsed && <span className="font-medium whitespace-nowrap">IA Assistente</span>}
+        {({ isActive }) => (
+          <>
+            {isActive && (
+              <motion.div
+                layoutId="activeNavIndicator"
+                className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
+                transition={{
+                  type: 'spring',
+                  stiffness: 380,
+                  damping: 30,
+                  mass: 0.8
+                }}
+              />
+            )}
+            <div className="w-5 h-5 flex items-center justify-center shrink-0 relative z-10">
+              <BrainCircuit className="w-5 h-5" />
+            </div>
+            {!isCollapsed && <span className="font-medium whitespace-nowrap relative z-10">IA Assistente</span>}
+          </>
+        )}
       </NavLink>
     </div>
 
@@ -123,18 +139,34 @@ const SidebarContent = ({
           to={item.to}
           onClick={() => setIsMobileMenuOpen(false)}
           className={({ isActive }) =>
-            `flex items-center rounded-2xl ${
+            `flex items-center rounded-2xl relative ${
               isActive 
-                ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-bold border-l-4 border-indigo-500 shadow-premium dark:shadow-none' 
-                : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-white/5'
+                ? 'text-indigo-600 dark:text-indigo-400 font-bold shadow-premium dark:shadow-none' 
+                : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white hover:bg-zinc-100/50 dark:hover:bg-white/5'
             } ${isCollapsed ? 'w-12 h-12 justify-center mx-auto' : 'px-4 py-3.5 w-full gap-3'}`
           }
           title={isCollapsed ? item.label : undefined}
         >
-          <div className="w-5 h-5 flex items-center justify-center shrink-0">
-            <item.icon className="w-5 h-5" />
-          </div>
-          {!isCollapsed && <span className="whitespace-nowrap">{item.label}</span>}
+          {({ isActive }) => (
+            <>
+              {isActive && (
+                <motion.div
+                  layoutId="activeNavIndicator"
+                  className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
+                  transition={{
+                    type: 'spring',
+                    stiffness: 380,
+                    damping: 30,
+                    mass: 0.8
+                  }}
+                />
+              )}
+              <div className="w-5 h-5 flex items-center justify-center shrink-0 relative z-10">
+                <item.icon className="w-5 h-5" />
+              </div>
+              {!isCollapsed && <span className="whitespace-nowrap relative z-10">{item.label}</span>}
+            </>
+          )}
         </NavLink>
       ))}
     </nav>
@@ -460,10 +492,16 @@ export const Layout: React.FC = () => {
             <AnimatePresence mode="wait">
               <motion.div 
                 key={location.pathname}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
+                initial={{ opacity: 0, y: 16, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -16, scale: 0.99 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 380,
+                  damping: 32,
+                  mass: 0.9,
+                  opacity: { duration: 0.15 }
+                }}
                 className="flex-1 flex flex-col"
               >
                 {outlet}

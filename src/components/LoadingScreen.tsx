@@ -33,29 +33,21 @@ export const LoadingScreen = () => {
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950">
-      <div className="relative flex items-center justify-center w-24 h-24">
-        {/* Pulsing Background */}
-        <motion.div
-          animate={{ scale: [0.8, 1.1, 0.8], opacity: [0.3, 0.6, 0.3] }}
-          transition={{
-            duration: 1.5,
-            repeat: Infinity,
-            ease: "easeInOut"
-          }}
-          className="absolute inset-0 bg-indigo-500/30 blur-2xl rounded-full"
-        />
+      <div className="relative flex items-center justify-center w-28 h-28">
+        {/* Pulsing Background (Simulating Organic Breathing) */}
+        <div className="absolute inset-0 bg-indigo-500/30 rounded-full pulse-glow-bg" />
         
-        {/* Alternating Icons */}
+        {/* Alternating Icons with spring physics and morph rotation */}
         <AnimatePresence mode="wait">
           <motion.div
             key={iconIndex}
-            initial={{ opacity: 0, scale: 0.5 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.5 }}
-            transition={{ duration: 0.3 }}
+            initial={{ opacity: 0, scale: 0.4, rotate: -60, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, scale: 1, rotate: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.4, rotate: 60, filter: 'blur(4px)' }}
+            transition={{ type: "spring", stiffness: 300, damping: 22 }}
             className="absolute z-10 flex items-center justify-center"
           >
-            <CurrentIcon className="w-16 h-16 text-indigo-600 dark:text-indigo-400 drop-shadow-sm" />
+            <CurrentIcon className="w-16 h-16 text-indigo-600 dark:text-indigo-400 drop-shadow-md" />
           </motion.div>
         </AnimatePresence>
       </div>

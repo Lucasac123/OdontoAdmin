@@ -4,7 +4,7 @@ import { db, handleFirestoreError, OperationType, auth } from '../../firebase';
 import { Patient, FileRecord } from '../../types';
 import { Save, Loader2, Info, ChevronRight, AlertCircle, CheckCircle2, BrainCircuit, Activity, XCircle, CheckCircle, Copy, Sparkles, Wand2, Image as ImageIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { GoogleGenAI } from '@google/genai';
+import { generateContent } from '../../services/gemini';
 import { webLlmService } from '../../services/webLlm';
 import { useSync } from '../../context/SyncContext';
 import Markdown from 'react-markdown';
@@ -142,14 +142,6 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
         return;
       }
 
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        setAiAnalysis('Chave de API do Gemini não configurada. Verifique as configurações do sistema.');
-        setIsAnalyzing(false);
-        return;
-      }
-      const ai = new GoogleGenAI({ apiKey });
-      
       const imageParts = files.slice(0, 3).map(file => ({
         inlineData: {
           mimeType: 'image/jpeg',
@@ -157,18 +149,10 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
         }
       }));
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              ...imageParts,
-              { text: `Analise estas imagens odontológicas para o dente número ${toothId}. Sugira possíveis diagnósticos como cáries, restaurações, etc. Seja breve.` }
-            ]
-          }
-        ]
-      });
+      const response = await generateContent('gemini-2.5-flash', [
+        ...imageParts,
+        { text: `Analise estas imagens odontológicas para o dente número ${toothId}. Sugira possíveis diagnósticos como cáries, restaurações, etc. Seja breve.` }
+      ]);
       // Use the .text property directly
       const text = response.text;
       setAiAnalysis(text || 'Nenhuma análise disponível.');

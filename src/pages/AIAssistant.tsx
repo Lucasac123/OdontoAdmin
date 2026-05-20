@@ -5,7 +5,11 @@ import { STLLoader } from 'three-stdlib';
 import * as THREE from 'three';
 import daikon from 'daikon';
 import { FileText, Save, FileBox, Cuboid, Stethoscope, Layers } from 'lucide-react';
-import { GoogleGenAI, Type } from '@google/genai';
+import { generateContentStream } from '../services/gemini';
+const Type = {
+  OBJECT: 'OBJECT',
+  STRING: 'STRING'
+};
 import { useStorage } from '../context/StorageContext';
 import { getDataService } from '../services/storageService';
 import { useAuth } from '../context/AuthContext';
@@ -39,50 +43,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AIHistoryModal } from '../components/AIHistoryModal';
 
-// API key should not be exposed to client. We will proxy requests through our backend /api/gemini
-async function* fetchGeminiStream(payload: any) {
-  const res = await fetch('/api/gemini', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  
-  if (!res.ok) {
-    let errMessage = `HTTP ${res.status}`;
-    try {
-      const errorData = await res.json();
-      throw new Error(JSON.stringify(errorData.error || errorData));
-    } catch(e) {
-      if (e instanceof Error && e.message !== `HTTP ${res.status}`) throw e;
-    }
-    throw new Error(JSON.stringify({ code: res.status, message: errMessage }));
-  }
-  
-  const reader = res.body?.getReader();
-  if (!reader) throw new Error("Response body is empty");
-  
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-       if (buffer.trim()) {
-         try { yield JSON.parse(buffer); } catch(e){}
-       }
-       break;
-    }
-    
-    buffer += decoder.decode(value, { stream: true });
-    let lines = buffer.split('\n');
-    buffer = lines.pop() || ''; 
-    
-    for (const line of lines) {
-       if (line.trim() === '') continue;
-       try { yield JSON.parse(line); } catch(e) { console.error("Parse error chunk:", line) }
-    }
-  }
-}
+// AI assistant helper function and routing has been moved to src/services/gemini.ts
 
 const PRESETS = [
   {
@@ -268,7 +229,10 @@ export const AIAssistant: React.FC = () => {
   const { storageLocation } = useStorage();
   const [activeTab, setActiveTab] = useState<'chat' | 'search' | 'analyze'>('chat');
   const [selectedModel, setSelectedModel] = useState(() => {
-    return localStorage.getItem('odontoadmin_ai_model') || 'gemini-3-flash-preview';
+    return localStorage.getItem('odontoadmin_ai_model') || 'gemini-2.5-flash';
+  });
+  const [customApiKey, setCustomApiKey] = useState(() => {
+    return localStorage.getItem('odontoadmin_custom_gemini_api_key') || '';
   });
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isHybridMode, setIsHybridMode] = useState(() => {
@@ -293,8 +257,8 @@ export const AIAssistant: React.FC = () => {
 
 
   const MODELS = [
-    { id: 'gemini-3-flash-preview', name: 'G3 Flash', fullName: 'Gemini 3 Flash', description: 'O mais novo e rápido: excelente para quase todas as tarefas' },
-    { id: 'gemini-3.1-pro-preview', name: 'G3.1 Pro', fullName: 'Gemini 3.1 Pro', description: 'Inteligência superior: o modelo mais avançado para análises críticas' },
+    { id: 'gemini-2.5-flash', name: '2.5 Flash', fullName: 'Gemini 2.5 Flash', description: 'O mais novo e rápido: excelente para quase todas as tarefas' },
+    { id: 'gemini-2.5-pro', name: '2.5 Pro', fullName: 'Gemini 2.5 Pro', description: 'Inteligência superior: o modelo mais avançado para análises críticas' },
     { id: 'gemini-2.0-flash', name: '2.0 Flash', fullName: 'Gemini 2.0 Flash', description: 'Estável e eficiente para uso diário' },
   ];
   
@@ -477,10 +441,17 @@ export const AIAssistant: React.FC = () => {
   const [isApiKeyMissing, setIsApiKeyMissing] = useState(false);
 
   useEffect(() => {
-    if (!process.env.GEMINI_API_KEY) {
-      setIsApiKeyMissing(true);
+    const key = process.env.GEMINI_API_KEY;
+    if (!key || key === 'AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8') {
+      if (!localStorage.getItem('odontoadmin_custom_gemini_api_key')) {
+        setIsApiKeyMissing(true);
+      } else {
+        setIsApiKeyMissing(false);
+      }
+    } else {
+      setIsApiKeyMissing(false);
     }
-  }, []);
+  }, [customApiKey]);
 
   const [suggestions, setSuggestions] = useState([
     "Como tratar cárie profunda?",
@@ -495,33 +466,34 @@ export const AIAssistant: React.FC = () => {
     console.error('AI Error:', error);
     
     let message = error instanceof Error ? error.message : String(error);
+    let code = '';
     
     try {
       // Try to parse if it's a JSON string from the API
       const errorObj = JSON.parse(message);
-      const code = errorObj.code || errorObj.error?.code;
-      
-      if (code === 429) {
-        return "Limite de uso atingido. O plano gratuito do Gemini possui limites de requisições por minuto. Tente aguardar um momento ou trocar para um modelo mais leve (como o Lite) no topo da tela.";
-      }
+      code = errorObj.code || errorObj.error?.code || '';
       if (errorObj.message || errorObj.error?.message || errorObj.details) {
         message = errorObj.message || errorObj.error?.message || errorObj.details || message;
-      } else if (code === 503 || code === 500) {
-        return "O serviço está temporariamente indisponível devido à alta demanda. Por favor, tente novamente em alguns instantes. (" + code + ")";
       }
     } catch (e) {
-      // Not a JSON string, continue with original message
+      if (error && typeof error === 'object') {
+        code = error.code || '';
+        message = error.message || message;
+      }
     }
 
-    if (message.includes('quota') || message.includes('429')) {
-      return "Limite de uso atingido. O plano gratuito do Gemini possui limites de requisições por minuto. Tente aguardar um momento ou trocar para um modelo mais leve (como o 1.5 Flash) no topo da tela.";
-    }
-    if (message.includes('503') || message.includes('unavailable')) {
-      return "O serviço está temporariamente sobrecarregado. Tente novamente em instantes.";
+    if (code === 'GEMINI_API_KEY_NOT_CONFIGURED' || message.includes('GEMINI_API_KEY_NOT_CONFIGURED')) {
+      return "Chave de API do Gemini não configurada ou inválida. Por favor, acesse as 'Configurações de IA' no topo da tela para inserir sua própria chave de API (Google AI Studio) ou configure-a no servidor.";
     }
 
-    // MANDATORY DIAGNOSTIC: Expose technical error until 100% resolved
-    return `Erro Técnico: ${message}. Verifique sua conexão ou se sua API Key foi configurada corretamente no servidor/ambiente.`;
+    if (code === 429 || message.includes('quota') || message.includes('429')) {
+      return "Limite de uso atingido. O plano gratuito do Gemini possui limites de requisições por minuto. Insira sua própria chave de API do Gemini nas 'Configurações de IA' para evitar limites de uso globais ou aguarde um momento.";
+    }
+    if (code === 503 || message.includes('503') || message.includes('unavailable')) {
+      return "O serviço do Gemini está temporariamente sobrecarregado pela alta demanda da Google. Por favor, tente novamente em alguns instantes.";
+    }
+
+    return `Erro Técnico: ${message}. Verifique sua conexão ou se sua chave de API foi configurada corretamente nas configurações de IA.`;
   };
 
   const handleChatSubmit = async (e: React.FormEvent) => {
@@ -600,9 +572,9 @@ export const AIAssistant: React.FC = () => {
           }
       };
 
-      const responseStream = fetchGeminiStream({
-        model: selectedModel,
-        contents: [
+      const responseStream = generateContentStream(
+        selectedModel,
+        [
           ...chatMessages.map(m => ({
             role: m.role,
             parts: [{ text: m.text }]
@@ -612,12 +584,12 @@ export const AIAssistant: React.FC = () => {
             parts
           }
         ],
-        config: {
+        {
           tools: requiresWebSearch
             ? [{ googleSearch: {} } as any]
             : [{ functionDeclarations: [createPatientDeclaration] }]
         }
-      });
+      );
       
       let fullText = '';
       let isFirstChunk = true;
@@ -776,13 +748,13 @@ export const AIAssistant: React.FC = () => {
     setIsSearchError(false);
 
     try {
-      const responseStream = fetchGeminiStream({ 
-        model: selectedModel,
-        contents: searchQuery,
-        config: {
+      const responseStream = generateContentStream(
+        selectedModel,
+        searchQuery,
+        {
           tools: [{ googleSearch: {} } as any]
         }
-      });
+      );
       
       let fullText = '';
       let finalLinks: any[] = [];
@@ -1012,15 +984,15 @@ export const AIAssistant: React.FC = () => {
          });
       }
 
-      const responseStream = fetchGeminiStream({
-        model: selectedModel,
-        contents: [
+      const responseStream = generateContentStream(
+        selectedModel,
+        [
           {
             role: 'user',
             parts
           }
         ]
-      });
+      );
       
       let streamedText = '';
       let isFirstChunk = true;
@@ -1245,6 +1217,50 @@ export const AIAssistant: React.FC = () => {
                           </div>
                         </div>
                       )}
+                    </div>
+
+                    {/* Chave de API Personalizada */}
+                    <div className="mb-4 p-4 bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700/50 rounded-2xl">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Settings className="w-4 h-4 text-indigo-500" />
+                        <span className="text-sm text-text-primary font-bold tracking-tight">Chave de API do Gemini</span>
+                      </div>
+                      <p className="text-xs text-text-secondary leading-normal mb-3">
+                        Insira sua própria chave do Google AI Studio se o limite da clínica for atingido.
+                      </p>
+                      <div className="flex gap-2">
+                        <input
+                          type="password"
+                          placeholder="AIzaSy..."
+                          value={customApiKey}
+                          onChange={(e) => {
+                            setCustomApiKey(e.target.value);
+                            localStorage.setItem('odontoadmin_custom_gemini_api_key', e.target.value);
+                          }}
+                          className="flex-1 text-xs p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        {customApiKey && (
+                          <button
+                            onClick={() => {
+                              setCustomApiKey('');
+                              localStorage.removeItem('odontoadmin_custom_gemini_api_key');
+                            }}
+                            className="px-3 bg-zinc-200 dark:bg-zinc-700 text-text-primary rounded-xl text-xs font-bold hover:bg-zinc-300 transition-colors"
+                          >
+                            Limpar
+                          </button>
+                        )}
+                      </div>
+                      <div className="mt-2">
+                        <a 
+                          href="https://aistudio.google.com/app/apikey" 
+                          target="_blank" 
+                          rel="noopener noreferrer"
+                          className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold hover:underline"
+                        >
+                          Obter chave gratuita no Google AI Studio
+                        </a>
+                      </div>
                     </div>
 
                     {/* Automação de Fichas */}

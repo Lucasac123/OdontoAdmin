@@ -5,7 +5,7 @@ import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, updateDoc
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../../firebase';
 import { useSync } from '../../context/SyncContext';
 import { DocumentTemplate } from '../../types';
-import { GoogleGenAI } from '@google/genai';
+import { generateContent } from '../../services/gemini';
 import { DOCUMENT_TEMPLATES } from '../../data/clinicalData';
 import { ConfirmModal } from '../ConfirmModal';
 
@@ -100,26 +100,17 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
       reader.onloadend = async () => {
         const base64Data = (reader.result as string).split(',')[1];
         
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  inlineData: {
-                    data: base64Data,
-                    mimeType: file.type
-                  }
-                },
-                {
-                  text: "Extraia o texto deste documento odontológico (receita, atestado, etc). Formate o texto de forma limpa, mantendo a estrutura de parágrafos e listas. Não inclua cabeçalhos com dados específicos de pacientes se puder evitar, ou substitua por espaços em branco para preenchimento. Retorne apenas o texto extraído."
-                }
-              ]
+        const response = await generateContent('gemini-2.5-flash', [
+          {
+            inlineData: {
+              data: base64Data,
+              mimeType: file.type
             }
-          ]
-        });
+          },
+          {
+            text: "Extraia o texto deste documento odontológico (receita, atestado, etc). Formate o texto de forma limpa, mantendo a estrutura de parágrafos e listas. Não inclua cabeçalhos com dados específicos de pacientes se puder evitar, ou substitua por espaços em branco para preenchimento. Retorne apenas o texto extraído."
+          }
+        ]);
 
         // Use the .text property directly
         const text = response.text;

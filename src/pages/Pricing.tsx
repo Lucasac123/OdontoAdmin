@@ -7,7 +7,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PrintHeader } from '../components/print/PrintHeader';
 import { PrintFooter } from '../components/print/PrintFooter';
-import { GoogleGenAI } from '@google/genai';
+import { generateContent } from '../services/gemini';
+
 
 export const Pricing: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'hour' | 'procedures'>('hour');
@@ -149,7 +150,6 @@ export const Pricing: React.FC = () => {
         const base64Data = (reader.result as string).split(',')[1];
         const mimeType = file.type;
 
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
         const prompt = `Analise esta fatura/conta. Extraia as seguintes informações em formato JSON:
         {
           "name": "Nome da despesa (ex: Conta de Luz, Aluguel, Internet)",
@@ -158,18 +158,10 @@ export const Pricing: React.FC = () => {
         }
         Retorne APENAS o JSON válido, sem formatação markdown ou texto adicional.`;
 
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: prompt },
-                { inlineData: { data: base64Data, mimeType } }
-              ]
-            }
-          ]
-        });
+        const response = await generateContent('gemini-2.5-flash', [
+          { text: prompt },
+          { inlineData: { data: base64Data, mimeType } }
+        ]);
 
         // Use the .text property directly
         const text = response.text?.replace(/```json/g, '').replace(/```/g, '').trim();

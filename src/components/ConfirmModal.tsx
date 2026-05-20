@@ -35,15 +35,15 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+            transition={{ duration: 0.25, ease: 'easeInOut' }}
+            className="absolute inset-0 bg-black/45 backdrop-blur-[6px]"
             onClick={isLoading ? undefined : onCancel}
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            initial={{ opacity: 0, scale: 0.9, y: 32 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            transition={{ type: "spring", bounce: 0, duration: 0.4 }}
+            exit={{ opacity: 0, scale: 0.9, y: 32 }}
+            transition={{ type: "spring", stiffness: 380, damping: 28, mass: 0.95 }}
             className="bg-surface w-full max-w-md rounded-2xl shadow-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden relative z-10"
           >
             <div className="p-6">

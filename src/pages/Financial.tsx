@@ -8,7 +8,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsive
 import { Patient, Dentist } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion } from 'motion/react';
-import { GoogleGenAI, Type } from '@google/genai';
+import { generateContent } from '../services/gemini';
 import { useSync } from '../context/SyncContext';
 
 interface SplitCategory {
@@ -61,37 +61,27 @@ export const Financial: React.FC = () => {
       reader.onloadend = async () => {
         const base64Data = (reader.result as string).split(',')[1];
         
-        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-        const response = await ai.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  inlineData: {
-                    data: base64Data,
-                    mimeType: file.type
-                  }
-                },
-                {
-                  text: "Analise esta nota fiscal ou recibo. Extraia a descrição do item ou serviço, o valor total numérico, o tipo (income para receita/venda, expense para despesa/compra) e a data no formato YYYY-MM-DD. Retorne apenas o JSON."
-                }
-              ]
+        const response = await generateContent('gemini-2.5-flash', [
+          {
+            inlineData: {
+              data: base64Data,
+              mimeType: file.type
             }
-          ],
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                description: { type: Type.STRING, description: "Descrição curta do que foi pago ou recebido" },
-                amount: { type: Type.NUMBER, description: "Valor total da nota" },
-                type: { type: Type.STRING, description: "income ou expense" },
-                date: { type: Type.STRING, description: "Data no formato YYYY-MM-DD" }
-              },
-              required: ["description", "amount", "type", "date"]
-            }
+          },
+          {
+            text: "Analise esta nota fiscal ou recibo. Extraia a descrição do item ou serviço, o valor total numérico, o tipo (income para receita/venda, expense para despesa/compra) e a data no formato YYYY-MM-DD. Retorne apenas o JSON."
+          }
+        ], {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              description: { type: "STRING", description: "Descrição curta do que foi pago ou recebido" },
+              amount: { type: "NUMBER", description: "Valor total da nota" },
+              type: { type: "STRING", description: "income ou expense" },
+              date: { type: "STRING", description: "Data no formato YYYY-MM-DD" }
+            },
+            required: ["description", "amount", "type", "date"]
           }
         });
 
