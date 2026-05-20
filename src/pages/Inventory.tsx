@@ -726,7 +726,7 @@ const Inventory = () => {
                   className={`bg-surface p-5 rounded-3xl border ${isLowStock ? 'border-red-200 dark:border-red-900/50 bg-red-50/10' : 'border-zinc-200 dark:border-zinc-800'} shadow-sm hover:shadow-md transition-all group`}
                 >
                   <div className="flex justify-between items-start mb-3">
-                    <div className="flex-1 pr-2">
+                    <div className="flex-1 pr-2 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-text-secondary">
                           {item.category}
@@ -740,7 +740,7 @@ const Inventory = () => {
                       <h3 className="font-bold text-text-primary text-base truncate" title={item.name}>{item.name}</h3>
                       {item.reference && <p className="text-[10px] text-text-secondary font-mono">REF: {item.reference}</p>}
                     </div>
-                    <div className="flex gap-1">
+                    <div className="flex gap-1 flex-shrink-0">
                       <button onClick={() => handleOpenModal(item)} className="p-1.5 text-text-secondary hover:text-indigo-500 transition-colors"><Edit2 size={16} /></button>
                       <button onClick={() => handleDeleteClick(item.id)} className="p-1.5 text-text-secondary hover:text-red-500 transition-colors"><Trash2 size={16} /></button>
                     </div>

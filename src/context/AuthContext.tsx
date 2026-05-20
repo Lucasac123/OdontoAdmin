@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { User, signInWithPopup, signOut, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence, sendEmailVerification, updateProfile, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+import { User, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence, sendEmailVerification, updateProfile, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { auth, googleProvider, getDocFromCache } from '../firebase';
@@ -34,6 +34,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         grantOfflineAccess: true,
       });
     }
+
+    // Handle Google redirect result (when returning from signInWithRedirect)
+    getRedirectResult(auth).then(async (result) => {
+      if (result) {
+        try {
+          const userRef = doc(db, 'users', result.user.uid);
+          const userSnap = await getDoc(userRef);
+          if (!userSnap.exists()) {
+            await setDoc(userRef, {
+              uid: result.user.uid,
+              email: result.user.email,
+              name: result.user.displayName || 'Dentist',
+              role: 'dentist',
+              createdAt: new Date().toISOString()
+            });
+          }
+        } catch (firestoreError) {
+          console.error("Error creating user document after Google sign in:", firestoreError);
+        }
+      }
+    }).catch((error) => {
+      console.error("Redirect result error:", error);
+    });
 
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
@@ -84,54 +107,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsSigningIn(true);
 
       
-      let result;
       if (Capacitor.isNativePlatform()) {
-
         const googleUser = await GoogleAuth.signIn();
         if (googleUser.authentication.accessToken) {
           sessionStorage.setItem('gdrive_access_token', googleUser.authentication.accessToken);
         }
         const credential = GoogleAuthProvider.credential(googleUser.authentication.idToken);
-        result = await signInWithCredential(auth, credential);
-      } else {
+        const result = await signInWithCredential(auth, credential);
 
-        result = await signInWithPopup(auth, googleProvider);
-      }
-      
-
-      
-      // Create user document if it doesn't exist
-      try {
-        const userRef = doc(db, 'users', result.user.uid);
-        const userSnap = await getDoc(userRef);
-        if (!userSnap.exists()) {
-          await setDoc(userRef, {
-            uid: result.user.uid,
-            email: result.user.email,
-            name: result.user.displayName || 'Dentist',
-            role: 'dentist',
-            createdAt: new Date().toISOString()
-          });
+        // Create user document if it doesn't exist (native only; web handled by getRedirectResult)
+        try {
+          const userRef = doc(db, 'users', result.user.uid);
+          const userSnap = await getDoc(userRef);
+          if (!userSnap.exists()) {
+            await setDoc(userRef, {
+              uid: result.user.uid,
+              email: result.user.email,
+              name: result.user.displayName || 'Dentist',
+              role: 'dentist',
+              createdAt: new Date().toISOString()
+            });
+          }
+        } catch (firestoreError) {
+          console.error("Error creating user document after Google sign in:", firestoreError);
         }
-      } catch (firestoreError) {
-        console.error("Error creating user document after Google sign in:", firestoreError);
+      } else {
+        // Web: use redirect instead of popup to avoid browser blocking
+        await signInWithRedirect(auth, googleProvider);
+        return; // Page will redirect away
       }
     } catch (error: any) {
-      if (error.code === 'auth/popup-closed-by-user' || error.message?.includes('cancel')) {
-
+      if (error.message?.includes('cancel')) {
         return;
       }
       console.error("Error signing in:", error);
       
-      // Detailed error for Google Auth (Common in Android)
       const errorMsg = error.message || '';
       const errorCode = error.code || 'unknown';
       
       if (error.code === 'auth/unauthorized-domain') {
         const currentDomain = window.location.hostname;
         alert(`Erro de Autenticação: O domínio "${currentDomain}" não está autorizado no Console do Firebase.\n\nPor favor, adicione este domínio em: Console Firebase > Authentication > Settings > Authorized Domains.`);
-      } else if (error.code === 'auth/popup-blocked') {
-        alert('O popup de login foi bloqueado pelo seu navegador. Por favor, permita popups para este site.');
       } else if (Capacitor.isNativePlatform()) {
         alert(`Erro no Google Login (Android):\n${errorMsg}\n\nCódigo: ${errorCode}\n\nIsso geralmente acontece quando o SHA-1 não está cadastrado no Firebase ou o Web Client ID está incorreto.`);
       } else {
