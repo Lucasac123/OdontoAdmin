@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { Patient } from '../../types';
@@ -18,19 +18,42 @@ export const AnamnesisTab = ({ patient }: { patient: Patient }) => {
   const [isSaving, setIsSaving] = useState(false);
   const { addSyncTask } = useSync();
 
+  const formDataRef = useRef(formData);
+  const initialDataRef = useRef(patient.anamnesis || '');
+
   useEffect(() => {
     if (patient.anamnesis) {
-      try { setFormData(JSON.parse(patient.anamnesis)); }
+      try { 
+        const parsed = JSON.parse(patient.anamnesis);
+        setFormData(parsed); 
+        initialDataRef.current = patient.anamnesis;
+      }
       catch (e) { console.error('Failed to parse anamnesis', e); }
     }
   }, [patient.anamnesis]);
 
-  const handleSave = () => {
+  useEffect(() => {
+    formDataRef.current = formData;
+  }, [formData]);
+
+  useEffect(() => {
+    return () => {
+      const currentDataStr = JSON.stringify(formDataRef.current);
+      if (initialDataRef.current !== currentDataStr) {
+        handleSave(true, formDataRef.current);
+      }
+    };
+  }, []);
+
+  const handleSave = (silent = false, dataToSave = formData) => {
     const savePromise = updateDoc(doc(db, 'patients', patient.id), {
-      anamnesis: JSON.stringify(formData),
+      anamnesis: JSON.stringify(dataToSave),
       updatedAt: new Date().toISOString()
-    }).catch(error => handleFirestoreError(error, OperationType.UPDATE, `patients/${patient.id}`));
+    }).catch(error => {
+      if (!silent) handleFirestoreError(error, OperationType.UPDATE, `patients/${patient.id}`);
+    });
     addSyncTask(savePromise);
+    initialDataRef.current = JSON.stringify(dataToSave);
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -61,7 +84,7 @@ export const AnamnesisTab = ({ patient }: { patient: Patient }) => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <h2 className="text-xl font-bold text-text-primary">Ficha de Anamnese</h2>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <button onClick={handleSave} disabled={isSaving} className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors text-sm">
+            <button onClick={() => handleSave()} disabled={isSaving} className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors text-sm">
               <Save className="w-4 h-4" /><span className="truncate">Salvar Anamnese</span>
             </button>
           </div>

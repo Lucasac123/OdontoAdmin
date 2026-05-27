@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { doc, updateDoc, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from '../../firebase';
 import { Patient, Dentist } from '../../types';
@@ -44,6 +44,20 @@ export const PersonalInfoTab: React.FC<{ patient: Patient }> = ({ patient }) => 
   const [refDoctor, setRefDoctor] = useState(JSON.parse(patient.referenceDoctor || '{"name":"","phone":""}'));
   const [prevDentist, setPrevDentist] = useState(JSON.parse(patient.previousDentist || '{"name":"","date":""}'));
   const [apptPref, setApptPref] = useState(JSON.parse(patient.appointmentPreference || '{"date":"","period":""}'));
+
+  const dataRef = useRef({ formData, legalRep, spouse, refDoctor, prevDentist, apptPref });
+  const initialDataRef = useRef({ 
+    formData: { ...formData }, 
+    legalRep: { ...legalRep }, 
+    spouse: { ...spouse }, 
+    refDoctor: { ...refDoctor }, 
+    prevDentist: { ...prevDentist }, 
+    apptPref: { ...apptPref } 
+  });
+
+  useEffect(() => {
+    dataRef.current = { formData, legalRep, spouse, refDoctor, prevDentist, apptPref };
+  }, [formData, legalRep, spouse, refDoctor, prevDentist, apptPref]);
 
   useEffect(() => {
     if (!auth.currentUser) return;
@@ -124,34 +138,52 @@ export const PersonalInfoTab: React.FC<{ patient: Patient }> = ({ patient }) => 
     return true;
   };
 
-  const handleSave = async () => {
+  useEffect(() => {
+    return () => {
+      const hasChanged = 
+        JSON.stringify(dataRef.current.formData) !== JSON.stringify(initialDataRef.current.formData) ||
+        JSON.stringify(dataRef.current.legalRep) !== JSON.stringify(initialDataRef.current.legalRep) ||
+        JSON.stringify(dataRef.current.spouse) !== JSON.stringify(initialDataRef.current.spouse) ||
+        JSON.stringify(dataRef.current.refDoctor) !== JSON.stringify(initialDataRef.current.refDoctor) ||
+        JSON.stringify(dataRef.current.prevDentist) !== JSON.stringify(initialDataRef.current.prevDentist) ||
+        JSON.stringify(dataRef.current.apptPref) !== JSON.stringify(initialDataRef.current.apptPref);
+
+      if (hasChanged) {
+        handleSave(true, dataRef.current);
+      }
+    };
+  }, []);
+
+  const handleSave = async (silent = false, customData?: any) => {
+    const dataToSave = customData || { formData, legalRep, spouse, refDoctor, prevDentist, apptPref };
     let hasError = false;
 
-    if (!validateEmail(formData.email)) {
-      setEmailError('Por favor, insira um e-mail válido.');
+    if (!validateEmail(dataToSave.formData.email)) {
+      if (!silent) setEmailError('Por favor, insira um e-mail válido.');
       hasError = true;
     }
 
-    if (!validateCPF(formData.cpf)) {
-      setCpfError('Por favor, insira um CPF válido no formato 000.000.000-00.');
+    if (!validateCPF(dataToSave.formData.cpf)) {
+      if (!silent) setCpfError('Por favor, insira um CPF válido no formato 000.000.000-00.');
       hasError = true;
     }
 
     if (hasError) return;
 
     const savePromise = updateDoc(doc(db, 'patients', patient.id), {
-      ...formData,
-      legalRepDetails: JSON.stringify(legalRep),
-      spouseDetails: JSON.stringify(spouse),
-      referenceDoctor: JSON.stringify(refDoctor),
-      previousDentist: JSON.stringify(prevDentist),
-      appointmentPreference: JSON.stringify(apptPref),
+      ...dataToSave.formData,
+      legalRepDetails: JSON.stringify(dataToSave.legalRep),
+      spouseDetails: JSON.stringify(dataToSave.spouse),
+      referenceDoctor: JSON.stringify(dataToSave.refDoctor),
+      previousDentist: JSON.stringify(dataToSave.prevDentist),
+      appointmentPreference: JSON.stringify(dataToSave.apptPref),
       updatedAt: new Date().toISOString()
     }).catch(error => {
-      handleFirestoreError(error, OperationType.UPDATE, `patients/${patient.id}`);
+      if (!silent) handleFirestoreError(error, OperationType.UPDATE, `patients/${patient.id}`);
     });
 
     addSyncTask(savePromise);
+    initialDataRef.current = JSON.parse(JSON.stringify(dataToSave));
   };
 
   return (
@@ -159,7 +191,7 @@ export const PersonalInfoTab: React.FC<{ patient: Patient }> = ({ patient }) => 
       <div className="flex justify-between items-center">
         <h2 className="text-xl font-bold text-text-primary">Dados Pessoais</h2>
         <button
-          onClick={handleSave}
+          onClick={() => handleSave()}
           disabled={isSaving}
           className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none"
         >

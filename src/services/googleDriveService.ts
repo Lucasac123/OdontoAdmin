@@ -4,7 +4,7 @@ import { getAuth, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 
 export const getDriveAccessToken = async (): Promise<string | null> => {
   return new Promise(async (resolve, reject) => {
-    const token = sessionStorage.getItem('gdrive_access_token');
+    const token = sessionStorage.getItem('gdrive_access_token') || sessionStorage.getItem('gcalendar_access_token');
     if (token) {
       resolve(token);
       return;
@@ -30,7 +30,13 @@ export const getDriveAccessToken = async (): Promise<string | null> => {
     try {
       const auth = getAuth();
       const provider = new GoogleAuthProvider();
+      provider.addScope('https://www.googleapis.com/auth/calendar.events');
+      provider.addScope('https://www.googleapis.com/auth/gmail.send');
+      provider.addScope('https://www.googleapis.com/auth/contacts');
       provider.addScope('https://www.googleapis.com/auth/drive.file');
+      provider.addScope('https://www.googleapis.com/auth/drive.readonly');
+      provider.addScope('https://www.googleapis.com/auth/keep');
+      provider.addScope('https://www.googleapis.com/auth/presentations');
       provider.setCustomParameters({
         prompt: 'consent'
       });
@@ -175,6 +181,94 @@ export const googleDriveService = {
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`Google Drive API error: ${response.status} - ${errorText}`);
+    }
+  },
+
+  getOrCreateFolder: async (name: string, parentId?: string): Promise<string> => {
+    const token = await getDriveAccessToken();
+    if (!token) throw new Error('Não autenticado no Google Drive');
+
+    let pId = parentId;
+    if (!pId) {
+      const appRootId = await getAppFolderId(token);
+      if (!appRootId) throw new Error('Falha ao obter pasta do aplicativo no Google Drive');
+      pId = appRootId;
+    }
+
+    const cleanName = name.replace(/'/g, "\\'");
+    const query = encodeURIComponent(`mimeType='application/vnd.google-apps.folder' and name='${cleanName}' and '${pId}' in parents and trashed=false`);
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      if (data.files && data.files.length > 0) {
+        return data.files[0].id;
+      }
+    }
+
+    const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        name,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [pId]
+      })
+    });
+
+    if (!createRes.ok) {
+      throw new Error(`Erro ao criar pasta: ${name}`);
+    }
+
+    const createData = await createRes.json();
+    return createData.id;
+  },
+
+  saveFileInFolder: async (folderId: string, fileName: string, data: any): Promise<void> => {
+    const token = await getDriveAccessToken();
+    if (!token) throw new Error('Não autenticado no Google Drive');
+
+    const fileId = await getFileId(token, folderId, fileName);
+
+    const metadata = {
+      name: fileName,
+      mimeType: 'application/json',
+      ...(fileId ? {} : { parents: [folderId] })
+    };
+
+    const boundary = '-------314159265358979323846';
+    const delimiter = "\r\n--" + boundary + "\r\n";
+    const close_delim = "\r\n--" + boundary + "--";
+
+    const multipartRequestBody =
+      delimiter +
+      'Content-Type: application/json\r\n\r\n' +
+      JSON.stringify(metadata) +
+      delimiter +
+      'Content-Type: application/json\r\n\r\n' +
+      JSON.stringify(data) +
+      close_delim;
+
+    const url = fileId 
+      ? `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`
+      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+
+    const response = await fetch(url, {
+      method: fileId ? 'PATCH' : 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`
+      },
+      body: multipartRequestBody
+    });
+
+    if (!response.ok) {
+      throw new Error(`Erro ao salvar arquivo ${fileName} na pasta`);
     }
   }
 };

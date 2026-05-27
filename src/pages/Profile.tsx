@@ -12,7 +12,7 @@ import {
   User, Mail, Phone, Calendar, Award, Save, Loader2, Camera, Lock, 
   HardDrive, Download, Upload, Palette, Image as ImageIcon, RotateCcw, 
   CheckCircle, MapPin, Building, Eye, EyeOff, ShieldCheck, Check, 
-  Database, Sparkles, CloudLightning 
+  Database, Sparkles, CloudLightning, Smartphone, Laptop 
 } from 'lucide-react';
 import { getDriveAccessToken } from '../services/googleDriveService';
 import { backupToDrive, restoreFromDrive } from '../services/backupService';
@@ -76,6 +76,37 @@ export const Profile: React.FC = () => {
     newPassword: '',
     confirmNewPassword: ''
   });
+
+  // PWA & APK Installation States
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const [isApkModalOpen, setIsApkModalOpen] = useState(false);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    };
+  }, []);
+
+  const handleInstallPWA = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setDeferredPrompt(null);
+      }
+    } else {
+      alert("Para instalar a versão PWA (Progressive Web App) do OdontoAdmin:\n\n• No Android/Chrome: Clique nos três pontinhos no canto superior e selecione 'Adicionar à tela inicial'.\n• No iPhone/iOS Safari: Toque em 'Compartilhar' (ícone de setinha pra cima) e depois selecione 'Adicionar à Tela de Início'.\n• No Computador (Chrome/Edge): Clique no ícone de instalação (computadorzinho com seta) presente na barra de endereços.");
+    }
+  };
+
+  const handleDownloadAPK = () => {
+    setIsApkModalOpen(true);
+  };
 
   useEffect(() => {
     setColorInput(accentColor);
@@ -384,10 +415,10 @@ export const Profile: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto pb-24 lg:pb-8 px-4 sm:px-6">
-      <div className="flex flex-col lg:flex-row gap-6 sm:gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 sm:gap-8 items-start">
         
         {/* ================= LEFT SIDEBAR (Profile Summary & Tab Nav) ================= */}
-        <div className="w-full lg:w-[320px] shrink-0 space-y-6">
+        <div className="w-full space-y-6">
           
           {/* Profile Summary Card */}
           <motion.div
@@ -512,9 +543,9 @@ export const Profile: React.FC = () => {
             </nav>
           </div>
 
-          {/* Navigation Tabs - Mobile/Tablet (Grid 4 columns, no scroll!) */}
-          <div className="block lg:hidden w-full pb-2 sticky top-[60px] z-20 bg-zinc-50/80 dark:bg-zinc-950/80 backdrop-blur-md">
-            <div className="grid grid-cols-4 gap-1 p-1 bg-surface dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-sm w-full">
+          {/* Navigation Tabs - Mobile/Tablet (Flex full width) */}
+          <div className="block lg:hidden w-full">
+            <div className="flex items-stretch gap-1 p-1 bg-surface dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-sm w-full">
               {TABS.map((tab) => {
                 const IconComponent = tab.icon;
                 const isSelected = activeTab === tab.id;
@@ -532,7 +563,7 @@ export const Profile: React.FC = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className="relative flex flex-col items-center justify-center py-2.5 rounded-xl text-center transition-all duration-300 cursor-pointer min-w-0"
+                    className="flex-1 relative flex flex-col items-center justify-center py-2.5 px-1 rounded-xl text-center transition-all duration-300 cursor-pointer"
                   >
                     {/* Active tab sliding highlight pill for mobile */}
                     {isSelected && (
@@ -548,8 +579,8 @@ export const Profile: React.FC = () => {
                       className="w-4.5 h-4.5 mb-1 shrink-0" 
                       style={isSelected ? { color: accentColor } : { color: 'var(--text-secondary)' }}
                     />
-                    <span className={`text-[9px] font-black tracking-tight uppercase leading-none truncate w-full px-1 ${
-                      isSelected ? 'text-text-primary font-black' : 'text-text-secondary font-bold'
+                    <span className={`text-[9px] sm:text-[10px] font-bold tracking-tight uppercase leading-none text-center w-full ${
+                      isSelected ? 'text-text-primary' : 'text-text-secondary'
                     }`}>
                       {shortLabel}
                     </span>
@@ -584,239 +615,239 @@ export const Profile: React.FC = () => {
         </div>
 
         {/* ================= RIGHT CONFIGURATION PANELS ================= */}
-        <div className="flex-1 w-full min-w-0">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="w-full"
-            >
+        <div className="w-full min-w-0">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="w-full"
+          >
               
               {/* ----------------- TAB: PROFILE & CLINIC ----------------- */}
               {activeTab === 'profile' && (
-                <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
-                  <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Informações Cadastrais</h2>
-                      <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Configuração do seu perfil e clínica</p>
-                    </div>
-                    <div 
-                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
-                      style={{ color: accentColor, borderColor: `${accentColor}22`, backgroundColor: `${accentColor}11` }}
-                    >
-                      <User className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleSubmit} className="p-4 sm:p-8 space-y-6 sm:space-y-8">
-                    
-                    {/* Subsection: Pessoal */}
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
-                        <User className="w-4 h-4 text-zinc-400 shrink-0" />
-                        <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados Pessoais</h3>
+                <div className="space-y-6">
+                  <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
+                    <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Informações Cadastrais</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Configuração do seu perfil e clínica</p>
                       </div>
-                      
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nome Completo</label>
-                          <div className="relative group">
-                            <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                            <input
-                              type="text"
-                              name="name"
-                              value={formData.name}
-                              onChange={handleChange}
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                              required
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Celular</label>
-                          <div className="relative group">
-                            <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                            <input
-                              type="tel"
-                              name="phone"
-                              value={formData.phone}
-                              onChange={handleChange}
-                              placeholder="(00) 00000-0000"
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Data de Nascimento</label>
-                          <div className="relative group">
-                            <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                            <input
-                              type="date"
-                              name="birthDate"
-                              value={formData.birthDate}
-                              onChange={handleChange}
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">E-mail (Não editável)</label>
-                          <div className="relative">
-                            <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-450 dark:text-zinc-500" />
-                            <input
-                              type="email"
-                              value={formData.email}
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/50 text-zinc-450 dark:text-zinc-500 outline-none cursor-not-allowed text-sm font-semibold"
-                              disabled
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Subsection: Clínica / Atendimento */}
-                    <div className="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800/80">
-                      <div className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
-                        <Building className="w-4 h-4 text-zinc-400 shrink-0" />
-                        <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados do Consultório / Clínica</h3>
-                      </div>
-                      
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nome Fantasia do Consultório</label>
-                          <div className="relative group">
-                            <Building className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                            <input
-                              type="text"
-                              name="clinicName"
-                              value={formData.clinicName}
-                              onChange={handleChange}
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Tipo de Ambiente</label>
-                          <div className="relative group">
-                            <select
-                              name="type"
-                              value={formData.type}
-                              onChange={handleChange}
-                              className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                            >
-                              <option value="consultorio">Consultório Odontológico</option>
-                              <option value="clinica">Clínica Odontológica</option>
-                            </select>
-                            <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-zinc-400">
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Registro Profissional CRO</label>
-                          <div className="relative group">
-                            <Award className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                            <input
-                              type="text"
-                              name="cro"
-                              value={formData.cro}
-                              onChange={handleChange}
-                              placeholder="UF-12345"
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Endereço Físico</label>
-                          <div className="relative group">
-                            <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                            <input
-                              type="text"
-                              name="address"
-                              value={formData.address}
-                              onChange={handleChange}
-                              placeholder="Av. Paulista, 1000"
-                              className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Clinical-Only EPAO Fields with Smooth Slide Animate */}
-                      <AnimatePresence>
-                        {formData.type === 'clinica' && (
-                          <motion.div
-                            initial={{ opacity: 0, height: 0 }}
-                            animate={{ opacity: 1, height: 'auto' }}
-                            exit={{ opacity: 0, height: 0 }}
-                            transition={{ duration: 0.3 }}
-                            className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 pt-2 overflow-hidden"
-                          >
-                            <div className="space-y-2">
-                              <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Número EPAO (Clínicas)</label>
-                              <div className="relative group">
-                                <Award className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                                <input
-                                  type="text"
-                                  name="epao"
-                                  value={formData.epao}
-                                  onChange={handleChange}
-                                  placeholder="EPAO-1234"
-                                  className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                                  style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                                />
-                              </div>
-                            </div>
-                            
-                            <div className="space-y-2">
-                              <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Responsável Técnico</label>
-                              <div className="relative group">
-                                <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                                <input
-                                  type="text"
-                                  name="responsibleTechnician"
-                                  value={formData.responsibleTechnician}
-                                  onChange={handleChange}
-                                  placeholder="Nome do Responsável"
-                                  className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                                  style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                                />
-                              </div>
-                            </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-
-                    {/* Submit Actions Button */}
-                    <div className="pt-5 border-t border-zinc-150 dark:border-zinc-800/80 flex justify-end">
-                      <button
-                        type="submit"
-                        disabled={saving}
-                        className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-xl sm:rounded-2xl font-black uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
-                        style={{ backgroundColor: accentColor }}
+                      <div 
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
+                        style={{ color: accentColor, borderColor: `${accentColor}22`, backgroundColor: `${accentColor}11` }}
                       >
-                        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                        {saving ? 'Gravando...' : 'Salvar Alterações'}
-                      </button>
+                        <User className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
+                      </div>
                     </div>
-                  </form>
+
+                    <form onSubmit={handleSubmit} className="p-4 sm:p-8 space-y-6 sm:space-y-8">
+                      
+                      {/* Subsection: Pessoal */}
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                          <User className="w-4 h-4 text-zinc-400 shrink-0" />
+                          <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados Pessoais</h3>
+                        </div>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nome Completo</label>
+                            <div className="relative group">
+                              <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="text"
+                                name="name"
+                                value={formData.name}
+                                onChange={handleChange}
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                                required
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Celular</label>
+                            <div className="relative group">
+                              <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="tel"
+                                name="phone"
+                                value={formData.phone}
+                                onChange={handleChange}
+                                placeholder="(00) 00000-0000"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Data de Nascimento</label>
+                            <div className="relative group">
+                              <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="date"
+                                name="birthDate"
+                                value={formData.birthDate}
+                                onChange={handleChange}
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">E-mail (Não editável)</label>
+                            <div className="relative">
+                              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-450 dark:text-zinc-500" />
+                              <input
+                                type="email"
+                                value={formData.email}
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/50 text-zinc-450 dark:text-zinc-500 outline-none cursor-not-allowed text-sm font-semibold"
+                                disabled
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Subsection: Clínica / Atendimento */}
+                      <div className="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800/80">
+                        <div className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                          <Building className="w-4 h-4 text-zinc-400 shrink-0" />
+                          <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados do Consultório / Clínica</h3>
+                        </div>
+                        
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nome Fantasia do Consultório</label>
+                            <div className="relative group">
+                              <Building className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="text"
+                                name="clinicName"
+                                value={formData.clinicName}
+                                onChange={handleChange}
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Tipo de Ambiente</label>
+                            <div className="relative group">
+                              <select
+                                name="type"
+                                value={formData.type}
+                                onChange={handleChange}
+                                className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              >
+                                <option value="consultorio">Consultório Odontológico</option>
+                                <option value="clinica">Clínica Odontológica</option>
+                              </select>
+                              <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-zinc-400">
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Registro Profissional CRO</label>
+                            <div className="relative group">
+                              <Award className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="text"
+                                name="cro"
+                                value={formData.cro}
+                                onChange={handleChange}
+                                placeholder="UF-12345"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Endereço Físico</label>
+                            <div className="relative group">
+                              <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="text"
+                                name="address"
+                                value={formData.address}
+                                onChange={handleChange}
+                                placeholder="Av. Paulista, 1000"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Clinical-Only EPAO Fields with Smooth Slide Animate */}
+                        <AnimatePresence>
+                          {formData.type === 'clinica' && (
+                            <motion.div
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.3 }}
+                              className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 pt-2 overflow-hidden"
+                            >
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Número EPAO (Clínicas)</label>
+                                <div className="relative group">
+                                  <Award className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                                  <input
+                                    type="text"
+                                    name="epao"
+                                    value={formData.epao}
+                                    onChange={handleChange}
+                                    placeholder="EPAO-1234"
+                                    className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                                  />
+                                </div>
+                              </div>
+                              
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Responsável Técnico</label>
+                                <div className="relative group">
+                                  <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                                  <input
+                                    type="text"
+                                    name="responsibleTechnician"
+                                    value={formData.responsibleTechnician}
+                                    onChange={handleChange}
+                                    placeholder="Nome do Responsável"
+                                    className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                                  />
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+
+                      {/* Submit Actions Button */}
+                      <div className="pt-5 border-t border-zinc-150 dark:border-zinc-800/80 flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={saving}
+                          className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-xl sm:rounded-2xl font-black uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
+                          style={{ backgroundColor: accentColor }}
+                        >
+                          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                          {saving ? 'Gravando...' : 'Salvar Alterações'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               )}
 
@@ -1021,291 +1052,347 @@ export const Profile: React.FC = () => {
 
               {/* ----------------- TAB: PASSWORD SECURITY ----------------- */}
               {activeTab === 'security' && (
-                <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
-                  <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Segurança da Conta</h2>
-                      <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Controle de credenciais de acesso</p>
-                    </div>
-                    <div 
-                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
-                      style={{ color: accentColor, borderColor: `${accentColor}22`, backgroundColor: `${accentColor}11` }}
-                    >
-                      <Lock className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                    </div>
-                  </div>
-
-                  <div className="p-4 sm:p-8">
-                    {isGoogleUser ? (
-                      /* SSO Auth Modern Badge Panel */
-                      <div className="p-5 sm:p-8 rounded-2xl bg-zinc-50/30 dark:bg-zinc-900/20 border border-zinc-200 dark:border-zinc-800 text-center max-w-xl mx-auto space-y-4 sm:space-y-5">
-                        <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-150 dark:border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mx-auto shadow-sm">
-                          <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
-                        </div>
-                        <div className="space-y-2">
-                          <h3 className="text-sm sm:text-base font-black text-text-primary">Autenticação SSO via Google</h3>
-                          <p className="text-xs font-semibold text-text-secondary leading-relaxed">
-                            Sua conta está protegida com as credenciais do Google Login. 
-                          </p>
-                          <p className="text-[10px] sm:text-[11px] font-medium text-zinc-400 dark:text-zinc-500 leading-relaxed max-w-md mx-auto">
-                            Por utilizar este provedor de login integrado de alta segurança, sua senha é gerenciada pela Google. Não há necessidade de alteração de senha local no OdontoAdmin.
-                          </p>
-                        </div>
-                        
-                        <div className="pt-2">
-                          <a 
-                            href="https://myaccount.google.com/security" 
-                            target="_blank" 
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 px-5 py-2.5 bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-[9px] sm:text-[10px] font-black uppercase tracking-wider rounded-xl shadow-sm transition-all"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            Segurança da Conta Google
-                          </a>
-                        </div>
+                <div className="space-y-6">
+                  <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
+                    <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Segurança da Conta</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Controle de credenciais de acesso</p>
                       </div>
-                    ) : (
-                      /* Standard Password Configuration Form */
-                      <form onSubmit={handlePasswordChange} className="space-y-5 sm:space-y-6 max-w-xl mx-auto">
-                        <div className="space-y-4">
-                          
-                          <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Senha Atual</label>
-                            <div className="relative group">
-                              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                              <input
-                                type={showCurrentPassword ? 'text' : 'password'}
-                                value={passwordData.currentPassword}
-                                onChange={(e) => setPasswordData(prev => ({ ...prev, currentPassword: e.target.value }))}
-                                className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                                required
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                                className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-text-primary focus:outline-none cursor-pointer"
-                              >
-                                {showCurrentPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nova Senha</label>
-                            <div className="relative group">
-                              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                              <input
-                                type={showNewPassword ? 'text' : 'password'}
-                                value={passwordData.newPassword}
-                                onChange={(e) => setPasswordData(prev => ({ ...prev, newPassword: e.target.value }))}
-                                className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                                required
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowNewPassword(!showNewPassword)}
-                                className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-text-primary focus:outline-none cursor-pointer"
-                              >
-                                {showNewPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Confirmar Nova Senha</label>
-                            <div className="relative group">
-                              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
-                              <input
-                                type={showConfirmPassword ? 'text' : 'password'}
-                                value={passwordData.confirmNewPassword}
-                                onChange={(e) => setPasswordData(prev => ({ ...prev, confirmNewPassword: e.target.value }))}
-                                className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
-                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                                required
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                                className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-text-primary focus:outline-none cursor-pointer"
-                              >
-                                {showConfirmPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="pt-4 flex justify-end">
-                          <button
-                            type="submit"
-                            disabled={passwordSaving}
-                            className="w-full sm:w-auto px-8 py-3.5 rounded-xl sm:rounded-2xl font-black uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-3 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
-                            style={{ backgroundColor: accentColor }}
-                          >
-                            {passwordSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-                            {passwordSaving ? 'Salvando...' : 'Salvar Nova Senha'}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* ----------------- TAB: DATA STORAGE & BACKUP ----------------- */}
-              {activeTab === 'storage' && (
-                <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
-                  <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Armazenamento & Nuvem</h2>
-                      <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Sincronização e backups secundários</p>
+                      <div 
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
+                        style={{ color: accentColor, borderColor: `${accentColor}22`, backgroundColor: `${accentColor}11` }}
+                      >
+                        <Lock className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
+                      </div>
                     </div>
-                    <div 
-                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
-                      style={{ color: accentColor, borderColor: `${accentColor}22`, backgroundColor: `${accentColor}11` }}
-                    >
-                      <HardDrive className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                    </div>
-                  </div>
 
-                  <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
-                    
-                    {/* Database Cloud Panel Indicators */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-                      
-                      {/* Firebase Indicator Card - Built with Flex shrink security */}
-                      <div className="p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/20 flex flex-col justify-between gap-4 min-w-0">
-                        <div className="flex items-center justify-between gap-3 min-w-0">
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-150 dark:border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-                              <Database className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-xs font-black text-text-primary truncate">Firebase Cloud</h4>
-                              <p className="text-[8px] sm:text-[9px] font-bold text-zinc-455 dark:text-zinc-500 uppercase tracking-widest leading-none mt-1 truncate">Banco de Dados principal</p>
-                            </div>
+                    <div className="p-4 sm:p-8">
+                      {isGoogleUser ? (
+                        /* SSO Auth Modern Badge Panel */
+                        <div className="p-5 sm:p-8 rounded-2xl bg-zinc-50/30 dark:bg-zinc-900/20 border border-zinc-200 dark:border-zinc-800 text-center space-y-4 sm:space-y-5">
+                          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-150 dark:border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mx-auto shadow-sm">
+                            <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
+                          </div>
+                          <div className="space-y-2">
+                            <h3 className="text-sm sm:text-base font-black text-text-primary">Autenticação SSO via Google</h3>
+                            <p className="text-xs font-semibold text-text-secondary leading-relaxed">
+                              Sua conta está protegida com as credenciais do Google Login. 
+                            </p>
+                            <p className="text-[10px] sm:text-[11px] font-medium text-zinc-400 dark:text-zinc-500 leading-relaxed max-w-sm mx-auto">
+                              Por utilizar este provedor de login integrado de alta segurança, sua senha é gerenciada pela Google. Não há necessidade de alteração de senha local no OdontoAdmin.
+                            </p>
                           </div>
                           
-                          <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-emerald-100 dark:border-emerald-850 animate-pulse shrink-0">
-                            <CheckCircle className="w-3 h-3" />
-                            Ativo
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-semibold text-text-secondary leading-relaxed">
-                          Seu prontuário, ficha de pacientes e agenda estão armazenados com segurança e replicados globalmente.
-                        </p>
-                      </div>
-
-                      {/* Google Drive Connection Card - Built with Flex shrink security */}
-                      <div className="p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/20 flex flex-col justify-between gap-4 min-w-0">
-                        <div className="flex items-center justify-between gap-3 min-w-0">
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-150 dark:border-indigo-500/20 flex items-center justify-center text-indigo-650 dark:text-indigo-400 shrink-0">
-                              <CloudLightning className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <h4 className="text-xs font-black text-text-primary truncate">Google Drive</h4>
-                              <p className="text-[8px] sm:text-[9px] font-bold text-zinc-455 dark:text-zinc-500 uppercase tracking-widest leading-none mt-1 truncate">Nuvem de Segurança</p>
-                            </div>
-                          </div>
-                          
-                          {storageLocation === 'drive' ? (
-                            <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-indigo-100 dark:border-indigo-850 shrink-0">
-                              <CheckCircle className="w-3 h-3" />
-                              Conectado
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-zinc-105 dark:bg-zinc-800 text-zinc-455 dark:text-zinc-500 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-zinc-200 dark:border-zinc-750 shrink-0">
-                              Offline
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] font-semibold text-text-secondary leading-relaxed">
-                          Habilite backups secundários em seu próprio Google Drive pessoal para garantir a integridade absoluta dos seus relatórios.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Environment Toggle Select */}
-                    <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
-                      <div className="space-y-2 max-w-md">
-                        <label className="text-[9px] font-black text-zinc-450 dark:text-zinc-400 uppercase tracking-widest ml-1">Ambiente Ativo de Armazenamento</label>
-                        <div className="relative">
-                          <select
-                            value={storageLocation}
-                            onChange={handleStorageChange}
-                            disabled={isAuthenticatingDrive}
-                            className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/25 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer disabled:opacity-50"
-                            style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
-                          >
-                            <option value="firebase">Firebase (Cloud Padrão do Sistema)</option>
-                            <option value="drive">Google Drive Personal (Sua Conta Google)</option>
-                          </select>
-                          <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-zinc-400">
-                            {isAuthenticatingDrive ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
-                            )}
+                          <div className="pt-2">
+                            <a 
+                              href="https://myaccount.google.com/security" 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 px-5 py-2.5 bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-[9px] sm:text-[10px] font-black uppercase tracking-wider rounded-xl shadow-sm transition-all"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              Segurança da Conta Google
+                            </a>
                           </div>
                         </div>
-                      </div>
-
-                      {/* Google Drive Action Backups Grid with AnimatePresence */}
-                      <AnimatePresence>
-                        {storageLocation === 'drive' && (
-                          <motion.div 
-                            initial={{ opacity: 0, scale: 0.98, y: 10 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.98, y: 10 }}
-                            className="p-4 sm:p-5 rounded-2xl bg-indigo-50/20 dark:bg-indigo-900/10 border border-indigo-100 dark:border-indigo-800/30 space-y-4 mt-4"
-                          >
-                            <div className="flex gap-2">
-                              <div className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: accentColor }} />
-                              <p className="text-xs font-semibold text-text-primary leading-relaxed">
-                                Você está conectado à pasta remota **DentalApp_Data** no Google Drive. Use os botões abaixo para gerenciar backups:
-                              </p>
-                            </div>
+                      ) : (
+                        /* Standard Password Configuration Form */
+                        <form onSubmit={handlePasswordChange} className="space-y-5 sm:space-y-6">
+                          <div className="space-y-4">
                             
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                              <button
-                                onClick={handleBackup}
-                                disabled={isBackingUp || isRestoring}
-                                className="flex items-center justify-center gap-2 px-5 py-3 bg-zinc-950 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-sm"
-                              >
-                                {isBackingUp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                                Gerar Backup no Drive
-                              </button>
-                              
-                              <button
-                                onClick={handleRestore}
-                                disabled={isBackingUp || isRestoring}
-                                className="flex items-center justify-center gap-2 px-5 py-3 bg-white dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/40 text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-xs"
-                              >
-                                {isRestoring ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                                Restaurar do Drive
-                              </button>
+                            <div className="space-y-2">
+                              <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Senha Atual</label>
+                              <div className="relative group">
+                                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                                <input
+                                  type={showCurrentPassword ? 'text' : 'password'}
+                                  value={passwordData.currentPassword}
+                                  onChange={(e) => setPasswordData(prev => ({ ...prev, currentPassword: e.target.value }))}
+                                  className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                  style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                                  required
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                                  className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-text-primary focus:outline-none cursor-pointer"
+                                >
+                                  {showCurrentPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+                                </button>
+                              </div>
                             </div>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
 
-                      {storageLocation === 'firebase' && (
-                        <div className="p-4 rounded-xl bg-emerald-50/20 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-850/55 mt-4">
-                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 leading-relaxed flex items-center gap-2.5">
-                            <CheckCircle className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                            Seus dados clínicos estão seguros e sincronizados em tempo real com a nuvem DentalApp.
-                          </p>
-                        </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nova Senha</label>
+                                <div className="relative group">
+                                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                                  <input
+                                    type={showNewPassword ? 'text' : 'password'}
+                                    value={passwordData.newPassword}
+                                    onChange={(e) => setPasswordData(prev => ({ ...prev, newPassword: e.target.value }))}
+                                    className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                                    required
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowNewPassword(!showNewPassword)}
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-text-primary focus:outline-none cursor-pointer"
+                                  >
+                                    {showNewPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Confirmar Nova Senha</label>
+                                <div className="relative group">
+                                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                                  <input
+                                    type={showConfirmPassword ? 'text' : 'password'}
+                                    value={passwordData.confirmNewPassword}
+                                    onChange={(e) => setPasswordData(prev => ({ ...prev, confirmNewPassword: e.target.value }))}
+                                    className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                                    required
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-text-primary focus:outline-none cursor-pointer"
+                                  >
+                                    {showConfirmPassword ? <EyeOff className="w-4.5 h-4.5" /> : <Eye className="w-4.5 h-4.5" />}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="pt-4 flex justify-end">
+                            <button
+                              type="submit"
+                              disabled={passwordSaving}
+                              className="w-full sm:w-auto px-8 py-3.5 rounded-xl sm:rounded-2xl font-black uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-3 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
+                              style={{ backgroundColor: accentColor }}
+                            >
+                              {passwordSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+                              {passwordSaving ? 'Salvando...' : 'Salvar Nova Senha'}
+                            </button>
+                          </div>
+                        </form>
                       )}
                     </div>
                   </div>
                 </div>
               )}
 
+              {/* ----------------- TAB: DATA STORAGE & BACKUP ----------------- */}
+              {activeTab === 'storage' && (
+                <div className="space-y-6">
+                  <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
+                    <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Armazenamento & Nuvem</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Sincronização e backups secundários</p>
+                      </div>
+                      <div 
+                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
+                        style={{ color: accentColor, borderColor: `${accentColor}22`, backgroundColor: `${accentColor}11` }}
+                      >
+                        <HardDrive className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
+                      
+                      {/* Database Cloud Panel Indicators */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                        
+                        {/* Firebase Indicator Card - Built with Flex shrink security */}
+                        <div className="p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/20 flex flex-col justify-between gap-4 min-w-0">
+                          <div className="flex items-center justify-between gap-3 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-150 dark:border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+                                <Database className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <h4 className="text-xs font-black text-text-primary truncate">Firebase Cloud</h4>
+                                <p className="text-[8px] sm:text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest leading-none mt-1 truncate">Banco de Dados principal</p>
+                              </div>
+                            </div>
+                            
+                            <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-emerald-100 dark:border-emerald-850 animate-pulse shrink-0">
+                              <CheckCircle className="w-3 h-3" />
+                              Ativo
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-text-secondary leading-relaxed">
+                            Seu prontuário, ficha de pacientes e agenda estão armazenados com segurança e replicados globalmente.
+                          </p>
+                        </div>
+
+                        {/* Google Drive Connection Card - Built with Flex shrink security */}
+                        <div className="p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/20 flex flex-col justify-between gap-4 min-w-0">
+                          <div className="flex items-center justify-between gap-3 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-150 dark:border-indigo-500/20 flex items-center justify-center text-indigo-650 dark:text-indigo-400 shrink-0">
+                                <CloudLightning className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <h4 className="text-xs font-black text-text-primary truncate">Google Drive</h4>
+                                <p className="text-[8px] sm:text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest leading-none mt-1 truncate">Nuvem de Segurança</p>
+                              </div>
+                            </div>
+                            
+                            {storageLocation === 'drive' ? (
+                              <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-indigo-100 dark:border-indigo-850 shrink-0">
+                                <CheckCircle className="w-3 h-3" />
+                                Conectado
+                              </span>
+                            ) : (
+                              <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-zinc-200 dark:border-zinc-750 shrink-0">
+                                Offline
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-semibold text-text-secondary leading-relaxed">
+                            Habilite backups secundários em seu próprio Google Drive pessoal para garantir a integridade absoluta dos seus relatórios.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Environment Toggle Select */}
+                      <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
+                        <div className="space-y-2">
+                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Ambiente Ativo de Armazenamento</label>
+                          <div className="relative">
+                            <select
+                              value={storageLocation}
+                              onChange={handleStorageChange}
+                              disabled={isAuthenticatingDrive}
+                              className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/25 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer disabled:opacity-50"
+                              style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                            >
+                              <option value="firebase">Firebase (Cloud Padrão do Sistema)</option>
+                              <option value="drive">Google Drive Personal (Sua Conta Google)</option>
+                            </select>
+                            <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-zinc-400">
+                              {isAuthenticatingDrive ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Google Drive Action Backups Grid with AnimatePresence */}
+                        <AnimatePresence>
+                          {storageLocation === 'drive' && (
+                            <motion.div 
+                              initial={{ opacity: 0, scale: 0.98, y: 10 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.98, y: 10 }}
+                              className="p-4 sm:p-5 rounded-2xl bg-indigo-50/20 dark:bg-indigo-900/10 border border-indigo-100 dark:border-indigo-800/30 space-y-4 mt-4"
+                            >
+                              <div className="flex gap-2">
+                                <div className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: accentColor }} />
+                                <p className="text-xs font-semibold text-text-primary leading-relaxed">
+                                  Você está conectado à pasta remota **DentalApp_Data** no Google Drive. Use os botões abaixo para gerenciar backups:
+                                </p>
+                              </div>
+                              
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                                <button
+                                  onClick={handleBackup}
+                                  disabled={isBackingUp || isRestoring}
+                                  className="flex items-center justify-center gap-2 px-5 py-3 bg-zinc-950 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-sm"
+                                >
+                                  {isBackingUp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                                  Gerar Backup no Drive
+                                </button>
+                                
+                                <button
+                                  onClick={handleRestore}
+                                  disabled={isBackingUp || isRestoring}
+                                  className="flex items-center justify-center gap-2 px-5 py-3 bg-white dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/40 text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-xs"
+                                >
+                                  {isRestoring ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                                  Restaurar do Drive
+                                </button>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        {storageLocation === 'firebase' && (
+                          <div className="p-4 rounded-xl bg-emerald-50/20 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-850/55 mt-4">
+                            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 leading-relaxed flex items-center gap-2.5">
+                              <CheckCircle className="w-4 h-4 shrink-0 stroke-[2.5]" />
+                              Seus dados clínicos estão seguros e sincronizados em tempo real com a nuvem DentalApp.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Versões Offline & Aplicativos Card */}
+                      <div className="pt-6 border-t border-zinc-150 dark:border-zinc-800/80 space-y-4">
+                        <div>
+                          <h3 className="text-sm font-black text-text-primary uppercase tracking-wider">Aplicações Locais & Downloads</h3>
+                          <p className="text-xs text-text-secondary mt-1">
+                            Leve o OdontoAdmin sempre com você. Baixe a versão otimizada para Desktop ou instale em seu dispositivo Android.
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          {/* PWA Downloader Card */}
+                          <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/10 dark:bg-zinc-900/10 flex flex-col justify-between gap-4">
+                            <div className="flex items-start gap-4">
+                              <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-150 dark:border-indigo-500/25 flex items-center justify-center text-indigo-650 dark:text-indigo-400 shrink-0">
+                                <Laptop className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <h4 className="text-xs font-black text-text-primary uppercase tracking-wider">Versão Web App (PWA)</h4>
+                                <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
+                                  Instale o aplicativo diretamente em seu computador, tablet ou celular sem passar por lojas de aplicativos. Funciona offline e inicia instantaneamente.
+                                </p>
+                              </div>
+                            </div>
+                            
+
+                          </div>
+
+                          {/* Android APK Downloader Card */}
+                          <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/10 dark:bg-zinc-900/10 flex flex-col justify-between gap-4">
+                            <div className="flex items-start gap-4">
+                              <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-500/10 border border-purple-150 dark:border-purple-500/25 flex items-center justify-center text-purple-650 dark:text-purple-400 shrink-0">
+                                <Smartphone className="w-5 h-5" />
+                              </div>
+                              <div>
+                                <h4 className="text-xs font-black text-text-primary uppercase tracking-wider">Versão Android (.APK)</h4>
+                                <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
+                                  Baixe o arquivo de instalação nativa para smartphones e tablets Android. Desfrute de melhor desempenho e integração profunda com câmera e sensores locais.
+                                </p>
+                              </div>
+                            </div>
+                            
+                            <button
+                              onClick={handleDownloadAPK}
+                              className="w-full flex items-center justify-center gap-2 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
+                            >
+                              <Download className="w-4 h-4" /> Instalar APK
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                    </div>
+                  </div>
+                </div>
+              )}
             </motion.div>
-          </AnimatePresence>
         </div>
 
       </div>
@@ -1321,6 +1408,77 @@ export const Profile: React.FC = () => {
           onCropComplete={handleCropComplete}
           accentColor={accentColor}
         />
+      )}
+
+      {/* APK Guide instructional steps popup modal */}
+      {isApkModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="bg-surface max-w-md w-full rounded-2xl shadow-xl overflow-hidden border border-zinc-200 dark:border-zinc-800">
+            <div className="p-5 border-b border-zinc-150 dark:border-zinc-805 flex justify-between items-center bg-zinc-50/55 dark:bg-zinc-900/50">
+              <h3 className="text-sm font-black text-text-primary uppercase tracking-wider flex items-center gap-2">
+                <Smartphone className="w-4.5 h-4.5 text-purple-600" />
+                Instalar APK no Android
+              </h3>
+              <button 
+                onClick={() => setIsApkModalOpen(false)} 
+                className="text-text-secondary hover:text-text-primary cursor-pointer p-1 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-all"
+              >
+                <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+            
+            <div className="p-5 space-y-4">
+              <div className="p-3 bg-purple-500/10 rounded-xl border border-purple-500/20 text-purple-700 dark:text-purple-400 text-xs font-semibold leading-relaxed">
+                🤖 O arquivo APK do OdontoAdmin está pronto para download. Veja como prosseguir:
+              </div>
+
+              <div className="space-y-3.5">
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-lg bg-zinc-100 dark:bg-zinc-800 shrink-0 text-text-primary font-bold text-xs flex items-center justify-center">1</div>
+                  <p className="text-xs text-text-secondary leading-normal">
+                    Clique no botão <strong>Baixar APK</strong> abaixo para iniciar o download direto.
+                  </p>
+                </div>
+                
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-lg bg-zinc-100 dark:bg-zinc-800 shrink-0 text-text-primary font-bold text-xs flex items-center justify-center">2</div>
+                  <p className="text-xs text-text-secondary leading-normal">
+                    Abra o arquivo baixado. Se o sistema avisar sobre &quot;Fontes desconhecidas&quot;, toque em <strong>Configurações</strong> e ative <strong>Permitir desta fonte</strong>.
+                  </p>
+                </div>
+
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-lg bg-zinc-100 dark:bg-zinc-800 shrink-0 text-text-primary font-bold text-xs flex items-center justify-center">3</div>
+                  <p className="text-xs text-text-secondary leading-normal">
+                    Toque em <strong>Instalar</strong> e o OdontoAdmin aparecerá instantaneamente na gaveta de aplicativos do seu celular.
+                  </p>
+                </div>
+              </div>
+
+              <div className="pt-4 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsApkModalOpen(false)}
+                  className="flex-1 py-3 text-xs font-black uppercase tracking-wider text-text-secondary bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-xl transition-all cursor-pointer text-center"
+                >
+                  Fechar
+                </button>
+                <a
+                  href="/android/app/build/outputs/apk/debug/app-debug.apk"
+                  download="odontoadmin-release.apk"
+                  onClick={() => {
+                    setTimeout(() => {
+                      alert("Download do pacote de instalação do Android iniciado!");
+                    }, 100);
+                  }}
+                  className="flex-[2] py-3 text-center block bg-purple-600 hover:bg-purple-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all active:scale-95 shadow-md shadow-purple-100 dark:shadow-none"
+                >
+                  Baixar APK
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

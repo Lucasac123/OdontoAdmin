@@ -1,174 +1,331 @@
 {
   "entities": {
-    "User": {
-      "title": "User",
-      "description": "A dentist or clinic administrator",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string", "description": "Firebase Auth UID" },
-        "email": { "type": "string", "format": "email" },
-        "name": { "type": "string" },
-        "role": { "type": "string", "enum": ["admin", "dentist"] },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["uid", "email", "name", "role", "createdAt"]
-    },
     "Patient": {
       "title": "Patient",
-      "description": "A patient record",
+      "description": "Patient information and clinical history",
       "type": "object",
       "properties": {
-        "dentistId": { "type": "string", "description": "ID of the dentist who owns this record" },
+        "id": { "type": "string" },
+        "dentistId": { "type": "string" },
+        "responsibleDentistId": { "type": "string" },
         "name": { "type": "string" },
-        "dob": { "type": "string", "format": "date" },
+        "dob": { "type": "string" },
         "phone": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "anamnesis": { "type": "string", "description": "JSON stringified anamnesis data" },
-        "odontogram": { "type": "string", "description": "JSON stringified odontogram state" },
-        "treatmentStatus": { "type": "string", "enum": ["Planejado", "Em Andamento", "Concluído"] },
-        "treatmentStartDate": { "type": "string", "format": "date" },
-        "treatmentEndDate": { "type": "string", "format": "date" },
-        "source": { "type": "string", "description": "Patient source (e.g., Indication, Advertising, Insurance)" },
-        "status": { "type": "string", "enum": ["Ativo", "Inativo", "Em Tratamento"] },
-        "tcleStatus": { "type": "string", "enum": ["nao_impresso", "nao_assinado", "assinado"] },
-        "tcleSignedAt": { "type": "string", "format": "date-time" },
-        "tcleSignatureUrl": { "type": "string", "format": "uri" },
+        "email": { "type": "string" },
+        "profession": { "type": "string" },
+        "maritalStatus": { "type": "string" },
+        "cpf": { "type": "string" },
+        "rg": { "type": "string" },
+        "issuingBody": { "type": "string" },
         "sex": { "type": "string" },
         "nationality": { "type": "string" },
         "placeOfBirth": { "type": "string" },
-        "legalRepDetails": { "type": "string", "description": "JSON string for relation, CPF, RG, etc." },
-        "spouseDetails": { "type": "string", "description": "JSON string for name, CPF, RG, etc." },
-        "referenceDoctor": { "type": "string", "description": "JSON string for name, phone" },
-        "mainComplaint": { "type": "string", "description": "JSON string for reason, description" },
+        "legalRepresentative": { "type": "string" },
+        "legalRepDetails": { "type": "string", "description": "JSON string" },
+        "spouseDetails": { "type": "string", "description": "JSON string" },
+        "referenceDoctor": { "type": "string", "description": "JSON string" },
+        "mainComplaint": { "type": "string", "description": "JSON string" },
         "allergies": { "type": "string" },
-        "previousDentist": { "type": "string", "description": "JSON string for name, date" },
-        "appointmentPreference": { "type": "string", "description": "JSON string for date, period" },
+        "previousDentist": { "type": "string", "description": "JSON string" },
+        "appointmentPreference": { "type": "string", "description": "JSON string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "zipCode": { "type": "string" },
+        "source": { "type": "string" },
+        "status": { "type": "string", "enum": ["Controlado", "Inativo", "Em Tratamento"] },
+        "tcleStatus": { "type": "string", "enum": ["nao_impresso", "nao_assinado", "assinado"] },
+        "tcleSignedAt": { "type": "string" },
+        "tcleSignatureUrl": { "type": "string" },
+        "anamnesis": { "type": "string", "description": "JSON string" },
+        "odontogram": { "type": "string", "description": "JSON string" },
+        "periogram": { "type": "string", "description": "JSON string" },
+        "periograms": { "type": "string", "description": "JSON string" },
+        "treatmentProposals": { "type": "string", "description": "JSON string" },
+        "treatmentCategories": { "type": "string", "description": "JSON string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["dentistId", "name", "createdAt"]
+      "required": ["id", "dentistId", "name", "createdAt"]
     },
     "Appointment": {
       "title": "Appointment",
-      "description": "A scheduled appointment",
+      "description": "Dental appointments",
       "type": "object",
       "properties": {
+        "id": { "type": "string" },
         "dentistId": { "type": "string" },
+        "responsibleDentistId": { "type": "string" },
         "patientId": { "type": "string" },
         "patientName": { "type": "string" },
         "date": { "type": "string", "format": "date-time" },
-        "duration": { "type": "number", "description": "Duration in minutes" },
+        "duration": { "type": "number" },
         "notes": { "type": "string" },
         "status": { "type": "string", "enum": ["scheduled", "completed", "cancelled"] },
+        "googleCalendarLink": { "type": "string" },
+        "googleCalendarEventId": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["dentistId", "patientId", "date", "status", "createdAt"]
+      "required": ["id", "dentistId", "patientId", "date", "status", "createdAt"]
+    },
+    "DocumentTemplate": {
+      "title": "Document Template",
+      "description": "Templates for prescriptions, certificates, etc.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dentistId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["prescription", "certificate", "attendance", "referral", "postop", "tcle", "image-release", "laudo", "exame"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "dentistId", "title", "type", "content", "createdAt"]
     },
     "Finance": {
       "title": "Finance",
-      "description": "A financial transaction",
+      "description": "Financial records (income and expenses)",
       "type": "object",
       "properties": {
+        "id": { "type": "string" },
         "dentistId": { "type": "string" },
+        "patientId": { "type": "string" },
         "date": { "type": "string", "format": "date-time" },
         "description": { "type": "string" },
         "amount": { "type": "number" },
         "type": { "type": "string", "enum": ["income", "expense"] },
-        "patientId": { "type": "string", "description": "Optional patient ID for income" },
-        "paymentMethod": { "type": "string", "enum": ["money", "card", "pix", "transfer", "other"], "description": "Optional payment method for income" },
-        "percentages": { "type": "string", "description": "JSON stringified percentage splits" },
+        "paymentMethod": { "type": "string", "enum": ["money", "card", "pix", "transfer", "other"] },
+        "percentages": { "type": "string", "description": "JSON string" },
+        "receiptUrl": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["pago", "pendente"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["dentistId", "date", "description", "amount", "type", "createdAt"]
+      "required": ["id", "dentistId", "date", "description", "amount", "type", "createdAt"]
     },
-    "FileRecord": {
-      "title": "FileRecord",
-      "description": "Metadata for an uploaded file (x-ray, photo, consent form)",
+    "File": {
+      "title": "File Record",
+      "description": "Metadata for files uploaded for patients",
       "type": "object",
       "properties": {
+        "id": { "type": "string" },
         "dentistId": { "type": "string" },
         "patientId": { "type": "string" },
         "name": { "type": "string" },
-        "url": { "type": "string", "format": "uri" },
-        "type": { "type": "string", "enum": ["extraoral", "intraoral", "xray", "tomography", "consent", "other"] },
+        "url": { "type": "string" },
+        "type": { "type": "string", "enum": ["extraoral", "intraoral", "xray", "tomography", "consent", "audio", "other"] },
         "uploadedAt": { "type": "string", "format": "date-time" },
-        "expiresAt": { "type": "string", "format": "date-time", "description": "Optional expiration date for automatic deletion" }
+        "expiresAt": { "type": "string" },
+        "isLink": { "type": "boolean" }
       },
-      "required": ["dentistId", "patientId", "name", "url", "type", "uploadedAt"]
+      "required": ["id", "dentistId", "patientId", "name", "url", "type", "uploadedAt"]
     },
-    "NotificationSettings": {
-      "title": "NotificationSettings",
-      "description": "Settings for appointment reminders.",
+    "ClinicalEvolution": {
+      "title": "Clinical Evolution Note",
+      "description": "Patient clinical evolution notes",
       "type": "object",
       "properties": {
-        "dentistId": { "type": "string" },
-        "enabled": { "type": "boolean" },
-        "type": { "type": "string", "enum": ["sms", "email", "whatsapp", "all"] },
-        "hoursBefore": { "type": "integer" },
-        "messageTemplate": { "type": "string" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["dentistId", "enabled", "type", "hoursBefore", "messageTemplate", "updatedAt"]
-    },
-    "QuickNote": {
-      "title": "QuickNote",
-      "description": "A quick note or reminder for the dentist.",
-      "type": "object",
-      "properties": {
+        "id": { "type": "string" },
+        "patientId": { "type": "string" },
         "dentistId": { "type": "string" },
         "content": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "procedure": { "type": "string" },
+        "tooth": { "type": "string" },
+        "status": { "type": "string", "enum": ["realizado", "não_realizado"] },
+        "procedureId": { "type": "string" },
+        "templateId": { "type": "string" },
+        "executionDate": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "object", "description": "ServerTimestamp" },
+        "authorName": { "type": "string" }
       },
-      "required": ["dentistId", "content", "createdAt"]
+      "required": ["patientId", "dentistId", "content", "createdAt"]
     },
     "Dentist": {
       "title": "Dentist",
-      "description": "A dentist record managed by the clinic",
+      "description": "Dentists associated with the clinic",
       "type": "object",
       "properties": {
-        "dentistId": { "type": "string", "description": "ID of the clinic/owner who manages this record" },
+        "id": { "type": "string" },
+        "dentistId": { "type": "string" },
         "name": { "type": "string" },
         "cro": { "type": "string" },
         "specialty": { "type": "string" },
         "phone": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
+        "email": { "type": "string" },
+        "commissionPercentage": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["dentistId", "name", "createdAt"]
+      "required": ["id", "dentistId", "name", "createdAt"]
+    },
+    "InventoryItem": {
+      "title": "Inventory Item",
+      "description": "Stock items and materials",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dentistId": { "type": "string" },
+        "name": { "type": "string" },
+        "brand": { "type": "string" },
+        "reference": { "type": "string" },
+        "quantity": { "type": "number" },
+        "minQuantity": { "type": "number" },
+        "unit": { "type": "string" },
+        "price": { "type": "number" },
+        "category": { "type": "string" },
+        "kitId": { "type": "string" },
+        "notes": { "type": "string" },
+        "isReusable": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "dentistId", "name", "quantity", "minQuantity", "unit"]
+    },
+    "InventoryKit": {
+      "title": "Inventory Kit",
+      "description": "Kits grouping inventory items",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dentistId": { "type": "string" },
+        "name": { "type": "string" },
+        "icon": { "type": "string" },
+        "color": { "type": "string" },
+        "description": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "dentistId", "name", "createdAt"]
+    },
+    "LabJob": {
+      "title": "Lab Job",
+      "description": "Laboratory work tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "dentistId": { "type": "string" },
+        "patientId": { "type": "string" },
+        "patientName": { "type": "string" },
+        "prosthesisType": { "type": "string" },
+        "labName": { "type": "string" },
+        "labPhone": { "type": "string" },
+        "sendDate": { "type": "string", "format": "date" },
+        "expectedDate": { "type": "string", "format": "date" },
+        "status": { "type": "string", "enum": ["Planejado", "Em Confecção", "Recebido", "Instalado"] },
+        "cost": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "dentistId", "patientId", "prosthesisType", "labName", "sendDate", "expectedDate", "status", "cost", "createdAt"]
+    },
+    "CRMDeal": {
+        "title": "CRM Deal",
+        "description": "Proposed treatments and negotiations",
+        "type": "object",
+        "properties": {
+            "id": { "type": "string" },
+            "dentistId": { "type": "string" },
+            "patientId": { "type": "string" },
+            "patientName": { "type": "string" },
+            "title": { "type": "string" },
+            "value": { "type": "number" },
+            "status": { "type": "string", "enum": ["negotiation", "approved", "rejected"] },
+            "createdAt": { "type": "string", "format": "date-time" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "dentistId", "patientId", "title", "value", "status", "createdAt"]
+    },
+    "FixedExpense": {
+        "title": "Fixed Expense",
+        "description": "Monthly or periodic expenses for pricing",
+        "type": "object",
+        "properties": {
+            "id": { "type": "string" },
+            "dentistId": { "type": "string" },
+            "name": { "type": "string" },
+            "costType": { "type": "string", "enum": ["fixed", "variable"] },
+            "minValue": { "type": "number" },
+            "maxValue": { "type": "number" },
+            "periodicity": { "type": "string", "enum": ["monthly", "yearly", "weekly", "one-time"] },
+            "createdAt": { "type": "string", "format": "date-time" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "dentistId", "name", "minValue", "maxValue", "periodicity", "createdAt"]
+    },
+    "ProcedureTemplate": {
+        "title": "Procedure Template",
+        "description": "Templates for procedures including material consumption",
+        "type": "object",
+        "properties": {
+            "id": { "type": "string" },
+            "dentistId": { "type": "string" },
+            "name": { "type": "string" },
+            "durationMinutes": { "type": "number" },
+            "finalPrice": { "type": "number" },
+            "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "dentistId", "name", "finalPrice", "createdAt"]
+    },
+    "ClinicSettings": {
+        "title": "Clinic Settings",
+        "description": "Global clinic configuration",
+        "type": "object",
+        "properties": {
+            "dentistId": { "type": "string" },
+            "clinicName": { "type": "string" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["dentistId", "updatedAt"]
+    },
+    "NotificationSettings": {
+        "title": "Notification Settings",
+        "description": "Appointment reminder configuration",
+        "type": "object",
+        "properties": {
+            "dentistId": { "type": "string" },
+            "enabled": { "type": "boolean" },
+            "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["dentistId", "enabled", "updatedAt"]
+    },
+    "QuickNote": {
+        "title": "Quick Note",
+        "description": "Pinned notes on the dashboard",
+        "type": "object",
+        "properties": {
+            "id": { "type": "string" },
+            "dentistId": { "type": "string" },
+            "content": { "type": "string" },
+            "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "dentistId", "content", "createdAt"]
+    },
+    "TrashItem": {
+        "title": "Trash Item",
+        "description": "Soft-deleted records",
+        "type": "object",
+        "properties": {
+            "dentistId": { "type": "string" },
+            "originalCollection": { "type": "string" },
+            "originalId": { "type": "string" },
+            "deletedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["dentistId", "originalCollection", "originalId", "deletedAt"]
     }
   },
   "firestore": {
-    "/users/{userId}": {
-      "schema": { "$ref": "#/entities/User" },
-      "description": "Dentist profiles"
-    },
-    "/patients/{patientId}": {
-      "schema": { "$ref": "#/entities/Patient" },
-      "description": "Patient records"
-    },
-    "/appointments/{appointmentId}": {
-      "schema": { "$ref": "#/entities/Appointment" },
-      "description": "Appointments"
-    },
-    "/finances/{financeId}": {
-      "schema": { "$ref": "#/entities/Finance" },
-      "description": "Financial records"
-    },
-    "/files/{fileId}": {
-      "schema": { "$ref": "#/entities/FileRecord" },
-      "description": "File metadata"
-    },
-    "/notificationSettings/{settingId}": {
-      "schema": { "$ref": "#/entities/NotificationSettings" },
-      "description": "Dentist's notification and reminder settings."
-    },
-    "/quickNotes/{noteId}": {
-      "schema": { "$ref": "#/entities/QuickNote" },
-      "description": "Quick notes for the dentist."
-    },
-    "/dentists/{dentistId}": {
-      "schema": { "$ref": "#/entities/Dentist" },
-      "description": "Dentists managed by the clinic"
-    }
+    "patients": { "schema": "Patient", "description": "Patient records" },
+    "appointments": { "schema": "Appointment", "description": "Appointments table" },
+    "documentTemplates": { "schema": "DocumentTemplate", "description": "Document templates for the clinic" },
+    "finances": { "schema": "Finance", "description": "Financial tracking" },
+    "files": { "schema": "File", "description": "File metadata for patients" },
+    "clinical_evolutions": { "schema": "ClinicalEvolution", "description": "Patient evolutions" },
+    "dentists": { "schema": "Dentist", "description": "Clinical staff" },
+    "inventory": { "schema": "InventoryItem", "description": "Stock items" },
+    "inventoryKits": { "schema": "InventoryKit", "description": "Stock kits" },
+    "lab_jobs": { "schema": "LabJob", "description": "Laboratory tracking" },
+    "crm_deals": { "schema": "CRMDeal", "description": "CRM pipeline" },
+    "fixed_expenses": { "schema": "FixedExpense", "description": "Fixed expenses for pricing" },
+    "procedure_templates": { "schema": "ProcedureTemplate", "description": "Procedure templates" },
+    "clinicSettings": { "schema": "ClinicSettings", "description": "Clinic general settings" },
+    "notificationSettings": { "schema": "NotificationSettings", "description": "Notifications configuration" },
+    "quickNotes": { "schema": "QuickNote", "description": "Sticky notes" },
+    "trash": { "schema": "TrashItem", "description": "Recycle bin" }
   }
 }

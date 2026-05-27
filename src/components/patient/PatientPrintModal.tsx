@@ -191,6 +191,7 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
     { id: 'personal', label: 'Dados Pessoais' },
     { id: 'anamnesis', label: 'Anamnese' },
     { id: 'odontogram', label: 'Odontograma' },
+    { id: 'periogram', label: 'Periograma' },
     { id: 'evolution', label: 'Evolução Clínica' },
     { id: 'treatment', label: 'Plano de Tratamento' },
     { id: 'payments', label: 'Histórico Financeiro' },

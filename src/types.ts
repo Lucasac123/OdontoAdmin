@@ -33,7 +33,10 @@ export interface Patient {
   tcleSignatureUrl?: string;
   anamnesis?: string; // JSON string
   odontogram?: string; // JSON string
+  periogram?: string; // JSON string
+  periograms?: string; // JSON string of { id: string; date: string; data: Record<number, ToothData> }[]
   treatmentProposals?: string; // JSON string of TreatmentProposal[]
+  treatmentCategories?: string; // JSON string of { name: string; createdAt: string }[]
   createdAt: string;
   updatedAt?: string;
 }
@@ -58,6 +61,7 @@ export interface TreatmentProposal {
   totalValue: number;
   status: 'proposed' | 'selected' | 'rejected';
   createdAt: string;
+  category?: string;
 }
 
 export interface Appointment {
@@ -71,6 +75,7 @@ export interface Appointment {
   notes?: string;
   status: 'scheduled' | 'completed' | 'cancelled';
   googleCalendarLink?: string;
+  googleCalendarEventId?: string;
   createdAt: string;
 }
 

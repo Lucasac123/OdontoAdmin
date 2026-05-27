@@ -204,6 +204,9 @@ const Inventory = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showQuickFill, setShowQuickFill] = useState(false);
   const [quickFillBatch, setQuickFillBatch] = useState<string[]>([]);
+  const [aiProcedure, setAiProcedure] = useState('');
+  const [isGeneratingAiKit, setIsGeneratingAiKit] = useState(false);
+  const [aiGeneratedKit, setAiGeneratedKit] = useState<{kitName: string, description: string, items: any[]} | null>(null);
 
   const emptyForm = {
     name: '',
@@ -372,6 +375,215 @@ const Inventory = () => {
     }
   };
 
+  const handleGenerateAiKit = async () => {
+    if (!aiProcedure.trim()) return;
+    setIsGeneratingAiKit(true);
+    setAiGeneratedKit(null);
+    try {
+      const response = await fetch('/api/gemini', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          model: 'gemini-2.5-flash',
+          contents: `Atue como um especialista em compras e gestão odontológica. A partir do procedimento "${aiProcedure}", liste os instrumentais e materiais essenciais para realizar esse procedimento. Para cada item, pesquise (ou estime caso não encontre) o preço médio atual cobrado pelas principais dentais do Brasil (ex: Dental Cremer, Surya, Dental Speed) e defina e inclua as quantidades necessárias de cada. Responda ESTRITAMENTE num formato JSON válido.
+          O JSON deve conter:
+          {
+            "kitName": "Nome do Kit (ex: Kit Restauração)",
+            "description": "Breve descrição do kit",
+            "items": [
+              {
+                "id": "identificador_unico",
+                "name": "Nome do Material",
+                "category": "Instrumental",
+                "price": 150.50,
+                "quantity": 2,
+                "unit": "unidade"
+              }
+            ]
+          }`,
+          config: {
+            tools: [{ googleSearch: {} }]
+          }
+        })
+      });
+
+      if (!response.ok) {
+        let errMsg = "Erro na requisição da api";
+        try {
+          const errData = await response.json();
+          if (errData?.error?.message) {
+            errMsg = typeof errData.error.message === 'string' ? errData.error.message : JSON.stringify(errData.error.message);
+          } else if (errData?.error) {
+            errMsg = errData.error;
+          }
+        } catch(e) {}
+        throw new Error(errMsg);
+      }
+
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let fullText = "";
+      let buffer = "";
+
+      while (reader) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (line.trim()) {
+            try {
+              const parsed = JSON.parse(line);
+              if (parsed.text) fullText += parsed.text;
+            } catch (e) {
+            }
+          }
+        }
+      }
+
+      if (buffer.trim()) {
+        try {
+          const parsed = JSON.parse(buffer);
+          if (parsed.text) fullText += parsed.text;
+        } catch (e) {}
+      }
+
+      // Limpar json caso o modelo retorne com ```json
+      let jsonStr = fullText.trim();
+      const match = jsonStr.match(/```(?:json)?\n?([\s\S]*?)```/);
+      if (match && match[1]) {
+        jsonStr = match[1].trim();
+      } else {
+        jsonStr = jsonStr.replace(/^```json\n|```$/gm, '').trim();
+      }
+      const parsedKit = JSON.parse(jsonStr);
+      
+      // Check and add unique id to items
+      if (parsedKit && Array.isArray(parsedKit.items)) {
+        parsedKit.items = parsedKit.items.map((item: any, idx: number) => ({
+          ...item,
+          id: item.id || `ai-item-${Date.now()}-${idx}`
+        }));
+      }
+
+      setAiGeneratedKit(parsedKit);
+    } catch (err: any) {
+      console.error(err);
+      
+      let alertMsg = 'Erro ao processar as informações. Tente novamente mais tarde.';
+      if (err.message) {
+        try {
+          // If the message is a stringified JSON containing another error, parse it
+          const parsed = JSON.parse(err.message);
+          if (parsed.error && parsed.error.status === 'RESOURCE_EXHAUSTED') {
+            alertMsg = 'O limite de cota da API foi atingido. Por favor, tente novamente mais tarde ou verifique sua chave de acesso em Configurações.';
+          } else if (parsed.error && parsed.error.message) {
+            alertMsg = parsed.error.message;
+          } else {
+             alertMsg = 'Erro na IA: ' + err.message;
+          }
+        } catch(e) {
+          if (err.message.includes('Quota') || err.message.includes('429') || err.message.includes('RESOURCE_EXHAUSTED')) {
+             alertMsg = 'O limite de cota da API de IA foi atingido. Caso esteja usando sua conta, verifique seus limites, caso contrário tente mais tarde.';
+          } else {
+             alertMsg = err.message;
+          }
+        }
+      }
+      
+      alert(alertMsg);
+    } finally {
+      setIsGeneratingAiKit(false);
+    }
+  };
+
+  const handleSaveAiKit = async () => {
+    if (!auth.currentUser || !aiGeneratedKit) return;
+    setIsSaving(true);
+    
+    // Create the Kit folder
+    const kitDocRef = await addDoc(collection(db, 'inventoryKits'), {
+      dentistId: auth.currentUser.uid,
+      name: aiGeneratedKit.kitName,
+      icon: '✨',
+      color: '#4f46e5',
+      description: aiGeneratedKit.description,
+      createdAt: new Date().toISOString()
+    });
+
+    const batch = writeBatch(db);
+    const now = new Date().toISOString();
+    const names: string[] = [];
+    
+    // Save items linking to the kit that was generated
+    aiGeneratedKit.items.forEach((item: any) => {
+      const ref = doc(collection(db, 'inventory'));
+      batch.set(ref, {
+        dentistId: auth.currentUser!.uid,
+        name: item.name ?? 'Item gerado',
+        brand: item.brand ?? 'IA Sugerido',
+        reference: '',
+        quantity: item.quantity ?? 1,
+        minQuantity: 1,
+        unit: item.unit ?? 'unidade',
+        category: item.category ?? 'Outros',
+        kitId: kitDocRef.id,
+        price: item.price ?? 0,
+        notes: 'Sugerido por IA',
+        isReusable: false,
+        updatedAt: now
+      });
+      names.push(item.name ?? 'Item');
+    });
+
+    try {
+      await batch.commit();
+      setAiGeneratedKit(null);
+      setAiProcedure('');
+      setShowQuickFill(false);
+      setQuickFillBatch(names);
+      setTimeout(() => setQuickFillBatch([]), 4000);
+    } catch (err) {
+      console.error('AI Quick fill error:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const updateAiKitItem = (id: string, field: string, value: any) => {
+    if (!aiGeneratedKit) return;
+    setAiGeneratedKit({
+      ...aiGeneratedKit,
+      items: aiGeneratedKit.items.map(item => item.id === id ? { ...item, [field]: value } : item)
+    });
+  };
+
+  const removeAiKitItem = (id: string) => {
+    if (!aiGeneratedKit) return;
+    setAiGeneratedKit({
+      ...aiGeneratedKit,
+      items: aiGeneratedKit.items.filter(item => item.id !== id)
+    });
+  };
+
+  const addEmptyAiKitItem = () => {
+     if (!aiGeneratedKit) return;
+     setAiGeneratedKit({
+       ...aiGeneratedKit,
+       items: [...aiGeneratedKit.items, {
+         id: `ai-item-${Date.now()}`,
+         name: '',
+         category: 'Outros',
+         price: 0,
+         quantity: 1,
+         unit: 'unidade'
+       }]
+     })
+  };
+
   const handleOpenKitModal = (kit?: InventoryKit) => {
     if (kit) {
       setEditingKit(kit);
@@ -491,15 +703,15 @@ const Inventory = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
+      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+        <div className="w-full xl:w-auto">
           <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Estoque e Materiais</h1>
           <p className="text-sm text-text-secondary mt-1">Controle especializado para Implantodontia, Dentística e Kits</p>
         </div>
-        <div className="flex gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center justify-center xl:justify-end gap-2 w-full xl:w-auto">
           <button
             onClick={() => setShowQuickFill(!showQuickFill)}
-            className={`flex-1 sm:flex-none px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all font-bold border text-sm ${
+            className={`flex-auto sm:flex-initial px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all font-bold border text-sm whitespace-nowrap ${
               showQuickFill 
                 ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/30 dark:text-indigo-400' 
                 : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-text-primary hover:bg-zinc-50 dark:hover:bg-zinc-700 shadow-sm'
@@ -510,14 +722,14 @@ const Inventory = () => {
           </button>
           <button
             onClick={() => handleOpenKitModal()}
-            className="flex-1 sm:flex-none border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all text-sm shadow-sm"
+            className="flex-auto sm:flex-initial border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all text-sm shadow-sm whitespace-nowrap"
           >
             <Folder size={18} className="text-indigo-500" />
             Novo Kit
           </button>
           <button
             onClick={() => handleOpenModal()}
-            className="flex-1 sm:flex-none bg-indigo-600 text-white px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all shadow-md text-sm active:scale-95 font-bold"
+            className="flex-auto sm:flex-initial bg-indigo-600 text-white px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all shadow-md text-sm active:scale-95 font-bold whitespace-nowrap"
           >
             <Plus size={18} />
             Novo Item
@@ -537,11 +749,11 @@ const Inventory = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-black text-indigo-950 dark:text-indigo-300 uppercase tracking-wider flex items-center gap-2">
-                  <Zap className="w-4 h-4 fill-indigo-500 text-indigo-500 animate-pulse" />
-                  Preenchimento Clínico Rápido
+                  <Zap className="w-4 h-4 fill-indigo-500 text-indigo-500" />
+                  Preenchimento Inteligente (IA)
                 </h3>
                 <p className="text-xs text-text-secondary mt-1">
-                  Cadastre pacotes inteiros de materiais odontológicos essenciais por fabricante e especialidade com um único clique.
+                  Digite o nome de um procedimento e a IA irá listar todos os instrumentais e materiais sugeridos com estimativa de preços.
                 </p>
               </div>
               <button 
@@ -559,46 +771,132 @@ const Inventory = () => {
                 animate={{ scale: 1, opacity: 1 }} 
                 className="p-3 bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-400 rounded-2xl text-xs font-medium"
               >
-                ✅ {quickFillBatch.length} itens adicionados com sucesso: {quickFillBatch.join(', ')}
+                ✅ Seu kit com {quickFillBatch.length} itens foi gerado e salvo com sucesso.
               </motion.div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {Object.entries(QUICK_FILL_BUNDLES).map(([categoryName, bundles]) => (
-                <div key={categoryName} className="space-y-2 p-3 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800/80">
-                  <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest block mb-1">
-                    {categoryName}
-                  </span>
-                  <div className="space-y-1.5">
-                    {bundles.map((bundle, idx) => (
-                      <button
-                        key={`${categoryName}-${idx}`}
-                        onClick={() => handleQuickFill(bundle)}
-                        disabled={isSaving}
-                        className="w-full text-left p-2.5 bg-zinc-50 hover:bg-indigo-50/50 dark:bg-zinc-950 dark:hover:bg-indigo-950/20 rounded-xl transition-all border border-zinc-100 dark:border-zinc-800 hover:border-indigo-200 dark:hover:border-indigo-500/20 flex items-center justify-between group disabled:opacity-50"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className="text-lg bg-white dark:bg-zinc-900 w-8 h-8 rounded-lg flex items-center justify-center shadow-sm border border-zinc-100 dark:border-zinc-800">
-                            {bundle.icon}
-                          </span>
-                          <div>
-                            <p className="text-xs font-bold text-text-primary group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
-                              {bundle.name}
-                            </p>
-                            <p className="text-[9px] text-text-secondary font-medium">
-                              {bundle.items.length} itens inclusos
-                            </p>
-                          </div>
-                        </div>
-                        <span className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 group-hover:translate-x-1 transition-transform">
-                          Adicionar →
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            <div className="flex gap-2 items-center">
+               <input 
+                 type="text"
+                 placeholder="Ex: Implante Carga Imediata"
+                 value={aiProcedure}
+                 onChange={e => setAiProcedure(e.target.value)}
+                 onKeyDown={e => e.key === 'Enter' && handleGenerateAiKit()}
+                 className="flex-1 px-4 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-indigo-500 text-sm shadow-sm"
+               />
+               <button 
+                 onClick={handleGenerateAiKit}
+                 disabled={isGeneratingAiKit || !aiProcedure.trim()}
+                 className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-all flex items-center gap-2 whitespace-nowrap"
+               >
+                 {isGeneratingAiKit ? (
+                   <><div className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" /> Pesquisando...</>
+                 ) : (
+                   <><Search size={16} /> Pesquisar Kit</>
+                 )}
+               </button>
             </div>
+
+            {aiGeneratedKit && (
+              <motion.div 
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm p-4 overflow-hidden flex flex-col gap-4"
+              >
+                 <div className="flex items-center justify-between">
+                   <div>
+                     <h4 className="font-bold text-lg text-text-primary flex items-center gap-2">
+                       ✨ {aiGeneratedKit.kitName}
+                     </h4>
+                     <p className="text-xs text-text-secondary mt-1">{aiGeneratedKit.description}</p>
+                   </div>
+                   <div className="text-right">
+                     <p className="text-[10px] text-text-secondary uppercase tracking-widest font-black">Custo Estimado do Kit</p>
+                     <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
+                       {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                         aiGeneratedKit.items.reduce((acc, item) => acc + (parseFloat(item.price) || 0) * (parseInt(item.quantity) || 1), 0)
+                       )}
+                     </p>
+                   </div>
+                 </div>
+
+                 <div className="overflow-x-auto">
+                   <table className="w-full text-left text-sm whitespace-nowrap">
+                     <thead className="bg-zinc-50 dark:bg-zinc-950 text-text-secondary text-[11px] uppercase tracking-wider font-bold">
+                       <tr>
+                         <th className="p-3 rounded-tl-xl">Material</th>
+                         <th className="p-3">Categoria</th>
+                         <th className="p-3">Preço Unitário</th>
+                         <th className="p-3">Qtd</th>
+                         <th className="p-3 rounded-tr-xl">Ações</th>
+                       </tr>
+                     </thead>
+                     <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                       {aiGeneratedKit.items.map((item) => (
+                         <tr key={item.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors">
+                           <td className="p-2">
+                             <input 
+                               className="w-full bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-sm px-2 py-1 rounded"
+                               value={item.name}
+                               onChange={(e) => updateAiKitItem(item.id, 'name', e.target.value)}
+                             />
+                           </td>
+                           <td className="p-2">
+                             <input 
+                               className="w-full bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-xs px-2 py-1 rounded"
+                               value={item.category}
+                               onChange={(e) => updateAiKitItem(item.id, 'category', e.target.value)}
+                             />
+                           </td>
+                           <td className="p-2">
+                             <div className="relative">
+                               <span className="absolute left-2 top-1 text-text-secondary text-sm">R$</span>
+                               <input 
+                                 type="number"
+                                 step="0.01"
+                                 className="w-24 bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-sm pl-8 pr-2 py-1 rounded"
+                                 value={item.price}
+                                 onChange={(e) => updateAiKitItem(item.id, 'price', e.target.value)}
+                               />
+                             </div>
+                           </td>
+                           <td className="p-2">
+                             <input 
+                               type="number"
+                               className="w-16 bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-sm px-2 py-1 rounded"
+                               value={item.quantity}
+                               onChange={(e) => updateAiKitItem(item.id, 'quantity', parseInt(e.target.value, 10))}
+                             />
+                           </td>
+                           <td className="p-2 text-center">
+                             <button onClick={() => removeAiKitItem(item.id)} className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded">
+                               <Trash2 size={16} />
+                             </button>
+                           </td>
+                         </tr>
+                       ))}
+                     </tbody>
+                   </table>
+                 </div>
+                 
+                 <div className="flex items-center justify-between mt-2 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+                   <button 
+                     onClick={addEmptyAiKitItem}
+                     className="text-indigo-600 dark:text-indigo-400 text-xs font-bold hover:underline flex items-center gap-1"
+                   >
+                     <Plus size={14} /> Adicionar Item
+                   </button>
+                   
+                   <button 
+                     onClick={handleSaveAiKit}
+                     disabled={isSaving || aiGeneratedKit.items.length === 0}
+                     className="px-6 py-2.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-bold rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all flex items-center gap-2 text-sm shadow-md disabled:opacity-50"
+                   >
+                     {isSaving ? <><div className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" /> Salvando...</> : <><Folder size={16} /> Criar e Salvar Kit</>}
+                   </button>
+                 </div>
+              </motion.div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

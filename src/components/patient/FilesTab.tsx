@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, writeBatch, getDocs } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../../firebase';
 import { Patient, FileRecord } from '../../types';
-import { Upload, FileImage, FileText, Trash2, Download, Eye, X, ZoomIn, ZoomOut, RotateCcw, Music, Clock, Calendar, Printer, Link as LinkIcon, ExternalLink, Box, Activity as DicomIcon, Layers } from 'lucide-react';
+import { Upload, FileImage, FileText, Trash2, Download, Eye, X, ZoomIn, ZoomOut, RotateCcw, Music, Clock, Calendar, Printer, Link as LinkIcon, ExternalLink, Box, Activity as DicomIcon, Layers, Share2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../ConfirmModal';
 import { useSync } from '../../context/SyncContext';
+import { googlePickerService } from '../../services/googlePickerService';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Stage } from '@react-three/drei';
 import { STLLoader } from 'three-stdlib';
@@ -80,6 +81,56 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
 
     setIsUploading(true);
     setUploadProgress(0);
+
+    const fileName = file.name.toLowerCase();
+    const isDocx = fileName.endsWith('.docx');
+
+    if (isDocx) {
+      try {
+        setUploadProgress(30);
+        const { googleDocsService } = await import('../../services/googleDocsService');
+        const pdfBlob = await googleDocsService.convertDocxToPdf(file);
+        const pdfFile = new File([pdfBlob], file.name.replace(/\.[^/.]+$/, "") + ".pdf", { type: 'application/pdf' });
+        
+        setUploadProgress(70);
+        const pdfBase64 = await new Promise<string>((resolve, reject) => {
+          const r = new FileReader();
+          r.onloadend = () => resolve(r.result as string);
+          r.onerror = reject;
+          r.readAsDataURL(pdfFile);
+        });
+
+        const now = new Date();
+        let expiresAt: string | null = null;
+        if (expirationDays !== '0') {
+          const expirationDate = new Date(now);
+          expirationDate.setDate(now.getDate() + parseInt(expirationDays));
+          expiresAt = expirationDate.toISOString();
+        }
+
+        await addDoc(collection(db, 'files'), {
+          dentistId: auth.currentUser.uid,
+          patientId: patient.id,
+          name: pdfFile.name,
+          url: pdfBase64,
+          type: 'consent',
+          uploadedAt: now.toISOString(),
+          ...(expiresAt && { expiresAt })
+        });
+
+        setUploadProgress(100);
+        setTimeout(() => {
+          setIsUploading(false);
+          setUploadProgress(0);
+        }, 500);
+      } catch (err: any) {
+        console.error("Docx conversion failed:", err);
+        alert("Não foi possível converter o arquivo DOCX em PDF via Google Docs. Certifique-se de que sua conta Google esteja conectada. Erro: " + err.message);
+        setIsUploading(false);
+        setUploadProgress(0);
+      }
+      return;
+    }
 
     const reader = new FileReader();
     
@@ -196,6 +247,39 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
     setLinkName('');
     setLinkUrl('');
   };
+  
+  const handleGoogleDriveSelect = async () => {
+    try {
+      await googlePickerService.openPicker(async (file) => {
+        if (!auth.currentUser) return;
+        
+        const now = new Date();
+        let expiresAt: string | null = null;
+        if (expirationDays !== '0') {
+          const expirationDate = new Date(now);
+          expirationDate.setDate(now.getDate() + parseInt(expirationDays));
+          expiresAt = expirationDate.toISOString();
+        }
+
+        const savePromise = addDoc(collection(db, 'files'), {
+          dentistId: auth.currentUser.uid,
+          patientId: patient.id,
+          name: file.name,
+          url: file.url,
+          type: uploadType,
+          uploadedAt: now.toISOString(),
+          isLink: true,
+          ...(expiresAt && { expiresAt })
+        }).catch(error => {
+          handleFirestoreError(error, OperationType.CREATE, 'files');
+        });
+
+        addSyncTask(savePromise);
+      });
+    } catch (error: any) {
+      alert(error.message);
+    }
+  };
 
   const handleDelete = async (file: FileRecord) => {
     setFileToDelete(file);
@@ -307,13 +391,19 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
               >
                 <LinkIcon className="w-4 h-4" /> Link
               </button>
+              <button 
+                onClick={handleGoogleDriveSelect}
+                className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 px-4 py-2.5 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-all font-medium text-sm"
+              >
+                <Share2 className="w-4 h-4" /> Drive
+              </button>
               <div className="relative flex-1 lg:flex-none">
                 <input 
                   type="file" 
                   onChange={handleFileUpload} 
                   disabled={isUploading}
                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed z-10"
-                  accept="image/*,.pdf,audio/*,.stl,.dcm,application/dicom"
+                  accept="image/*,.pdf,audio/*,.stl,.dcm,application/dicom,.docx"
                 />
                 <button 
                   className="w-full flex items-center justify-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none relative overflow-hidden text-sm font-medium"

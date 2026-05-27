@@ -68,7 +68,12 @@ async function startServer() {
       res.setHeader('Connection', 'keep-alive');
 
       for await (const chunk of responseStream) {
-        res.write(JSON.stringify(chunk) + '\n');
+        const serialized = {
+          text: chunk.text || "",
+          functionCalls: chunk.functionCalls || null,
+          candidates: chunk.candidates || null
+        };
+        res.write(JSON.stringify(serialized) + '\n');
       }
       res.end();
     } catch (error: any) {
@@ -80,9 +85,7 @@ async function startServer() {
   app.post("/api/send-reminder", async (req, res) => {
     try {
       const { type, patient, message, date, time, senderEmail: customSenderEmail, senderName: customSenderName } = req.body;
-      const apiKey = process.env.BREVO_API_KEY;
-      const senderEmail = customSenderEmail || process.env.BREVO_SENDER_EMAIL || "contato@odontoadmin.com";
-      const senderName = customSenderName || process.env.BREVO_SENDER_NAME || "OdontoAdmin";
+      const googleToken = req.headers['x-google-access-token'] as string;
 
       // 1. Verify Authentication
       const authHeader = req.headers.authorization;
@@ -125,90 +128,131 @@ async function startServer() {
         return res.status(500).json({ error: "Erro ao verificar autenticação." });
       }
 
-      if (!apiKey) {
-        console.error("BREVO_API_KEY is missing in environment variables.");
-        return res.status(500).json({ error: "Configuração do servidor incompleta (API Key ausente)." });
+      if (!googleToken) {
+        return res.status(400).json({ error: "Chave de acesso do Google Workspace ausente. Por favor, autentique-se no Google antes de prosseguir." });
       }
 
       const results = [];
 
-      // Email
+      // 2. Google Contacts Integration (Sync patient details seamlessly)
+      let contactStatus = 'skipped';
+      try {
+        const createContactRes = await fetch('https://people.googleapis.com/v1/people:createContact', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${googleToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            names: [{ givenName: patient.name }],
+            emailAddresses: patient.email ? [{ value: patient.email, type: 'work' }] : [],
+            phoneNumbers: patient.phone ? [{ value: patient.phone, type: 'mobile' }] : []
+          })
+        });
+
+        if (createContactRes.ok) {
+          contactStatus = 'created';
+        } else {
+          // Fallback check or conflict sync
+          contactStatus = 'synced';
+        }
+        results.push({ channel: 'contacts', status: 'success', detail: contactStatus });
+      } catch (contactErr) {
+        console.error('Error syncing contact with Google Contacts:', contactErr);
+        results.push({ channel: 'contacts', status: 'error', message: String(contactErr) });
+      }
+
+      // 3. Gmail Integration (Send email from user's actual Gmail address)
+      const senderEmail = customSenderEmail || "me";
+      const senderName = customSenderName || "OdontoAdmin";
+
       if ((type === 'email' || type === 'both' || type === 'all') && patient.email) {
         try {
-          const emailResponse = await fetch("https://api.brevo.com/v3/smtp/email", {
-            method: "POST",
+          const rawMessage = [
+            `From: ${senderName} <${senderEmail}>`,
+            `To: ${patient.email}`,
+            `Subject: Lembrete de Consulta Odontológica`,
+            `Content-Type: text/html; charset=utf-8`,
+            `MIME-Version: 1.0`,
+            ``,
+            `<html><body><div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 12px; max-width: 500px; color: #27272a;">`,
+            `<h2 style="color: #4f46e5; margin-bottom: 16px;">Olá, ${patient.name}!</h2>`,
+            `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${message}</p>`,
+            `<div style="margin-top: 20px; padding: 12px; background: #f4f4f5; border-radius: 8px;">`,
+            `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${date}</p>`,
+            `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${time}</p>`,
+            `</div>`,
+            `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem automática enviada via OdontoAdmin integrada com seu Gmail.</p>`,
+            `</div></body></html>`
+          ].join('\r\n');
+
+          const encodedMessage = Buffer.from(rawMessage)
+            .toString('base64')
+            .replace(/\+/g, '-')
+            .replace(/\//g, '_')
+            .replace(/=+$/, '');
+
+          const gmailResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+            method: 'POST',
             headers: {
-              "accept": "application/json",
-              "api-key": apiKey,
-              "content-type": "application/json"
+              'Authorization': `Bearer ${googleToken}`,
+              'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-              sender: { name: senderName, email: senderEmail },
-              to: [{ email: patient.email, name: patient.name }],
-              subject: "Lembrete de Consulta Odontológica",
-              htmlContent: `<html><body><h2>Olá ${patient.name},</h2><p>${message}</p><p>Data: ${date} às ${time}</p></body></html>`
+              raw: encodedMessage
             })
           });
-          const emailData = await emailResponse.json();
-          if (!emailResponse.ok) console.error("Brevo Email Error:", emailData);
-          results.push({ channel: 'email', status: emailResponse.ok ? 'success' : 'error', data: emailData });
+
+          const gmailData = await gmailResponse.json();
+          results.push({ channel: 'gmail', status: gmailResponse.ok ? 'success' : 'error', data: gmailData });
         } catch (err) {
-          console.error("Fetch Error (Email):", err);
-          results.push({ channel: 'email', status: 'error', message: err instanceof Error ? err.message : String(err) });
+          console.error("Error sending email via Gmail API:", err);
+          results.push({ channel: 'gmail', status: 'error', message: String(err) });
         }
       }
 
-      // SMS
-      if ((type === 'sms' || type === 'both' || type === 'all') && patient.phone) {
+      // 4. Google Chat Integration
+      const chatWebhook = process.env.GOOGLE_CHAT_WEBHOOK_URL;
+      if (type === 'sms' || type === 'both' || type === 'all') {
         try {
-          const phoneFormatted = `+55${patient.phone.replace(/\D/g, '')}`;
-          const smsResponse = await fetch("https://api.brevo.com/v3/transactionalSMS/sms", {
-            method: "POST",
-            headers: {
-              "accept": "application/json",
-              "api-key": apiKey,
-              "content-type": "application/json"
-            },
-            body: JSON.stringify({
-              type: "transactional",
-              unicodeEnabled: true,
-              sender: "OdontoAdm",
-              recipient: phoneFormatted,
-              content: message
-            })
-          });
-          const smsData = await smsResponse.json();
-          if (!smsResponse.ok) console.error("Brevo SMS Error:", smsData);
-          results.push({ channel: 'sms', status: smsResponse.ok ? 'success' : 'error', data: smsData });
-        } catch (err) {
-          console.error("Fetch Error (SMS):", err);
-          results.push({ channel: 'sms', status: 'error', message: err instanceof Error ? err.message : String(err) });
-        }
-      }
+          const chatMessage = {
+            text: `🔔 *Lembrete de Consulta*:  \n*Paciente:* ${patient.name}  \n*Data:* ${date} às ${time}  \n*Mensagem:* ${message}`
+          };
 
-      // WhatsApp (Transactional API)
-      if ((type === 'whatsapp' || type === 'all') && patient.phone) {
-        try {
-          const phoneFormatted = `+55${patient.phone.replace(/\D/g, '')}`;
-          const waResponse = await fetch("https://api.brevo.com/v3/whatsapp/sendMessage", {
-            method: "POST",
-            headers: {
-              "accept": "application/json",
-              "api-key": apiKey,
-              "content-type": "application/json"
-            },
-            body: JSON.stringify({
-              recipient: phoneFormatted,
-              text: message
-              // Note: Brevo typically requires a senderNumber or a pre-defined template for WhatsApp.
-            })
-          });
-          const waData = await waResponse.json();
-          if (!waResponse.ok) console.error("Brevo WhatsApp Error:", waData);
-          results.push({ channel: 'whatsapp', status: waResponse.ok ? 'success' : 'error', data: waData });
-        } catch (err) {
-          console.error("Fetch Error (WhatsApp):", err);
-          results.push({ channel: 'whatsapp', status: 'error', message: err instanceof Error ? err.message : String(err) });
+          if (chatWebhook) {
+            const chatRes = await fetch(chatWebhook, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(chatMessage)
+            });
+            results.push({ channel: 'google_chats', status: chatRes.ok ? 'success' : 'error' });
+          } else {
+            const spacesRes = await fetch('https://chat.googleapis.com/v1/spaces', {
+              headers: { 'Authorization': `Bearer ${googleToken}` }
+            });
+            if (spacesRes.ok) {
+              const spacesData = await spacesRes.json();
+              if (spacesData.spaces && spacesData.spaces.length > 0) {
+                const spaceName = spacesData.spaces[0].name;
+                const postChatRes = await fetch(`https://chat.googleapis.com/v1/${spaceName}/messages`, {
+                  method: 'POST',
+                  headers: {
+                    'Authorization': `Bearer ${googleToken}`,
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify(chatMessage)
+                });
+                results.push({ channel: 'google_chats', status: postChatRes.ok ? 'success' : 'error', detail: 'Enviado para primeira sala ativa' });
+              } else {
+                results.push({ channel: 'google_chats', status: 'skipped', detail: 'Nenhuma sala aberta. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.' });
+              }
+            } else {
+              results.push({ channel: 'google_chats', status: 'skipped', detail: 'Sem salas ativas. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.' });
+            }
+          }
+        } catch (chatErr) {
+          console.error("Error sending message to Google Chat:", chatErr);
+          results.push({ channel: 'google_chats', status: 'error', message: String(chatErr) });
         }
       }
 

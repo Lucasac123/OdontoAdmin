@@ -104,7 +104,7 @@ export const Dentists: React.FC = () => {
     <div className="space-y-6 w-full">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 w-full">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Dentistas</h1>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Dentistas</h1>
           <p className="text-sm text-text-secondary mt-1">Gerencie os profissionais da clínica.</p>
         </div>
         <button
@@ -128,7 +128,7 @@ export const Dentists: React.FC = () => {
             exit={{ opacity: 0, y: -20 }}
             className="bg-surface p-6 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm w-full"
           >
-            <h2 className="text-lg font-bold text-text-primary mb-6">
+            <h2 className="font-display text-lg font-bold text-text-primary mb-6">
               {editingId ? 'Editar Dentista' : 'Novo Dentista'}
             </h2>
             <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

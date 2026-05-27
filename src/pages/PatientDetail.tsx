@@ -3,11 +3,12 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { Patient, Dentist } from '../types';
-import { ArrowLeft, User, FileText, FileImage, ClipboardList, Pill, DollarSign, Activity, UserCircle } from 'lucide-react';
+import { ArrowLeft, User, FileText, FileImage, ClipboardList, Pill, DollarSign, Activity, UserCircle, Ruler } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 import { AnamnesisTab } from '../components/patient/AnamnesisTab';
 import { OdontogramTab } from '../components/patient/OdontogramTab';
+import { PeriogramTab } from '../components/patient/PeriogramTab';
 import { PrescriptionTab } from '../components/patient/PrescriptionTab';
 import { FilesTab } from '../components/patient/FilesTab';
 import { TreatmentPlanTab } from '../components/patient/TreatmentPlanTab';
@@ -125,6 +126,7 @@ export const PatientDetail: React.FC = () => {
     { id: 'anamnesis', label: 'Anamnese', icon: FileText, component: AnamnesisTab },
     { id: 'evolution', label: 'Evolução Clínica', icon: Activity, component: ClinicalEvolutionTab },
     { id: 'odontogram', label: 'Odontograma', icon: ClipboardList, component: OdontogramTab },
+    { id: 'periogram', label: 'Periograma', icon: Ruler, component: PeriogramTab },
     { id: 'prescription', label: 'Receituário', icon: Pill, component: PrescriptionTab },
     { id: 'consent', label: 'Termos (TCLE)', icon: FileSignature, component: ConsentFormsTab },
     { id: 'files', label: 'Arquivos', icon: FileImage, component: FilesTab },
@@ -156,7 +158,7 @@ export const PatientDetail: React.FC = () => {
           <ArrowLeft className="w-6 h-6" />
         </button>
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">{patient.name}</h1>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-text-primary tracking-tight">{patient.name}</h1>
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 mt-1">
             <p className="text-sm text-text-secondary">
               Cadastrado em {new Date(patient.createdAt).toLocaleDateString()}
@@ -213,36 +215,21 @@ export const PatientDetail: React.FC = () => {
         </div>
         
         <div className="p-4 md:p-6 min-h-[400px]">
-          <AnimatePresence mode="wait" custom={direction}>
+          <AnimatePresence mode="wait">
             <motion.div
               key={activeTab}
-              custom={direction}
-              variants={{
-                enter: (direction: number) => ({
-                  x: direction > 0 ? 10 : -10,
-                  opacity: 0,
-                }),
-                center: {
-                  x: 0,
-                  opacity: 1,
-                },
-                exit: (direction: number) => ({
-                  x: direction > 0 ? -10 : 10,
-                  opacity: 0,
-                })
-              }}
-              initial="enter"
-              animate="center"
-              exit="exit"
-              transition={{
-                x: { type: "tween", ease: "easeInOut", duration: 0.15 },
-                opacity: { duration: 0.15 }
-              }}
+              initial={{ opacity: 0, x: direction * 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -direction * 10 }}
+              transition={{ duration: 0.15 }}
             >
-              <ActiveComponent patient={patient} {...({ onOpenPrintModal: (doc: any) => {
-                setCustomDocumentToPrint(doc);
-                setIsPrintModalOpen(true);
-              } } as any)} />
+              <ActiveComponent 
+                patient={patient} 
+                {...({ onOpenPrintModal: (doc: any) => {
+                  setCustomDocumentToPrint(doc);
+                  setIsPrintModalOpen(true);
+                } } as any)} 
+              />
             </motion.div>
           </AnimatePresence>
         </div>

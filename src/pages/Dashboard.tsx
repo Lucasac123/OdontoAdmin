@@ -9,7 +9,9 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recha
 import { ConfirmModal } from '../components/ConfirmModal';
 import { QuickAccessSettingsModal } from '../components/QuickAccessSettingsModal';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Package, Microscope, Calculator, Megaphone } from 'lucide-react';
+import { Settings, Package, Microscope, Calculator, Megaphone, Share2 } from 'lucide-react';
+import { googleKeepService, KeepNote } from '../services/googleKeepService';
+import { getDriveAccessToken } from '../services/googleDriveService';
 
 const AVAILABLE_LINKS = [
   { id: 'patients', label: 'Pacientes', icon: Users, path: '/patients', color: 'indigo' },
@@ -24,10 +26,13 @@ const AVAILABLE_LINKS = [
 ];
 
 export const Dashboard: React.FC = () => {
+  const navigate = useNavigate();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [finances, setFinances] = useState<Finance[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [quickNotes, setQuickNotes] = useState<QuickNote[]>([]);
+  const [keepNotes, setKeepNotes] = useState<KeepNote[]>([]);
+  const [isKeepLoading, setIsKeepLoading] = useState(false);
   const [deals, setDeals] = useState<CRMDeal[]>([]);
   const [newNote, setNewNote] = useState('');
   const [isAddingNote, setIsAddingNote] = useState(false);
@@ -118,16 +123,48 @@ export const Dashboard: React.FC = () => {
     };
   }, []);
 
+  const fetchKeepNotes = async () => {
+    const token = sessionStorage.getItem('gdrive_access_token');
+    if (!token) return;
+
+    setIsKeepLoading(true);
+    try {
+      const notes = await googleKeepService.listNotes();
+      setKeepNotes(notes);
+    } catch (error) {
+      console.error('Erro ao buscar notas do Keep:', error);
+    } finally {
+      setIsKeepLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchKeepNotes();
+  }, []);
+
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!auth.currentUser || !newNote.trim() || isAddingNote) return;
     setIsAddingNote(true);
     try {
+      // Create in Firestore
       await addDoc(collection(db, 'quickNotes'), {
         dentistId: auth.currentUser.uid,
         content: newNote,
         createdAt: new Date().toISOString()
       });
+
+      // Also try to create in Google Keep if authenticated
+      const token = sessionStorage.getItem('gdrive_access_token');
+      if (token) {
+        try {
+          await googleKeepService.createNote(newNote, 'Nota OdontoAdmin');
+          fetchKeepNotes();
+        } catch (keepError) {
+          console.error('Erro ao salvar no Keep:', keepError);
+        }
+      }
+
       setNewNote('');
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'quickNotes');
@@ -144,11 +181,18 @@ export const Dashboard: React.FC = () => {
     if (!noteToDelete) return;
     
     try {
-      await deleteDoc(doc(db, 'quickNotes', noteToDelete.id));
-      setNoteToDelete(null); // This closes the modal
+      if (noteToDelete.id.startsWith('notes/')) {
+        // This is a Keep note
+        await googleKeepService.deleteNote(noteToDelete.id);
+        setKeepNotes(prev => prev.filter(n => n.name !== noteToDelete.id));
+      } else {
+        // This is a Firestore note
+        await deleteDoc(doc(db, 'quickNotes', noteToDelete.id));
+      }
+      setNoteToDelete(null);
     } catch (error) {
       console.error("Erro ao excluir nota:", error);
-      handleFirestoreError(error, OperationType.DELETE, `quickNotes/${noteToDelete.id}`);
+      handleFirestoreError(error, OperationType.DELETE, `notes/${noteToDelete.id}`);
     }
   };
 
@@ -203,7 +247,7 @@ export const Dashboard: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Dashboard</h1>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Dashboard</h1>
           <p className="text-sm text-text-secondary mt-1">Bem-vindo de volta! Aqui está o resumo da sua clínica.</p>
         </div>
         <div className="flex items-center gap-2 px-4 py-2 bg-surface border border-border-subtle rounded-2xl shadow-premium">
@@ -233,7 +277,7 @@ export const Dashboard: React.FC = () => {
             <span className="text-[10px] font-black text-accent bg-accent/10 px-2.5 py-1 rounded-lg uppercase tracking-widest">Hoje</span>
           </div>
           <p className="text-sm font-semibold text-text-secondary">Consultas</p>
-          <p className="text-2xl sm:text-3xl xl:text-4xl font-black text-text-primary mt-1 tracking-tight truncate">{appointments.length}</p>
+          <p className="font-display text-2xl sm:text-3xl xl:text-4xl font-bold text-text-primary mt-1 tracking-tight truncate">{appointments.length}</p>
         </motion.div>
 
         <motion.div 
@@ -248,7 +292,7 @@ export const Dashboard: React.FC = () => {
             <span className="text-[10px] font-black text-emerald-500 bg-emerald-500/10 px-2.5 py-1 rounded-lg uppercase tracking-widest">Mês</span>
           </div>
           <p className="text-sm font-semibold text-text-secondary">Receita</p>
-          <p className="text-2xl sm:text-3xl xl:text-4xl font-black text-text-primary mt-1 tracking-tight truncate">
+          <p className="font-display text-2xl sm:text-3xl xl:text-4xl font-bold text-text-primary mt-1 tracking-tight truncate">
             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(totalIncome)}
           </p>
         </motion.div>
@@ -265,7 +309,7 @@ export const Dashboard: React.FC = () => {
             <span className="text-[10px] font-black text-blue-500 bg-blue-500/10 px-2.5 py-1 rounded-lg uppercase tracking-widest">Saldo</span>
           </div>
           <p className="text-sm font-semibold text-text-secondary">Resultado</p>
-          <p className="text-2xl sm:text-3xl xl:text-4xl font-black text-text-primary mt-1 tracking-tight truncate">
+          <p className="font-display text-2xl sm:text-3xl xl:text-4xl font-bold text-text-primary mt-1 tracking-tight truncate">
             {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(balance)}
           </p>
         </motion.div>
@@ -282,7 +326,7 @@ export const Dashboard: React.FC = () => {
             <span className="text-[10px] font-black text-purple-500 bg-purple-500/10 px-2.5 py-1 rounded-lg uppercase tracking-widest">Total</span>
           </div>
           <p className="text-sm font-semibold text-text-secondary">Pacientes</p>
-          <p className="text-2xl sm:text-3xl xl:text-4xl font-black text-text-primary mt-1 tracking-tight truncate">{patients.length}</p>
+          <p className="font-display text-2xl sm:text-3xl xl:text-4xl font-bold text-text-primary mt-1 tracking-tight truncate">{patients.length}</p>
         </motion.div>
       </motion.div>
 
@@ -290,15 +334,9 @@ export const Dashboard: React.FC = () => {
         <div className="lg:col-span-2 premium-card overflow-hidden !translate-y-0 hover:!shadow-premium">
           <div className="p-6 border-b border-border-subtle flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-800/20">
             <div>
-              <h2 className="text-xl font-black text-text-primary tracking-tight">Próximas Consultas</h2>
+              <h2 className="font-display text-xl font-bold text-text-primary tracking-tight">Próximas Consultas</h2>
               <p className="text-xs text-text-secondary font-medium tracking-wide">Sua agenda para o dia de hoje</p>
             </div>
-            <button 
-              onClick={() => navigate('/agenda')} 
-              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 px-3 py-1.5 rounded-xl uppercase tracking-wider shadow-sm"
-            >
-              Ver Agenda Completa
-            </button>
           </div>
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
             {appointments.length === 0 ? (
@@ -352,7 +390,7 @@ export const Dashboard: React.FC = () => {
         <div className="space-y-6">
           <div className="premium-card p-6 !translate-y-0 hover:!shadow-premium">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-black text-text-primary tracking-tight">Acesso Rápido</h2>
+              <h2 className="font-display text-xl font-bold text-text-primary tracking-tight">Acesso Rápido</h2>
               <button 
                 onClick={() => setIsQuickAccessModalOpen(true)}
                 className="p-2 text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
@@ -381,7 +419,7 @@ export const Dashboard: React.FC = () => {
 
           <div className="premium-card p-6 !translate-y-0 hover:!shadow-premium">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-black text-text-primary tracking-tight">Aniversariantes</h2>
+              <h2 className="font-display text-xl font-bold text-text-primary tracking-tight">Aniversariantes</h2>
               <span className="text-[10px] font-black text-accent bg-accent/10 px-2.5 py-1 rounded-lg uppercase tracking-widest">7 Dias</span>
             </div>
             <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
@@ -412,7 +450,7 @@ export const Dashboard: React.FC = () => {
         <div className="lg:col-span-3 bg-surface rounded-3xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-8">
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h2 className="text-xl font-bold text-text-primary flex items-center gap-2">
+              <h2 className="font-display text-xl font-bold text-text-primary flex items-center gap-2">
                 <Briefcase className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
                 Controle de Orçamentos
               </h2>
@@ -423,7 +461,7 @@ export const Dashboard: React.FC = () => {
             {/* Em Negociação */}
             <div className="bg-zinc-50/50 dark:bg-zinc-800/20 rounded-3xl p-6 border border-zinc-100 dark:border-zinc-800">
                <div className="flex items-center justify-between mb-4">
-                 <h3 className="font-bold text-yellow-800 dark:text-yellow-500 flex items-center gap-2 uppercase text-[10px] tracking-widest">
+                 <h3 className="font-display font-semibold text-yellow-800 dark:text-yellow-500 flex items-center gap-2 uppercase text-[10px] tracking-widest">
                    <Clock className="w-4 h-4"/> Em Negociação
                  </h3>
                  <span className="bg-yellow-100 dark:bg-yellow-500/10 text-yellow-700 dark:text-yellow-500 px-2 py-0.5 rounded-lg text-[10px] font-bold">
@@ -458,7 +496,7 @@ export const Dashboard: React.FC = () => {
             {/* Aprovados */}
             <div className="bg-zinc-50/50 dark:bg-zinc-800/20 rounded-3xl p-6 border border-zinc-100 dark:border-zinc-800">
                <div className="flex items-center justify-between mb-4">
-                 <h3 className="font-bold text-emerald-800 dark:text-emerald-500 flex items-center gap-2 uppercase text-[10px] tracking-widest">
+                 <h3 className="font-display font-semibold text-emerald-800 dark:text-emerald-500 flex items-center gap-2 uppercase text-[10px] tracking-widest">
                    <CheckCircle className="w-4 h-4"/> Aprovados
                  </h3>
                  <span className="bg-emerald-100 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-500 px-2 py-0.5 rounded-lg text-[10px] font-bold">
@@ -493,7 +531,7 @@ export const Dashboard: React.FC = () => {
             {/* Recusados */}
             <div className="bg-zinc-50/50 dark:bg-zinc-800/20 rounded-3xl p-6 border border-zinc-100 dark:border-zinc-800">
                <div className="flex items-center justify-between mb-4">
-                 <h3 className="font-bold text-red-800 dark:text-red-500 flex items-center gap-2 uppercase text-[10px] tracking-widest">
+                 <h3 className="font-display font-semibold text-red-800 dark:text-red-500 flex items-center gap-2 uppercase text-[10px] tracking-widest">
                    <XCircle className="w-4 h-4"/> Recusados
                  </h3>
                  <span className="bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-500 px-2 py-0.5 rounded-lg text-[10px] font-bold">
@@ -533,12 +571,21 @@ export const Dashboard: React.FC = () => {
         <div className="bg-surface rounded-3xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-8">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h2 className="text-lg font-bold text-text-primary">Notas Rápidas</h2>
-              <p className="text-xs text-text-secondary mt-1">Lembretes e anotações importantes</p>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-lg font-bold text-text-primary">Notas Rápidas</h2>
+                <span className="text-[9px] font-black tracking-normal uppercase px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-500 font-sans">Google Keep</span>
+              </div>
+              <p className="text-xs text-text-secondary mt-1">Sincronizado no seu backup do Drive</p>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-zinc-50 dark:bg-zinc-800 flex items-center justify-center">
-              <StickyNote className="w-5 h-5 text-indigo-600" />
-            </div>
+            <a 
+              href="https://keep.google.com" 
+              target="_blank" 
+              rel="noopener noreferrer" 
+              className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-500/10 flex items-center justify-center hover:scale-[1.05] active:scale-[0.95] transition-transform shadow-sm border border-amber-500/10"
+              title="Abrir Google Keep"
+            >
+              <StickyNote className="w-5 h-5 text-amber-600 dark:text-amber-500" />
+            </a>
           </div>
           <form onSubmit={handleAddNote} className="mb-6">
             <textarea
@@ -567,17 +614,31 @@ export const Dashboard: React.FC = () => {
           </form>
           <div className="space-y-3 max-h-64 overflow-y-auto pr-1 hide-scrollbar">
             <AnimatePresence initial={false}>
-              {quickNotes.map(note => (
+              {[
+                ...quickNotes.map(n => ({ ...n, source: 'local' as const })),
+                ...keepNotes.map(n => ({
+                  id: n.name,
+                  content: n.body.text?.text || (n.body.list?.listItems.map(li => `- ${li.text.text}`).join('\n') || ''),
+                  createdAt: new Date().toISOString(),
+                  dentistId: auth.currentUser?.uid || '',
+                  source: 'keep' as const
+                }))
+              ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(note => (
                 <motion.div 
                   key={note.id} 
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.95 }}
-                  className="p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-2xl flex items-start justify-between gap-3 border border-zinc-100 dark:border-zinc-800 hover:border-accent/30 transition-all group"
+                  className="p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-2xl flex items-start justify-between gap-3 border border-zinc-100 dark:border-zinc-800 hover:border-accent/30 transition-all group relative"
                 >
-                  <p className="text-sm text-text-secondary leading-relaxed">{note.content}</p>
+                  <div className="flex-1">
+                    <p className="text-sm text-text-primary leading-relaxed whitespace-pre-wrap">{note.content}</p>
+                    {note.source === 'keep' && (
+                      <span className="text-[8px] font-bold text-amber-600 dark:text-amber-500 uppercase mt-1 block">Google Keep</span>
+                    )}
+                  </div>
                   <button 
-                    onClick={() => handleDeleteNote(note)} 
+                    onClick={() => handleDeleteNote(note as unknown as QuickNote)} 
                     className="text-zinc-400 hover:text-red-500 p-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-500/10 transition-all opacity-0 group-hover:opacity-100"
                     aria-label="Excluir nota"
                   >
@@ -586,7 +647,7 @@ export const Dashboard: React.FC = () => {
                 </motion.div>
               ))}
             </AnimatePresence>
-            {quickNotes.length === 0 && (
+            {quickNotes.length === 0 && keepNotes.length === 0 && (
               <p className="text-xs text-text-secondary text-center py-8 italic">Nenhuma nota cadastrada.</p>
             )}
           </div>
@@ -594,7 +655,7 @@ export const Dashboard: React.FC = () => {
         <div className="bg-surface rounded-3xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-8">
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h2 className="text-lg font-bold text-text-primary">Distribuição de Pacientes</h2>
+              <h2 className="font-display text-lg font-bold text-text-primary">Distribuição de Pacientes</h2>
               <p className="text-xs text-text-secondary mt-1">Visão geral do status da sua base</p>
             </div>
           </div>
@@ -665,7 +726,7 @@ export const Dashboard: React.FC = () => {
         <div className="bg-surface rounded-3xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-8">
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h2 className="text-lg font-bold text-text-primary">Retornos Preventivos</h2>
+              <h2 className="font-display text-lg font-bold text-text-primary">Retornos Preventivos</h2>
               <p className="text-xs text-text-secondary mt-1">Pacientes sem visita há mais de 6 meses</p>
             </div>
             <span className="bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 text-xs font-bold px-3 py-1.5 rounded-xl uppercase tracking-wider">

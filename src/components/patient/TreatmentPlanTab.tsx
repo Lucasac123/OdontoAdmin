@@ -5,25 +5,78 @@ import { Patient, ProcedureTemplate, TreatmentProposal, TreatmentProcedure } fro
 import { 
   Save, Loader2, Plus, Trash2, Printer, DollarSign, 
   CheckCircle2, AlertCircle, ChevronRight, Layout, List,
-  Copy, FileText, Check
+  Copy, FileText, Check, Edit2, Calendar, Clock, Presentation, ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../../context/SyncContext';
 import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
+import { googleSlidesService } from '../../services/googleSlidesService';
 
 export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
   const [proposals, setProposals] = useState<TreatmentProposal[]>([]);
   const [templates, setTemplates] = useState<ProcedureTemplate[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [isAddingProposal, setIsAddingProposal] = useState(false);
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [categoryInputName, setCategoryInputName] = useState('');
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [newProposalTitle, setNewProposalTitle] = useState('');
   
+  // Categorias de tratamento/Casos clínicos para agrupamento
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [categories, setCategories] = useState<{ name: string; createdAt: string }[]>([]);
+  const [newProposalCategory, setNewProposalCategory] = useState('');
+  const [isGeneratingSlides, setIsGeneratingSlides] = useState(false);
+
   const [newProcedure, setNewProcedure] = useState({ name: '', tooth: '', quantity: '1', unitPrice: '' });
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   
   const { addSyncTask } = useSync();
+
+  // Propostas filtradas pela categoria selecionada
+  const filteredProposals = React.useMemo(() => {
+    if (selectedCategory === 'all') return proposals;
+    return proposals.filter(p => p.category === selectedCategory);
+  }, [proposals, selectedCategory]);
+
+  useEffect(() => {
+    if (patient.treatmentCategories) {
+      try {
+        const parsed = JSON.parse(patient.treatmentCategories);
+        setCategories(parsed);
+      } catch (e) {
+        console.error("Failed to parse treatment categories", e);
+      }
+    } else if (patient.treatmentProposals) {
+      try {
+        const parsedProposals = JSON.parse(patient.treatmentProposals) as TreatmentProposal[];
+        const fallbackSet = new Set<string>();
+        parsedProposals.forEach(p => {
+          if (p.category && p.category !== 'Geral') {
+            fallbackSet.add(p.category);
+          }
+        });
+        const fallbackList = Array.from(fallbackSet).map(name => ({
+          name,
+          createdAt: new Date().toISOString()
+        }));
+        if (fallbackList.length > 0) {
+          setCategories(fallbackList);
+        }
+      } catch (e) {
+        console.error("Failed to parse fallback categories from proposals", e);
+      }
+    }
+  }, [patient.treatmentCategories, patient.treatmentProposals]);
+
+  useEffect(() => {
+    if (categories.length > 0) {
+      setNewProposalCategory(categories[0].name);
+    } else {
+      setNewProposalCategory('');
+    }
+  }, [categories]);
 
   useEffect(() => {
     if (patient.treatmentProposals) {
@@ -54,6 +107,40 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     return () => unsubscribe();
   }, []);
 
+  const saveCategories = (updatedCategories: { name: string; createdAt: string }[]) => {
+    const savePromise = updateDoc(doc(db, 'patients', patient.id), {
+      treatmentCategories: JSON.stringify(updatedCategories),
+      updatedAt: new Date().toISOString()
+    }).catch(error => {
+      handleFirestoreError(error, OperationType.UPDATE, `patients/${patient.id}`);
+    });
+    
+    addSyncTask(savePromise);
+    setCategories(updatedCategories);
+  };
+
+  const handleAddCategorySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = categoryInputName.trim();
+    if (!name) return;
+
+    if (categories.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+      alert('Já existe um tipo de tratamento com este nome!');
+      return;
+    }
+
+    const newCat = {
+      name,
+      createdAt: new Date().toISOString()
+    };
+
+    const updated = [...categories, newCat];
+    saveCategories(updated);
+    setCategoryInputName('');
+    setIsAddingCategory(false);
+    setSelectedCategory(name);
+  };
+
   const saveProposals = (updatedProposals: TreatmentProposal[]) => {
     const savePromise = updateDoc(doc(db, 'patients', patient.id), {
       treatmentProposals: JSON.stringify(updatedProposals),
@@ -68,19 +155,31 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
 
   const handleAddProposal = () => {
     if (!newProposalTitle.trim()) return;
+    
+    let finalCategory = newProposalCategory;
+    if (!finalCategory && categories.length > 0) {
+      finalCategory = categories[0].name;
+    }
+
+    if (!finalCategory) {
+      alert('Selecione ou crie um tipo de tratamento primeiro.');
+      return;
+    }
+
     const newProposal: TreatmentProposal = {
       id: Date.now().toString(),
       title: newProposalTitle,
       procedures: [],
       totalValue: 0,
       status: 'proposed',
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      category: finalCategory
     };
     const dealRef = doc(db, 'crm_deals', newProposal.id);
     const dealPromise = setDoc(dealRef, {
       patientId: patient.id,
       patientName: patient.name,
-      title: newProposal.title,
+      title: `${newProposal.title} (${finalCategory})`,
       value: newProposal.totalValue,
       status: 'negotiation',
       dentistId: auth.currentUser!.uid,
@@ -94,8 +193,10 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     const updated = [...proposals, newProposal];
     saveProposals(updated);
     setNewProposalTitle('');
+    setNewProposalCategory(finalCategory);
     setIsAddingProposal(false);
     setSelectedProposalId(newProposal.id);
+    setSelectedCategory(finalCategory); // Troca filtro para mostrar a nova proposta e categoria criada!
   };
 
   const handleDeleteProposal = (id: string) => {
@@ -190,8 +291,14 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     const proposal = proposals.find(p => p.id === proposalId);
     if (!proposal || !auth.currentUser) return;
 
+    const proposalCategory = proposal.category || 'Geral';
+
     // 1. Mark as selected in proposals and update CRM
     const updatedProposals = proposals.map(p => {
+      const sameCategory = (p.category || 'Geral') === proposalCategory;
+      if (!sameCategory) {
+        return p;
+      }
       const newStatus = p.id === proposalId ? 'selected' : 'rejected' as any;
       const crmStatus = p.id === proposalId ? 'approved' : 'rejected';
 
@@ -242,6 +349,52 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     alert('Plano de tratamento aprovado! Os procedimentos foram adicionados à Evolução Clínica e ao Histórico de Pagamentos.');
   };
 
+  const handleGenerateSlides = async () => {
+    if (selectedCategory === 'all') {
+      alert('Por favor, selecione um tipo de tratamento específico antes de gerar os slides.');
+      return;
+    }
+
+    const activeProposals = proposals.filter(p => p.category === selectedCategory);
+    if (activeProposals.length === 0) {
+      alert(`Cadastre propostas de plano de tratamento para o tipo "${selectedCategory}" antes de gerar a apresentação de slides.`);
+      return;
+    }
+
+    setIsGeneratingSlides(true);
+    try {
+      const presentationId = await googleSlidesService.createTreatmentPresentation(
+        patient.name,
+        selectedCategory,
+        activeProposals.map(p => ({
+          title: p.title,
+          procedures: p.procedures.map(pr => ({
+            name: pr.name,
+            tooth: pr.tooth,
+            quantity: pr.quantity,
+            unitPrice: pr.unitPrice,
+            totalPrice: pr.totalPrice
+          })),
+          totalValue: p.totalValue,
+          createdAt: p.createdAt
+        }))
+      );
+
+      const url = `https://docs.google.com/presentation/d/${presentationId}/edit`;
+      const win = window.open(url, '_blank');
+      if (!win) {
+        alert(`Apresentação criada com sucesso! Você pode acessá-la em:\n${url}`);
+      } else {
+        alert('Apresentação de Slides criada com sucesso e aberta em uma nova aba!');
+      }
+    } catch (err: any) {
+      console.error(err);
+      alert(`Erro ao gerar apresentação de Slides: ${err.message || err}`);
+    } finally {
+      setIsGeneratingSlides(false);
+    }
+  };
+
   const currentProposal = proposals.find(p => p.id === selectedProposalId);
 
   return (
@@ -253,79 +406,337 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             <Layout className="w-7 h-7 text-indigo-600" />
             Planos de Tratamento
           </h2>
-          <p className="text-sm text-text-secondary mt-1">Crie propostas personalizadas para apresentar ao paciente.</p>
+          <p className="text-sm text-text-secondary mt-1">Crie propostas de orçamento organizadas por casos clínicos ou fases de tratamento.</p>
         </div>
-        <button
-          onClick={() => setIsAddingProposal(true)}
-          className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold"
-        >
-          <Plus className="w-5 h-5" />
-          Nova Proposta
-        </button>
+        
+        {categories.length > 0 && (
+          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <button
+              onClick={() => setIsAddingCategory(true)}
+              className="flex justify-center items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-5 py-2.5 rounded-2xl transition-all font-bold text-sm border border-zinc-200/40 dark:border-zinc-700"
+            >
+              <Plus className="w-4 h-4 text-indigo-500" />
+              Novo Tipo / Fase
+            </button>
+            <button
+              onClick={() => setIsAddingProposal(true)}
+              className="flex justify-center items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm"
+            >
+              <Plus className="w-4 h-4" />
+              Nova Proposta
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Proposals List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {proposals.map(p => (
-          <motion.div
-            key={p.id}
-            whileHover={{ y: -4 }}
-            className={`premium-card p-6 cursor-pointer border-2 transition-all ${
-              selectedProposalId === p.id ? 'border-indigo-500 shadow-indigo-100 dark:shadow-none' : 
-              p.status === 'selected' ? 'border-emerald-500 shadow-emerald-100 dark:shadow-none' : 'border-transparent'
-            }`}
-            onClick={() => setSelectedProposalId(p.id)}
+      {categories.length === 0 ? (
+        <div className="py-16 px-8 max-w-xl mx-auto bg-surface border-2 border-dashed border-zinc-200 dark:border-zinc-800 rounded-3xl text-center space-y-6 shadow-sm">
+          <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-2xl flex items-center justify-center mx-auto">
+            <Layout className="w-8 h-8" />
+          </div>
+          <div className="space-y-2">
+            <h3 className="text-xl font-bold text-text-primary">Nenhum Tipo de Tratamento Cadastrado</h3>
+            <p className="text-sm text-text-secondary">
+              Cada paciente pode precisar de diferentes tratamentos ao longo dos anos (ex: Ortodontia, Implante dente 14, Canal, Estética).
+            </p>
+            <p className="text-xs text-text-secondary font-medium">
+              Por favor, crie um Caso Clínico ou Tipo de Tratamento para começar a planejar e segmentar as propostas deste paciente.
+            </p>
+          </div>
+          <button
+            onClick={() => setIsAddingCategory(true)}
+            className="inline-flex items-center gap-2 bg-indigo-600 text-white px-6 py-3 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm"
           >
-            <div className="flex justify-between items-start mb-4">
-              <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800">
-                <FileText className={`w-6 h-6 ${p.status === 'selected' ? 'text-emerald-500' : 'text-indigo-500'}`} />
-              </div>
-              <div className="flex gap-2">
-                {p.status === 'selected' && (
-                  <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center gap-1">
-                    <Check className="w-3 h-3" /> Escolhido
-                  </span>
+            <Plus className="w-5 h-5 animate-pulse" />
+            Criar Tipo de Tratamento
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Seletor de Tipo de Atendimento / Caso Clínico */}
+          <div className="bg-zinc-50 dark:bg-zinc-900/40 p-4 rounded-3xl border border-zinc-100 dark:border-zinc-800 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-1">
+              <div>
+                <p className="text-[10px] font-black text-text-secondary uppercase tracking-widest">
+                  Casos Clínicos / Fases de Tratamento
+                </p>
+                {selectedCategory !== 'all' ? (
+                  (() => {
+                    const catObj = categories.find(c => c.name === selectedCategory);
+                    return (
+                      <p className="text-xs text-text-secondary mt-0.5 font-medium flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-500" />
+                        <span>Visualizando caso criado em: </span>
+                        <strong className="text-text-primary">{catObj ? new Date(catObj.createdAt).toLocaleDateString('pt-BR') : ''}</strong>
+                      </p>
+                    );
+                  })()
+                ) : (
+                  <p className="text-xs text-text-secondary mt-0.5 font-medium">Filtre e gerencie propostas independentes por dentes, maxilares ou fases clínicas.</p>
                 )}
-                <button 
-                  onClick={(e) => { e.stopPropagation(); handleDeleteProposal(p.id); }}
-                  className="p-2 text-zinc-400 hover:text-red-500 transition-colors"
+              </div>
+              
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedCategory !== 'all' && (
+                  <button
+                    onClick={handleGenerateSlides}
+                    disabled={isGeneratingSlides}
+                    title="Apresente estas opções em um Slide do Google extremamente polido e profissional"
+                    className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-sm shadow-amber-100 dark:shadow-none transition-all disabled:opacity-75 disabled:cursor-not-allowed"
+                  >
+                    {isGeneratingSlides ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Presentation className="w-3.5 h-3.5 text-amber-100" />
+                    )}
+                    <span>{isGeneratingSlides ? 'Gerando Slides...' : 'Gerar Google Slides'}</span>
+                    {!isGeneratingSlides && <ExternalLink className="w-3 h-3 text-amber-200" />}
+                  </button>
+                )}
+                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 rounded-lg font-black uppercase tracking-widest self-start sm:self-auto">
+                  {categories.length} {categories.length === 1 ? 'Tipo Cadastrado' : 'Tipos Cadastrados'}
+                </span>
+              </div>
+            </div>
+            
+            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1 pt-1">
+              <button
+                onClick={() => setSelectedCategory('all')}
+                className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all whitespace-nowrap relative flex items-center gap-2 border ${
+                  selectedCategory === 'all' 
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-transparent shadow-md' 
+                    : 'text-text-secondary hover:text-text-primary bg-surface border-zinc-200/60 dark:border-zinc-850'
+                }`}
+              >
+                <span>Todos os Casos</span>
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+                  selectedCategory === 'all' 
+                    ? 'bg-white/20 text-white dark:bg-zinc-950/20 dark:text-zinc-950' 
+                    : 'bg-zinc-100 dark:bg-zinc-900 text-text-secondary'
+                }`}>
+                  {proposals.length}
+                </span>
+              </button>
+              
+              {categories.map(catObj => {
+                const cat = catObj.name;
+                const hasProposals = proposals.some(p => p.category === cat);
+                return (
+                  <div key={cat} className="relative group/tab flex items-center shrink-0">
+                    <button
+                      onClick={() => setSelectedCategory(cat)}
+                      title={`Criado em ${new Date(catObj.createdAt).toLocaleDateString('pt-BR')}`}
+                      className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all whitespace-nowrap relative flex items-center gap-2 border pr-8 ${
+                        selectedCategory === cat
+                          ? 'bg-indigo-600 text-white border-transparent shadow-md shadow-indigo-100' 
+                          : 'text-text-secondary hover:text-text-primary bg-surface border-zinc-200/60 dark:border-zinc-800'
+                      }`}
+                    >
+                      <span>{cat}</span>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+                        selectedCategory === cat 
+                          ? 'bg-white/20 text-white' 
+                          : 'bg-zinc-100 dark:bg-zinc-900 text-text-secondary'
+                      }`}>
+                        {proposals.filter(p => p.category === cat).length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (hasProposals) {
+                          alert('Não é possível excluir um tipo de tratamento que já possui propostas associadas.');
+                          return;
+                        }
+                        if (confirm(`Deseja realmente excluir o tipo de tratamento "${cat}"?`)) {
+                          const updated = categories.filter(c => c.name !== cat);
+                          saveCategories(updated);
+                          if (selectedCategory === cat) {
+                            setSelectedCategory('all');
+                          }
+                        }
+                      }}
+                      className="absolute right-1 text-zinc-400 hover:text-red-500 p-1 rounded-lg transition-colors bg-transparent"
+                      title="Excluir Categoria"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Proposals List */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredProposals.map(p => (
+              <motion.div
+                key={p.id}
+                whileHover={{ y: -4 }}
+                className={`premium-card p-6 border-2 transition-all ${
+                  selectedProposalId === p.id ? 'border-indigo-500 shadow-indigo-100 dark:shadow-none' : 
+                  p.status === 'selected' ? 'border-emerald-500 shadow-emerald-100 dark:shadow-none' : 'border-transparent'
+                }`}
+              >
+                <div className="flex justify-between items-start mb-4">
+                  <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800">
+                    <FileText className={`w-6 h-6 ${p.status === 'selected' ? 'text-emerald-500' : 'text-indigo-500'}`} />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {p.status === 'selected' && (
+                      <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center gap-1">
+                        <Check className="w-3 h-3" /> Escolhido
+                      </span>
+                    )}
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); setSelectedProposalId(p.id === selectedProposalId ? null : p.id); }}
+                      className={`p-2 rounded-xl transition-all ${
+                        selectedProposalId === p.id 
+                          ? 'bg-indigo-600 text-white shadow-md' 
+                          : 'text-zinc-500 bg-zinc-50 dark:bg-zinc-800 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-700'
+                      }`}
+                      title="Editar Proposta"
+                    >
+                      <Edit2 className="w-4 h-4" />
+                    </button>
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); handleDeleteProposal(p.id); }}
+                      className="p-2 text-zinc-400 hover:text-red-500 transition-colors bg-zinc-50 dark:bg-zinc-800 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-xl"
+                      title="Excluir Proposta"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <h3 className="font-black text-lg text-text-primary tracking-tight line-clamp-1">{p.title}</h3>
+                
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                  <span className="text-xs text-text-secondary font-medium uppercase tracking-wider">{p.procedures.length} procedimentos</span>
+                  <span className="w-1 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+                  <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded-lg whitespace-nowrap">
+                    {p.category}
+                  </span>
+                </div>
+
+                {/* Suggested/Created Date inside the treatment plan card */}
+                <div className="mt-3 flex items-center gap-1.5 text-xs text-text-secondary bg-zinc-50 dark:bg-zinc-900 px-3 py-2 rounded-xl border border-zinc-100 dark:border-zinc-800/60 w-fit">
+                  <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Sugerido em: <strong>{new Date(p.createdAt).toLocaleDateString('pt-BR')}</strong></span>
+                </div>
+                
+                <div className="mt-6 flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] font-black text-text-secondary uppercase tracking-widest">Total Estimado</p>
+                    <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
+                      {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(p.totalValue)}
+                    </p>
+                  </div>
+                </div>
+              </motion.div>
+            ))}
+
+            {filteredProposals.length === 0 && (
+              <div className="col-span-1 md:col-span-2 lg:col-span-3 py-12 px-6 bg-zinc-50/50 dark:bg-zinc-900/10 border border-zinc-200/60 dark:border-zinc-850 rounded-3xl text-center space-y-3">
+                <AlertCircle className="w-8 h-8 text-zinc-400 mx-auto" />
+                <h4 className="font-bold text-text-primary text-sm">Nenhuma Proposta Registrada</h4>
+                <p className="text-xs text-text-secondary max-w-sm mx-auto">
+                  Não há planos de tratamento registrados sob a fase "{selectedCategory === 'all' ? 'Qualquer' : selectedCategory}". Crie um plano de tratamento para esta fase!
+                </p>
+                <button
+                  onClick={() => {
+                    setNewProposalCategory(selectedCategory === 'all' ? (categories[0]?.name || '') : selectedCategory);
+                    setIsAddingProposal(true);
+                  }}
+                  className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl hover:bg-indigo-700 transition-all shadow-sm"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  Criar Novo Plano Aqui
                 </button>
               </div>
-            </div>
-            <h3 className="font-black text-lg text-text-primary tracking-tight line-clamp-1">{p.title}</h3>
-            <p className="text-xs text-text-secondary font-medium mt-1 uppercase tracking-wider">{p.procedures.length} procedimentos</p>
+            )}
+          </div>
+        </>
+      )}
+ 
+      {isAddingCategory && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-surface rounded-3xl p-8 w-full max-w-md shadow-2xl">
+            <h3 className="text-xl font-black text-text-primary mb-2">Novo Tipo de Tratamento / Caso</h3>
+            <p className="text-sm text-text-secondary mb-6">Cadastre uma nova pasta especial ou fase clínica para agrupar e isolar propostas de plano de tratamento.</p>
             
-            <div className="mt-6 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black text-text-secondary uppercase tracking-widest">Total Estimado</p>
-                <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
-                  {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(p.totalValue)}
-                </p>
+            <form onSubmit={handleAddCategorySubmit}>
+              <div className="space-y-4 mb-6">
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5 ml-1">Nome do Caso / Categoria</label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={categoryInputName}
+                    onChange={e => setCategoryInputName(e.target.value)}
+                    placeholder="Ex: Ortodontia 2026, Estética Mandíbula, Implante 14"
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none"
+                  />
+                </div>
               </div>
-              <ChevronRight className="w-5 h-5 text-zinc-300" />
-            </div>
-          </motion.div>
-        ))}
-      </div>
 
-      {isAddingProposal && (
+              <div className="flex gap-3">
+                <button 
+                  type="button" 
+                  onClick={() => { setIsAddingCategory(false); setCategoryInputName(''); }}
+                  className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-all"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  type="submit" 
+                  className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-all shadow-md"
+                >
+                  Criar Tipo
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
+      )}
+
+      {isAddingProposal && categories.length > 0 && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-surface rounded-3xl p-8 w-full max-w-md shadow-2xl">
             <h3 className="text-xl font-black text-text-primary mb-2">Novo Plano de Tratamento</h3>
-            <p className="text-sm text-text-secondary mb-6">Dê um nome para esta proposta (ex: Plano A, Opção Conservadora).</p>
-            <input
-              type="text"
-              autoFocus
-              value={newProposalTitle}
-              onChange={e => setNewProposalTitle(e.target.value)}
-              placeholder="Título da proposta..."
-              className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none mb-6"
-            />
+            <p className="text-sm text-text-secondary mb-6">Cadastre uma proposta de orçamento e associe ao respectivo Tipo de Tratamento cadastrado.</p>
+            
+            <div className="space-y-4 mb-6">
+              <div>
+                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5 ml-1">Título do Plano / Proposta</label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={newProposalTitle}
+                  onChange={e => setNewProposalTitle(e.target.value)}
+                  placeholder="Ex: Plano A (Estético), Opção Conservadora"
+                  className="w-full bg-zinc-50 dark:bg-zinc-905 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5 ml-1">Tipo de Tratamento / Caso Clínico</label>
+                <select
+                  value={newProposalCategory}
+                  onChange={e => setNewProposalCategory(e.target.value)}
+                  className="w-full bg-zinc-50 dark:bg-zinc-905 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-sm text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none"
+                >
+                  {categories.map(catObj => (
+                    <option key={catObj.name} value={catObj.name}>{catObj.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             <div className="flex gap-3">
-              <button onClick={() => setIsAddingProposal(false)} className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 rounded-2xl transition-all">Cancelar</button>
-              <button onClick={handleAddProposal} className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-all">Criar Plano</button>
+              <button onClick={() => { setIsAddingProposal(false); setNewProposalTitle(''); }} className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-all">Cancelar</button>
+              <button onClick={handleAddProposal} className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-all shadow-md">Criar Plano</button>
             </div>
           </motion.div>
         </div>
@@ -338,7 +749,27 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
               <div>
                 <h3 className="text-xl font-black text-text-primary tracking-tight">Editando: {currentProposal.title}</h3>
-                <p className="text-sm text-text-secondary">Adicione os procedimentos para compor esta proposta.</p>
+                <div className="flex items-center gap-2 mt-1.5">
+                  <span className="text-xs text-text-secondary">Fase / Tipo de Atendimento:</span>
+                  <select
+                    value={currentProposal.category || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const updatedProposals = proposals.map(p => {
+                        if (p.id === currentProposal.id) {
+                          return { ...p, category: val };
+                        }
+                        return p;
+                      });
+                      saveProposals(updatedProposals);
+                    }}
+                    className="bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-text-primary text-xs font-bold rounded-xl px-2.5 py-1 ease-out transition-all outline-none border border-transparent focus:border-indigo-500 cursor-pointer"
+                  >
+                    {categories.map(catObj => (
+                      <option key={catObj.name} value={catObj.name}>{catObj.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               {currentProposal.status !== 'selected' && (
                 <button

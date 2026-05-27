@@ -2,14 +2,15 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
 import { Appointment, Patient, Dentist } from '../types';
-import { Calendar as CalendarIcon, Clock, Plus, Trash2, CheckCircle, XCircle, ExternalLink, Settings, Bell, Send, AlertCircle, Loader2, MessageCircle } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, Plus, Trash2, CheckCircle, XCircle, ExternalLink, Settings, Bell, Send, AlertCircle, Loader2, MessageCircle, Edit } from 'lucide-react';
 import { format, startOfWeek, addDays, isSameDay, parseISO, isAfter, subHours } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { motion, AnimatePresence } from 'motion/react';
 import { NotificationSettings } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useSync } from '../context/SyncContext';
-import { googleCalendarService } from '../services/googleCalendarService';
+import { googleCalendarService, getCalendarAccessToken } from '../services/googleCalendarService';
+import { getApiUrl } from '../services/gemini';
 
 export const Agenda: React.FC = () => {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -30,6 +31,14 @@ export const Agenda: React.FC = () => {
     updatedAt: new Date().toISOString()
   });
   const [appointmentToDelete, setAppointmentToDelete] = useState<Appointment | null>(null);
+  const [appointmentToEdit, setAppointmentToEdit] = useState<Appointment | null>(null);
+  const [editApptState, setEditApptState] = useState({
+    date: '',
+    time: '09:00',
+    duration: 30 as number | '',
+    notes: '',
+    responsibleDentistId: ''
+  });
   const [syncWithGoogle, setSyncWithGoogle] = useState(false);
   const [isSyncingCalendar, setIsSyncingCalendar] = useState(false);
   const { addSyncTask } = useSync();
@@ -145,18 +154,29 @@ export const Agenda: React.FC = () => {
           }
         }
 
-        // Se for Email ou SMS, tenta usar o Brevo
+        // Se for Email ou canais adicionais, envia via Google Workspace
         if (notifSettings.type === 'email' || notifSettings.type === 'sms' || notifSettings.type === 'both' || notifSettings.type === 'all') {
           try {
             const idToken = await auth.currentUser?.getIdToken();
-            const response = await fetch('/api/send-reminder', {
+            const gToken = await getCalendarAccessToken();
+            if (!gToken) {
+              const proceed = window.confirm("Você precisa autorizar sua conta Google para prosseguir para envio via Gmail/Workspace. Deseja fazer login agora?");
+              if (proceed) {
+                await getCalendarAccessToken();
+              }
+              setIsSending(false);
+              return;
+            }
+
+            const response = await fetch(getApiUrl('/api/send-reminder'), {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                'Authorization': `Bearer ${idToken}`
+                'Authorization': `Bearer ${idToken}`,
+                'X-Google-Access-Token': gToken || '',
               },
               body: JSON.stringify({
-                type: notifSettings.type === 'all' ? 'both' : notifSettings.type, // Não envia whatsapp via Brevo se já abriu aba
+                type: notifSettings.type === 'all' ? 'both' : notifSettings.type,
                 patient: {
                   name: patient.name,
                   email: patient.email,
@@ -176,7 +196,7 @@ export const Agenda: React.FC = () => {
               console.error(`Falha ao enviar para ${patient.name}`);
             }
           } catch (e) {
-            console.error("Erro na API do Brevo", e);
+            console.error("Erro no envio do lembrete via Gmail/Google:", e);
           }
         } else {
           // Se for só WhatsApp, conta como sucesso ao abrir a aba
@@ -187,7 +207,7 @@ export const Agenda: React.FC = () => {
         await new Promise(resolve => setTimeout(resolve, 500));
       }
       
-      alert(`${successCount} de ${upcoming.length} lembretes processados!\n\nNota: As abas do WhatsApp Web foram abertas. E-mails/SMS foram enviados via Brevo (se configurado).`);
+      alert(`${successCount} de ${upcoming.length} lembretes processados!\n\nNota: As abas do WhatsApp Web foram abertas. E-mails e lembretes foram enviados diretamente através do seu Gmail e sincronizados no Google Contatos.`);
     } catch (error) {
       console.error(error);
       alert('Erro ao processar lembretes.');
@@ -221,20 +241,22 @@ export const Agenda: React.FC = () => {
     }
 
     let googleCalendarLink = '';
+    let googleCalendarEventId = '';
     setIsSyncingCalendar(true);
 
     try {
       if (syncWithGoogle) {
         const title = `Consulta Odontológica: ${patient?.name || 'Paciente'}`;
         const duration = typeof newAppt.duration === 'number' ? newAppt.duration : 30;
-        const link = await googleCalendarService.createEvent(
+        const result = await googleCalendarService.createEvent(
           title,
           apptDate.toISOString(),
           duration,
           newAppt.notes
         );
-        if (link) {
-          googleCalendarLink = link;
+        if (result) {
+          googleCalendarLink = result.htmlLink;
+          googleCalendarEventId = result.id;
         } else {
           const proceed = window.confirm("Não foi possível conectar ao Google Agenda ou criar o evento. Deseja salvar o agendamento apenas localmente?");
           if (!proceed) {
@@ -254,6 +276,7 @@ export const Agenda: React.FC = () => {
         notes: newAppt.notes,
         status: 'scheduled',
         ...(googleCalendarLink ? { googleCalendarLink } : {}),
+        ...(googleCalendarEventId ? { googleCalendarEventId } : {}),
         createdAt: new Date().toISOString()
       }).catch(error => {
         handleFirestoreError(error, OperationType.CREATE, 'appointments');
@@ -283,6 +306,13 @@ export const Agenda: React.FC = () => {
   const confirmDelete = () => {
     if (!appointmentToDelete) return;
     
+    // Remove from Google Calendar if synced
+    if (appointmentToDelete.googleCalendarEventId) {
+      googleCalendarService.deleteEvent(appointmentToDelete.googleCalendarEventId).catch(err => {
+        console.error("Erro deletando evento no Google Agenda:", err);
+      });
+    }
+
     const deletePromise = moveToTrash('appointments', appointmentToDelete.id, appointmentToDelete).catch(error => {
       console.error("Erro ao excluir agendamento:", error);
       handleFirestoreError(error, OperationType.DELETE, `appointments/${appointmentToDelete.id}`);
@@ -290,6 +320,76 @@ export const Agenda: React.FC = () => {
     
     addSyncTask(deletePromise);
     setAppointmentToDelete(null);
+  };
+
+  const handleOpenEdit = (app: Appointment) => {
+    const appDate = parseISO(app.date);
+    setAppointmentToEdit(app);
+    setEditApptState({
+      date: format(appDate, 'yyyy-MM-dd'),
+      time: format(appDate, 'HH:mm'),
+      duration: app.duration || 30,
+      notes: app.notes || '',
+      responsibleDentistId: app.responsibleDentistId
+    });
+  };
+
+  const handleEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!appointmentToEdit || !auth.currentUser) return;
+
+    const [hours, minutes] = editApptState.time.split(':');
+    const apptDate = new Date(editApptState.date);
+    apptDate.setHours(parseInt(hours), parseInt(minutes), 0, 0);
+
+    // Conflict check (exclude the current appointment)
+    const hasConflict = appointments.some(app =>
+      app.id !== appointmentToEdit.id &&
+      app.status !== 'cancelled' &&
+      app.responsibleDentistId === editApptState.responsibleDentistId &&
+      isSameDay(parseISO(app.date), apptDate) &&
+      format(parseISO(app.date), 'HH:mm') === editApptState.time
+    );
+
+    if (hasConflict) {
+      alert('Já existe um agendamento para este dentista neste horário.');
+      return;
+    }
+
+    setIsSyncingCalendar(true);
+
+    try {
+      // Sync update with Google Calendar if it exists
+      if (appointmentToEdit.googleCalendarEventId) {
+        const title = `Consulta Odontológica: ${appointmentToEdit.patientName || 'Paciente'}`;
+        const durationValue = typeof editApptState.duration === 'number' ? editApptState.duration : 30;
+        await googleCalendarService.updateEvent(
+          appointmentToEdit.googleCalendarEventId,
+          title,
+          apptDate.toISOString(),
+          durationValue,
+          editApptState.notes
+        );
+      }
+
+      const savePromise = updateDoc(doc(db, 'appointments', appointmentToEdit.id), {
+        responsibleDentistId: editApptState.responsibleDentistId,
+        date: apptDate.toISOString(),
+        duration: editApptState.duration,
+        notes: editApptState.notes,
+        updatedAt: new Date().toISOString()
+      }).catch(error => {
+        handleFirestoreError(error, OperationType.UPDATE, `appointments/${appointmentToEdit.id}`);
+      });
+
+      addSyncTask(savePromise);
+      setAppointmentToEdit(null);
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao atualizar agendamento.');
+    } finally {
+      setIsSyncingCalendar(false);
+    }
   };
 
   const generateGoogleCalendarLink = (app: Appointment) => {
@@ -336,7 +436,7 @@ export const Agenda: React.FC = () => {
     <div className="space-y-6 h-full flex flex-col">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 shrink-0">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Agenda</h1>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Agenda</h1>
           <p className="text-sm text-text-secondary mt-1">Gerencie seus atendimentos e sincronize com o Google Agenda.</p>
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
@@ -552,6 +652,14 @@ export const Agenda: React.FC = () => {
                               <ExternalLink className="w-4 h-4" />
                               {app.googleCalendarLink ? 'Ver no Google Agenda' : 'Google Agenda'}
                             </a>
+                            <button 
+                              onClick={() => handleOpenEdit(app)} 
+                              className="p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-805/10 rounded-lg flex items-center gap-2 text-sm font-medium" 
+                              title="Reagendar/Mover Consulta"
+                            >
+                              <Edit className="w-4 h-4" />
+                              Mover
+                            </button>
                             <button onClick={() => handleStatusChange(app.id, 'completed')} className="p-2 text-emerald-600 hover:bg-emerald-100 dark:hover:bg-emerald-900/30 rounded-lg" title="Marcar como concluída">
                               <CheckCircle className="w-5 h-5" />
                             </button>
@@ -634,10 +742,10 @@ export const Agenda: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-1">E-mail do Remetente (Brevo)</label>
+                    <label className="block text-sm font-medium text-text-secondary mb-1">E-mail do Remetente (Gmail)</label>
                     <input
                       type="email"
-                      placeholder="ex: contato@consultorio.com"
+                      placeholder="ex: seuemail@gmail.com"
                       value={notifSettings.senderEmail || ''}
                       onChange={e => setNotifSettings({ ...notifSettings, senderEmail: e.target.value })}
                       className="w-full bg-zinc-50 dark:bg-zinc-955 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500"
@@ -689,6 +797,73 @@ export const Agenda: React.FC = () => {
         onCancel={() => setAppointmentToDelete(null)}
         variant="danger"
       />
+
+      <AnimatePresence>
+        {appointmentToEdit && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-surface rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 w-full max-w-lg overflow-hidden"
+            >
+              <div className="p-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CalendarIcon className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+                  <h3 className="text-xl font-bold text-text-primary">Mover / Reagendar</h3>
+                </div>
+                <button onClick={() => setAppointmentToEdit(null)} className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors">
+                  <XCircle className="w-6 h-6 text-text-secondary" />
+                </button>
+              </div>
+
+              <form onSubmit={handleEdit} className="p-6 space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-text-secondary mb-1">Dentista Responsável</label>
+                  <select required value={editApptState.responsibleDentistId} onChange={e => setEditApptState({...editApptState, responsibleDentistId: e.target.value})} className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500">
+                    <option value="">Selecione um dentista...</option>
+                    {dentists.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-text-secondary mb-1">Data</label>
+                    <input type="date" required value={editApptState.date} onChange={e => setEditApptState({...editApptState, date: e.target.value})} className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-805 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-text-secondary mb-1">Horário</label>
+                    <input type="time" required value={editApptState.time} onChange={e => setEditApptState({...editApptState, time: e.target.value})} className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-805 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium text-text-secondary mb-1">Duração (min)</label>
+                    <input type="number" step="15" required value={editApptState.duration} onChange={e => setEditApptState({...editApptState, duration: e.target.value === '' ? '' : parseInt(e.target.value)})} className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-805 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-text-secondary mb-1">Observações</label>
+                  <textarea value={editApptState.notes} onChange={e => setEditApptState({...editApptState, notes: e.target.value})} className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-805 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500 resize-none h-20" />
+                </div>
+                
+                <div className="flex justify-end gap-3 pt-2">
+                  <button type="button" onClick={() => setAppointmentToEdit(null)} className="px-5 py-2 rounded-xl text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800" disabled={isSyncingCalendar}>Cancelar</button>
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 font-medium flex items-center gap-2" disabled={isSyncingCalendar}>
+                    {isSyncingCalendar ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Sincronizando...
+                      </>
+                    ) : (
+                      'Salvar'
+                    )}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

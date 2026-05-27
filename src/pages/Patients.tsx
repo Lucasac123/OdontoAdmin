@@ -128,7 +128,7 @@ export const Patients: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Pacientes</h1>
+          <h1 className="font-display text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Pacientes</h1>
           <p className="text-sm text-text-secondary mt-1">Gerencie o cadastro e histórico de seus pacientes</p>
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
@@ -161,7 +161,7 @@ export const Patients: React.FC = () => {
             className="premium-card p-8 !translate-y-0"
           >
             <div className="flex items-center justify-between mb-8">
-              <h2 className="text-xl font-black text-text-primary tracking-tight">Cadastrar Novo Paciente</h2>
+              <h2 className="font-display text-xl font-bold text-text-primary tracking-tight">Cadastrar Novo Paciente</h2>
               <button 
                 onClick={() => {
                   setIsAdding(false);

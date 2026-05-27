@@ -251,6 +251,106 @@ export const PatientPrintView: React.FC<PatientPrintViewProps> = ({
     );
   };
 
+  /* ── Periograma ─────────────────────────────────────────────────────── */
+  const renderPeriogram = () => {
+    let periograms: any[] = [];
+    if (patient.periograms) {
+      try { periograms = JSON.parse(patient.periograms); } catch (_) {}
+    } else if (patient.periogram) {
+      try { periograms = [{ id: 'legacy', date: patient.updatedAt || patient.createdAt, data: JSON.parse(patient.periogram) }]; } catch (_) {}
+    }
+
+    if (periograms.length === 0) return null;
+    const latest = periograms[0];
+    if (!latest || !latest.data) return null;
+    const data = latest.data;
+
+    const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
+    const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+
+    const renderPrintTable = (teeth: number[], surface: 'v' | 'p', title: string) => (
+      <div className="mb-6">
+        <h4 className="text-[10px] font-bold uppercase tracking-tight text-slate-700 bg-slate-50 p-1 mb-1 border-l-2 border-slate-800">{latest.date ? `${title} (${new Date(latest.date).toLocaleDateString()})` : title}</h4>
+        <table className="w-full text-center border-collapse text-[7.5px]">
+          <thead>
+            <tr className="bg-slate-100 font-bold border border-slate-300">
+              <th className="border border-slate-300 p-0.5 text-left w-12">Dente</th>
+              {teeth.map(id => <th key={id} colSpan={3} className="border border-slate-300 p-0.5 bg-slate-50">{id}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {/* SS */}
+            <tr className="border border-slate-300">
+              <th className="border border-slate-300 p-0.5 text-left bg-slate-50">Sangr.</th>
+              {teeth.map(id => [0, 1, 2].map(idx => (
+                <td key={`ss-${id}-${idx}`} className={`border border-slate-300 p-0 w-3 h-3 ${data[id]?.[surface]?.[idx]?.ss ? 'bg-rose-100 font-bold text-rose-700' : ''}`}>
+                  {data[id]?.[surface]?.[idx]?.ss ? '•' : ''}
+                </td>
+              )))}
+            </tr>
+            {/* MG */}
+            <tr className="border border-slate-300">
+              <th className="border border-slate-300 p-0.5 text-left bg-slate-50">MG (mm)</th>
+              {teeth.map(id => [0, 1, 2].map(idx => (
+                <td key={`mg-${id}-${idx}`} className="border border-slate-300 p-0 w-3">
+                  {data[id]?.[surface]?.[idx]?.mg || '-'}
+                </td>
+              )))}
+            </tr>
+            {/* PS */}
+            <tr className="border border-slate-300">
+              <th className="border border-slate-300 p-0.5 text-left bg-slate-50">PS (mm)</th>
+              {teeth.map(id => [0, 1, 2].map(idx => (
+                <td key={`ps-${id}-${idx}`} className={`border border-slate-300 p-0 w-3 ${Number(data[id]?.[surface]?.[idx]?.ps) >= 4 ? 'bg-amber-50 font-bold' : ''}`}>
+                  {data[id]?.[surface]?.[idx]?.ps || '-'}
+                </td>
+              )))}
+            </tr>
+            {/* Mobility if vestibular */}
+            {surface === 'v' && (
+              <tr className="border border-slate-300">
+                <th className="border border-slate-300 p-0.5 text-left bg-slate-50">Mob.</th>
+                {teeth.map(id => <td key={`mob-${id}`} colSpan={3} className="border border-slate-300 p-0">{data[id]?.mob || '-'}</td>)}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    );
+
+    return (
+      <div key="periogram-section" className="print-page-sheet">
+        <PrintHeader title="Periograma (Exame Periodontal)" patientName={patient.name} patientCpf={patient.cpf} patientDob={patientDob} />
+        
+        <div className="flex-grow space-y-4">
+          <div className="grid grid-cols-1 gap-2">
+            {renderPrintTable(upperTeeth, 'v', 'Superior Vestibular')}
+            {renderPrintTable(upperTeeth, 'p', 'Superior Palatina')}
+            <div className="h-4"></div>
+            {renderPrintTable(lowerTeeth, 'p', 'Inferior Lingual')}
+            {renderPrintTable(lowerTeeth, 'v', 'Inferior Vestibular')}
+          </div>
+          
+          <div className="mt-4 p-3 border border-slate-200 rounded text-[9px] text-slate-600 bg-slate-50">
+            <h5 className="font-bold uppercase tracking-widest text-slate-800 mb-1">Legenda e Notas</h5>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <p><strong>MG:</strong> Margem Gengival (Recessão se positivo)</p>
+                <p><strong>PS:</strong> Profundidade de Sondagem</p>
+              </div>
+              <div>
+                <p><strong>• :</strong> Sangramento à sondagem (SS)</p>
+                <p><strong>Mob:</strong> Mobilidade dentária</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <PrintFooter showDentistSignature={showDentistSignature} showPatientSignature={showPatientSignature} signatureType="dentist" />
+      </div>
+    );
+  };
+
   /* ── 4. Evolução Clínica ────────────────────────────────────────────────── */
   const renderEvolution = () => (
     <div key="evolution-section" className="print-page-sheet">
@@ -615,6 +715,7 @@ export const PatientPrintView: React.FC<PatientPrintViewProps> = ({
       {selectedSections.includes('personal')   && renderPersonal()}
       {selectedSections.includes('anamnesis')  && renderAnamnesis()}
       {selectedSections.includes('odontogram') && renderOdontogram()}
+      {selectedSections.includes('periogram')  && renderPeriogram()}
       {selectedSections.includes('evolution')  && renderEvolution()}
       {selectedSections.includes('treatment')  && renderTreatmentPlan()}
       {selectedSections.includes('payments')   && renderPayments()}
