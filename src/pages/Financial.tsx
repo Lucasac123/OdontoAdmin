@@ -2,13 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, updateDoc, getDocs } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
 import { Finance } from '../types';
-import { Plus, Trash2, DollarSign, TrendingUp, TrendingDown, PieChart, Edit2, Check, X, BarChart as BarChartIcon, User, Camera, Loader2, FileText, AlertTriangle, Building, Zap, Calendar, CheckCircle2, XCircle, Printer } from 'lucide-react';
+import { Plus, Trash2, DollarSign, TrendingUp, TrendingDown, PieChart, Edit2, Check, X, BarChart as BarChartIcon, User, Camera, AlertTriangle, Building, Zap, Calendar, CheckCircle2, XCircle, Printer } from 'lucide-react';
 import { AddFinanceForm } from '../components/patient/AddFinanceForm';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Patient, Dentist } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion } from 'motion/react';
-import { generateContent } from '../services/gemini';
 import { useSync } from '../context/SyncContext';
 
 interface SplitCategory {
@@ -48,66 +47,9 @@ export const Financial: React.FC = () => {
   const [valuationMode, setValuationMode] = useState<'monthly' | 'yearly'>('monthly');
   const { addSyncTask } = useSync();
 
-  const [isScanning, setIsScanning] = useState(false);
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
+  // Scanning functionality removed for local Gemma model.
+// The following state and handler were deprecated.
 
-  const handleScanInvoice = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setIsScanning(true);
-    try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64Data = (reader.result as string).split(',')[1];
-        
-        const response = await generateContent('gemini-2.5-flash', [
-          {
-            inlineData: {
-              data: base64Data,
-              mimeType: file.type
-            }
-          },
-          {
-            text: "Analise esta nota fiscal ou recibo. Extraia a descrição do item ou serviço, o valor total numérico, o tipo (income para receita/venda, expense para despesa/compra) e a data no formato YYYY-MM-DD. Retorne apenas o JSON."
-          }
-        ], {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              description: { type: "STRING", description: "Descrição curta do que foi pago ou recebido" },
-              amount: { type: "NUMBER", description: "Valor total da nota" },
-              type: { type: "STRING", description: "income ou expense" },
-              date: { type: "STRING", description: "Data no formato YYYY-MM-DD" }
-            },
-            required: ["description", "amount", "type", "date"]
-          }
-        });
-
-        // Use the .text property directly
-        const text = response.text;
-        if (text) {
-          const data = JSON.parse(text);
-          setNewFinance(prev => ({
-            ...prev,
-            description: data.description || '',
-            amount: data.amount ? data.amount.toString() : '',
-            type: (data.type === 'income' || data.type === 'expense') ? data.type : 'expense',
-            date: data.date || new Date().toISOString().split('T')[0]
-          }));
-          setIsAdding(true);
-        }
-      };
-      reader.readAsDataURL(file);
-    } catch (error) {
-      console.error("Erro ao analisar nota fiscal:", error);
-      alert("Não foi possível analisar a nota fiscal. Tente novamente.");
-    } finally {
-      setIsScanning(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  };
 
   const [inventoryValue, setInventoryValue] = useState(0);
   const [inventoryAssetsValue, setInventoryAssetsValue] = useState(0);
@@ -715,21 +657,13 @@ export const Financial: React.FC = () => {
           </div>
           
           <div className="flex flex-wrap gap-3 w-full sm:w-auto">
-            <input 
-              type="file" 
-              accept="image/*" 
-              className="hidden" 
-              ref={fileInputRef}
-              onChange={handleScanInvoice}
-            />
             <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isScanning}
+              onClick={() => alert('Escaneamento de nota não suportado com modelo local. Por favor, insira manualmente.')}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-text-primary px-6 py-3 rounded-2xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all text-[10px] font-black uppercase tracking-[0.2em] disabled:opacity-50 active:scale-95 border border-zinc-200 dark:border-zinc-800"
-              title="Escanear Nota Fiscal com IA"
+              title="Escanear Nota Fiscal com IA (desativado)"
             >
-              {isScanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
-              <span>Escanear</span>
+              <Camera className="w-4 h-4" />
+              <span>Escanear (desativado)</span>
             </button>
 
             <button

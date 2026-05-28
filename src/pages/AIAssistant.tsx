@@ -374,7 +374,14 @@ export const AIAssistant: React.FC = () => {
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [downloadText, setDownloadText] = useState('');
   const [isDriveConnected, setIsDriveConnected] = useState(() => localStorage.getItem('odontoadmin_is_drive_connected') !== 'false');
-  const [driveLink, setDriveLink] = useState(() => localStorage.getItem('odontoadmin_drive_link') || 'https://drive.google.com/drive/folders/1H29Ckd8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link');
+  const [driveLink, setDriveLink] = useState(() => {
+    const saved = localStorage.getItem('odontoadmin_drive_link');
+    if (!saved || saved.includes('1H29Ckd8SEX8MSE93KqektbeOAdyGRJK')) {
+      return 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link';
+    }
+    return saved;
+  });
+  const [driveMode, setDriveMode] = useState<'both' | 'custom_only'>(() => (localStorage.getItem('odontoadmin_drive_mode') as 'both' | 'custom_only') || 'both');
   const [actionPermission, setActionPermission] = useState<'ask' | 'direct'>('ask');
 
   // Persistence hooks for settings
@@ -389,6 +396,16 @@ export const AIAssistant: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('odontoadmin_drive_link', driveLink);
   }, [driveLink]);
+
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_drive_mode', driveMode);
+  }, [driveMode]);
+
+  useEffect(() => {
+    if (webLlmService.isReady()) {
+      setLocalModelStatus('ready');
+    }
+  }, []);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -818,13 +835,10 @@ export const AIAssistant: React.FC = () => {
   // Format incoming errors
   const formatErrorText = (error: any): string => {
     let msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes('quota') || msg.includes('429')) {
-      return "Estouro de cota da API Gemini gratuita. Adicione sua própria chave de desenvolvimento oficial nas Configurações de IA para uso prolongado.";
+    if (msg.includes('WebGPU') || msg.includes('gpu') || msg.includes('Adapter')) {
+      return "Falha de compatibilidade: O seu navegador ou placa de vídeo não suporta WebGPU. Certifique-se de usar o Chrome ou Edge em suas versões mais recentes.";
     }
-    if (msg.includes('503')) {
-      return "Os servidores da Google estão com lentidão temporária. Tente sua chamada novamente.";
-    }
-    return `Erro Médico: ${msg}`;
+    return `Erro Gemma Local: ${msg}`;
   };
 
   // Main submission pipeline
@@ -860,52 +874,68 @@ export const AIAssistant: React.FC = () => {
     setChatMessages(messagesWithBlankModel);
     setIsChatLoading(true);
 
-    try {
-      // Local deployment routing via Gemma Híbrido
-      if (isHybridMode && activeMode !== 'web_search' && localModelStatus === 'ready' && !activeBase64String) {
-        if (!webLlmService.isReady()) {
-          throw new Error('O Gemma local não carregou com êxito.');
+    if (localModelStatus !== 'ready') {
+      setIsChatLoading(false);
+      const installNotice = `*(Aviso: O motor de Inteligência Artificial local Gemma 4 E2B não está instalado ou pronto)*\n\nPor favor, clique no ícone de engrenagem no canto superior direito para **Baixar e Ativar o Gemma Local (2.6GB)**. Toda a IA do OdontoAdmin roda 100% no seu dispositivo para máxima segurança e privacidade clínica offline.`;
+      setChatMessages(prev => {
+        const updated = [...prev];
+        const last = updated[updated.length - 1];
+        if (last && last.role === 'model') {
+          last.text = installNotice;
+          last.isError = true;
         }
-        
-        const systemPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
-        const textGemma = await webLlmService.generateResponse(queryText, systemPrompt, chatMessages);
+        return updated;
+      });
+      return;
+    }
 
-        const modelResultText = `*(Respondido de forma local offline via Gemma-2-2B)*\n\n${textGemma}`;
-        setChatMessages(prev => {
-          const updated = [...prev];
-          const activeWrite = updated[updated.length - 1];
-          if (activeWrite && activeWrite.role === 'model') {
-            activeWrite.text = modelResultText;
-          }
-          return updated;
-        });
-
-        const updatedHistory: ChatMessage[] = [...currentMessages, {
-          role: 'model',
-          text: modelResultText,
-          mode: activeMode
-        }];
-        await saveSessionsToDatabase(updatedHistory);
-        setIsChatLoading(false);
-        return;
-      }
-
-      // Live streaming context construction for Gemini Pro/Flash in cloud
+    try {
       const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
       let systemContext = `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${currentPresetPrompt}\n\n`;
 
       if (actionPermission === 'ask') {
         systemContext += `\n[MANDATO DE PERMISSÃO]: Você deve SEMPRE exibir de forma estruturada os dados do paciente antes de salvá-lo no cadastro da clínica, dependendo sempre de confirmação clínica direta.`;
       } else {
-        systemContext += `\n[MANDATO DE PERMISSÃO]: Você possui permissão para executar automações de digitação imediata. Insira os dados extraídos dos exames em fichas cadastrais chamando as funções necessárias, apenas informando o que foi salvo.`;
+        systemContext += `\n[MANDATO DE PERMISSÃO]: Você possui permissão para executar automações de digitação imediata. Se coletar nome, telefone e observações clínicas relevantes do paciente, insira-os na resposta e avise o profissional.`;
       }
 
       if (isDriveConnected) {
-        systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido à biblioteca do dentista no Google Drive: ${driveLink}. Cite referências desse acervo sempre que oportuno.`;
+        const defaultDriveLink = 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link';
+        if (driveLink !== defaultDriveLink && driveMode === 'both') {
+          systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido a duas bibliotecas do dentista no Google Drive: o acervo oficial da clínica (${defaultDriveLink}) e a pasta personalizada do profissional (${driveLink}). Cite referências de ambos os acervos sempre que oportuno.`;
+        } else {
+          systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido à biblioteca do dentista no Google Drive: ${driveLink}. Cite referências desse acervo sempre que oportuno.`;
+        }
+      }
+
+      // Add automation instruction for Gemma text-based patient registration
+      systemContext += `\n\n[INSTRUÇÃO DE AUTOMAÇÃO]: Se você identificar de forma clara o desejo do dentista em cadastrar/adicionar um paciente com nome, telefone e observações coletadas, responda normalmente e adicione ao final da sua resposta, na última linha, a seguinte estrutura de comando JSON exata para que nosso sistema possa salvá-lo no prontuário: \n\n[ADD_PATIENT: {"name": "Nome do Paciente", "phone": "Telefone", "observations": "Anotações Clínicas"}]`;
+
+      let searchLinks: { title: string; url: string }[] = [];
+      let finalSystemContext = systemContext;
+
+      if (activeMode === 'web_search') {
+        try {
+          const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`);
+          if (searchResponse.ok) {
+            const searchData = await searchResponse.json();
+            const results = searchData.results || [];
+            if (results.length > 0) {
+              finalSystemContext += `\n[RESULTADOS DE PESQUISA WEB EM TEMPO REAL]:\n`;
+              results.forEach((r: any, idx: number) => {
+                finalSystemContext += `[Fonte ${idx + 1}]: ${r.title} - ${r.snippet} (Link: ${r.url})\n`;
+                searchLinks.push({ title: r.title, url: r.url });
+              });
+              finalSystemContext += `\nInstrução: Responda à dúvida do usuário baseando-se estritamente nos resultados de pesquisa web em tempo real acima. Cite as fontes no texto na forma [Fonte X] e mostre as referências de forma estruturada.`;
+            }
+          }
+        } catch (e) {
+          console.error("Web search failed", e);
+        }
       }
 
       // Standardizing media attachments
-      const contentsParts: any[] = [{ text: `${systemContext}\n\nDÚVIDA DO DENTISTA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
+      const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
       if (activeBase64String && activeMime) {
         contentsParts.push({
           inlineData: {
@@ -915,26 +945,9 @@ export const AIAssistant: React.FC = () => {
         });
       }
 
-      // Declarations for clinical writing integrations
-      const addPatientDeclaration: any = {
-        name: "addPatient",
-        description: "Estrutura e adiciona uma ficha de paciente com dados coletados clínicos.",
-        parameters: {
-          type: "OBJECT",
-          properties: {
-            name: { type: "STRING", description: "Nome civil completo do paciente" },
-            phone: { type: "STRING", description: "Número de telefone ou Whatsapp" },
-            observations: { type: "STRING", description: "Ficha médica detalhada das anotações descobertas de anatomias e dentes do paciente" }
-          },
-          required: ["name"]
-        }
-      };
-
-      const isSearchActive = activeMode === 'web_search';
-
-      // Call streaming engine
+      // Call streaming engine (our refactored gemini.ts which calls Gemma local under the hood)
       const stream = generateContentStream(
-        selectedModel,
+        'gemma-local',
         [
           ...chatMessages.map(m => ({
             role: m.role === 'model' ? 'model' : 'user',
@@ -944,18 +957,11 @@ export const AIAssistant: React.FC = () => {
             role: 'user',
             parts: contentsParts
           }
-        ],
-        {
-          tools: isSearchActive
-            ? [{ googleSearch: {} } as any]
-            : [{ functionDeclarations: [addPatientDeclaration] }]
-        }
+        ]
       );
 
       let fullRepliedText = '';
       let isFirstFrame = true;
-      let functionCallsCollected: any[] = [];
-      let searchGroundingLinks: { title: string; url: string }[] = [];
 
       for await (const chunk of stream) {
         if (isFirstFrame) {
@@ -974,23 +980,6 @@ export const AIAssistant: React.FC = () => {
             return updated;
           });
         }
-
-        if (chunk.functionCalls) {
-          functionCallsCollected = [...functionCallsCollected, ...chunk.functionCalls];
-        }
-
-        // Collect citations if using Search Grounding
-        if (chunk.candidates?.[0]?.groundingMetadata?.groundingChunks) {
-          const chunks = chunk.candidates[0].groundingMetadata.groundingChunks;
-          chunks.forEach((c: any) => {
-            if (c.web?.uri) {
-              searchGroundingLinks.push({
-                title: c.web.title || 'Pesquisa Google',
-                url: c.web.uri
-              });
-            }
-          });
-        }
       }
 
       setIsChatLoading(false);
@@ -998,31 +987,29 @@ export const AIAssistant: React.FC = () => {
       let finalBotMessage = fullRepliedText || 'Pronto. Como posso ajudar com novas análises?';
       let actionExecutedText = '';
 
-      // Auto Patient Creation Integration if tool invoked
-      if (functionCallsCollected.length > 0 && auth.currentUser) {
-        for (const call of functionCallsCollected) {
-          if (call.name === 'addPatient') {
-            const args = call.args as any;
-            const patientObj = {
-              dentistId: auth.currentUser.uid,
-              name: args.name || 'Ficha Sem Nome',
-              phone: args.phone || null,
-              observations: args.observations || 'Mapeado automaticamente via inteligência odontológica.',
-              status: 'Controlado',
-              source: 'IA Copilot',
-              createdAt: new Date().toISOString()
-            };
+      // Clean command tag and handle auto-patient registration
+      const patientRegex = /\[ADD_PATIENT:\s*({.*?})\]/s;
+      const match = fullRepliedText.match(patientRegex);
+      if (match && auth.currentUser) {
+        try {
+          const patientData = JSON.parse(match[1]);
+          const patientObj = {
+            dentistId: auth.currentUser.uid,
+            name: patientData.name || 'Ficha Sem Nome',
+            phone: patientData.phone || null,
+            observations: patientData.observations || 'Mapeado automaticamente via inteligência odontológica Gemma.',
+            status: 'Controlado',
+            source: 'IA Copilot (Gemma 4 E2B)',
+            createdAt: new Date().toISOString()
+          };
 
-            await addDoc(collection(db, 'patients'), patientObj);
-            actionExecutedText = `\n\n*(Ficha cadastrada com sucesso! Paciente **${args.name}** foi inserido nas fichas da clínica odontológica)*`;
-          }
+          await addDoc(collection(db, 'patients'), patientObj);
+          actionExecutedText = `\n\n*(Ficha cadastrada com sucesso via Gemma Local! Paciente **${patientData.name}** foi inserido nas fichas da clínica odontológica)*`;
+          finalBotMessage = fullRepliedText.replace(patientRegex, '').trim();
+        } catch (e) {
+          console.error("Erro ao analisar dados do paciente gerados pelo Gemma:", e);
         }
       }
-
-      // Dedup grounding citations links
-      const uniqueLinks = searchGroundingLinks.filter((v, i, self) => 
-        self.findIndex(t => t.url === v.url) === i
-      );
 
       // Save complete record in session history database
       setChatMessages(prev => {
@@ -1030,12 +1017,11 @@ export const AIAssistant: React.FC = () => {
         const last = updated[updated.length - 1];
         if (last && last.role === 'model') {
           last.text = finalBotMessage + actionExecutedText;
-          if (uniqueLinks.length > 0) {
-            last.links = uniqueLinks;
+          if (searchLinks.length > 0) {
+            last.links = searchLinks;
           }
         }
         
-        // Write finalized threads arrays to persistence storage
         saveSessionsToDatabase(updated);
         return updated;
       });
@@ -1547,6 +1533,8 @@ export const AIAssistant: React.FC = () => {
         setIsDriveConnected={setIsDriveConnected}
         driveLink={driveLink}
         setDriveLink={setDriveLink}
+        driveMode={driveMode}
+        setDriveMode={setDriveMode}
         actionPermission={actionPermission}
         setActionPermission={setActionPermission}
         models={MODELS}

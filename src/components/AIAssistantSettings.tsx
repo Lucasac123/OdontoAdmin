@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Settings, BrainCircuit, Sparkles, Key, Cpu, Download, ExternalLink, Folder } from 'lucide-react';
+import { X, Settings, BrainCircuit, Sparkles, Cpu, Download, ExternalLink, Folder } from 'lucide-react';
 
 interface AIModel {
   id: string;
@@ -26,6 +26,8 @@ interface AIAssistantSettingsProps {
   setIsDriveConnected?: (connected: boolean) => void;
   driveLink?: string;
   setDriveLink?: (link: string) => void;
+  driveMode?: 'both' | 'custom_only';
+  setDriveMode?: (mode: 'both' | 'custom_only') => void;
   actionPermission: 'ask' | 'direct';
   setActionPermission: (perm: 'ask' | 'direct') => void;
   models: AIModel[];
@@ -34,12 +36,6 @@ interface AIAssistantSettingsProps {
 export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   isOpen,
   onClose,
-  selectedModel,
-  setSelectedModel,
-  customApiKey,
-  setCustomApiKey,
-  isHybridMode,
-  setIsHybridMode,
   localModelStatus,
   downloadProgress,
   downloadText,
@@ -48,9 +44,10 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   setIsDriveConnected,
   driveLink,
   setDriveLink,
+  driveMode,
+  setDriveMode,
   actionPermission,
-  setActionPermission,
-  models
+  setActionPermission
 }) => {
   return (
     <AnimatePresence>
@@ -91,70 +88,26 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
               {/* Content */}
               <div className="p-5 space-y-5 overflow-y-auto max-h-[70vh] hide-scrollbar">
                 
-                {/* Section: Gemini API Key */}
-                <div className="space-y-2">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                    <Key className="w-3.5 h-3.5 text-indigo-400" />
-                    Chave de API do Gemini (Opcional)
-                  </span>
-                  <div className="space-y-1">
-                    <div className="flex gap-2">
-                      <input
-                        type="password"
-                        value={customApiKey || ''}
-                        onChange={(e) => setCustomApiKey?.(e.target.value)}
-                        placeholder="Cole sua chave API do Gemini..."
-                        className="flex-1 min-w-0 px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
-                      />
-                      <a
-                        href="https://aistudio.google.com/app/apikey"
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 border border-indigo-200/50 dark:border-indigo-900/30 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 select-none active:scale-95 cursor-pointer decoration-none"
-                        title="Pegar uma Chave de API nova"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Obter Chave
-                      </a>
-                    </div>
-                    <p className="text-[9px] text-zinc-400 dark:text-zinc-500">
-                      Adicione uma chave própria para contornar limites globais de requisições.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Section: Local AI (Gemma) */}
+                {/* Section: Local AI (Gemma 4 E2B) */}
                 <div className="space-y-2.5">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
                     <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                    Utilizar IA Local (Gemma-2-2B)
+                    Inteligência Artificial Local (Gemma 4 E2B)
                   </span>
                   
                   <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex-1 pr-3">
-                        <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Modo Híbrido / Local</p>
-                        <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight">Executa o processamento diretamente no seu navegador, 100% offline e seguro.</p>
-                      </div>
-                      <button
-                        onClick={() => setIsHybridMode?.(!isHybridMode)}
-                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          isHybridMode ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-800'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                            isHybridMode ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
+                    <div className="flex-1">
+                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Gemma-2-2B-it (Local)</p>
+                      <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight mt-1">
+                        Toda a IA do OdontoAdmin está configurada para rodar exclusivamente no seu dispositivo via WebGPU, garantindo total privacidade e processamento offline.
+                      </p>
                     </div>
 
                     {/* Download interface */}
                     <div className="border-t border-zinc-100 dark:border-zinc-800/80 pt-2.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
-                          Status da IA Local:
+                          Status do Motor Local:
                         </span>
                         <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-300">
                           {localModelStatus === 'ready' ? 'Ativo / Pronto' : 
@@ -228,48 +181,37 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           value={driveLink || ''}
                           onChange={(e) => setDriveLink?.(e.target.value)}
                           placeholder="Cole o link de compartilhamento da pasta..."
-                          className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
+                          className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
                         />
+                        {driveLink && driveLink !== 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link' && (
+                          <div className="space-y-1 pt-1.5">
+                            <span className="text-[9px] font-bold text-zinc-500 dark:text-zinc-400 block">Escopo de Referência da IA:</span>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                onClick={() => setDriveMode?.('both')}
+                                className={`px-2 py-1 border rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
+                                  driveMode === 'both'
+                                    ? 'bg-indigo-50/50 border-indigo-500 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/40 dark:text-indigo-400'
+                                    : 'border-zinc-200 text-zinc-500 dark:border-zinc-850 hover:bg-zinc-50 dark:hover:bg-zinc-800 dark:text-zinc-400'
+                                }`}
+                              >
+                                Biblioteca + Meu Drive
+                              </button>
+                              <button
+                                onClick={() => setDriveMode?.('custom_only')}
+                                className={`px-2 py-1 border rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
+                                  driveMode === 'custom_only'
+                                    ? 'bg-indigo-50/50 border-indigo-500 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/40 dark:text-indigo-400'
+                                    : 'border-zinc-200 text-zinc-500 dark:border-zinc-850 hover:bg-zinc-50 dark:hover:bg-zinc-800 dark:text-zinc-400'
+                                }`}
+                              >
+                                Apenas Meu Drive
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
-                </div>
-
-                {/* Section 1: Clinical Model */}
-                <div className="space-y-2">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500">
-                    Modelo de Inteligência
-                  </span>
-                  <div className="space-y-1.5">
-                    {models.map((model) => {
-                      const isSelected = selectedModel === model.id;
-                      return (
-                        <button
-                          key={model.id}
-                          onClick={() => setSelectedModel(model.id)}
-                          className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
-                            isSelected
-                              ? 'bg-indigo-50/40 dark:bg-indigo-500/5 border-indigo-500/80 shadow-sm'
-                              : 'bg-zinc-50/50 dark:bg-zinc-950/20 border-zinc-200/60 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
-                          }`}
-                        >
-                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected
-                              ? 'bg-indigo-600 text-white'
-                              : 'bg-zinc-200/65 dark:bg-zinc-800 text-zinc-500'
-                          }`}>
-                            <BrainCircuit className="w-3.5 h-3.5" />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-xs font-bold leading-none mt-1 ${
-                              isSelected ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-800 dark:text-zinc-200'
-                            }`}>
-                              {model.fullName}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
 

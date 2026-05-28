@@ -1,15 +1,9 @@
-/**
- * Service to handle all Gemini AI interactions.
- * It proxies all calls through the backend `/api/gemini` endpoint
- * and appends the custom API key from localStorage if present.
- */
+import { webLlmService } from './webLlm';
 
-// Retrieve custom API key from localStorage
 export function getCustomApiKey(): string {
-  return localStorage.getItem('odontoadmin_custom_gemini_api_key') || '';
+  return '';
 }
 
-// Custom error class for Gemini operations
 export class GeminiError extends Error {
   code?: string;
   status?: number;
@@ -22,11 +16,6 @@ export class GeminiError extends Error {
   }
 }
 
-/**
- * Resolves the backend server API URL dynamically for all deployment environments.
- * It detects if the app is running in a mobile Capacitor webview container and
- * delegates relative fetch routes to the correct hosted backend.
- */
 export function getApiUrl(path: string): string {
   if (typeof window === 'undefined') return path;
   
@@ -38,216 +27,113 @@ export function getApiUrl(path: string): string {
     if (savedOrigin) {
       return `${savedOrigin.replace(/\/$/, '')}${path}`;
     }
-    // Fallback default dev/prod Cloud Run environment host
     return `https://ais-dev-lk7thysw5ywefzdqe6bhnz-134581723884.us-east5.run.app${path}`;
   }
   
   return path;
 }
 
-/**
- * Generate content using streaming and compile the complete result.
- * Ideal drop-in replacement for non-streaming ai.models.generateContent.
- * 
- * @param model Gemini model to use (e.g. 'gemini-2.5-flash')
- * @param contents Request contents (array of parts/inlineData or prompt string)
- * @param config Optional configuration like responseMimeType or responseSchema
- */
+function parseGeminiContents(contents: any): {
+  prompt: string;
+  systemInstruction?: string;
+  history: { role: 'user' | 'model'; text: string }[];
+} {
+  let prompt = '';
+  let systemInstruction: string | undefined = undefined;
+  const history: { role: 'user' | 'model'; text: string }[] = [];
+
+  if (typeof contents === 'string') {
+    prompt = contents;
+    return { prompt, history };
+  }
+
+  if (Array.isArray(contents)) {
+    const hasRoles = contents.some(c => c.role !== undefined);
+
+    if (!hasRoles) {
+      const textParts: string[] = [];
+      for (const part of contents) {
+        if (typeof part === 'string') {
+          textParts.push(part);
+        } else if (part.text) {
+          textParts.push(part.text);
+        } else if (part.inlineData) {
+          textParts.push("\n[Nota: Imagem anexada - Operando em modo offline local]");
+        }
+      }
+      prompt = textParts.join('\n');
+      return { prompt, history };
+    }
+
+    const historyEntries = contents.slice(0, -1);
+    const lastMsg = contents[contents.length - 1];
+
+    for (const entry of historyEntries) {
+      const role = entry.role === 'model' ? 'model' : 'user';
+      const textParts: string[] = [];
+      if (Array.isArray(entry.parts)) {
+        for (const p of entry.parts) {
+          if (p.text) textParts.push(p.text);
+        }
+      }
+      history.push({ role, text: textParts.join('\n') });
+    }
+
+    const lastParts: string[] = [];
+    if (lastMsg && Array.isArray(lastMsg.parts)) {
+      for (const p of lastMsg.parts) {
+        if (p.text) {
+          let textVal = p.text;
+          const systemMarker = "ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n";
+          if (textVal.includes(systemMarker)) {
+            const parts = textVal.split("\n\nDÚVIDA DO DENTISTA: ");
+            if (parts.length > 1) {
+              systemInstruction = parts[0].replace("ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n", "");
+              textVal = parts[1];
+            } else {
+              systemInstruction = textVal;
+              textVal = "Analise o contexto.";
+            }
+          }
+          lastParts.push(textVal);
+        } else if (p.inlineData) {
+          lastParts.push("\n[Nota: Imagem anexada]");
+        }
+      }
+    }
+    prompt = lastParts.join('\n');
+  }
+
+  return { prompt, systemInstruction, history };
+}
+
 export async function generateContent(
   model: string,
   contents: any,
   config?: any
 ): Promise<{ text: string }> {
-  let fullText = '';
-  const stream = generateContentStream(model, contents, config);
-  
-  for await (const chunk of stream) {
-    if (chunk.text) {
-      fullText += chunk.text;
-    }
-  }
-  
-  return { text: fullText };
-}
-
-/**
- * Streams content directly from Google AI Studio REST streaming endpoint to bypass
- * CORS and serverless timeouts under Vercel/Capacitor when a custom key is entered.
- */
-async function* streamDirectFromGoogle(
-  model: string,
-  contents: any,
-  config?: any,
-  apiKey?: string
-): AsyncGenerator<any, void, unknown> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${apiKey}&alt=sse`;
-  
-  // Standardize REST body structure matching Google API
-  const body: any = {
-    contents: Array.isArray(contents) 
-      ? contents.map(c => {
-          if (c.role && c.parts) {
-            return {
-              role: c.role === 'model' ? 'model' : 'user',
-              parts: c.parts.map((p: any) => p.inlineData ? p : { text: p.text || String(p) })
-            };
-          }
-          return { parts: [{ text: c.text || String(c) }] };
-        })
-      : [{ parts: [{ text: String(contents) }] }]
-  };
-  
-  if (config) {
-    body.generationConfig = {
-      temperature: config.temperature,
-      topK: config.topK,
-      topP: config.topP,
-      maxOutputTokens: config.maxOutputTokens,
-      responseMimeType: config.responseMimeType,
-      responseSchema: config.responseSchema,
-    };
-    if (config.tools) {
-      body.tools = config.tools;
-    }
-  }
-
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    const msg = errData?.error?.message || errData?.message || `Erro da API Google (${res.status})`;
-    throw new GeminiError(msg, errData?.error?.code, res.status);
-  }
-
-  const reader = res.body?.getReader();
-  if (!reader) {
-    throw new GeminiError('Não foi possível inicializar o leitor de fluxo de resposta (body vazio).');
-  }
-
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith('data:')) continue;
-      
-      const jsonStr = trimmed.slice(5).trim();
-      try {
-        const parsed = JSON.parse(jsonStr);
-        const text = parsed.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const functionCalls = parsed.candidates?.[0]?.content?.parts?.[0]?.functionCalls;
-        
-        yield {
-          text,
-          candidates: parsed.candidates,
-          functionCalls
-        };
-      } catch (e) {
-        // ignore parsing error Of incomplete chunk
-      }
-    }
+  try {
+    const { prompt, systemInstruction, history } = parseGeminiContents(contents);
+    const text = await webLlmService.generateResponse(prompt, systemInstruction, history);
+    return { text };
+  } catch (e: any) {
+    throw new GeminiError(e.message || "Erro na geração local Gemma 4 E2B");
   }
 }
 
-/**
- * Streams content chunk-by-chunk using the server-side endpoint /api/gemini.
- * 
- * @param model Gemini model to use (e.g. 'gemini-2.5-flash')
- * @param contents Request contents
- * @param config Optional configuration
- */
 export async function* generateContentStream(
   model: string,
   contents: any,
   config?: any
 ): AsyncGenerator<any, void, unknown> {
-  // Normalize model ID if needed
-  let normalizedModel = model;
-  if (model === 'gemini-3-flash-preview' || model === 'gemini-3.1-pro-preview') {
-    normalizedModel = 'gemini-2.5-flash';
-  }
-
-  const customKey = getCustomApiKey();
-  
-  // If custom API key is input, run direct client streaming bypassing backend limitations
-  if (customKey && customKey.trim() !== '') {
-    yield* streamDirectFromGoogle(normalizedModel, contents, config, customKey);
-    return;
-  }
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-
-  const res = await fetch(getApiUrl('/api/gemini'), {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: normalizedModel,
-      contents,
-      config,
-    }),
-  });
-
-  if (!res.ok) {
-    let errData: any;
-    try {
-      errData = await res.json();
-    } catch (e) {
-      throw new GeminiError(`HTTP ${res.status}: ${res.statusText}`, undefined, res.status);
-    }
+  try {
+    const { prompt, systemInstruction, history } = parseGeminiContents(contents);
+    const stream = webLlmService.generateResponseStream(prompt, systemInstruction, history);
     
-    const errorMsg = errData?.error?.message || errData?.message || `Erro do servidor (Status ${res.status})`;
-    const errorCode = errData?.error?.code || errData?.code;
-    throw new GeminiError(errorMsg, errorCode, res.status);
-  }
-
-  const reader = res.body?.getReader();
-  if (!reader) {
-    throw new GeminiError('Não foi possível inicializar o leitor de fluxo de resposta (body vazio).');
-  }
-
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) {
-      if (buffer.trim()) {
-        try {
-          yield JSON.parse(buffer);
-        } catch (e) {
-          // ignore parsing error of incomplete final chunk
-        }
-      }
-      break;
+    for await (const chunk of stream) {
+      yield { text: chunk.text };
     }
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      if (line.trim() === '') continue;
-      try {
-        yield JSON.parse(line);
-      } catch (e) {
-        console.error('Erro ao analisar chunk da resposta:', line);
-      }
-    }
+  } catch (e: any) {
+    throw new GeminiError(e.message || "Erro no fluxo de geração local Gemma 4 E2B");
   }
 }

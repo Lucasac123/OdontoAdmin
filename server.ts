@@ -34,51 +34,55 @@ async function startServer() {
   });
 
   app.post("/api/gemini", async (req, res) => {
+    res.status(400).json({
+      error: {
+        code: "GEMINI_API_MIGRATED_TO_GEMMA",
+        message: "A API do Gemini foi substituída pelo modelo local offline Gemma 4 E2B para garantir privacidade e segurança total dos dados odontológicos."
+      }
+    });
+  });
+
+  app.get("/api/search", async (req, res) => {
     try {
-      const customApiKey = req.headers['x-gemini-api-key'] as string;
-      const apiKey = (customApiKey && customApiKey.trim() !== '') ? customApiKey : (process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY);
+      const query = req.query.q as string;
+      if (!query) return res.status(400).json({ error: "Query is required" });
       
-      const dummyKey = "AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8";
-      if (!apiKey || apiKey.trim() === "" || apiKey === dummyKey) {
-        return res.status(400).json({
-          error: {
-            code: "GEMINI_API_KEY_NOT_CONFIGURED",
-            message: "Chave de API do Gemini não configurada. Por favor, adicione sua própria chave de API do Gemini nas configurações do assistente de IA ou configure a variável de ambiente GEMINI_API_KEY."
-          }
-        });
-      }
-      
-      const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({ apiKey });
-      const { model, contents, config } = req.body;
-      
-      let finalModel = model;
-      if (!finalModel || finalModel === 'gemini-3-flash-preview' || finalModel === 'gemini-3.1-pro-preview') {
-        finalModel = 'gemini-2.5-flash';
-      }
-
-      const responseStream = await ai.models.generateContentStream({
-        model: finalModel,
-        contents,
-        config
+      const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
       });
-
-      res.setHeader('Content-Type', 'application/x-ndjson');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
-
-      for await (const chunk of responseStream) {
-        const serialized = {
-          text: chunk.text || "",
-          functionCalls: chunk.functionCalls || null,
-          candidates: chunk.candidates || null
-        };
-        res.write(JSON.stringify(serialized) + '\n');
+      
+      if (!response.ok) throw new Error("Search failed");
+      const html = await response.text();
+      
+      const results: { title: string, url: string, snippet: string }[] = [];
+      const blocks = html.split('class="result__body"');
+      for (let i = 1; i < Math.min(blocks.length, 6); i++) {
+        const block = blocks[i];
+        const urlMatch = block.match(/href="([^"]+)"/);
+        const titleMatch = block.match(/class="result__a"[^>]*>([\s\S]*?)<\/a>/);
+        const snippetMatch = block.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/);
+        
+        if (titleMatch && snippetMatch) {
+          const title = titleMatch[1].replace(/<[^>]*>/g, '').trim();
+          const snippet = snippetMatch[1].replace(/<[^>]*>/g, '').trim();
+          let url = urlMatch ? urlMatch[1] : '';
+          if (url.includes('uddg=')) {
+            const parts = url.split('uddg=');
+            if (parts.length > 1) {
+              url = decodeURIComponent(parts[1].split('&')[0]);
+            }
+          }
+          if (url.startsWith('//')) url = 'https:' + url;
+          results.push({ title, url, snippet });
+        }
       }
-      res.end();
-    } catch (error: any) {
-      console.error("Gemini Express API Error:", error);
-      res.status(500).json({ error: { message: error.message || String(error), code: error.status || 500 }});
+      
+      res.json({ results });
+    } catch (err: any) {
+      console.error("Search API Error:", err);
+      res.status(500).json({ error: err.message || String(err) });
     }
   });
 

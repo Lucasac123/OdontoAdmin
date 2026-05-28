@@ -367,9 +367,10 @@ Apenas responda JSON:`
 
       let operations = [];
       try {
-        operations = JSON.parse(response.text);
+        const cleanedText = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
+        operations = JSON.parse(cleanedText);
       } catch (e) {
-        console.error('Failed to parse Gemini response', e);
+        console.error('Failed to parse Gemma response', e);
         return;
       }
 
@@ -384,14 +385,8 @@ Apenas responda JSON:`
       }
 
     } catch (e: any) {
-       console.error('API Error processing voice command', e);
-       if (e?.message?.includes('429') || e?.message?.includes('EXHAUSTED')) {
-         alert('Limite de uso do reconhecimento de voz (IA) excedido. Por favor, tente novamente mais tarde ou aumente o limite do seu plano.');
-         if (isListening) toggleListen();
-       } else if (e?.message?.includes('503') || e?.message?.includes('UNAVAILABLE')) {
-         alert('A IA está enfrentando alta demanda no momento. Por favor, tente novamente mais tarde.');
-         if (isListening) toggleListen();
-       }
+       console.error('Error processing offline voice command', e);
+       alert('Ocorreu um problema ao processar seu comando por voz offline. Certifique-se de que o Gemma está ativo nas Configurações.');
     }
   };
 
@@ -735,7 +730,7 @@ Apenas responda JSON:`
             <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
             <div className="text-sm">
               <span className="font-semibold">Reconhecimento de Voz:</span> 
-              <p>Fale as medidas pausadamente. Exemplo: <b>"Dente 16 disto-vestibular margem zero profundidade três"</b>. O Gemini será usado para processar o texto final quando escuta parar, ou medidas pontuais.</p>
+              <p>Fale as medidas pausadamente. Exemplo: <b>"Dente 16 disto-vestibular margem zero profundidade três"</b>. O motor local Gemma 4 E2B será usado para processar o texto de forma 100% offline, segura e privada.</p>
               <div className="mt-2 text-xs opacity-80 min-h-[40px] max-w-full italic overflow-hidden text-clip whitespace-normal w-full">
                 {transcript || "Ouvindo..."}
               </div>

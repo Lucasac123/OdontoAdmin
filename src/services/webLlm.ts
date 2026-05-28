@@ -108,6 +108,58 @@ class WebLlmService {
     }
   }
 
+  async *generateResponseStream(
+    prompt: string,
+    systemInstruction?: string,
+    history: { role: string, text: string }[] = []
+  ): AsyncGenerator<{ text: string }, void, unknown> {
+    if (!this.engine) {
+      await this.initializeEngine();
+    }
+
+    try {
+      const messages: any[] = [];
+      let isFirstUser = true;
+
+      for (const msg of history) {
+        if (msg.role === 'model') {
+          const text = msg.text.replace(/^\*\(.*?\)\*\n\n/, '');
+          messages.push({ role: "assistant", content: text });
+        } else if (msg.role === 'user') {
+          let content = msg.text;
+          if (isFirstUser && systemInstruction) {
+            content = `${systemInstruction}\n\n${content}`;
+            isFirstUser = false;
+          }
+          messages.push({ role: "user", content });
+        }
+      }
+
+      let currentPrompt = prompt;
+      if (isFirstUser && systemInstruction) {
+          currentPrompt = `${systemInstruction}\n\n${prompt}`;
+      }
+      messages.push({ role: "user", content: currentPrompt });
+
+      const replyStream = await this.engine!.chat.completions.create({
+        messages: messages,
+        temperature: 0.7,
+        max_tokens: 1024,
+        stream: true
+      });
+
+      for await (const chunk of replyStream) {
+        const text = chunk.choices[0]?.delta?.content || "";
+        if (text) {
+          yield { text };
+        }
+      }
+    } catch (e: any) {
+      console.error("WebLLM streaming generation error:", e);
+      throw new Error("Erro na geração de resposta local: " + (e.message || "Desconhecido"));
+    }
+  }
+
   isReady(): boolean {
     return this.engine !== null;
   }

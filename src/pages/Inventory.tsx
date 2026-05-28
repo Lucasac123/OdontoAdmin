@@ -10,6 +10,8 @@ import {
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../context/SyncContext';
+import { webLlmService } from '../services/webLlm';
+import { generateContent } from '../services/gemini';
 
 const DENTAL_BRANDS = [
   'Neodent', 'Straumann', 'Nobel Biocare', 'SIN Implantes', 'Implacil De Bortoli', 'Intraoss',
@@ -377,79 +379,35 @@ const Inventory = () => {
 
   const handleGenerateAiKit = async () => {
     if (!aiProcedure.trim()) return;
+
+    if (!webLlmService.isReady()) {
+      alert('O motor de Inteligência Artificial local Gemma 4 E2B não está carregado. Vá para o Assistente de IA (clicando no menu lateral) para baixá-lo e ativá-lo.');
+      setIsGeneratingAiKit(false);
+      return;
+    }
+
     setIsGeneratingAiKit(true);
     setAiGeneratedKit(null);
     try {
-      const response = await fetch('/api/gemini', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: 'gemini-2.5-flash',
-          contents: `Atue como um especialista em compras e gestão odontológica. A partir do procedimento "${aiProcedure}", liste os instrumentais e materiais essenciais para realizar esse procedimento. Para cada item, pesquise (ou estime caso não encontre) o preço médio atual cobrado pelas principais dentais do Brasil (ex: Dental Cremer, Surya, Dental Speed) e defina e inclua as quantidades necessárias de cada. Responda ESTRITAMENTE num formato JSON válido.
-          O JSON deve conter:
+      const prompt = `Atue como um especialista em compras e gestão odontológica. A partir do procedimento "${aiProcedure}", liste os instrumentais e materiais essenciais para realizar esse procedimento. Para cada item, pesquise (ou estime caso não encontre) o preço médio atual cobrado pelas principais dentais do Brasil (ex: Dental Cremer, Surya, Dental Speed) e defina e inclua as quantidades necessárias de cada. Responda ESTRITAMENTE num formato JSON válido.
+      O JSON deve conter:
+      {
+        "kitName": "Nome do Kit (ex: Kit Restauração)",
+        "description": "Breve descrição do kit",
+        "items": [
           {
-            "kitName": "Nome do Kit (ex: Kit Restauração)",
-            "description": "Breve descrição do kit",
-            "items": [
-              {
-                "id": "identificador_unico",
-                "name": "Nome do Material",
-                "category": "Instrumental",
-                "price": 150.50,
-                "quantity": 2,
-                "unit": "unidade"
-              }
-            ]
-          }`,
-          config: {
-            tools: [{ googleSearch: {} }]
+            "id": "identificador_unico",
+            "name": "Nome do Material",
+            "category": "Instrumental",
+            "price": 150.50,
+            "quantity": 2,
+            "unit": "unidade"
           }
-        })
-      });
+        ]
+      }`;
 
-      if (!response.ok) {
-        let errMsg = "Erro na requisição da api";
-        try {
-          const errData = await response.json();
-          if (errData?.error?.message) {
-            errMsg = typeof errData.error.message === 'string' ? errData.error.message : JSON.stringify(errData.error.message);
-          } else if (errData?.error) {
-            errMsg = errData.error;
-          }
-        } catch(e) {}
-        throw new Error(errMsg);
-      }
-
-      const reader = response.body?.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let fullText = "";
-      let buffer = "";
-
-      while (reader) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || "";
-        for (const line of lines) {
-          if (line.trim()) {
-            try {
-              const parsed = JSON.parse(line);
-              if (parsed.text) fullText += parsed.text;
-            } catch (e) {
-            }
-          }
-        }
-      }
-
-      if (buffer.trim()) {
-        try {
-          const parsed = JSON.parse(buffer);
-          if (parsed.text) fullText += parsed.text;
-        } catch (e) {}
-      }
+      const response = await generateContent('gemma-local', prompt);
+      const fullText = response.text;
 
       // Limpar json caso o modelo retorne com ```json
       let jsonStr = fullText.trim();
@@ -472,29 +430,7 @@ const Inventory = () => {
       setAiGeneratedKit(parsedKit);
     } catch (err: any) {
       console.error(err);
-      
-      let alertMsg = 'Erro ao processar as informações. Tente novamente mais tarde.';
-      if (err.message) {
-        try {
-          // If the message is a stringified JSON containing another error, parse it
-          const parsed = JSON.parse(err.message);
-          if (parsed.error && parsed.error.status === 'RESOURCE_EXHAUSTED') {
-            alertMsg = 'O limite de cota da API foi atingido. Por favor, tente novamente mais tarde ou verifique sua chave de acesso em Configurações.';
-          } else if (parsed.error && parsed.error.message) {
-            alertMsg = parsed.error.message;
-          } else {
-             alertMsg = 'Erro na IA: ' + err.message;
-          }
-        } catch(e) {
-          if (err.message.includes('Quota') || err.message.includes('429') || err.message.includes('RESOURCE_EXHAUSTED')) {
-             alertMsg = 'O limite de cota da API de IA foi atingido. Caso esteja usando sua conta, verifique seus limites, caso contrário tente mais tarde.';
-          } else {
-             alertMsg = err.message;
-          }
-        }
-      }
-      
-      alert(alertMsg);
+      alert('Erro ao gerar kit via Gemma Local: ' + (err.message || err));
     } finally {
       setIsGeneratingAiKit(false);
     }

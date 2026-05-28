@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Search, Plus, Save, Trash2, Edit2, FileText, Upload, Loader2 } from 'lucide-react';
+import { X, Search, Plus, Save, Trash2, FileText, Loader2, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../../firebase';
@@ -31,8 +31,8 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
   const [isScanning, setIsScanning] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [templateToDelete, setTemplateToDelete] = useState<string | null>(null);
+  // fileInputRef removed — scan uses window.prompt() text input
   const { addSyncTask } = useSync();
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!auth.currentUser || !isOpen) return;
@@ -90,41 +90,26 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
     }
   };
 
-  const handleScanTemplate = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleScanTemplate = async () => {
+    const rawText = window.prompt("Cole o texto bruto do documento (receita, atestado, etc.) abaixo. O Gemma Local irá formatá-lo, remover dados pessoais e estruturá-lo como um modelo limpo:");
+    if (!rawText || !rawText.trim()) return;
 
     setIsScanning(true);
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64Data = (reader.result as string).split(',')[1];
-        
-        const response = await generateContent('gemini-2.5-flash', [
-          {
-            inlineData: {
-              data: base64Data,
-              mimeType: file.type
-            }
-          },
-          {
-            text: "Extraia o texto deste documento odontológico (receita, atestado, etc). Formate o texto de forma limpa, mantendo a estrutura de parágrafos e listas. Não inclua cabeçalhos com dados específicos de pacientes se puder evitar, ou substitua por espaços em branco para preenchimento. Retorne apenas o texto extraído."
-          }
-        ]);
-
-        // Use the .text property directly
-        const text = response.text;
-        if (text) {
-          onSelectTemplate(text);
-          onClose();
-        }
-      };
-      reader.readAsDataURL(file);
+      const prompt = `Extraia e formate o texto deste documento odontológico de forma limpa, mantendo a estrutura de parágrafos e listas. Substitua nomes de pacientes, CPFs ou datas por espaços em branco (Ex: ________) para que possa ser preenchido como modelo. Retorne apenas o texto final formatado:\n\n${rawText}`;
+      
+      const response = await generateContent('gemma-local', [{ text: prompt }]);
+      
+      const text = response.text;
+      if (text) {
+        onSelectTemplate(text);
+        onClose();
+      }
     } catch (error) {
       console.error("Erro ao analisar documento:", error);
+      alert("Erro ao formatar o modelo via Gemma Local.");
     } finally {
       setIsScanning(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -181,20 +166,13 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
                     />
                   </div>
                   <button 
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={handleScanTemplate}
                     disabled={isScanning}
                     className="p-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors disabled:opacity-50"
-                    title="Escanear modelo de documento"
+                    title="Formatar texto com IA Local (Gemma)"
                   >
-                    {isScanning ? <Loader2 className="w-5 h-5 animate-spin" /> : <Upload className="w-5 h-5" />}
+                    {isScanning ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
                   </button>
-                  <input 
-                    type="file" 
-                    ref={fileInputRef} 
-                    className="hidden" 
-                    accept="image/*,.pdf" 
-                    onChange={handleScanTemplate} 
-                  />
                 </div>
 
                 <div className="p-4 bg-gray-50 dark:bg-gray-800 rounded-2xl border border-gray-200 dark:border-gray-700">

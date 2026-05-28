@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PrintHeader } from '../components/print/PrintHeader';
 import { PrintFooter } from '../components/print/PrintFooter';
-import { generateContent } from '../services/gemini';
+// generateContent import removed as vision AI disabled
 
 
 export const Pricing: React.FC = () => {
@@ -142,66 +142,10 @@ export const Pricing: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file || !auth.currentUser) return;
 
-    setIsUploading(true);
-    try {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = async () => {
-        const base64Data = (reader.result as string).split(',')[1];
-        const mimeType = file.type;
-
-        const prompt = `Analise esta fatura/conta. Extraia as seguintes informações em formato JSON:
-        {
-          "name": "Nome da despesa (ex: Conta de Luz, Aluguel, Internet)",
-          "value": "Valor numérico da fatura",
-          "periodicity": "monthly" | "yearly" | "weekly" | "one-time" (geralmente contas de consumo são monthly)
-        }
-        Retorne APENAS o JSON válido, sem formatação markdown ou texto adicional.`;
-
-        const response = await generateContent('gemini-2.5-flash', [
-          { text: prompt },
-          { inlineData: { data: base64Data, mimeType } }
-        ]);
-
-        // Use the .text property directly
-        const text = response.text?.replace(/```json/g, '').replace(/```/g, '').trim();
-        if (text) {
-          const result = JSON.parse(text);
-          const val = Number(result.value);
-          const normalizedName = result.name.trim();
-          
-          // Check if similar expense exists
-          const existing = expenses.find(exp => exp.name.toLowerCase() === normalizedName.toLowerCase() || normalizedName.toLowerCase().includes(exp.name.toLowerCase()));
-          
-          if (existing) {
-            const min = Math.min(existing.minValue, val);
-            const max = Math.max(existing.maxValue, val);
-            await updateDoc(doc(db, 'fixed_expenses', existing.id), {
-              minValue: min,
-              maxValue: max,
-              costType: 'variable', // If uploading invoices, it's likely variable
-              updatedAt: new Date().toISOString()
-            });
-            alert(`Fatura adicionada à despesa existente "${existing.name}". Novo intervalo: R$ ${min.toFixed(2)} - R$ ${max.toFixed(2)}`);
-          } else {
-            setExpenseForm({
-              name: normalizedName,
-              value: val,
-              periodicity: result.periodicity,
-              costType: 'variable'
-            });
-            setEditingExpense(null);
-            setIsExpenseModalOpen(true);
-          }
-        }
-      };
-    } catch (error) {
-      console.error('Error analyzing invoice:', error);
-      alert('Erro ao analisar a fatura. Verifique a imagem e tente novamente.');
-    } finally {
-      setIsUploading(false);
-      if (e.target) e.target.value = '';
-    }
+    // AI vision processing disabled; inform user
+    alert('Análise de fatura via IA está desativada neste aplicativo. Por favor, insira os dados manualmente.');
+    // Reset file input
+    if (e.target) e.target.value = '';
   };
 
   // Calculations
