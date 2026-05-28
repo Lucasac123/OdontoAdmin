@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, updateDoc, getDocs } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
 import { Finance } from '../types';
-import { Plus, Trash2, DollarSign, TrendingUp, TrendingDown, PieChart, Edit2, Check, X, BarChart as BarChartIcon, User, Camera, Loader2, FileText, AlertTriangle, Building, Zap, Calendar, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Trash2, DollarSign, TrendingUp, TrendingDown, PieChart, Edit2, Check, X, BarChart as BarChartIcon, User, Camera, Loader2, FileText, AlertTriangle, Building, Zap, Calendar, CheckCircle2, XCircle, Printer } from 'lucide-react';
 import { AddFinanceForm } from '../components/patient/AddFinanceForm';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Patient, Dentist } from '../types';
@@ -388,6 +388,204 @@ export const Financial: React.FC = () => {
     }
   };
 
+  const handlePrintTaxReport = () => {
+    const dentistName = auth.currentUser?.displayName || 'Cirurgião-Dentista';
+    const monthYearParts = selectedMonth.split('-');
+    const dateObj = new Date(parseInt(monthYearParts[0]), parseInt(monthYearParts[1]) - 1, 1);
+    const periodLabel = dateObj.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const capitalizedPeriodLabel = periodLabel.charAt(0).toUpperCase() + periodLabel.slice(1);
+
+    const incomes = financesInMonth.filter(f => f.type === 'income');
+    const expenses = financesInMonth.filter(f => f.type === 'expense');
+
+    const totalIncomeValue = incomes.reduce((acc, curr) => acc + curr.amount, 0);
+    const totalExpenseValue = expenses.reduce((acc, curr) => acc + curr.amount, 0);
+    const netIncomeValue = totalIncomeValue - totalExpenseValue;
+
+    const formattedTotalIncome = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalIncomeValue);
+    const formattedTotalExpense = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalExpenseValue);
+    const formattedNetIncome = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(netIncomeValue);
+
+    const receiptsRows = incomes.map(finance => {
+      const patientName = finance.patientId && patients[finance.patientId] ? patients[finance.patientId].name : 'Paciente não identificado';
+      const patientCpf = finance.patientId && patients[finance.patientId] && patients[finance.patientId].cpf ? patients[finance.patientId].cpf : 'Não cadastrado';
+      const amountStr = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(finance.amount);
+      const dateStr = new Date(finance.date).toLocaleDateString('pt-BR');
+      return `
+        <tr>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px;">${dateStr}</td>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px;"><strong>${patientName}</strong></td>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px;">${patientCpf}</td>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px; color: #71717a;">${finance.description || 'Consulta Odontológica'}</td>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px; text-align: right; font-weight: bold; color: #10b981;">+ ${amountStr}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const expensesRows = expenses.map(finance => {
+      const amountStr = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(finance.amount);
+      const dateStr = new Date(finance.date).toLocaleDateString('pt-BR');
+      return `
+        <tr>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px;">${dateStr}</td>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px;"><strong>${finance.description}</strong></td>
+          <td style="padding: 10px; border-bottom: 1px solid #e4e4e7; font-size: 13px; text-align: right; font-weight: bold; color: #ef4444;">- ${amountStr}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const receiptsTableHTML = incomes.length > 0 ? `
+      <h3 style="color: #1f2937; border-bottom: 2px solid #10b981; padding-bottom: 8px; margin-top: 30px; margin-bottom: 15px; font-size: 16px; text-transform: uppercase; letter-spacing: 0.5px;">Receitas Tributáveis (Carnê-Leão)</h3>
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px;">
+        <thead>
+          <tr style="background-color: #f4f4f5; text-align: left;">
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a;">Data</th>
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a;">Paciente</th>
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a;">CPF</th>
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a;">Descrição</th>
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a; text-align: right;">Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${receiptsRows}
+        </tbody>
+      </table>
+    ` : `
+      <div style="padding: 20px; background-color: #f9fafb; border: 1px dashed #e5e7eb; border-radius: 8px; text-align: center; margin-bottom: 30px; color: #6b7280; font-size: 14px;">
+        Nenhuma receita tributável registrada para este período.
+      </div>
+    `;
+
+    const expensesTableHTML = expenses.length > 0 ? `
+      <h3 style="color: #1f2937; border-bottom: 2px solid #ef4444; padding-bottom: 8px; margin-top: 30px; margin-bottom: 15px; font-size: 16px; text-transform: uppercase; letter-spacing: 0.5px;">Despesa Operacional Dedutível (Livro Caixa)</h3>
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 40px;">
+        <thead>
+          <tr style="background-color: #f4f4f5; text-align: left;">
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a;">Data</th>
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a;">Descrição da Despesa</th>
+            <th style="padding: 12px 10px; border-bottom: 2px solid #e4e4e7; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #71717a; text-align: right;">Valor</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${expensesRows}
+        </tbody>
+      </table>
+    ` : `
+      <div style="padding: 20px; background-color: #f9fafb; border: 1px dashed #e5e7eb; border-radius: 8px; text-align: center; margin-bottom: 30px; color: #6b7280; font-size: 14px;">
+        Nenhuma despesa dedutível registrada para este período.
+      </div>
+    `;
+
+    const reportContent = `
+      <div style="font-family: Arial, sans-serif; max-width: 900px; margin: 0 auto; color: #1f2937; padding: 20px 10px;">
+        <!-- Header -->
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #4f46e5; padding-bottom: 20px; margin-bottom: 30px;">
+          <div>
+            <h1 style="margin: 0; font-size: 24px; color: #4f46e5; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">Relatório de Imposto de Renda</h1>
+            <p style="margin: 5px 0 0 0; font-size: 14px; color: #4b5563; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px;">Livro Caixa & Carnê-Leão Odontológico</p>
+          </div>
+          <div style="text-align: right;">
+            <p style="margin: 0; font-size: 14px; font-weight: bold; color: #4b5563;">Período de Referência</p>
+            <p style="margin: 3px 0 0 0; font-size: 18px; font-weight: 900; color: #111827;">${capitalizedPeriodLabel}</p>
+          </div>
+        </div>
+
+        <!-- Professional info -->
+        <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 15px 20px; margin-bottom: 35px; display: flex; justify-content: space-between;">
+          <div>
+            <p style="margin: 0 0 5px 0; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold; letter-spacing: 0.5px;">Profissional Solicitante</p>
+            <p style="margin: 0; font-size: 16px; font-weight: bold; color: #1e293b;">${dentistName}</p>
+          </div>
+          <div style="text-align: right;">
+            <p style="margin: 0 0 5px 0; font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: bold; letter-spacing: 0.5px;">Data de Emissão</p>
+            <p style="margin: 0; font-size: 14px; font-weight: bold; color: #1e293b;">${new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+          </div>
+        </div>
+
+        <!-- Financial Summary Dashboard -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 40px;">
+          <!-- Card Total Receitas -->
+          <div style="background-color: #ecfdf5; border: 1px solid #10b981; border-radius: 16px; padding: 20px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+            <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #047857; letter-spacing: 1px;">(+) Total Receitas (Carnê-Leão)</p>
+            <p style="margin: 0; font-size: 24px; font-weight: 900; color: #065f46;">${formattedTotalIncome}</p>
+          </div>
+
+          <!-- Card Total Despesas -->
+          <div style="background-color: #fef2f2; border: 1px solid #f87171; border-radius: 16px; padding: 20px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+            <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #b91c1c; letter-spacing: 1px;">(-) Deduções (Livro Caixa)</p>
+            <p style="margin: 0; font-size: 24px; font-weight: 900; color: #991b1b;">${formattedTotalExpense}</p>
+          </div>
+
+          <!-- Card Saldo Liquido -->
+          <div style="background-color: #f5f3ff; border: 1px solid #8b5cf6; border-radius: 16px; padding: 20px; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+            <p style="margin: 0 0 8px 0; font-size: 11px; font-weight: bold; text-transform: uppercase; color: #6d28d9; letter-spacing: 1px;">Rendimento Líquido Estimado</p>
+            <p style="margin: 0; font-size: 24px; font-weight: 900; color: #5b21b6;">${formattedNetIncome}</p>
+          </div>
+        </div>
+
+        <!-- Note/Instruction Box -->
+        <div style="background-color: #fffbeb; border: 1px solid #fef3c7; border-left: 5px solid #d97706; border-radius: 8px; padding: 15px; margin-bottom: 35px; font-size: 12px; color: #92400e; line-height: 1.5; text-align: justify;">
+          <strong>AVISO DE APOIO À DECLARAÇÃO:</strong> Este documento consolida os dados de receitas de pacientes (contendo nome e CPF correspondentes) e as despesas operacionais da clínica cadastradas no sistema. Ele serve como memória de cálculo e facilitador para o preenchimento do aplicativo <strong>Carnê-Leão Web</strong> da Receita Federal do Brasil do ano-calendário correspondente, sendo imprescindível a conferência dos documentos fiscais comprobatórios (recibos e notas fiscais) arquivados.
+        </div>
+
+        <!-- Tables Section -->
+        ${receiptsTableHTML}
+        
+        ${expensesTableHTML}
+
+        <!-- Footer stamp and signature -->
+        <div style="margin-top: 60px; border-top: 1px solid #e4e4e7; padding-top: 30px; display: flex; justify-content: space-between; align-items: center;">
+          <p style="margin: 0; font-size: 11px; color: #a1a1aa;">Gerado eletronicamente por OdontoAdmin</p>
+          <div style="width: 250px; text-align: center;">
+            <div style="border-top: 1px solid #71717a; margin-bottom: 5px; width: 100%;"></div>
+            <p style="margin: 0; font-size: 12px; font-weight: bold; color: #3f3f46;">${dentistName}</p>
+            <p style="margin: 2px 0 0 0; font-size: 10px; color: #71717a; text-transform: uppercase;">Cirurgião-Dentista Responsável</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'absolute';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = 'none';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(`
+        <html>
+          <head>
+            <title>Relatório IRPF - ${capitalizedPeriodLabel} - ${dentistName}</title>
+            <style>
+              body { font-family: Arial, sans-serif; margin: 0; padding: 20px; background-color: #ffffff; }
+              @media print {
+                body { padding: 0; }
+                @page { margin: 1.5cm; }
+              }
+            </style>
+          </head>
+          <body>
+            ${reportContent}
+          </body>
+        </html>
+      `);
+      doc.close();
+
+      setTimeout(() => {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+        setTimeout(() => {
+          document.body.removeChild(iframe);
+        }, 2000);
+      }, 1000);
+    } else {
+      console.error('Não foi possível acessar o iframe para impressão');
+    }
+  };
+
   const financesInMonth = finances.filter(f => f.date.substring(0, 7) === selectedMonth);
 
   const totalIncome = financesInMonth.filter(f => f.type === 'income').reduce((acc, curr) => acc + curr.amount, 0);
@@ -532,6 +730,15 @@ export const Financial: React.FC = () => {
             >
               {isScanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
               <span>Escanear</span>
+            </button>
+
+            <button
+              onClick={handlePrintTaxReport}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 px-6 py-3 rounded-2xl hover:bg-indigo-500/20 transition-all text-[10px] font-black uppercase tracking-[0.2em] active:scale-95"
+              title="Imprimir Relatório de Imposto de Renda (Carnê-Leão & Livro Caixa)"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Imposto de Renda</span>
             </button>
 
             <AddFinanceForm

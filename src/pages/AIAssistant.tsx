@@ -1455,7 +1455,7 @@ export const AIAssistant: React.FC = () => {
                   }
                 }}
                 placeholder={activeMode === 'web_search' ? "Busque informações na internet..." : "Pergunte algo ou analise um exame..."}
-                className="flex-1 bg-transparent border-none resize-none min-h-[34px] sm:min-h-[40px] pt-[8px] sm:pt-[11px] pb-1.5 px-2 text-xs sm:text-sm text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-0 placeholder:text-zinc-400 leading-normal overflow-hidden hide-scrollbar"
+                className="flex-1 bg-transparent border-none resize-none min-h-[34px] sm:min-h-[40px] pt-[9px] pb-1.5 px-2 text-xs sm:text-sm text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-0 placeholder:text-zinc-400 leading-normal overflow-hidden hide-scrollbar"
                 rows={1}
                 disabled={isChatLoading}
               />

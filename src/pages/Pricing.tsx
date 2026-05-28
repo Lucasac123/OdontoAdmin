@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
 import { FixedExpense, ProcedureTemplate, ClinicSettings, InventoryItem } from '../types';
-import { Calculator, Clock, DollarSign, Plus, Trash2, Edit2, FileText, Upload, RefreshCw, Printer } from 'lucide-react';
+import { Calculator, Clock, DollarSign, Plus, Trash2, Edit2, FileText, Upload, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { PrintHeader } from '../components/print/PrintHeader';
@@ -281,13 +281,6 @@ export const Pricing: React.FC = () => {
           <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Precificação</h1>
           <p className="text-sm text-text-secondary mt-1">Calcule sua hora clínica e precifique seus procedimentos</p>
         </div>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center justify-center gap-2 bg-white dark:bg-zinc-800 text-text-primary border border-zinc-200 dark:border-zinc-700 px-4 py-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-colors text-sm font-medium shadow-sm"
-        >
-          <Printer className="w-4 h-4" />
-          Imprimir Relatório
-        </button>
       </div>
 
       <div className="flex border-b border-zinc-200 dark:border-zinc-800 no-print">
