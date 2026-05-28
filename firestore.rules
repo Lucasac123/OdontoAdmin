@@ -44,6 +44,12 @@ service cloud.firestore {
              data.type in ['income', 'expense'];
     }
 
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email']) &&
+             data.name is string && data.name.size() <= 200 &&
+             data.email is string && data.email.size() <= 200;
+    }
+
     // Catch-all default deny
     match /{document=**} {
       allow read, write: if false;
@@ -51,9 +57,18 @@ service cloud.firestore {
 
     // ─── COLLECTIONS ───
 
+    match /users/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming());
+      allow update: if isSignedIn() && request.auth.uid == userId && (
+        incoming().diff(existing()).affectedKeys().hasAny(['name', 'phone', 'birthDate', 'cro', 'type', 'address', 'epao', 'responsibleTechnician', 'clinicName', 'photoURL', 'accentColor', 'customLogo', 'updatedAt'])
+      );
+      allow delete: if false; // Profiles are rarely deleted via client
+    }
+
     match /patients/{patientId} {
-      allow read: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidPatient(incoming());
       allow update: if isOwner(existing()) && isValidPatient(incoming()) && (
         incoming().dentistId == existing().dentistId &&
@@ -64,8 +79,8 @@ service cloud.firestore {
     }
 
     match /appointments/{apptId} {
-      allow read: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidAppointment(incoming());
       allow update: if isOwner(existing()) && isValidAppointment(incoming()) && (
         incoming().dentistId == existing().dentistId
@@ -74,8 +89,8 @@ service cloud.firestore {
     }
 
     match /finances/{financeId} {
-      allow read: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidFinance(incoming());
       allow update: if isOwner(existing()) && isValidFinance(incoming()) && (
         incoming().dentistId == existing().dentistId
@@ -84,86 +99,86 @@ service cloud.firestore {
     }
 
     match /files/{fileId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /clinical_evolutions/{noteId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /dentists/{dentistId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /inventory/{itemId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /inventoryKits/{kitId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /lab_jobs/{jobId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /crm_deals/{dealId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /documentTemplates/{templateId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /fixed_expenses/{expenseId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /procedure_templates/{templateId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && (resource.data.dentistId == request.auth.uid || resource.data.isPublic == true);
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /clinicSettings/{id} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /notificationSettings/{id} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /quickNotes/{noteId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
 
     match /trash/{trashId} {
-      allow read, update, delete: if isOwner(existing());
-      allow list: if isSignedIn() && existing().dentistId == request.auth.uid;
+      allow get, update, delete: if isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
   }

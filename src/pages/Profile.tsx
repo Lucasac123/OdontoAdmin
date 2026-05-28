@@ -414,7 +414,7 @@ export const Profile: React.FC = () => {
   ] as const;
 
   return (
-    <div className="max-w-6xl mx-auto pb-24 lg:pb-8 px-4 sm:px-6">
+    <div className="max-w-6xl mx-auto pb-24 lg:pb-8 px-4 sm:px-6 w-full">
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 sm:gap-8 items-start">
         
         {/* ================= LEFT SIDEBAR (Profile Summary & Tab Nav) ================= */}
@@ -506,7 +506,7 @@ export const Profile: React.FC = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className="w-full relative flex items-center gap-4 px-4 py-3 rounded-2xl text-left transition-all duration-300 group cursor-pointer"
+                    className="w-full relative flex items-center gap-4 px-4 py-3 rounded-2xl text-left transition-all duration-300 group cursor-pointer outline-none focus:outline-none"
                   >
                     {/* Active tab sliding highlight pill */}
                     {isSelected && (
@@ -563,7 +563,7 @@ export const Profile: React.FC = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className="flex-1 relative flex flex-col items-center justify-center py-2.5 px-1 rounded-xl text-center transition-all duration-300 cursor-pointer"
+                    className="flex-1 relative flex flex-col items-center justify-center py-2.5 px-1 rounded-xl text-center transition-all duration-300 cursor-pointer outline-none focus:outline-none"
                   >
                     {/* Active tab sliding highlight pill for mobile */}
                     {isSelected && (
@@ -615,14 +615,16 @@ export const Profile: React.FC = () => {
         </div>
 
         {/* ================= RIGHT CONFIGURATION PANELS ================= */}
-        <div className="w-full min-w-0">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="w-full"
-          >
+        <div className="w-full min-w-0 min-h-[500px]">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="w-full"
+            >
               
               {/* ----------------- TAB: PROFILE & CLINIC ----------------- */}
               {activeTab === 'profile' && (
@@ -1393,6 +1395,7 @@ export const Profile: React.FC = () => {
                 </div>
               )}
             </motion.div>
+          </AnimatePresence>
         </div>
 
       </div>

@@ -1,4 +1,4 @@
-import { collection, getDocs, writeBatch, doc } from 'firebase/firestore';
+import { collection, getDocs, writeBatch, doc, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { googleDriveService } from './googleDriveService';
 
@@ -26,13 +26,28 @@ export const backupToDrive = async (userId: string): Promise<boolean> => {
   // 1. Coleta todos os dados do Firestore organizados em arrays
   for (const collName of COLLECTIONS) {
     try {
-      const querySnapshot = await getDocs(collection(db, collName));
-      backupData[collName] = querySnapshot.docs
-        .map(doc => ({ id: doc.id, ...doc.data() }))
-        .filter((data: any) => data.dentistId === userId || data.userId === userId || collName === 'procedure_templates' || collName === 'documentTemplates');
+      let q;
+      if (collName === 'procedure_templates' || collName === 'documentTemplates') {
+        q = query(collection(db, collName), where('dentistId', '==', userId));
+      } else {
+        q = query(collection(db, collName), where('dentistId', '==', userId));
+      }
+      
+      const querySnapshot = await getDocs(q);
+      backupData[collName] = querySnapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
     } catch (collError) {
       console.warn(`Não foi possível realizar backup da coleção ${collName}:`, collError);
     }
+  }
+
+  // Especial: Backup do perfil do usuário
+  try {
+    const userDoc = await getDocs(query(collection(db, 'users'), where('__name__', '==', userId)));
+    if (!userDoc.empty) {
+      backupData['users'] = userDoc.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
+    }
+  } catch (userError) {
+    console.warn('Não foi possível realizar backup do perfil do usuário:', userError);
   }
 
   // 2. Salva o arquivo mestre consolidado de Backup (necessário para a restauração rápida via app)

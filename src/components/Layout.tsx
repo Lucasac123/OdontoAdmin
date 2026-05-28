@@ -481,7 +481,7 @@ export const Layout: React.FC = () => {
           onMinimize={() => setIsCalculatorMinimized(true)}
           triggerRef={calculatorButtonRef}
         />
-        <main className="flex-1 overflow-y-auto overflow-x-hidden relative bg-bg scroll-smooth">
+        <main className="flex-1 overflow-y-scroll overflow-x-hidden relative bg-bg scroll-smooth">
           <SyncIndicator variant="floating" />
           {firestoreError && (
             <div className="sticky top-0 z-30 bg-red-500 text-white px-4 py-2 text-sm text-center font-medium shadow-md">

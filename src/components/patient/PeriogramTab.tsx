@@ -452,35 +452,44 @@ Apenas responda JSON:`
 
       if (isUpper) {
           if (isMolar) {
-              paths.push(`M ${x+4},${y} L ${x+4},${y+15} C ${x+4},${y+22} ${x+36},${y+22} ${x+36},${y+15} L ${x+36},${y} Z`); // Crown
-              paths.push(`M ${x+8},${y} L ${x+10},${y-35} L ${x+16},${y} Z`); // Root
-              paths.push(`M ${x+16},${y} L ${x+20},${y-30} L ${x+24},${y} Z`); // Middle root
-              paths.push(`M ${x+24},${y} L ${x+30},${y-35} L ${x+32},${y} Z`); // Root
+              paths.push(`M ${x+8},${y} C ${x+6},${y+3}, ${x+4},${y+20}, ${x+8},${y+27} C ${x+10},${y+30}, ${x+13},${y+33}, ${x+14},${y+33} C ${x+16},${y+33}, ${x+18},${y+28}, ${x+20},${y+28} C ${x+22},${y+28}, ${x+24},${y+33}, ${x+26},${y+33} C ${x+27},${y+33}, ${x+30},${y+30}, ${x+32},${y+27} C ${x+36},${y+20}, ${x+34},${y+3}, ${x+32},${y} Z`); // Odontogram-style Crown
+              paths.push(`M ${x+8},${y} C ${x+5},${y-17}, ${x+2},${y-33}, ${x+10},${y-37} C ${x+12},${y-33}, ${x+15},${y-17}, ${x+17},${y-7} C ${x+17},${y-17}, ${x+18},${y-33}, ${x+20},${y-35} C ${x+22},${y-35}, ${x+23},${y-17}, ${x+24},${y-7} C ${x+25},${y-17}, ${x+28},${y-33}, ${x+30},${y-37} C ${x+38},${y-33}, ${x+35},${y-17}, ${x+32},${y} Z`); // Odontogram-style Root
           } else if (isPremolar) {
-              paths.push(`M ${x+8},${y} L ${x+8},${y+16} C ${x+8},${y+22} ${x+32},${y+22} ${x+32},${y+16} L ${x+32},${y} Z`); // Crown
-              paths.push(`M ${x+16},${y} L ${x+20},${y-38} L ${x+24},${y} Z`); // Root
+              paths.push(`M ${x+10},${y} C ${x+8},${y+3}, ${x+7},${y+18}, ${x+11},${y+22} C ${x+14},${y+26}, ${x+18},${y+30}, ${x+20},${y+30} C ${x+22},${y+30}, ${x+26},${y+26}, ${x+29},${y+22} C ${x+33},${y+18}, ${x+32},${y+3}, ${x+30},${y} Z`); // Odontogram-style Crown
+              paths.push(`M ${x+10},${y} C ${x+8},${y-17}, ${x+5},${y-30}, ${x+14},${y-33} C ${x+16},${y-29}, ${x+18},${y-17}, ${x+20},${y-7} C ${x+22},${y-17}, ${x+24},${y-29}, ${x+26},${y-33} C ${x+35},${y-30}, ${x+32},${y-17}, ${x+30},${y} Z`); // Odontogram-style Root
           } else if (isCanine) {
-              paths.push(`M ${x+8},${y} L ${x+8},${y+12} L ${x+20},${y+26} L ${x+32},${y+12} L ${x+32},${y} Z`); // Crown
-              paths.push(`M ${x+15},${y} L ${x+20},${y-45} L ${x+25},${y} Z`); // Root
+              paths.push(`M ${x+12},${y} C ${x+10},${y+7}, ${x+9},${y+23}, ${x+20},${y+36} C ${x+31},${y+23}, ${x+30},${y+7}, ${x+28},${y} Z`); // Odontogram-style Crown
+              paths.push(`M ${x+12},${y} C ${x+10},${y-13}, ${x+14},${y-39}, ${x+20},${y-42} C ${x+26},${y-39}, ${x+30},${y-13}, ${x+28},${y} Z`); // Odontogram-style Root
           } else { // Incisor
-              paths.push(`M ${x+8},${y} L ${x+10},${y+22} L ${x+30},${y+22} L ${x+32},${y} Z`); // Crown
-              paths.push(`M ${x+15},${y} L ${x+20},${y-38} L ${x+25},${y} Z`); // Root
+              const isCentral = [11, 21, 31, 41, 51, 61, 71, 81].includes(toothId);
+              if (isCentral) {
+                  paths.push(`M ${x+14},${y} C ${x+11},${y+5}, ${x+9},${y+30}, ${x+10},${y+34} Q ${x+20},${y+37} ${x+30},${y+34} C ${x+31},${y+30}, ${x+29},${y+5}, ${x+26},${y} Z`); // Odontogram-style Crown
+                  paths.push(`M ${x+14},${y} C ${x+12},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+28},${y-15}, ${x+26},${y} Z`); // Odontogram-style Root
+              } else { // Lateral
+                  paths.push(`M ${x+13},${y} C ${x+11},${y+5}, ${x+10},${y+30}, ${x+11},${y+34} Q ${x+20},${y+37} ${x+29},${y+34} C ${x+30},${y+30}, ${x+29},${y+5}, ${x+27},${y} Z`); // Odontogram-style Crown
+                  paths.push(`M ${x+13},${y} C ${x+11},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+29},${y-15}, ${x+27},${y} Z`); // Odontogram-style Root
+              }
           }
       } else {
           // Lower
           if (isMolar) {
-              paths.push(`M ${x+4},${y} L ${x+4},${y-15} C ${x+4},${y-22} ${x+36},${y-22} ${x+36},${y-15} L ${x+36},${y} Z`); // Crown
-              paths.push(`M ${x+10},${y} L ${x+14},${y+35} L ${x+18},${y} Z`); // Root
-              paths.push(`M ${x+22},${y} L ${x+26},${y+35} L ${x+30},${y} Z`); // Root
+              paths.push(`M ${x+8},${y-3} C ${x+6},${y-6}, ${x+4},${y-20}, ${x+8},${y-27} C ${x+10},${y-30}, ${x+13},${y-33}, ${x+14},${y-33} C ${x+16},${y-33}, ${x+18},${y-28}, ${x+20},${y-28} C ${x+22},${y-28}, ${x+24},${y-33}, ${x+26},${y-33} C ${x+27},${y-33}, ${x+30},${y-30}, ${x+32},${y-27} C ${x+36},${y-20}, ${x+34},${y-6}, ${x+32},${y-3} Z`); // Odontogram-style Crown
+              paths.push(`M ${x+8},${y-3} C ${x+8},${y+9}, ${x+4},${y+31}, ${x+11},${y+39} C ${x+14},${y+39}, ${x+16},${y+23}, ${x+18},${y+10} C ${x+19},${y+10}, ${x+20},${y+23}, ${x+22},${y+39} C ${x+29},${y+39}, ${x+25},${y+9}, ${x+32},${y-3} Z`); // Odontogram-style Root
           } else if (isPremolar) {
-              paths.push(`M ${x+8},${y} L ${x+8},${y-16} C ${x+8},${y-22} ${x+32},${y-22} ${x+32},${y-16} L ${x+32},${y} Z`); // Crown
-              paths.push(`M ${x+16},${y} L ${x+20},${y+38} L ${x+24},${y} Z`); // Root
+              paths.push(`M ${x+10},${y-3} C ${x+8},${y-6}, ${x+7},${y-18}, ${x+11},${y-25} C ${x+14},${y-29}, ${x+18},${y-33}, ${x+20},${y-33} C ${x+22},${y-33}, ${x+26},${y-29}, ${x+29},${y-25} C ${x+33},${y-18}, ${x+32},${y-6}, ${x+30},${y-3} Z`); // Odontogram-style Crown
+              paths.push(`M ${x+10},${y-3} C ${x+10},${y+11}, ${x+14},${y+33}, ${x+20},${y+37} C ${x+26},${y+33}, ${x+30},${y+11}, ${x+30},${y-3} Z`); // Odontogram-style Root
           } else if (isCanine) {
-              paths.push(`M ${x+8},${y} L ${x+8},${y-12} L ${x+20},${y-26} L ${x+32},${y-12} L ${x+32},${y} Z`); // Crown
-              paths.push(`M ${x+15},${y} L ${x+20},${y+45} L ${x+25},${y} Z`); // Root
+              paths.push(`M ${x+12},${y-3} C ${x+10},${y-10}, ${x+9},${y-26}, ${x+20},${y-38} C ${x+31},${y-26}, ${x+30},${y-10}, ${x+28},${y-3} Z`); // Odontogram-style Crown
+              paths.push(`M ${x+12},${y-3} C ${x+10},${y+10}, ${x+14},${y+34}, ${x+20},${y+39} C ${x+26},${y+34}, ${x+30},${y+10}, ${x+28},${y-3} Z`); // Odontogram-style Root
           } else { // Incisor
-              paths.push(`M ${x+8},${y} L ${x+10},${y-22} L ${x+30},${y-22} L ${x+32},${y} Z`); // Crown
-              paths.push(`M ${x+15},${y} L ${x+20},${y+38} L ${x+25},${y} Z`); // Root
+              const isCentral = [11, 21, 31, 41, 51, 61, 71, 81].includes(toothId);
+              if (isCentral) {
+                  paths.push(`M ${x+14.5},${y-3} C ${x+13},${y-8}, ${x+10},${y-30}, ${x+12},${y-34} Q ${x+20},${y-36} ${x+28},${y-34} C ${x+30},${y-30}, ${x+27},${y-8}, ${x+25.5},${y-3} Z`); // Odontogram-style Crown
+                  paths.push(`M ${x+14.5},${y-3} C ${x+13.5},${y+9}, ${x+15.5},${y+30}, ${x+20},${y+35} C ${x+24.5},${y+30}, ${x+26.5},${y+9}, ${x+25.5},${y-3} Z`); // Odontogram-style Root
+              } else { // Lateral
+                  paths.push(`M ${x+13.5},${y-3} C ${x+12},${y-8}, ${x+11},${y-30}, ${x+12.5},${y-34} Q ${x+20},${y-36} ${x+27.5},${y-34} C ${x+29},${y-30}, ${x+28},${y-8}, ${x+26.5},${y-3} Z`); // Odontogram-style Crown
+                  paths.push(`M ${x+13.5},${y-3} C ${x+12.5},${y+9}, ${x+15},${y+30}, ${x+20},${y+35} C ${x+25},${y+30}, ${x+27.5},${y+9}, ${x+26.5},${y-3} Z`); // Odontogram-style Root
+              }
           }
       }
       const isMissing = missingTeeth.has(toothId);

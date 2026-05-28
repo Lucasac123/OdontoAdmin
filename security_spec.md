@@ -1,26 +1,67 @@
-# Security Specification for OdontoAdmin
+# Firestore Security Specification
 
-## 1. Data Invariants
-- All clinical and financial records must belong to a valid dentist (owner).
-- A record cannot be read or modified by anyone other than the authenticated dentist who owns it.
-- Patient records must have a valid `dentistId` matching the creator's UID.
-- Financial records must have a valid `dentistId`.
-- Sensitive health data (odontogram, anamnesis, clinical evolutions) are private to the dentist and patient context.
+## Data Invariants
+1. **User Identity Isolation**: A user can only access their own profile in the `users` collection. The document ID in the `users` collection MUST match the `request.auth.uid`.
+2. **Resource Ownership**: All clinical data (patients, appointments, finances, etc.) must be associated with a `dentistId`. A user can only access records where `dentistId` matches their `request.auth.uid`.
+3. **Immutable Fields**: Fields such as `createdAt` and `dentistId` must be immutable after creation to prevent data orphaned or ownership spoofing.
+4. **ID Poisoning Prevention**: All document path variables must be validated for size and character set (alphanumeric, underscore, hyphen).
 
-## 2. The "Dirty Dozen" Payloads
-These payloads should be REJECTED by the rules:
-1. **Unauthorized Creation**: Attempt to create a patient doc with a `dentistId` that is NOT the sender's UID.
-2. **Unauthorized Read**: Attempt to read another dentist's patient document.
-3. **Unauthorized Update**: Attempt to change the `dentistId` of a patient document to hijack it.
-4. **Invalid Collection Access**: Attempt to write to a collection not defined in the blueprint (e.g., `super_secret_admins`).
-5. **PII Leak**: Attempt to list all patients without filtering by `dentistId`.
-6. **Shadow Field Injection**: Attempt to create a patient with an unlisted field `isAdmin: true`.
-7. **Type Poisoning**: Attempt to set `amount` in a finance document to a string instead of a number.
-8. **Size Attack**: Attempt to set a patient name to a 1MB string.
-9. **Status Shortcut**: (Reserved if applicable).
-10. **Orphaned Record**: Attempt to create a clinical evolution for a patient ID that doesn't exist.
-11. **Immutability Breach**: Attempt to change the `createdAt` timestamp after creation.
-12. **Future Timestamp**: Attempt to set `createdAt` to a date in the future (not `request.time`).
+## The "Dirty Dozen" Payloads (Deny List)
+The following operations MUST be rejected by the security rules:
 
-## 3. Test Runner (Conceptual)
-The `firestore.rules.test.ts` would verify that the above 12 scenarios return `PERMISSION_DENIED` while authorized requests succeed.
+1. **Identity Spoofing (Create)**:
+   - Collection: `patients`
+   - Payload: `{ "id": "p1", "dentistId": "evil_uid", "name": "Victim", "createdAt": "2023-01-01" }`
+   - Reason: `dentistId` does not match `request.auth.uid`.
+
+2. **Cross-User Leak (Read)**:
+   - Path: `/users/victim_uid`
+   - Operation: `get`
+   - Reason: Authenticated user `attacker_uid` cannot read `victim_uid`'s profile.
+
+3. **Ownership Hijack (Update)**:
+   - Path: `/patients/p1`
+   - Payload: `{ "dentistId": "attacker_uid" }` (on a document owned by `victim_uid`)
+   - Reason: Cannot update ownership of a document.
+
+4. **Shadow Field Injection**:
+   - Collection: `users`
+   - Payload: `{ "name": "John", "isAdmin": true }`
+   - Reason: `isAdmin` field is not allowed in the user schema (System-Generated/Private).
+
+5. **Resource Poisoning (Long ID)**:
+   - Path: `/patients/very-long-id-exceeding-128-characters...`
+   - Operation: `create`
+   - Reason: Document ID exceeds size limit.
+
+6. **Blanket Query Scraping**:
+   - Operation: `list` on `/patients` without `where("dentistId", "==", auth.uid)`
+   - Reason: Rules must enforce list constraints.
+
+7. **PII Leak (Unauthorized List)**:
+   - Operation: `list` on `/users`
+   - Reason: Users collection should generally not support listing profiles of other users.
+
+8. **State Shortcutting (Terminal State)**:
+   - Path: `/lab_jobs/j1`
+   - Current State: `status: "Recebido"`
+   - Payload: `{ "status": "Planejado" }`
+   - Reason: (If applicable) Moving backwards from a terminal or advanced state should be prevented or restricted.
+
+9. **Orphaned Record (Missing Parent)**:
+   - Collection: `clinical_evolutions`
+   - Payload: `{ "patientId": "non_existent_patient", ... }`
+   - Reason: Verify existence of referenced patient.
+
+10. **Timestamp Spoofing**:
+    - Payload: `{ "createdAt": "2000-01-01" }` (Client-provided ancient date)
+    - Reason: Must use `request.time` for server-side timestamp validation.
+
+11. **Mass Update Attack**:
+    - Operation: `update` affecting multiple non-whitelisted keys.
+    - Reason: `affectedKeys().hasOnly()` check failure.
+
+12. **Unauthorized Metadata Modification**:
+    - Path: `/files/f1`
+    - Payload: `{ "url": "malicious-site.com" }`
+    - Reason: Update not allowed by non-owner.
