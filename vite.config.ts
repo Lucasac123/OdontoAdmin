@@ -56,5 +56,17 @@ export default defineConfig(({mode}) => {
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
     },
+    build: {
+      chunkSizeWarningLimit: 1000,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ['react', 'react-dom'],
+            three: ['three', '@react-three/fiber', '@react-three/drei'],
+            recharts: ['recharts']
+          }
+        }
+      }
+    },
   };
 });

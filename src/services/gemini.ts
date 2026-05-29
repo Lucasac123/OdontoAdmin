@@ -4,13 +4,13 @@ export function getCustomApiKey(): string {
   return '';
 }
 
-export class GeminiError extends Error {
+export class GemmaError extends Error {
   code?: string;
   status?: number;
   
   constructor(message: string, code?: string, status?: number) {
     super(message);
-    this.name = 'GeminiError';
+    this.name = 'GemmaError';
     this.code = code;
     this.status = status;
   }
@@ -33,7 +33,7 @@ export function getApiUrl(path: string): string {
   return path;
 }
 
-function parseGeminiContents(contents: any): {
+function parseGemmaContents(contents: any): {
   prompt: string;
   systemInstruction?: string;
   history: { role: 'user' | 'model'; text: string }[];
@@ -113,11 +113,11 @@ export async function generateContent(
   config?: any
 ): Promise<{ text: string }> {
   try {
-    const { prompt, systemInstruction, history } = parseGeminiContents(contents);
+    const { prompt, systemInstruction, history } = parseGemmaContents(contents);
     const text = await webLlmService.generateResponse(prompt, systemInstruction, history);
     return { text };
   } catch (e: any) {
-    throw new GeminiError(e.message || "Erro na geração local Gemma 4 E2B");
+    throw new GemmaError(e.message || "Erro na geração local Gemma 4 E2B");
   }
 }
 

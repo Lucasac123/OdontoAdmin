@@ -11,7 +11,7 @@ import { useStorage } from '../context/StorageContext';
 import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
 import { collection, addDoc } from 'firebase/firestore';
-import { webLlmService } from '../services/webLlm';
+import { gemma4E2BService } from '../services/gemma4E2B';
 import { generateContentStream, getApiUrl } from '../services/gemini';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -402,7 +402,7 @@ export const AIAssistant: React.FC = () => {
   }, [driveMode]);
 
   useEffect(() => {
-    if (webLlmService.isReady()) {
+    if (gemma4E2BService.isReady()) {
       setLocalModelStatus('ready');
     }
   }, []);
@@ -823,7 +823,7 @@ export const AIAssistant: React.FC = () => {
         setDownloadProgress(Math.round(report.progress * 100));
         setDownloadText(report.text || 'Processando modelo...');
       });
-      await webLlmService.initializeEngine();
+      await gemma4E2BService.initializeEngine();
       setLocalModelStatus('ready');
     } catch (err) {
       console.error("Gemma engine load failed:", err);
