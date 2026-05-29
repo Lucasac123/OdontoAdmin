@@ -7,6 +7,7 @@ import { Logo } from './Logo';
 import { GlobalSearch } from './GlobalSearch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SyncIndicator } from './SyncIndicator';
+import { WebLLMDownloadProgress } from './WebLLMDownloadProgress';
 import { 
   LayoutDashboard, 
   User,
@@ -416,6 +417,7 @@ export const Layout: React.FC = () => {
         <header className="md:hidden h-20 bg-surface border-b border-border-subtle z-40 flex items-center justify-between px-4 shrink-0">
           <Logo />
           <div className="flex items-center gap-2">
+            <WebLLMDownloadProgress />
             <SyncIndicator variant="header" />
             <GlobalSearch variant="header" isOpen={isSearchOpen} setIsOpen={setIsSearchOpen} />
             <button 
@@ -482,7 +484,10 @@ export const Layout: React.FC = () => {
           triggerRef={calculatorButtonRef}
         />
         <main className="flex-1 overflow-y-scroll overflow-x-hidden relative bg-bg scroll-smooth">
-          <SyncIndicator variant="floating" />
+          <div className="absolute top-4 right-4 z-[45] flex items-start gap-2 flex-col items-end">
+            <WebLLMDownloadProgress />
+            <SyncIndicator variant="floating" />
+          </div>
           {firestoreError && (
             <div className="sticky top-0 z-30 bg-red-500 text-white px-4 py-2 text-sm text-center font-medium shadow-md">
               {firestoreError}

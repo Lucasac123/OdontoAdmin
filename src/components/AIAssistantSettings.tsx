@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Settings, BrainCircuit, Sparkles, Cpu, Download, ExternalLink, Folder } from 'lucide-react';
+import { useWebLLM } from '../context/WebLLMContext';
 
 interface AIModel {
   id: string;
@@ -18,10 +19,6 @@ interface AIAssistantSettingsProps {
   setCustomApiKey?: (key: string) => void;
   isHybridMode?: boolean;
   setIsHybridMode?: (enabled: boolean) => void;
-  localModelStatus?: string;
-  downloadProgress?: number;
-  downloadText?: string;
-  downloadAndInitGemma?: () => void;
   isDriveConnected?: boolean;
   setIsDriveConnected?: (connected: boolean) => void;
   driveLink?: string;
@@ -36,10 +33,6 @@ interface AIAssistantSettingsProps {
 export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   isOpen,
   onClose,
-  localModelStatus,
-  downloadProgress,
-  downloadText,
-  downloadAndInitGemma,
   isDriveConnected,
   setIsDriveConnected,
   driveLink,
@@ -49,6 +42,8 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   actionPermission,
   setActionPermission
 }) => {
+  const { localModelStatus, downloadProgress, downloadText, downloadAndInitGemma } = useWebLLM();
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -97,7 +92,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                   
                   <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
                     <div className="flex-1">
-                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Gemma-2-2B-it (Local)</p>
+                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Gemma-4-E2B-it (Local)</p>
                       <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight mt-1">
                         Toda a IA do OdontoAdmin está configurada para rodar exclusivamente no seu dispositivo via WebGPU, garantindo total privacidade e processamento offline.
                       </p>

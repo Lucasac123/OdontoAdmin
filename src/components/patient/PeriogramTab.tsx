@@ -4,6 +4,7 @@ import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import { Save, Mic, MicOff, AlertCircle, Plus, Printer } from 'lucide-react';
 import { generateContent } from '../../services/gemini';
+import { useWebLLM } from '../../context/WebLLMContext';
 
 interface SiteData {
   mg: string;
@@ -45,6 +46,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const recognitionRef = useRef<any>(null);
+  const { requireModel } = useWebLLM();
 
   const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
   const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -232,7 +234,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
       setIsListening(false);
     } else {
       intentionallyStoppedRef.current = false;
-      startListening();
+      requireModel(() => startListening());
     }
   };
 

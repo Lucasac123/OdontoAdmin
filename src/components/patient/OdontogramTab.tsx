@@ -5,7 +5,7 @@ import { Patient, FileRecord } from '../../types';
 import { Save, Loader2, Info, ChevronRight, AlertCircle, CheckCircle2, BrainCircuit, Activity, XCircle, CheckCircle, Copy, Sparkles, Wand2, Image as ImageIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { generateContent } from '../../services/gemini';
-import { webLlmService } from '../../services/webLlm';
+import { useWebLLM } from '../../context/WebLLMContext';
 import { useSync } from '../../context/SyncContext';
 import Markdown from 'react-markdown';
 
@@ -699,6 +699,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isHybridMode, setIsHybridMode] = useState(false);
+  const { requireModel } = useWebLLM();
   const { addSyncTask } = useSync();
 
   useEffect(() => {
@@ -741,72 +742,69 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
     return () => unsubscribe();
   }, [patient.id]);
 
-  const analyzeTooth = async (toothId: number) => {
-    setIsAnalyzing(true);
-    setAiAnalysis(null);
-    
-    try {
-      if (!webLlmService.isReady()) {
-        setAiAnalysis('O modelo local Gemma 4 E2B não está carregado. Vá para a aba de IA para baixá-lo e ativá-lo.');
-        setIsAnalyzing(false);
-        return;
-      }
-
-      const getToothStatusLabel = (status: string) => {
-        const map: Record<string, string> = {
-          healthy: 'Hígido (Saudável)',
-          missing: 'Ausente',
-          extracted: 'Extraído',
-          implant: 'Implante Dentário',
-          protese: 'Prótese',
-          faceta: 'Faceta Estética',
-          onlay: 'Restauração Onlay',
-          inlay: 'Restauração Inlay',
-          pino: 'Pino Intraradicular',
-          endo: 'Tratamento Endodôntico (Canal)',
-          caries: 'Lesão de Cárie Ativa',
-          restored: 'Restaurado',
-          periodontia: 'Comprometimento Periodontal'
-        };
-        return map[status] || status;
-      };
-
-      const tooth = teethState[toothId];
-      let toothContext = `Mapeamento FDI do Dente ${toothId}:\n`;
-      if (tooth) {
-        const activeConds = tooth.statuses && tooth.statuses.length > 0 ? tooth.statuses : [tooth.status || 'healthy'];
-        toothContext += `- Condições Clínicas Mapeadas: ${activeConds.map(getToothStatusLabel).join(', ')}\n`;
-        
-        if (tooth.faces) {
-          const activeFaces = Object.entries(tooth.faces)
-            .filter(([_, active]) => active)
-            .map(([face]) => face);
-          if (activeFaces.length > 0) {
-            toothContext += `- Faces Dentárias Afetadas: ${activeFaces.join(', ')}\n`;
-          }
-        }
-        
-        if (tooth.notes) {
-          toothContext += `- Anotações do Dentista: "${tooth.notes}"\n`;
-        }
-      } else {
-        toothContext += `- Dente hígido ou sem alterações mapeadas no prontuário.\n`;
-      }
-
-      const prompt = `Como assistente odontológico clínico de alta competência (Gemma 4 E2B), analise os achados do Dente FDI ${toothId} para o paciente ${patient.name}:\n\n${toothContext}\nForneça uma análise de diagnóstico hipotético preliminar, considerações de prognóstico para a saúde bucal geral e sugestões de conduta clínica apropriada para o dentista. Seja direto, estruturado e use tom acadêmico profissional.`;
-
-      const text = await webLlmService.generateResponse(
-        prompt,
-        "Você é o Gemma 4 E2B, um co-piloto odontológico local avançado. Auxilie o dentista na elaboração de planejamentos clínicos."
-      );
+  const analyzeTooth = (toothId: number) => {
+    requireModel(async () => {
+      setIsAnalyzing(true);
+      setAiAnalysis(null);
       
-      setAiAnalysis(`*(Análise Local via Gemma 4 E2B)*\n\n${text}`);
-    } catch (error) {
-      console.error('AI analysis error', error);
-      setAiAnalysis('Erro ao realizar a análise clínica local.');
-    } finally {
-      setIsAnalyzing(false);
-    }
+      try {
+        const getToothStatusLabel = (status: string) => {
+          const map: Record<string, string> = {
+            healthy: 'Hígido (Saudável)',
+            missing: 'Ausente',
+            extracted: 'Extraído',
+            implant: 'Implante Dentário',
+            protese: 'Prótese',
+            faceta: 'Faceta Estética',
+            onlay: 'Restauração Onlay',
+            inlay: 'Restauração Inlay',
+            pino: 'Pino Intraradicular',
+            endo: 'Tratamento Endodôntico (Canal)',
+            caries: 'Lesão de Cárie Ativa',
+            restored: 'Restaurado',
+            periodontia: 'Comprometimento Periodontal'
+          };
+          return map[status] || status;
+        };
+
+        const tooth = teethState[toothId];
+        let toothContext = `Mapeamento FDI do Dente ${toothId}:\n`;
+        if (tooth) {
+          const activeConds = tooth.statuses && tooth.statuses.length > 0 ? tooth.statuses : [tooth.status || 'healthy'];
+          toothContext += `- Condições Clínicas Mapeadas: ${activeConds.map(getToothStatusLabel).join(', ')}\n`;
+          
+          if (tooth.faces) {
+            const activeFaces = Object.entries(tooth.faces)
+              .filter(([_, active]) => active)
+              .map(([face]) => face);
+            if (activeFaces.length > 0) {
+              toothContext += `- Faces Dentárias Afetadas: ${activeFaces.join(', ')}\n`;
+            }
+          }
+          
+          if (tooth.notes) {
+            toothContext += `- Anotações do Dentista: "${tooth.notes}"\n`;
+          }
+        } else {
+          toothContext += `- Dente hígido ou sem alterações mapeadas no prontuário.\n`;
+        }
+
+        const prompt = `Como assistente odontológico clínico de alta competência (Gemma 4 E2B), analise os achados do Dente FDI ${toothId} para o paciente ${patient.name}:\n\n${toothContext}\nForneça uma análise de diagnóstico hipotético preliminar, considerações de prognóstico para a saúde bucal geral e sugestões de conduta clínica apropriada para o dentista. Seja direto, estruturado e use tom acadêmico profissional.`;
+
+        const { webLlmService } = await import('../../services/webLlm');
+        const text = await webLlmService.generateResponse(
+          prompt,
+          "Você é o Gemma 4 E2B, um co-piloto odontológico local avançado. Auxilie o dentista na elaboração de planejamentos clínicos."
+        );
+        
+        setAiAnalysis(`*(Análise Local via Gemma 4 E2B)*\n\n${text}`);
+      } catch (error) {
+        console.error('AI analysis error', error);
+        setAiAnalysis('Erro ao realizar a análise clínica local.');
+      } finally {
+        setIsAnalyzing(false);
+      }
+    });
   };
 
   // Analysis is now triggered manually by the user

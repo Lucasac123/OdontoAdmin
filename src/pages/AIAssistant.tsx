@@ -12,6 +12,7 @@ import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
 import { collection, addDoc } from 'firebase/firestore';
 import { gemma4E2BService } from '../services/gemma4E2B';
+import { useWebLLM } from '../context/WebLLMContext';
 import { generateContentStream, getApiUrl } from '../services/gemini';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -370,9 +371,7 @@ export const AIAssistant: React.FC = () => {
   const [selectedModel, setSelectedModel] = useState('gemini-2.5-flash');
   const [customApiKey, setCustomApiKey] = useState(() => localStorage.getItem('odontoadmin_custom_gemini_api_key') || '');
   const [isHybridMode, setIsHybridMode] = useState(false);
-  const [localModelStatus, setLocalModelStatus] = useState<'idle' | 'downloading' | 'ready' | 'not_installed'>('idle');
-  const [downloadProgress, setDownloadProgress] = useState(0);
-  const [downloadText, setDownloadText] = useState('');
+  const { localModelStatus, downloadAndInitGemma, requireModel } = useWebLLM();
   const [isDriveConnected, setIsDriveConnected] = useState(() => localStorage.getItem('odontoadmin_is_drive_connected') !== 'false');
   const [driveLink, setDriveLink] = useState(() => {
     const saved = localStorage.getItem('odontoadmin_drive_link');
@@ -400,12 +399,6 @@ export const AIAssistant: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('odontoadmin_drive_mode', driveMode);
   }, [driveMode]);
-
-  useEffect(() => {
-    if (gemma4E2BService.isReady()) {
-      setLocalModelStatus('ready');
-    }
-  }, []);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -813,25 +806,6 @@ export const AIAssistant: React.FC = () => {
     setStlGeometry(null);
   };
 
-  // Model download logic for Gemma
-  const handleDownloadGemma = async () => {
-    setLocalModelStatus('downloading');
-    setDownloadProgress(0);
-    setDownloadText('Iniciando...');
-    try {
-      webLlmService.setInitProgressCallback((report) => {
-        setDownloadProgress(Math.round(report.progress * 100));
-        setDownloadText(report.text || 'Processando modelo...');
-      });
-      await gemma4E2BService.initializeEngine();
-      setLocalModelStatus('ready');
-    } catch (err) {
-      console.error("Gemma engine load failed:", err);
-      // alert("Falha ao carregar modelo local. Verifique os drivers de WebGPU.");
-      setLocalModelStatus('not_installed');
-    }
-  };
-
   // Format incoming errors
   const formatErrorText = (error: any): string => {
     let msg = error instanceof Error ? error.message : String(error);
@@ -874,22 +848,8 @@ export const AIAssistant: React.FC = () => {
     setChatMessages(messagesWithBlankModel);
     setIsChatLoading(true);
 
-    if (localModelStatus !== 'ready') {
-      setIsChatLoading(false);
-      const installNotice = `*(Aviso: O motor de Inteligência Artificial local Gemma 4 E2B não está instalado ou pronto)*\n\nPor favor, clique no ícone de engrenagem no canto superior direito para **Baixar e Ativar o Gemma Local (2.6GB)**. Toda a IA do OdontoAdmin roda 100% no seu dispositivo para máxima segurança e privacidade clínica offline.`;
-      setChatMessages(prev => {
-        const updated = [...prev];
-        const last = updated[updated.length - 1];
-        if (last && last.role === 'model') {
-          last.text = installNotice;
-          last.isError = true;
-        }
-        return updated;
-      });
-      return;
-    }
-
-    try {
+    requireModel(async () => {
+      try {
       const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
       let systemContext = `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${currentPresetPrompt}\n\n`;
 
@@ -1026,13 +986,14 @@ export const AIAssistant: React.FC = () => {
         return updated;
       });
 
-    } catch (err) {
-      console.error(err);
-      const errText = formatErrorText(err);
-      setChatMessages(prev => [...prev, { role: 'model', text: errText, isError: true, mode: activeMode }]);
-    } finally {
-      setIsChatLoading(false);
-    }
+      } catch (err) {
+        console.error(err);
+        const errText = formatErrorText(err);
+        setChatMessages(prev => [...prev, { role: 'model', text: errText, isError: true, mode: activeMode }]);
+      } finally {
+        setIsChatLoading(false);
+      }
+    });
   };
 
   // Writes finalized message lists back to general storage location choices (Firestore / local)
@@ -1524,11 +1485,7 @@ export const AIAssistant: React.FC = () => {
         customApiKey={customApiKey}
         setCustomApiKey={setCustomApiKey}
         isHybridMode={isHybridMode}
-        setIsHybridMode={setIsHybridMode}
-        localModelStatus={localModelStatus}
-        downloadProgress={downloadProgress}
-        downloadText={downloadText}
-        downloadAndInitGemma={handleDownloadGemma}
+        setIsHybridMode={(enabled) => setIsHybridMode(enabled)}
         isDriveConnected={isDriveConnected}
         setIsDriveConnected={setIsDriveConnected}
         driveLink={driveLink}
