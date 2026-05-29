@@ -128,7 +128,7 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
             <Search className="w-4 h-4" />
             Pesquisas
             {activeTab === 'searches' && (
-              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
+              <motion.div layoutId="ai-hist-indicator" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
             )}
           </button>
           <button
@@ -140,7 +140,7 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
             <ImageIcon className="w-4 h-4" />
             Análises
             {activeTab === 'analyses' && (
-              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
+              <motion.div layoutId="ai-hist-indicator" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
             )}
           </button>
 
