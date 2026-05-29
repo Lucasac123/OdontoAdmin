@@ -33,18 +33,11 @@ export default defineConfig(({mode}) => {
               src: 'icon.png',
               sizes: '512x512',
               type: 'image/png'
-            },
-            {
-              src: 'icon.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any maskable'
             }
           ]
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // Aumentado para 15 MiB para suportar apps maiores
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}']
+          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024 // Aumentado para 15 MiB
         }
       })
     ],
