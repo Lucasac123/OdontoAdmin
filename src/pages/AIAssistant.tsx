@@ -367,9 +367,10 @@ export const AIAssistant: React.FC = () => {
   const [fileName, setFileName] = useState<string | null>(null);
   const [stlGeometry, setStlGeometry] = useState<THREE.BufferGeometry | null>(null);
 
-  // Settings configs
   const [selectedModel, setSelectedModel] = useState('gemini-2.5-flash');
   const [customApiKey, setCustomApiKey] = useState(() => localStorage.getItem('odontoadmin_custom_gemini_api_key') || '');
+  const [groqApiKey, setGroqApiKey] = useState(() => localStorage.getItem('odontoadmin_groq_api_key') || '');
+  const [useGroqForText, setUseGroqForText] = useState(() => localStorage.getItem('odontoadmin_use_groq_text') === 'true');
   const [isHybridMode, setIsHybridMode] = useState(false);
   const { localModelStatus, downloadAndInitGemma, requireModel } = useWebLLM();
   const [isDriveConnected, setIsDriveConnected] = useState(() => localStorage.getItem('odontoadmin_is_drive_connected') !== 'false');
@@ -383,10 +384,17 @@ export const AIAssistant: React.FC = () => {
   const [driveMode, setDriveMode] = useState<'both' | 'custom_only'>(() => (localStorage.getItem('odontoadmin_drive_mode') as 'both' | 'custom_only') || 'both');
   const [actionPermission, setActionPermission] = useState<'ask' | 'direct'>('ask');
 
-  // Persistence hooks for settings
   useEffect(() => {
     localStorage.setItem('odontoadmin_custom_gemini_api_key', customApiKey);
   }, [customApiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_groq_api_key', groqApiKey);
+  }, [groqApiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_use_groq_text', String(useGroqForText));
+  }, [useGroqForText]);
 
   useEffect(() => {
     localStorage.setItem('odontoadmin_is_drive_connected', String(isDriveConnected));
@@ -848,77 +856,79 @@ export const AIAssistant: React.FC = () => {
     setChatMessages(messagesWithBlankModel);
     setIsChatLoading(true);
 
-    requireModel(async () => {
+    const shouldUseGroq = useGroqForText && groqApiKey && !activeBase64String && !isImageMode(activeMode);
+
+    const runInference = async () => {
       try {
-      const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
-      let systemContext = `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${currentPresetPrompt}\n\n`;
+        const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
+        let systemContext = `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${currentPresetPrompt}\n\n`;
 
-      if (actionPermission === 'ask') {
-        systemContext += `\n[MANDATO DE PERMISSÃO]: Você deve SEMPRE exibir de forma estruturada os dados do paciente antes de salvá-lo no cadastro da clínica, dependendo sempre de confirmação clínica direta.`;
-      } else {
-        systemContext += `\n[MANDATO DE PERMISSÃO]: Você possui permissão para executar automações de digitação imediata. Se coletar nome, telefone e observações clínicas relevantes do paciente, insira-os na resposta e avise o profissional.`;
-      }
-
-      if (isDriveConnected) {
-        const defaultDriveLink = 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link';
-        if (driveLink !== defaultDriveLink && driveMode === 'both') {
-          systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido a duas bibliotecas do dentista no Google Drive: o acervo oficial da clínica (${defaultDriveLink}) e a pasta personalizada do profissional (${driveLink}). Cite referências de ambos os acervos sempre que oportuno.`;
+        if (actionPermission === 'ask') {
+          systemContext += `\n[MANDATO DE PERMISSÃO]: Você deve SEMPRE exibir de forma estruturada os dados do paciente antes de salvá-lo no cadastro da clínica, dependendo sempre de confirmação clínica direta.`;
         } else {
-          systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido à biblioteca do dentista no Google Drive: ${driveLink}. Cite referências desse acervo sempre que oportuno.`;
+          systemContext += `\n[MANDATO DE PERMISSÃO]: Você possui permissão para executar automações de digitação imediata. Se coletar nome, telefone e observações clínicas relevantes do paciente, insira-os na resposta e avise o profissional.`;
         }
-      }
 
-      // Add automation instruction for Gemma text-based patient registration
-      systemContext += `\n\n[INSTRUÇÃO DE AUTOMAÇÃO]: Se você identificar de forma clara o desejo do dentista em cadastrar/adicionar um paciente com nome, telefone e observações coletadas, responda normalmente e adicione ao final da sua resposta, na última linha, a seguinte estrutura de comando JSON exata para que nosso sistema possa salvá-lo no prontuário: \n\n[ADD_PATIENT: {"name": "Nome do Paciente", "phone": "Telefone", "observations": "Anotações Clínicas"}]`;
+        if (isDriveConnected) {
+          const defaultDriveLink = 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link';
+          if (driveLink !== defaultDriveLink && driveMode === 'both') {
+            systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido a duas bibliotecas do dentista no Google Drive: o acervo oficial da clínica (${defaultDriveLink}) e a pasta personalizada do profissional (${driveLink}). Cite referências de ambos os acervos sempre que oportuno.`;
+          } else {
+            systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido à biblioteca do dentista no Google Drive: ${driveLink}. Cite referências desse acervo sempre que oportuno.`;
+          }
+        }
 
-      let searchLinks: { title: string; url: string }[] = [];
-      let finalSystemContext = systemContext;
+        systemContext += `\n\n[INSTRUÇÃO DE AUTOMAÇÃO]: Se você identificar de forma clara o desejo do dentista em cadastrar/adicionar um paciente com nome, telefone e observações coletadas, responda normalmente e adicione ao final da sua resposta, na última linha, a seguinte estrutura de comando JSON exata para que nosso sistema possa salvá-lo no prontuário: \n\n[ADD_PATIENT: {"name": "Nome do Paciente", "phone": "Telefone", "observations": "Anotações Clínicas"}]`;
 
-      if (activeMode === 'web_search') {
-        try {
-          const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`);
-          if (searchResponse.ok) {
-            const searchData = await searchResponse.json();
-            const results = searchData.results || [];
-            if (results.length > 0) {
-              finalSystemContext += `\n[RESULTADOS DE PESQUISA WEB EM TEMPO REAL]:\n`;
-              results.forEach((r: any, idx: number) => {
-                finalSystemContext += `[Fonte ${idx + 1}]: ${r.title} - ${r.snippet} (Link: ${r.url})\n`;
-                searchLinks.push({ title: r.title, url: r.url });
-              });
-              finalSystemContext += `\nInstrução: Responda à dúvida do usuário baseando-se estritamente nos resultados de pesquisa web em tempo real acima. Cite as fontes no texto na forma [Fonte X] e mostre as referências de forma estruturada.`;
+        let searchLinks: { title: string; url: string }[] = [];
+        let finalSystemContext = systemContext;
+
+        if (activeMode === 'web_search') {
+          try {
+            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`);
+            if (searchResponse.ok) {
+              const searchData = await searchResponse.json();
+              const results = searchData.results || [];
+              if (results.length > 0) {
+                finalSystemContext += `\n[RESULTADOS DE PESQUISA WEB EM TEMPO REAL]:\n`;
+                results.forEach((r: any, idx: number) => {
+                  finalSystemContext += `[Fonte ${idx + 1}]: ${r.title} - ${r.snippet} (Link: ${r.url})\n`;
+                  searchLinks.push({ title: r.title, url: r.url });
+                });
+                finalSystemContext += `\nInstrução: Responda à dúvida do usuário baseando-se estritamente nos resultados de pesquisa web em tempo real acima. Cite as fontes no texto na forma [Fonte X] e mostre as referências de forma estruturada.`;
+              }
             }
+          } catch (e) {
+            console.error("Web search failed", e);
           }
-        } catch (e) {
-          console.error("Web search failed", e);
         }
-      }
 
-      // Standardizing media attachments
-      const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
-      if (activeBase64String && activeMime) {
-        contentsParts.push({
-          inlineData: {
-            data: activeBase64String,
-            mimeType: activeMime
-          }
-        });
-      }
+        const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
+        if (activeBase64String && activeMime) {
+          contentsParts.push({
+            inlineData: {
+              data: activeBase64String,
+              mimeType: activeMime
+            }
+          });
+        }
 
-      // Call streaming engine (our refactored gemini.ts which calls Gemma local under the hood)
-      const stream = generateContentStream(
-        'gemma-local',
-        [
+        const mappedMessages = [
           ...chatMessages.map(m => ({
             role: m.role === 'model' ? 'model' : 'user',
             parts: [{ text: m.text }]
           })),
-          {
-            role: 'user',
-            parts: contentsParts
-          }
-        ]
-      );
+          { role: 'user', parts: contentsParts }
+        ];
+
+        let stream;
+        
+        if (shouldUseGroq) {
+          const { generateContentStream: groqStream } = await import('../services/groq');
+          stream = groqStream('llama3-8b-8192', mappedMessages, { systemInstruction: finalSystemContext });
+        } else {
+          stream = generateContentStream(selectedModel || 'gemini-2.5-flash', mappedMessages);
+        }
 
       let fullRepliedText = '';
       let isFirstFrame = true;
@@ -993,7 +1003,13 @@ export const AIAssistant: React.FC = () => {
       } finally {
         setIsChatLoading(false);
       }
-    });
+    };
+
+    if (shouldUseGroq) {
+      runInference();
+    } else {
+      requireModel(runInference);
+    }
   };
 
   // Writes finalized message lists back to general storage location choices (Firestore / local)
@@ -1484,6 +1500,10 @@ export const AIAssistant: React.FC = () => {
         setSelectedModel={setSelectedModel}
         customApiKey={customApiKey}
         setCustomApiKey={setCustomApiKey}
+        groqApiKey={groqApiKey}
+        setGroqApiKey={setGroqApiKey}
+        useGroqForText={useGroqForText}
+        setUseGroqForText={setUseGroqForText}
         isHybridMode={isHybridMode}
         setIsHybridMode={(enabled) => setIsHybridMode(enabled)}
         isDriveConnected={isDriveConnected}

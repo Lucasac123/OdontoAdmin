@@ -41,6 +41,11 @@ class WebLlmService {
 
     this.isInitializing = true;
     try {
+      const hw = await this.checkHardwareCompatibility();
+      if (!hw.compatible) {
+        throw new Error(hw.reason || "Dispositivo não compatível com WebGPU.");
+      }
+
       this.engine = await CreateMLCEngine(
         GEMMA_MODEL_ID,
         {
@@ -62,6 +67,20 @@ class WebLlmService {
     systemInstruction?: string,
     history: { role: string, text: string }[] = []
   ): Promise<string> {
+    const hw = await this.checkHardwareCompatibility();
+    if (!hw.compatible) {
+      console.warn("WebGPU indisponível, usando IA externa (Gemini 2.5 Flash) como fallback.");
+      const { generateContent } = await import('./gemini');
+      const contents = history.map(h => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{text: h.text}] }));
+      if (systemInstruction) {
+         contents.push({ role: 'user', parts: [{text: `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${systemInstruction}\n\nDÚVIDA DO DENTISTA: ${prompt}`}] });
+      } else {
+         contents.push({ role: 'user', parts: [{text: prompt}] });
+      }
+      const res = await generateContent('gemini-2.5-flash', contents);
+      return res.text;
+    }
+
     if (!this.engine) {
       await this.initializeEngine();
     }
@@ -113,6 +132,26 @@ class WebLlmService {
     systemInstruction?: string,
     history: { role: string, text: string }[] = []
   ): AsyncGenerator<{ text: string }, void, unknown> {
+    const hw = await this.checkHardwareCompatibility();
+    if (!hw.compatible) {
+      console.warn("WebGPU indisponível, usando IA externa (Gemini 2.5 Flash) como fallback no streaming.");
+      const { generateContentStream: streamGemini } = await import('./gemini');
+      const contents = history.map(h => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{text: h.text}] }));
+      if (systemInstruction) {
+         contents.push({ role: 'user', parts: [{text: `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${systemInstruction}\n\nDÚVIDA DO DENTISTA: ${prompt}`}] });
+      } else {
+         contents.push({ role: 'user', parts: [{text: prompt}] });
+      }
+      
+      const stream = streamGemini('gemini-2.5-flash', contents);
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          yield { text: chunk.text };
+        }
+      }
+      return;
+    }
+
     if (!this.engine) {
       await this.initializeEngine();
     }

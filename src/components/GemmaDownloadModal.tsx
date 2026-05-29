@@ -4,7 +4,7 @@ import { Download, X, Cpu, CheckCircle2 } from 'lucide-react';
 import { useWebLLM } from '../context/WebLLMContext';
 
 export const GemmaDownloadModal: React.FC = () => {
-  const { isModalOpen, closeModal, downloadAndInitGemma, localModelStatus, downloadProgress, downloadText } = useWebLLM();
+  const { isModalOpen, closeModal, downloadAndInitGemma, localModelStatus, downloadProgress, downloadText, downloadError } = useWebLLM();
 
   return (
     <AnimatePresence>
@@ -74,13 +74,21 @@ export const GemmaDownloadModal: React.FC = () => {
                       <span className="text-sm font-bold">Download Concluído!</span>
                     </div>
                   ) : (
-                    <button
-                      onClick={downloadAndInitGemma}
-                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 transition-all text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
-                    >
-                      <Download className="w-4 h-4" />
-                      Baixar Modelo Local (2.6GB)
-                    </button>
+                    <div className="space-y-3">
+                      {downloadError && (
+                        <div className="bg-red-50 dark:bg-red-500/10 text-red-600 dark:text-red-400 p-3 rounded-xl text-xs flex gap-2 items-start border border-red-100 dark:border-red-500/20">
+                          <X className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>{downloadError}</span>
+                        </div>
+                      )}
+                      <button
+                        onClick={downloadAndInitGemma}
+                        className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 transition-all text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
+                      >
+                        <Download className="w-4 h-4" />
+                        Baixar Modelo Local (2.6GB)
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

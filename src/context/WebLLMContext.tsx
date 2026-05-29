@@ -1,11 +1,11 @@
-import React, { createContext, useContext, useState, ReactNode, useCallback } from 'react';
-import { gemma4E2BService } from '../services/gemma4E2B';
+import React, { createContext, useContext, useState, ReactNode, useCallback, useRef } from 'react';
 import { webLlmService } from '../services/webLlm';
 
 interface WebLLMContextType {
   localModelStatus: 'not_installed' | 'downloading' | 'ready';
   downloadProgress: number;
   downloadText: string;
+  downloadError: string | null;
   isModalOpen: boolean;
   downloadAndInitGemma: () => Promise<void>;
   requireModel: (callback: () => void) => void;
@@ -15,16 +15,21 @@ interface WebLLMContextType {
 const WebLLMContext = createContext<WebLLMContextType | undefined>(undefined);
 
 export const WebLLMProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [localModelStatus, setLocalModelStatus] = useState<'not_installed' | 'downloading' | 'ready'>('not_installed');
+  const [localModelStatus, setLocalModelStatus] = useState<'not_installed' | 'downloading' | 'ready'>(
+    () => webLlmService.isReady() ? 'ready' : 'not_installed'
+  );
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [downloadText, setDownloadText] = useState('');
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   const downloadAndInitGemma = useCallback(async () => {
+    if (localModelStatus === 'downloading') return; // Prevent double-click
     setLocalModelStatus('downloading');
     setDownloadProgress(0);
     setDownloadText('Iniciando...');
+    setDownloadError(null);
     
     try {
       webLlmService.setInitProgressCallback((report) => {
@@ -32,38 +37,43 @@ export const WebLLMProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         setDownloadText(report.text || 'Processando modelo...');
       });
       
-      await gemma4E2BService.initializeEngine();
+      await webLlmService.initializeEngine();
       setLocalModelStatus('ready');
-      
-      // Se tivermos uma ação pendente, executá-la
-      if (pendingAction) {
-        pendingAction();
-        setPendingAction(null);
-      }
-      
-      // Podemos fechar a modal quando pronto
       setIsModalOpen(false);
-    } catch (err) {
+      
+      // Execute pending action if any
+      if (pendingActionRef.current) {
+        const action = pendingActionRef.current;
+        pendingActionRef.current = null;
+        action();
+      }
+    } catch (err: any) {
       console.error("Gemma engine load failed:", err);
       setLocalModelStatus('not_installed');
-    }
-  }, [pendingAction]);
-
-  const requireModel = useCallback((callback: () => void) => {
-    if (localModelStatus === 'ready') {
-      callback();
-    } else {
-      setPendingAction(() => callback);
-      setIsModalOpen(true);
+      setDownloadError(err.message || "Erro desconhecido ao carregar modelo.");
     }
   }, [localModelStatus]);
 
+  const requireModel = useCallback(async (callback: () => void) => {
+    const hw = await webLlmService.checkHardwareCompatibility();
+    if (!hw.compatible) {
+      // Hardware doesn't support WebGPU, so the service will fallback to cloud API
+      callback();
+      return;
+    }
+
+    if (webLlmService.isReady()) {
+      callback();
+    } else {
+      pendingActionRef.current = callback;
+      setIsModalOpen(true);
+    }
+  }, []);
+
   const closeModal = useCallback(() => {
     setIsModalOpen(false);
-    // Nós mantemos a ação pendente caso o download esteja acontecendo e termine depois?
-    // Ou cancelamos a ação se ele fechar a modal e não estava baixando?
     if (localModelStatus !== 'downloading') {
-      setPendingAction(null);
+      pendingActionRef.current = null;
     }
   }, [localModelStatus]);
 
@@ -73,6 +83,7 @@ export const WebLLMProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         localModelStatus,
         downloadProgress,
         downloadText,
+        downloadError,
         isModalOpen,
         downloadAndInitGemma,
         requireModel,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Settings, BrainCircuit, Sparkles, Cpu, Download, ExternalLink, Folder } from 'lucide-react';
+import { X, Settings, BrainCircuit, Sparkles, Cpu, Download, ExternalLink, Folder, Globe } from 'lucide-react';
 import { useWebLLM } from '../context/WebLLMContext';
 
 interface AIModel {
@@ -17,6 +17,10 @@ interface AIAssistantSettingsProps {
   setSelectedModel: (model: string) => void;
   customApiKey?: string;
   setCustomApiKey?: (key: string) => void;
+  groqApiKey?: string;
+  setGroqApiKey?: (key: string) => void;
+  useGroqForText?: boolean;
+  setUseGroqForText?: (enabled: boolean) => void;
   isHybridMode?: boolean;
   setIsHybridMode?: (enabled: boolean) => void;
   isDriveConnected?: boolean;
@@ -40,7 +44,11 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   driveMode,
   setDriveMode,
   actionPermission,
-  setActionPermission
+  setActionPermission,
+  customApiKey,
+  setCustomApiKey,
+  groqApiKey,
+  setGroqApiKey
 }) => {
   const { localModelStatus, downloadProgress, downloadText, downloadAndInitGemma } = useWebLLM();
 
@@ -137,6 +145,38 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           {localModelStatus === 'downloading' ? 'Baixando Gemma...' : 'Baixar e Ativar Gemma Local (2.6GB)'}
                         </button>
                       )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section: Cloud AI Routing */}
+                <div className="space-y-2.5">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-indigo-400" />
+                    Chaves de API & Roteamento (Nuvem)
+                  </span>
+                  
+                  <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Google Gemini API Key (Opcional):</label>
+                      <input
+                        type="password"
+                        value={customApiKey || ''}
+                        onChange={(e) => setCustomApiKey?.(e.target.value)}
+                        placeholder="AIzaSy..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
+                      />
+                    </div>
+                    
+                    <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Groq API Key (Necessária para texto/áudio):</label>
+                      <input
+                        type="password"
+                        value={groqApiKey || ''}
+                        onChange={(e) => setGroqApiKey?.(e.target.value)}
+                        placeholder="gsk_..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
+                      />
                     </div>
                   </div>
                 </div>
