@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Dependências externas (como emsdk, gemma.cpp)
+external/
+
+# Pesos de modelos
+models/
+public/models/
