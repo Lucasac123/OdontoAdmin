@@ -14,6 +14,7 @@ export default defineConfig(({mode}) => {
       react(), 
       tailwindcss(),
       VitePWA({
+        base: '/',
         registerType: 'autoUpdate',
         manifest: {
           name: 'OdontoAdmin - Gestão Clínica',
@@ -44,13 +45,14 @@ export default defineConfig(({mode}) => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(process.cwd(), './src'),
       },
     },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
     },
     build: {
+      outDir: 'dist',
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
         output: {
