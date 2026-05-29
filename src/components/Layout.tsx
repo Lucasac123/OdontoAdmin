@@ -152,15 +152,8 @@ const SidebarContent = ({
           {({ isActive }) => (
             <>
               {isActive && (
-                <motion.div
-                  layoutId={`${layoutIdPrefix}-activeNavIndicator`}
+                <div
                   className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
-                  transition={{
-                    type: 'spring',
-                    stiffness: 380,
-                    damping: 30,
-                    mass: 0.8
-                  }}
                 />
               )}
               <div className="w-5 h-5 flex items-center justify-center shrink-0 relative z-10">
@@ -496,9 +489,24 @@ export const Layout: React.FC = () => {
             </div>
           )}
           <div className="pt-6 p-4 md:pt-10 md:p-8 w-full min-h-full flex flex-col">
-            <div className="flex-1 flex flex-col">
-              {outlet}
-            </div>
+            <AnimatePresence mode="wait">
+              <motion.div 
+                key={location.pathname}
+                initial={{ opacity: 0, y: 16, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -16, scale: 0.99 }}
+                transition={{
+                  type: 'spring',
+                  stiffness: 380,
+                  damping: 32,
+                  mass: 0.9,
+                  opacity: { duration: 0.15 }
+                }}
+                className="flex-1 flex flex-col"
+              >
+                {outlet}
+              </motion.div>
+            </AnimatePresence>
           </div>
         </main>
       </div>

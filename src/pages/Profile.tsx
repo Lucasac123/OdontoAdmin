@@ -562,10 +562,8 @@ export const Profile: React.FC = () => {
                   >
                     {/* Active tab sliding highlight pill for mobile */}
                     {isSelected && (
-                      <motion.div
-                        layoutId="activeTabPillMobile"
+                      <div
                         className="absolute inset-0 bg-indigo-50 dark:bg-indigo-900/20 rounded-xl -z-10"
-                        transition={{ type: 'spring', stiffness: 350, damping: 28 }}
                         style={{ borderBottom: `2px solid ${accentColor}` }}
                       />
                     )}

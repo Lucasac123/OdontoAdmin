@@ -215,13 +215,23 @@ export const PatientDetail: React.FC = () => {
         </div>
         
         <div className="p-4 md:p-6 min-h-[400px]">
-          <ActiveComponent 
-            patient={patient} 
-            {...({ onOpenPrintModal: (doc: any) => {
-              setCustomDocumentToPrint(doc);
-              setIsPrintModalOpen(true);
-            } } as any)} 
-          />
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0, x: direction * 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -direction * 10 }}
+              transition={{ duration: 0.15 }}
+            >
+              <ActiveComponent 
+                patient={patient} 
+                {...({ onOpenPrintModal: (doc: any) => {
+                  setCustomDocumentToPrint(doc);
+                  setIsPrintModalOpen(true);
+                } } as any)} 
+              />
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
 
