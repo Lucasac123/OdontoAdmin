@@ -50,7 +50,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   groqApiKey,
   setGroqApiKey
 }) => {
-  const { localModelStatus, downloadProgress, downloadText, downloadAndInitGemma } = useWebLLM();
+  const { localModelStatus, downloadProgress, downloadText, downloadAndInitGemma, isHardwareCompatible, hardwareReason } = useWebLLM();
 
   return (
     <AnimatePresence>
@@ -98,55 +98,83 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                     Inteligência Artificial Local (Gemma 4 E2B)
                   </span>
                   
-                  <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
-                    <div className="flex-1">
-                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Gemma-4-E2B-it (Local)</p>
-                      <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight mt-1">
-                        Toda a IA do OdontoAdmin está configurada para rodar exclusivamente no seu dispositivo via WebGPU, garantindo total privacidade e processamento offline.
-                      </p>
-                    </div>
-
-                    {/* Download interface */}
-                    <div className="border-t border-zinc-100 dark:border-zinc-800/80 pt-2.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
-                          Status do Motor Local:
-                        </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-300">
-                          {localModelStatus === 'ready' ? 'Ativo / Pronto' : 
-                           localModelStatus === 'downloading' ? 'Baixando...' : 
-                           localModelStatus === 'not_installed' ? 'Erro WebGPU' : 
-                           'Não Instalado'}
-                        </span>
+                  {isHardwareCompatible === false ? (
+                    <div className="bg-amber-50/50 dark:bg-amber-950/10 border border-amber-200 dark:border-amber-900/45 rounded-xl p-3 space-y-2.5 text-amber-900 dark:text-amber-200">
+                      <div className="flex items-start gap-2">
+                        <span className="text-sm shrink-0">⚠️</span>
+                        <div>
+                          <p className="text-xs font-bold font-sans">IA Gemma Local Indisponível</p>
+                          <p className="text-[9.5px] font-mono leading-tight text-amber-700/90 dark:text-amber-300/85 mt-1 bg-amber-100/30 dark:bg-amber-950/20 px-1.5 py-1 rounded-md border border-amber-200/40">
+                            {hardwareReason || "Seu navegador ou dispositivo não possui suporte ativo à tecnologia WebGPU de aceleração gráfica."}
+                          </p>
+                        </div>
                       </div>
 
-                      {downloadProgress !== undefined && downloadProgress > 0 && downloadProgress < 100 && (
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                            <span className="truncate max-w-[150px]">{downloadText || 'Baixando...'}</span>
-                            <span className="font-bold">{Math.round(downloadProgress)}%</span>
-                          </div>
-                          <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                            <div 
-                              className="h-full bg-indigo-500 transition-all duration-300" 
-                              style={{ width: `${downloadProgress}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {localModelStatus !== 'ready' && (
-                        <button
-                          onClick={downloadAndInitGemma}
-                          disabled={localModelStatus === 'downloading'}
-                          className="w-full py-1.5 bg-indigo-50 hover:bg-indigo-100/60 transition-all border border-indigo-200/50 dark:bg-indigo-950/20 dark:hover:bg-indigo-900/10 dark:border-indigo-900/30 text-indigo-650 dark:text-indigo-400 rounded-lg text-[10px] font-extrabold flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" />
-                          {localModelStatus === 'downloading' ? 'Baixando Gemma...' : 'Baixar e Ativar Gemma Local (2.6GB)'}
-                        </button>
-                      )}
+                      <div className="text-[10px] leading-relaxed text-zinc-550 dark:text-zinc-400 space-y-1.5 pt-1.5 border-t border-amber-200/30 dark:border-amber-900/20">
+                        <p>
+                          <strong className="text-zinc-800 dark:text-zinc-200">Por que não é possível usar?</strong><br />
+                          O Gemma Local executa as operações diretamente sobre o processador gráfico (GPU) do seu aparelho usando a recente API <strong className="text-zinc-700 dark:text-zinc-300">WebGPU</strong>. Navegadores antigos ou sem aceleração de hardware ativada (e navegadores como Firefox e Safari legacy) não suportam essa tecnologia.
+                        </p>
+                        <p>
+                          <strong className="text-zinc-800 dark:text-zinc-200">Como tentar ativar?</strong><br />
+                          Utilize o <strong className="text-zinc-700 dark:text-zinc-300">Google Chrome</strong> ou <strong className="text-zinc-700 dark:text-zinc-300">Microsoft Edge</strong> atualizados, garanta que a <i>aceleração de hardware</i> está ligada nas configurações de sistema do navegador, ou ative os recursos experimentais em <code className="bg-zinc-100 dark:bg-zinc-800 text-[9px] px-1 rounded">chrome://flags</code> pesquisando por WebGPU.
+                        </p>
+                        <p className="pt-1 text-emerald-650 dark:text-emerald-400 font-bold bg-emerald-50/20 dark:bg-emerald-950/10 px-2 py-1 rounded border border-emerald-500/10">
+                          ✓ Nenhum recurso será perdido! Como contingência, o OdontoAdmin já redirecionou automaticamente todas as análises para a Nuvem de alta performance (via Groq/Gemini).
+                        </p>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
+                      <div className="flex-1">
+                        <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Gemma-4-E2B-it (Local)</p>
+                        <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight mt-1">
+                          Toda a IA do OdontoAdmin está configurada para rodar exclusivamente no seu dispositivo via WebGPU, garantindo total privacidade e processamento offline.
+                        </p>
+                      </div>
+
+                      {/* Download interface */}
+                      <div className="border-t border-zinc-100 dark:border-zinc-800/80 pt-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
+                            Status do Motor Local:
+                          </span>
+                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-300">
+                            {localModelStatus === 'ready' ? 'Ativo / Pronto' : 
+                             localModelStatus === 'downloading' ? 'Baixando...' : 
+                             localModelStatus === 'not_installed' ? 'Erro WebGPU' : 
+                             'Não Instalado'}
+                          </span>
+                        </div>
+
+                        {downloadProgress !== undefined && downloadProgress > 0 && downloadProgress < 100 && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[10px] text-zinc-400">
+                              <span className="truncate max-w-[150px]">{downloadText || 'Baixando...'}</span>
+                              <span className="font-bold">{Math.round(downloadProgress)}%</span>
+                            </div>
+                            <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+                              <div 
+                                className="h-full bg-indigo-500 transition-all duration-300" 
+                                style={{ width: `${downloadProgress}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {localModelStatus !== 'ready' && (
+                          <button
+                            onClick={downloadAndInitGemma}
+                            disabled={localModelStatus === 'downloading'}
+                            className="w-full py-1.5 bg-indigo-50 hover:bg-indigo-100/60 transition-all border border-indigo-200/50 dark:bg-indigo-950/20 dark:hover:bg-indigo-900/10 dark:border-indigo-900/30 text-indigo-650 dark:text-indigo-400 rounded-lg text-[10px] font-extrabold flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Download className="w-3 h-3" />
+                            {localModelStatus === 'downloading' ? 'Baixando Gemma...' : 'Baixar e Ativar Gemma Local (2.6GB)'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Section: Cloud AI Routing */}
@@ -158,7 +186,10 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                   
                   <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-4">
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Google Gemini API Key (Opcional):</label>
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block flex items-center justify-between">
+                        <span>Google Gemini API Key:</span>
+                        <span className="text-[8px] bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 px-1.5 rounded uppercase font-extrabold font-sans">Apenas Imagens</span>
+                      </label>
                       <input
                         type="password"
                         value={customApiKey || ''}
@@ -169,12 +200,15 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                     </div>
                     
                     <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
-                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Groq API Key (Necessária para texto/áudio):</label>
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block flex items-center justify-between">
+                        <span>Groq API Key:</span>
+                        <span className="text-[8px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 px-1.5 rounded uppercase font-extrabold font-sans">Ativo para Texto & Áudio</span>
+                      </label>
                       <input
                         type="password"
                         value={groqApiKey || ''}
-                        onChange={(e) => setGroqApiKey?.(e.target.value)}
-                        placeholder="gsk_..."
+                        onChange={e => setGroqApiKey?.(e.target.value)}
+                        placeholder="Chave integrada ativa (vazio)"
                         className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
                       />
                     </div>

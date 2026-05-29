@@ -34,12 +34,39 @@ async function startServer() {
   });
 
   app.post("/api/gemini", async (req, res) => {
-    res.status(400).json({
-      error: {
-        code: "GEMINI_API_MIGRATED_TO_GEMMA",
-        message: "A API do Gemini foi substituída pelo modelo local offline Gemma 4 E2B para garantir privacidade e segurança total dos dados odontológicos."
+    try {
+      const { model, contents, config } = req.body;
+      const customKey = req.headers['x-gemini-api-key'] as string;
+      const apiKey = customKey || process.env.GEMINI_API_KEY;
+
+      if (!apiKey) {
+        return res.status(401).json({ error: { message: "Chave de API do Gemini não configurada no servidor." } });
       }
-    });
+
+      const { GoogleGenAI } = await import('@google/genai');
+      const ai = new GoogleGenAI({ apiKey });
+
+      const stream = await ai.models.generateContentStream({
+        model: model || 'gemini-2.5-flash',
+        contents,
+        config
+      });
+
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Transfer-Encoding', 'chunked');
+
+      for await (const chunk of stream) {
+        res.write(JSON.stringify({ text: chunk.text }) + '\n');
+      }
+      res.end();
+    } catch (e: any) {
+      console.error("Gemini API error:", e);
+      if (!res.headersSent) {
+        res.status(500).json({ error: { message: e.message || String(e) } });
+      } else {
+        res.end();
+      }
+    }
   });
 
   app.get("/api/search", async (req, res) => {

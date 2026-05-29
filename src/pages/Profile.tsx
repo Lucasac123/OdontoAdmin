@@ -77,9 +77,8 @@ export const Profile: React.FC = () => {
     confirmNewPassword: ''
   });
 
-  // PWA & APK Installation States
+  // PWA Installation State
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [isApkModalOpen, setIsApkModalOpen] = useState(false);
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -102,10 +101,6 @@ export const Profile: React.FC = () => {
     } else {
       alert("Para instalar a versão PWA (Progressive Web App) do OdontoAdmin:\n\n• No Android/Chrome: Clique nos três pontinhos no canto superior e selecione 'Adicionar à tela inicial'.\n• No iPhone/iOS Safari: Toque em 'Compartilhar' (ícone de setinha pra cima) e depois selecione 'Adicionar à Tela de Início'.\n• No Computador (Chrome/Edge): Clique no ícone de instalação (computadorzinho com seta) presente na barra de endereços.");
     }
-  };
-
-  const handleDownloadAPK = () => {
-    setIsApkModalOpen(true);
   };
 
   useEffect(() => {
@@ -1348,7 +1343,7 @@ export const Profile: React.FC = () => {
                           </p>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="flex flex-col gap-4 max-w-sm">
                           {/* PWA Downloader Card */}
                           <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/10 dark:bg-zinc-900/10 flex flex-col justify-between gap-4">
                             <div className="flex items-start gap-4">
@@ -1363,28 +1358,11 @@ export const Profile: React.FC = () => {
                               </div>
                             </div>
                             
-
-                          </div>
-
-                          {/* Android APK Downloader Card */}
-                          <div className="p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/10 dark:bg-zinc-900/10 flex flex-col justify-between gap-4">
-                            <div className="flex items-start gap-4">
-                              <div className="w-10 h-10 rounded-xl bg-purple-50 dark:bg-purple-500/10 border border-purple-150 dark:border-purple-500/25 flex items-center justify-center text-purple-650 dark:text-purple-400 shrink-0">
-                                <Smartphone className="w-5 h-5" />
-                              </div>
-                              <div>
-                                <h4 className="text-xs font-black text-text-primary uppercase tracking-wider">Versão Android (.APK)</h4>
-                                <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
-                                  Baixe o arquivo de instalação nativa para smartphones e tablets Android. Desfrute de melhor desempenho e integração profunda com câmera e sensores locais.
-                                </p>
-                              </div>
-                            </div>
-                            
                             <button
-                              onClick={handleDownloadAPK}
-                              className="w-full flex items-center justify-center gap-2 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
+                              onClick={handleInstallPWA}
+                              className="w-full flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm active:scale-95"
                             >
-                              <Download className="w-4 h-4" /> Instalar APK
+                              <Download className="w-4 h-4" /> Instalar PWA
                             </button>
                           </div>
                         </div>
@@ -1413,76 +1391,7 @@ export const Profile: React.FC = () => {
         />
       )}
 
-      {/* APK Guide instructional steps popup modal */}
-      {isApkModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="bg-surface max-w-md w-full rounded-2xl shadow-xl overflow-hidden border border-zinc-200 dark:border-zinc-800">
-            <div className="p-5 border-b border-zinc-150 dark:border-zinc-805 flex justify-between items-center bg-zinc-50/55 dark:bg-zinc-900/50">
-              <h3 className="text-sm font-black text-text-primary uppercase tracking-wider flex items-center gap-2">
-                <Smartphone className="w-4.5 h-4.5 text-purple-600" />
-                Instalar APK no Android
-              </h3>
-              <button 
-                onClick={() => setIsApkModalOpen(false)} 
-                className="text-text-secondary hover:text-text-primary cursor-pointer p-1 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-all"
-              >
-                <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M6 18L18 6M6 6l12 12" /></svg>
-              </button>
-            </div>
-            
-            <div className="p-5 space-y-4">
-              <div className="p-3 bg-purple-500/10 rounded-xl border border-purple-500/20 text-purple-700 dark:text-purple-400 text-xs font-semibold leading-relaxed">
-                🤖 O arquivo APK do OdontoAdmin está pronto para download. Veja como prosseguir:
-              </div>
-
-              <div className="space-y-3.5">
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-lg bg-zinc-100 dark:bg-zinc-800 shrink-0 text-text-primary font-bold text-xs flex items-center justify-center">1</div>
-                  <p className="text-xs text-text-secondary leading-normal">
-                    Clique no botão <strong>Baixar APK</strong> abaixo para iniciar o download direto.
-                  </p>
-                </div>
-                
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-lg bg-zinc-100 dark:bg-zinc-800 shrink-0 text-text-primary font-bold text-xs flex items-center justify-center">2</div>
-                  <p className="text-xs text-text-secondary leading-normal">
-                    Abra o arquivo baixado. Se o sistema avisar sobre &quot;Fontes desconhecidas&quot;, toque em <strong>Configurações</strong> e ative <strong>Permitir desta fonte</strong>.
-                  </p>
-                </div>
-
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-lg bg-zinc-100 dark:bg-zinc-800 shrink-0 text-text-primary font-bold text-xs flex items-center justify-center">3</div>
-                  <p className="text-xs text-text-secondary leading-normal">
-                    Toque em <strong>Instalar</strong> e o OdontoAdmin aparecerá instantaneamente na gaveta de aplicativos do seu celular.
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-4 flex gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsApkModalOpen(false)}
-                  className="flex-1 py-3 text-xs font-black uppercase tracking-wider text-text-secondary bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-xl transition-all cursor-pointer text-center"
-                >
-                  Fechar
-                </button>
-                <a
-                  href="/android/app/build/outputs/apk/debug/app-debug.apk"
-                  download="odontoadmin-release.apk"
-                  onClick={() => {
-                    setTimeout(() => {
-                      alert("Download do pacote de instalação do Android iniciado!");
-                    }, 100);
-                  }}
-                  className="flex-[2] py-3 text-center block bg-purple-600 hover:bg-purple-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all active:scale-95 shadow-md shadow-purple-100 dark:shadow-none"
-                >
-                  Baixar APK
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* PWA configuration guide or modals can go here in the future if needed */}
     </div>
   );
 };

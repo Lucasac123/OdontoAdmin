@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, ReactNode, useCallback, useRef, useEffect } from 'react';
 import { webLlmService } from '../services/webLlm';
 
 interface WebLLMContextType {
@@ -10,6 +10,8 @@ interface WebLLMContextType {
   downloadAndInitGemma: () => Promise<void>;
   requireModel: (callback: () => void) => void;
   closeModal: () => void;
+  isHardwareCompatible: boolean | null;
+  hardwareReason: string | null;
 }
 
 const WebLLMContext = createContext<WebLLMContextType | undefined>(undefined);
@@ -22,7 +24,18 @@ export const WebLLMProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const [downloadText, setDownloadText] = useState('');
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isHardwareCompatible, setIsHardwareCompatible] = useState<boolean | null>(null);
+  const [hardwareReason, setHardwareReason] = useState<string | null>(null);
   const pendingActionRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const checkCompat = async () => {
+      const hw = await webLlmService.checkHardwareCompatibility();
+      setIsHardwareCompatible(hw.compatible);
+      setHardwareReason(hw.reason || null);
+    };
+    checkCompat();
+  }, []);
 
   const downloadAndInitGemma = useCallback(async () => {
     if (localModelStatus === 'downloading') return; // Prevent double-click
@@ -87,7 +100,9 @@ export const WebLLMProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         isModalOpen,
         downloadAndInitGemma,
         requireModel,
-        closeModal
+        closeModal,
+        isHardwareCompatible,
+        hardwareReason
       }}
     >
       {children}
