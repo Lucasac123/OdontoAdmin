@@ -2,6 +2,7 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs";
+import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai";
 
 async function startServer() {
   // Load environment variables from .env manually
@@ -45,6 +46,29 @@ process.on('unhandledRejection', (reason, promise) => {
         message: "A API do Gemini foi substituída pelo modelo local offline Gemma 4 E2B para garantir privacidade e segurança total dos dados odontológicos."
       }
     });
+  });
+
+  // Unified AI endpoint
+  app.post("/api/ai", async (req, res) => {
+    const { action, prompt, audioBase64, imageBase64 } = req.body;
+    try {
+      if (action === "text") {
+        const response = await getTextResponse(prompt);
+        return res.json({ result: response });
+      }
+      if (action === "audio") {
+        const response = await getAudioResponse(audioBase64, prompt);
+        return res.json({ result: response });
+      }
+      if (action === "image") {
+        const response = await analyzeImage(imageBase64);
+        return res.json({ result: response });
+      }
+      res.status(400).json({ error: "Invalid action" });
+    } catch (e) {
+      console.error("AI endpoint error:", e);
+      res.status(500).json({ error: "AI processing failed" });
+    }
   });
 
   app.get("/api/search", async (req, res) => {

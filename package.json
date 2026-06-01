@@ -6,12 +6,11 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build",
+    "download-models": "powershell -ExecutionPolicy Bypass -File download_models.ps1",
+    "build": "npm run download-models && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit",
-    "download-model": "bash scripts/download_gemma4e2b.sh",
-    "download-gemma-e2b": "powershell -ExecutionPolicy Bypass -File download_gemma_e2b.ps1"
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.0",

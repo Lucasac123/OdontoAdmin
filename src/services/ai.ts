@@ -2,7 +2,7 @@ import { createChatCompletion } from "@mlc-ai/web-llm";
 // Node v18+ provides global fetch; no need to import.
 
 const GROQ_API_KEY = process.env.GROQ_API_KEY || process.env.CUSTOM_GROQ_API_KEY || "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";
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY; // assumed already used elsewhere
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.CUSTOM_GEMINI_API_KEY;
 
 // Helper to check if Gemma model files exist
 function gemmaAvailable(): boolean {
