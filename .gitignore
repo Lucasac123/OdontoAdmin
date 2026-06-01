@@ -1,0 +1,15 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Dependências externas (como emsdk, gemma.cpp)
+external/
+
+# Pesos de modelos
+models/
+public/models/

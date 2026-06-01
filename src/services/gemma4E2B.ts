@@ -1,4 +1,4 @@
-import { CreateWebWorkerMLCEngine, InitProgressReport, WebWorkerMLCEngine } from "@mlc-ai/web-llm";
+import { CreateMLCEngine, MLCEngine, InitProgressReport } from "@mlc-ai/web-llm";
 
 // Path to the locally bundled Gemma 4 E2B model (served from /models/gemma-4-e2b)
 const LOCAL_MODEL_PATH = "/models/gemma-4-e2b";
@@ -6,7 +6,7 @@ const LOCAL_MODEL_PATH = "/models/gemma-4-e2b";
 export const GEMMA4_E2B_MODEL_ID = LOCAL_MODEL_PATH; // Web-LLM will resolve relative URL
 
 class Gemma4E2BService {
-  private engine: WebWorkerMLCEngine | null = null;
+  private engine: MLCEngine | null = null;
   private isInitializing = false;
   private initProgressCallback: ((report: InitProgressReport) => void) | null = null;
 
@@ -14,7 +14,7 @@ class Gemma4E2BService {
     this.initProgressCallback = callback;
   }
 
-  async initializeEngine(): Promise<WebWorkerMLCEngine> {
+  async initializeEngine(): Promise<MLCEngine> {
     if (this.engine) return this.engine;
     if (this.isInitializing) {
       while (this.isInitializing) {
@@ -25,11 +25,7 @@ class Gemma4E2BService {
     }
     this.isInitializing = true;
     try {
-      const worker = new Worker(
-        new URL('./webLlmWorker.ts', import.meta.url),
-        { type: 'module' }
-      );
-      this.engine = await CreateWebWorkerMLCEngine(worker, GEMMA4_E2B_MODEL_ID, {
+      this.engine = await CreateMLCEngine(GEMMA4_E2B_MODEL_ID, {
         initProgressCallback: (report) => {
           if (this.initProgressCallback) this.initProgressCallback(report);
         },

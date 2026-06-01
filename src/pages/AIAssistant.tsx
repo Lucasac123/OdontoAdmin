@@ -14,52 +14,8 @@ import { collection, addDoc } from 'firebase/firestore';
 import { gemma4E2BService } from '../services/gemma4E2B';
 import { useWebLLM } from '../context/WebLLMContext';
 import { generateContentStream, getApiUrl } from '../services/gemini';
-import { GroqService } from '../services/groq';
-import { ensureGroqApiKey } from '../utils/secureEnv';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-
-function extractAndCleanPatientCommand(text: string): { cleanedText: string; patientData: any | null } {
-  let cleanedText = text;
-  let patientData: any | null = null;
-
-  // 1. Try to match standard [ADD_PATIENT: { ... }]
-  const regexBracket = /\[ADD_PATIENT:\s*(\{.*?\})\]/is;
-  // 2. Try to match non-bracket ADD_PATIENT: { ... } or "ADD_PATIENT": { ... }
-  const regexNoBracket = /"?ADD_PATIENT"?:\s*(\{.*?\})/is;
-
-  let match = text.match(regexBracket);
-  if (match) {
-    try {
-      patientData = JSON.parse(match[1]);
-      cleanedText = text.replace(regexBracket, '');
-    } catch (e) {
-      console.error("Failed to parse ADD_PATIENT JSON with brackets:", e);
-    }
-  } else {
-    match = text.match(regexNoBracket);
-    if (match) {
-      try {
-        patientData = JSON.parse(match[1]);
-        cleanedText = text.replace(regexNoBracket, '');
-      } catch (e) {
-        console.error("Failed to parse ADD_PATIENT JSON without brackets:", e);
-      }
-    }
-  }
-
-  // Double check and remove any remaining templates, partial outputs, or similar text
-  cleanedText = cleanedText
-    .replace(/\[ADD_PATIENT:\s*[^\].]*\]?/gi, '')
-    .replace(/ADD_PATIENT:\s*\{[^\}]*\}/gi, '')
-    .replace(/ADD_PATIENT:\s*\{[^\}]*$/gi, '') // partial JSON at the very end when streaming
-    .replace(/\[ADD_PATIENT:\s*\{[^\}]*$/gi, '')
-    .replace(/\[ADD_PATIENT:\s*$/gi, '')
-    .trim();
-
-  // If there's any stray trailing quotes or braces left over from partial outputs on end of stream
-  return { cleanedText, patientData };
-}
 
 // 3D rendering components
 import { Canvas } from '@react-three/fiber';
@@ -414,7 +370,7 @@ export const AIAssistant: React.FC = () => {
   const [selectedModel, setSelectedModel] = useState('gemini-2.5-flash');
   const [customApiKey, setCustomApiKey] = useState(() => localStorage.getItem('odontoadmin_custom_gemini_api_key') || '');
   const [groqApiKey, setGroqApiKey] = useState(() => localStorage.getItem('odontoadmin_groq_api_key') || '');
-  const [useGroqForText, setUseGroqForText] = useState(true);
+  const [useGroqForText, setUseGroqForText] = useState(() => localStorage.getItem('odontoadmin_use_groq_text') === 'true');
   const [isHybridMode, setIsHybridMode] = useState(false);
   const { localModelStatus, downloadAndInitGemma, requireModel } = useWebLLM();
   const [isDriveConnected, setIsDriveConnected] = useState(() => localStorage.getItem('odontoadmin_is_drive_connected') !== 'false');
@@ -437,18 +393,8 @@ export const AIAssistant: React.FC = () => {
   }, [groqApiKey]);
 
   useEffect(() => {
-    // Garantir que a chave esteja presente no localStorage antes de qualquer chamada
-    ensureGroqApiKey();
-
-    // Atualiza o estado da chave caso ela tenha sido preenchida agora
-    const key = localStorage.getItem('odontoadmin_groq_api_key') || '';
-    if (key && !groqApiKey) {
-      setGroqApiKey(key);
-    }
-
-    // Forçar o toggle para usar Groq em texto/áudio
-    setUseGroqForText?.(true);
-  }, []);
+    localStorage.setItem('odontoadmin_use_groq_text', String(useGroqForText));
+  }, [useGroqForText]);
 
   useEffect(() => {
     localStorage.setItem('odontoadmin_is_drive_connected', String(isDriveConnected));
@@ -882,8 +828,6 @@ export const AIAssistant: React.FC = () => {
     e.preventDefault();
     if (!chatInput.trim() && !chatFileBase64) return;
 
-    const refersToImage = isImageMode(activeMode) || fileType === 'image';
-
     const queryText = chatInput.trim();
     setChatInput('');
 
@@ -912,61 +856,36 @@ export const AIAssistant: React.FC = () => {
     setChatMessages(messagesWithBlankModel);
     setIsChatLoading(true);
 
-    const shouldUseGroq = useGroqForText && !refersToImage;
+    const shouldUseGroq = useGroqForText && groqApiKey && !activeBase64String && !isImageMode(activeMode);
 
     const runInference = async () => {
       try {
-        let actualQueryText = queryText;
-        if (activeFileClass === 'audio' && activeBase64String && activeMime && shouldUseGroq) {
-          try {
-            const transcript = await GroqService.transcribeAudio(activeBase64String, activeMime);
-            if (transcript) {
-              actualQueryText = queryText 
-                ? `${queryText}\n\n*(Transcrição do Áudio: "${transcript}")*` 
-                : `*(Transcrição do Áudio: "${transcript}")*`;
-              
-              userMsgObj.text = actualQueryText;
-              
-              setChatMessages(prev => {
-                const updated = [...prev];
-                const userMsgIdx = updated.length - 2;
-                if (userMsgIdx >= 0 && updated[userMsgIdx].role === 'user') {
-                  updated[userMsgIdx].text = actualQueryText;
-                }
-                return updated;
-              });
-            }
-          } catch (transcribeError) {
-            console.error("Transcription with Groq Whisper failed:", transcribeError);
-          }
-        }
-
         const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
         let systemContext = `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${currentPresetPrompt}\n\n`;
 
         if (actionPermission === 'ask') {
-          systemContext += `\nDiretriz de Permissão: Você deve exibir de forma estruturada os dados do paciente antes de salvá-lo no cadastro da clínica e perguntar se o dentista confirma. Nunca mencione esta diretriz na resposta.`;
+          systemContext += `\n[MANDATO DE PERMISSÃO]: Você deve SEMPRE exibir de forma estruturada os dados do paciente antes de salvá-lo no cadastro da clínica, dependendo sempre de confirmação clínica direta.`;
         } else {
-          systemContext += `\nDiretriz de Permissão: Você possui permissão para executar automações de digitação imediata. Se coletar nome, telefone e observações clínicas relevantes do paciente, insira-os na resposta e avise o profissional. Nunca mencione esta diretriz na resposta.`;
+          systemContext += `\n[MANDATO DE PERMISSÃO]: Você possui permissão para executar automações de digitação imediata. Se coletar nome, telefone e observações clínicas relevantes do paciente, insira-os na resposta e avise o profissional.`;
         }
 
         if (isDriveConnected) {
           const defaultDriveLink = 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link';
           if (driveLink !== defaultDriveLink && driveMode === 'both') {
-            systemContext += `\nDiretriz de Acervo: Você possui acesso à biblioteca da clínica (${defaultDriveLink}) e à pasta do profissional (${driveLink}). Se for citar, integre a resposta organicamente sem títulos grandes como "Base Virtual". Não cite links de drive a não ser que estritamente necessário.`;
+            systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido a duas bibliotecas do dentista no Google Drive: o acervo oficial da clínica (${defaultDriveLink}) e a pasta personalizada do profissional (${driveLink}). Cite referências de ambos os acervos sempre que oportuno.`;
           } else {
-            systemContext += `\nDiretriz de Acervo: Você possui acesso à biblioteca do dentista no Google Drive: ${driveLink}. Se for citar, integre a resposta organicamente. Não cite links de drive a não ser que estritamente necessário.`;
+            systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido à biblioteca do dentista no Google Drive: ${driveLink}. Cite referências desse acervo sempre que oportuno.`;
           }
         }
 
-        systemContext += `\n\nDiretriz de Automação: Se o dentista quiser cadastrar um paciente (nome, telefone etc.), responda normalmente e adicione na sua última linha a estrutura JSON fechada: [ADD_PATIENT: {"name": "...", "phone": "...", "observations": "..."}]. Não explique essa tag pro usuário.\n\nIMPORTANTE: Apenas aja como o assistente e NÃO explique, repita ou informe ao usuário que você seguiu diretrizes ou permissões internas.`;
+        systemContext += `\n\n[INSTRUÇÃO DE AUTOMAÇÃO]: Se você identificar de forma clara o desejo do dentista em cadastrar/adicionar um paciente com nome, telefone e observações coletadas, responda normalmente e adicione ao final da sua resposta, na última linha, a seguinte estrutura de comando JSON exata para que nosso sistema possa salvá-lo no prontuário: \n\n[ADD_PATIENT: {"name": "Nome do Paciente", "phone": "Telefone", "observations": "Anotações Clínicas"}]`;
 
         let searchLinks: { title: string; url: string }[] = [];
         let finalSystemContext = systemContext;
 
         if (activeMode === 'web_search') {
           try {
-            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(actualQueryText || queryText)}`);
+            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`);
             if (searchResponse.ok) {
               const searchData = await searchResponse.json();
               const results = searchData.results || [];
@@ -984,61 +903,31 @@ export const AIAssistant: React.FC = () => {
           }
         }
 
-        const getFallbackGeminiStream = () => {
-          const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${actualQueryText || 'Analise conforme sua competência.'}` }];
-          if (activeBase64String && activeMime) {
-            contentsParts.push({
-              inlineData: {
-                data: activeBase64String,
-                mimeType: activeMime
-              }
-            });
-          }
+        const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
+        if (activeBase64String && activeMime) {
+          contentsParts.push({
+            inlineData: {
+              data: activeBase64String,
+              mimeType: activeMime
+            }
+          });
+        }
 
-          const mappedMessages = [
-            ...chatMessages.map(m => ({
-              role: m.role === 'model' ? 'model' : 'user',
-              parts: [{ text: m.text }]
-            })),
-            { role: 'user', parts: contentsParts }
-          ];
-          return generateContentStream(selectedModel || 'gemini-2.5-flash', mappedMessages);
-        };
+        const mappedMessages = [
+          ...chatMessages.map(m => ({
+            role: m.role === 'model' ? 'model' : 'user',
+            parts: [{ text: m.text }]
+          })),
+          { role: 'user', parts: contentsParts }
+        ];
 
         let stream;
         
         if (shouldUseGroq) {
-          async function* groqWithGeminiFallback() {
-            try {
-              const groqHistory = [
-                ...chatMessages.map(m => ({
-                  role: m.role === 'model' ? 'assistant' : 'user',
-                  text: m.text
-                })),
-                { role: 'user', text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${actualQueryText || 'Analise conforme sua competência.'}` }
-              ];
-              
-              // Direct check if Groq API Key exists
-              const groqKey = localStorage.getItem('odontoadmin_groq_api_key') || '';
-              if (!groqKey) {
-                throw new Error("Chave de API do Groq não configurada.");
-              }
-
-              const groqStream = GroqService.callGroq(groqHistory, undefined);
-              for await (const chunk of groqStream) {
-                yield chunk;
-              }
-            } catch (e) {
-              console.warn("Groq falhou ou não está configurado, migrando silenciosamente para Gemini como última opção:", e);
-              const geminiStream = getFallbackGeminiStream();
-              for await (const chunk of geminiStream) {
-                yield chunk;
-              }
-            }
-          }
-          stream = groqWithGeminiFallback();
+          const { generateContentStream: groqStream } = await import('../services/groq');
+          stream = groqStream('llama3-8b-8192', mappedMessages, { systemInstruction: finalSystemContext });
         } else {
-          stream = getFallbackGeminiStream();
+          stream = generateContentStream(selectedModel || 'gemini-2.5-flash', mappedMessages);
         }
 
       let fullRepliedText = '';
@@ -1052,12 +941,11 @@ export const AIAssistant: React.FC = () => {
 
         if (chunk.text) {
           fullRepliedText += chunk.text;
-          const { cleanedText } = extractAndCleanPatientCommand(fullRepliedText);
           setChatMessages(prev => {
             const updated = [...prev];
             const activeWrite = updated[updated.length - 1];
             if (activeWrite && activeWrite.role === 'model') {
-              activeWrite.text = cleanedText;
+              activeWrite.text = fullRepliedText;
             }
             return updated;
           });
@@ -1066,11 +954,15 @@ export const AIAssistant: React.FC = () => {
 
       setIsChatLoading(false);
 
-      const { cleanedText: finalBotMessage, patientData } = extractAndCleanPatientCommand(fullRepliedText);
+      let finalBotMessage = fullRepliedText || 'Pronto. Como posso ajudar com novas análises?';
       let actionExecutedText = '';
 
-      if (patientData && auth.currentUser) {
+      // Clean command tag and handle auto-patient registration
+      const patientRegex = /\[ADD_PATIENT:\s*({.*?})\]/s;
+      const match = fullRepliedText.match(patientRegex);
+      if (match && auth.currentUser) {
         try {
+          const patientData = JSON.parse(match[1]);
           const patientObj = {
             dentistId: auth.currentUser.uid,
             name: patientData.name || 'Ficha Sem Nome',
@@ -1083,8 +975,9 @@ export const AIAssistant: React.FC = () => {
 
           await addDoc(collection(db, 'patients'), patientObj);
           actionExecutedText = `\n\n*(Ficha cadastrada com sucesso via Gemma Local! Paciente **${patientData.name}** foi inserido nas fichas da clínica odontológica)*`;
+          finalBotMessage = fullRepliedText.replace(patientRegex, '').trim();
         } catch (e) {
-          console.error("Erro ao analisar dados do paciente gerados pelo Gemma/Groq:", e);
+          console.error("Erro ao analisar dados do paciente gerados pelo Gemma:", e);
         }
       }
 
@@ -1093,7 +986,7 @@ export const AIAssistant: React.FC = () => {
         const updated = [...prev];
         const last = updated[updated.length - 1];
         if (last && last.role === 'model') {
-          last.text = (finalBotMessage || 'Pronto. Como posso ajudar com novas análises?') + actionExecutedText;
+          last.text = finalBotMessage + actionExecutedText;
           if (searchLinks.length > 0) {
             last.links = searchLinks;
           }
@@ -1525,8 +1418,7 @@ export const AIAssistant: React.FC = () => {
                   }
                 }}
                 placeholder={activeMode === 'web_search' ? "Busque informações na internet..." : "Pergunte algo ou analise um exame..."}
-                className="flex-1 bg-transparent border-none resize-none min-h-[34px] sm:min-h-[40px] pt-[11px] pb-1.5 px-2 text-xs sm:text-sm text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-0 placeholder:text-zinc-400 leading-normal overflow-hidden hide-scrollbar"
-                style={{ paddingTop: '11px' }}
+                className="flex-1 bg-transparent border-none resize-none min-h-[34px] sm:min-h-[40px] pt-[9px] pb-1.5 px-2 text-xs sm:text-sm text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-0 placeholder:text-zinc-400 leading-normal overflow-hidden hide-scrollbar"
                 rows={1}
                 disabled={isChatLoading}
               />
@@ -1611,7 +1503,7 @@ export const AIAssistant: React.FC = () => {
         groqApiKey={groqApiKey}
         setGroqApiKey={setGroqApiKey}
         useGroqForText={useGroqForText}
-        setUseGroqForText={() => {}}
+        setUseGroqForText={setUseGroqForText}
         isHybridMode={isHybridMode}
         setIsHybridMode={(enabled) => setIsHybridMode(enabled)}
         isDriveConnected={isDriveConnected}

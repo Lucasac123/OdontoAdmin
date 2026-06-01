@@ -24,7 +24,6 @@
     "@tailwindcss/vite": "^4.1.14",
     "@types/three": "^0.183.1",
     "@vitejs/plugin-react": "^5.0.4",
-    "axios": "^1.16.1",
     "clsx": "^2.1.1",
     "daikon": "^1.2.46",
     "date-fns": "^4.1.0",
@@ -64,10 +63,5 @@
     "typescript": "~5.8.2",
     "vite": "^6.2.0",
     "vite-plugin-pwa": "^0.21.1"
-  },
-  "overrides": {
-    "@codetrix-studio/capacitor-google-auth": {
-      "@capacitor/core": "$@capacitor/core"
-    }
   }
 }

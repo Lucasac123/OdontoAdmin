@@ -14,7 +14,6 @@ export default defineConfig(({mode}) => {
       react(), 
       tailwindcss(),
       VitePWA({
-        base: '/',
         registerType: 'autoUpdate',
         manifest: {
           name: 'OdontoAdmin - Gestão Clínica',
@@ -34,25 +33,30 @@ export default defineConfig(({mode}) => {
               src: 'icon.png',
               sizes: '512x512',
               type: 'image/png'
+            },
+            {
+              src: 'icon.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any maskable'
             }
           ]
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,png,svg}'],
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024 // Aumentado para 15 MiB
+          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // Aumentado para 15 MiB para suportar apps maiores
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}']
         }
       })
     ],
     resolve: {
       alias: {
-        '@': path.resolve(process.cwd(), './src'),
+        '@': path.resolve(__dirname, './src'),
       },
     },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
     },
     build: {
-      outDir: 'dist',
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
         output: {

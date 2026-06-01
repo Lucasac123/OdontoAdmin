@@ -4,11 +4,7 @@ import { Download, X, Cpu, CheckCircle2 } from 'lucide-react';
 import { useWebLLM } from '../context/WebLLMContext';
 
 export const GemmaDownloadModal: React.FC = () => {
-  const { isModalOpen, closeModal, downloadAndInitGemma, localModelStatus, downloadProgress, downloadText, downloadError, isHardwareCompatible } = useWebLLM();
-
-  if (isHardwareCompatible === false) {
-    return null;
-  }
+  const { isModalOpen, closeModal, downloadAndInitGemma, localModelStatus, downloadProgress, downloadText, downloadError } = useWebLLM();
 
   return (
     <AnimatePresence>

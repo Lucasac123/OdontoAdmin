@@ -253,7 +253,7 @@ export const Pricing: React.FC = () => {
             Procedimentos
           </div>
           {activeTab === 'procedures' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
+            <motion.div layoutId="pricingTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400" />
           )}
         </button>
       </div>

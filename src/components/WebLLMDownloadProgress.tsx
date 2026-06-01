@@ -4,7 +4,7 @@ import { Cpu, CheckCircle2 } from 'lucide-react';
 import { useWebLLM } from '../context/WebLLMContext';
 
 export const WebLLMDownloadProgress: React.FC = () => {
-  const { localModelStatus, downloadProgress, downloadText, requireModel, isHardwareCompatible } = useWebLLM();
+  const { localModelStatus, downloadProgress, downloadText, requireModel } = useWebLLM();
   const [showCheck, setShowCheck] = useState(false);
 
   useEffect(() => {
@@ -14,10 +14,6 @@ export const WebLLMDownloadProgress: React.FC = () => {
       return () => clearTimeout(timer);
     }
   }, [localModelStatus]);
-
-  if (isHardwareCompatible === false) {
-    return null;
-  }
 
   if (localModelStatus !== 'downloading' && !showCheck) {
     return null;

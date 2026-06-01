@@ -54,8 +54,7 @@ const SidebarContent = ({
   isCalculatorMinimized,
   calculatorButtonRef,
   isSearchOpen,
-  setIsSearchOpen,
-  layoutIdPrefix = 'desktop'
+  setIsSearchOpen
 }: any) => {
   const [showSettings, setShowSettings] = React.useState(false);
   const { storageLocation, setStorageLocation } = useStorage();
@@ -115,7 +114,7 @@ const SidebarContent = ({
           <>
             {isActive && (
               <motion.div
-                layoutId={`${layoutIdPrefix}-iaNavIndicator`}
+                layoutId="activeNavIndicator"
                 className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
                 transition={{
                   type: 'spring',
@@ -153,7 +152,7 @@ const SidebarContent = ({
             <>
               {isActive && (
                 <motion.div
-                  layoutId={`${layoutIdPrefix}-activeNavIndicator`}
+                  layoutId="activeNavIndicator"
                   className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
                   transition={{
                     type: 'spring',
@@ -466,7 +465,6 @@ export const Layout: React.FC = () => {
                     }}
                     isSearchOpen={isSearchOpen}
                     setIsSearchOpen={setIsSearchOpen}
-                    layoutIdPrefix="mobile"
                   />
                 </div>
               </motion.div>

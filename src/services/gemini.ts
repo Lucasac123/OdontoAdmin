@@ -64,26 +64,6 @@ export async function generateContent(
   return { text: fullText };
 }
 
-function extractTextFromContents(contents: any): string {
-  if (!contents) return '';
-  if (typeof contents === 'string') {
-    return contents;
-  }
-  if (Array.isArray(contents)) {
-    return contents.map(item => {
-      if (!item) return '';
-      if (typeof item === 'string') return item;
-      if (item.text) return item.text;
-      if (Array.isArray(item.parts)) {
-        return item.parts.map((p: any) => p.text || '').join('\n');
-      }
-      if (item.parts?.text) return item.parts.text;
-      return '';
-    }).join('\n');
-  }
-  return '';
-}
-
 /**
  * Streams content chunk-by-chunk using the server-side endpoint /api/gemini.
  * 
@@ -96,42 +76,6 @@ export async function* generateContentStream(
   contents: any,
   config?: any
 ): AsyncGenerator<any, void, unknown> {
-  // Handle gemma-local smart fallback chain
-  if (model === 'gemma-local') {
-    // 1. Local WebLLM Gemma
-    try {
-      const { webLlmService } = await import('./webLlm');
-      if (webLlmService.isReady()) {
-        const prompt = extractTextFromContents(contents);
-        const stream = webLlmService.generateResponseStream(prompt);
-        for await (const chunk of stream) {
-          yield { text: chunk.text };
-        }
-        return;
-      }
-    } catch (e) {
-      console.warn("Local Gemma fallback failing to load/stream:", e);
-    }
-
-    // 2. Groq Fallback
-    try {
-      const { getGroqApiKey, generateContentStream: streamGroqContent } = await import('./groq');
-      const groqKey = getGroqApiKey();
-      if (groqKey) {
-        const stream = streamGroqContent('llama-3.1-8b-instant', contents, config);
-        for await (const chunk of stream) {
-          yield chunk;
-        }
-        return;
-      }
-    } catch (e) {
-      console.warn("Groq streaming fallback failed:", e);
-    }
-
-    // 3. Gemini Fallback (rewrite model identifier)
-    model = 'gemini-2.5-flash';
-  }
-
   // Normalize model ID if needed (e.g., mapping obsolete mock models to stable ones)
   let normalizedModel = model;
   if (model === 'gemini-3-flash-preview' || model === 'gemini-3.1-pro-preview') {

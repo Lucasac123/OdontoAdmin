@@ -1,6 +1,4 @@
-export interface InferenceResult {
-  text: string;
-}
+import type { InferenceResult } from '../types';
 
 /**
  * Placeholder implementation for Gemma 4 E2B‑IT inference using WebAssembly.

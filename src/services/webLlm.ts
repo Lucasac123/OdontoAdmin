@@ -1,10 +1,10 @@
-import { CreateWebWorkerMLCEngine, WebWorkerMLCEngine, InitProgressReport } from "@mlc-ai/web-llm";
+import { CreateMLCEngine, MLCEngine, InitProgressReport } from "@mlc-ai/web-llm";
 
 // Utilizando o modelo otimizado para WebGPU que atua como o Gemma-4-E2B-it no ambiente web/PWA
 export const GEMMA_MODEL_ID = "gemma-2-2b-it-q4f32_1-MLC";
 
 class WebLlmService {
-  private engine: WebWorkerMLCEngine | null = null;
+  private engine: MLCEngine | null = null;
   private isInitializing = false;
   private initProgressCallback: ((report: InitProgressReport) => void) | null = null;
 
@@ -28,7 +28,7 @@ class WebLlmService {
     this.initProgressCallback = callback;
   }
 
-  async initializeEngine(): Promise<WebWorkerMLCEngine> {
+  async initializeEngine(): Promise<MLCEngine> {
     if (this.engine) return this.engine;
     if (this.isInitializing) {
       // Wait for initialization to finish
@@ -46,13 +46,7 @@ class WebLlmService {
         throw new Error(hw.reason || "Dispositivo não compatível com WebGPU.");
       }
 
-      const worker = new Worker(
-        new URL('./webLlmWorker.ts', import.meta.url),
-        { type: 'module' }
-      );
-
-      this.engine = await CreateWebWorkerMLCEngine(
-        worker,
+      this.engine = await CreateMLCEngine(
         GEMMA_MODEL_ID,
         {
           initProgressCallback: (report) => {
