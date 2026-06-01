@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "download-model": "bash scripts/download_gemma4e2b.sh"
+    "download-model": "bash scripts/download_gemma4e2b.sh",
+    "download-gemma-e2b": "powershell -ExecutionPolicy Bypass -File download_gemma_e2b.ps1"
   },
   "dependencies": {
     "@capacitor/android": "^8.3.0",

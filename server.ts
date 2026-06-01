@@ -28,6 +28,11 @@ async function startServer() {
 
   app.use(express.json());
 
+// Graceful error handling for unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
   // API routes FIRST
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
@@ -98,6 +103,7 @@ async function startServer() {
       }
       
       const idToken = authHeader.split("Bearer ")[1];
+      const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.CUSTOM_GEMINI_API_KEY || "AQ.Ab8RN6I8nwAkTIp4DVFkLLPtkIspzhePLfECQSqKu_8PMog8-w"; // default key
       let firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY;
       
       if (!firebaseApiKey) {
@@ -282,9 +288,14 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+  if (!process.env.VERCEL) {
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  } else {
+    // Export for Vercel serverless deployment
+    export default app;
+  }
 }
 
 startServer();
