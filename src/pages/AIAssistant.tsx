@@ -247,6 +247,7 @@ interface ThinkingStagesProps {
 const ThinkingStages: React.FC<ThinkingStagesProps> = ({ mode }) => {
   const steps = THINKING_STEPS[mode] || THINKING_STEPS.clinic_general;
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -260,20 +261,50 @@ const ThinkingStages: React.FC<ThinkingStagesProps> = ({ mode }) => {
     return () => clearInterval(interval);
   }, [steps]);
 
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setElapsedSeconds(prev => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const getEstimationText = () => {
+    if (elapsedSeconds < 5) {
+      return "Tempo estimado: ~5-8s";
+    } else if (elapsedSeconds < 12) {
+      return "Tempo estimado: ~8-12s";
+    } else {
+      return "Finalizando conexão (pode demorar um pouco mais dependendo da rede)...";
+    }
+  };
+
   return (
-    <div className="space-y-1.5 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/50 dark:border-zinc-800">
+    <div className="space-y-2.5 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200/50 dark:border-zinc-800">
       <div className="flex items-center gap-2">
         <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500 shrink-0" />
-        <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 transition-all duration-300">
+        <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 transition-all duration-300 flex-1">
           {steps[currentStepIndex]}
         </span>
+        <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 bg-zinc-200/50 dark:bg-zinc-900 px-1.5 py-0.5 rounded shrink-0">
+          {elapsedSeconds}s
+        </span>
       </div>
-      <div className="text-[10px] text-zinc-400 dark:text-zinc-500 pl-5 leading-relaxed font-semibold">
-        {currentStepIndex > 0 ? (
-          <span className="opacity-70 line-through">✓ {steps[currentStepIndex - 1]}</span>
-        ) : (
-          <span className="opacity-65">Analisando contexto clínico...</span>
-        )}
+      <div className="flex flex-col gap-1 pl-5">
+        <div className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-relaxed font-semibold">
+          {currentStepIndex > 0 ? (
+            <span className="opacity-70 line-through">✓ {steps[currentStepIndex - 1]}</span>
+          ) : (
+            <span className="opacity-65">Analisando contexto clínico...</span>
+          )}
+        </div>
+        <div className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium italic mt-0.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-zinc-200/30 dark:border-zinc-900/50 pt-1.5">
+          <span>{getEstimationText()}</span>
+          {elapsedSeconds >= 8 && (
+            <span className="text-indigo-600 dark:text-indigo-400 font-extrabold not-italic animate-pulse">
+              Dica: clique em "Responder agora" para um resumo imediato!
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );
