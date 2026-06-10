@@ -1097,7 +1097,7 @@ export const AIAssistant: React.FC = () => {
           } catch (err) {
             console.error("Erro na resposta rápida:", err);
             if (fullRepliedText.trim().length === 0) {
-              fullRepliedText = 'Pronto. Como posso ajudar com novas análises?';
+              fullRepliedText = '⚠️ Não foi possível gerar uma resposta rápida. A conexão com a IA está lenta ou indisponível. Tente novamente em instantes.';
             }
           }
         } else {
@@ -1155,6 +1155,7 @@ export const AIAssistant: React.FC = () => {
               } else {
                 fullRepliedText = fullRepliedText.trim() + '...';
               }
+              fullRepliedText += '\n\n⚠️ *A conclusão da resposta falhou por timeout de conexão.*';
             }
           }
         }

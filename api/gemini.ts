@@ -65,22 +65,34 @@ export default async function handler(req: Request) {
     requestBody.generationConfig = genConfig;
   }
 
+  const proxyAbort = new AbortController();
+  const proxyTimeout = setTimeout(() => proxyAbort.abort(), 15000);
+
   let geminiResponse: Response;
   try {
     geminiResponse = await fetch(geminiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
+      signal: proxyAbort.signal,
     });
+    clearTimeout(proxyTimeout);
   } catch (networkErr: any) {
+    clearTimeout(proxyTimeout);
+    const isTimeout = networkErr.name === 'AbortError';
     return new Response(
       JSON.stringify({
         error: {
-          code: 'NETWORK_ERROR',
-          message: `Falha ao conectar com a API do Gemini: ${networkErr.message || 'Erro de rede desconhecido'}`,
+          code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
+          message: isTimeout
+            ? 'A conexão com a API do Gemini expirou (15s). Verifique sua rede.'
+            : `Falha ao conectar com a API do Gemini: ${networkErr.message || 'Erro de rede desconhecido'}`,
         },
       }),
-      { status: 502, headers: { 'Content-Type': 'application/json' } }
+      {
+        status: isTimeout ? 504 : 502,
+        headers: { 'Content-Type': 'application/json' },
+      }
     );
   }
 

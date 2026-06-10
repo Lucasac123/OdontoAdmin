@@ -2,7 +2,11 @@ import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs";
+import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai";
+
+// Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
+dns.setDefaultResultOrder('ipv4first');
 
 async function startServer() {
   // Load environment variables from .env manually
@@ -69,12 +73,17 @@ process.on('unhandledRejection', (reason, promise) => {
     const requestBody: any = { contents };
     if (genConfig) requestBody.generationConfig = genConfig;
 
+    const proxyAbort = new AbortController();
+    const proxyTimeout = setTimeout(() => proxyAbort.abort(), 15000);
+
     try {
       const geminiResponse = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        signal: proxyAbort.signal,
       });
+      clearTimeout(proxyTimeout);
 
       if (!geminiResponse.ok) {
         let errBody: any = {};
@@ -120,9 +129,19 @@ process.on('unhandledRejection', (reason, promise) => {
       reader.releaseLock();
       res.end();
     } catch (err: any) {
+      clearTimeout(proxyTimeout);
       console.error("Gemini proxy error:", err);
       if (!res.headersSent) {
-        res.status(502).json({ error: { message: `Falha ao conectar com a API Gemini: ${err.message}` } });
+        if (err.name === 'AbortError') {
+          res.status(504).json({
+            error: {
+              code: 'TIMEOUT_ERROR',
+              message: 'A conexão com a API do Gemini expirou (15s). Verifique sua rede.'
+            }
+          });
+        } else {
+          res.status(502).json({ error: { message: `Falha ao conectar com a API Gemini: ${err.message}` } });
+        }
       }
     }
   });
