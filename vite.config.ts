@@ -15,10 +15,16 @@ export default defineConfig(({mode}) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        manifest: false,
+        manifest: {
+          name: 'OdontoAdmin',
+          short_name: 'OdontoAdmin',
+          theme_color: '#4f46e5',
+          background_color: '#ffffff',
+          display: 'standalone',
+          orientation: 'portrait',
+        },
         workbox: {
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // Aumentado para 15 MiB para suportar apps maiores
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}']
+          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         }
       })
     ],
