@@ -814,13 +814,48 @@ export const AIAssistant: React.FC = () => {
     setStlGeometry(null);
   };
 
-  // Format incoming errors
+  // Format incoming errors with context-aware messages
   const formatErrorText = (error: any): string => {
     let msg = error instanceof Error ? error.message : String(error);
+    const status = (error as any)?.status;
+
+    // WebGPU / GPU compatibility issues
     if (msg.includes('WebGPU') || msg.includes('gpu') || msg.includes('Adapter')) {
-      return "Falha de compatibilidade: O seu navegador ou placa de vídeo não suporta WebGPU. Certifique-se de usar o Chrome ou Edge em suas versões mais recentes.";
+      return "⚠️ **Incompatibilidade de hardware:** O seu navegador ou placa de vídeo não suporta WebGPU para processamento local. A IA está usando a API em nuvem como alternativa. Certifique-se de usar o Chrome ou Edge em suas versões mais recentes para habilitar o modelo local.";
     }
-    return `Erro Gemma Local: ${msg}`;
+
+    // HTTP 504 — Gateway Timeout (Vercel / servidor)
+    if (status === 504 || msg.includes('504') || msg.toLowerCase().includes('gateway timeout')) {
+      return "⏱️ **Tempo de resposta esgotado (504):** O servidor demorou demais para responder. Isso pode acontecer em perguntas muito complexas ou quando a API está sobrecarregada. Tente novamente em alguns instantes ou simplifique sua pergunta.";
+    }
+
+    // HTTP 503 — Service Unavailable
+    if (status === 503 || msg.includes('503')) {
+      return "🔌 **Serviço indisponível (503):** A API de IA está temporariamente fora do ar. Aguarde alguns minutos e tente novamente.";
+    }
+
+    // HTTP 429 — Rate Limit
+    if (status === 429 || msg.includes('429') || msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('rate limit')) {
+      return "🚦 **Limite de requisições atingido (429):** Você atingiu o limite de uso da API Gemini. Aguarde alguns minutos antes de tentar novamente, ou configure sua própria chave de API nas configurações da IA.";
+    }
+
+    // HTTP 401 / API Key issues
+    if (status === 401 || msg.toLowerCase().includes('api key') || msg.toLowerCase().includes('chave') || msg.toLowerCase().includes('unauthorized')) {
+      return "🔑 **Chave de API inválida ou ausente:** Configure uma chave válida da API Gemini nas configurações (ícone ⚙️ no canto superior direito). Você pode obter uma chave gratuita em [aistudio.google.com](https://aistudio.google.com).";
+    }
+
+    // HTTP 400 — Migração para Gemma local
+    if (status === 400 || msg.includes('GEMINI_API_MIGRATED') || msg.includes('MISSING_API_KEY')) {
+      return "🔑 **API não configurada:** A chave da API Gemini não está configurada. Acesse as **Configurações da IA** (ícone ⚙️) e insira sua chave da API para continuar usando a assistente com respostas em nuvem.";
+    }
+
+    // Network errors
+    if (msg.includes('fetch') || msg.includes('network') || msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+      return "📡 **Erro de conexão:** Não foi possível conectar ao servidor. Verifique sua conexão com a internet e tente novamente.";
+    }
+
+    // Generic fallback
+    return `❌ **Erro da IA:** ${msg}`;
   };
 
   // Main submission pipeline

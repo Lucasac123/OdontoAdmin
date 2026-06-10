@@ -40,12 +40,91 @@ process.on('unhandledRejection', (reason, promise) => {
   });
 
   app.post("/api/gemini", async (req, res) => {
-    res.status(400).json({
-      error: {
-        code: "GEMINI_API_MIGRATED_TO_GEMMA",
-        message: "A API do Gemini foi substituída pelo modelo local offline Gemma 4 E2B para garantir privacidade e segurança total dos dados odontológicos."
+    const { model, contents, config: genConfig } = req.body;
+
+    if (!model || !contents) {
+      return res.status(400).json({ error: { message: 'Parâmetros obrigatórios ausentes: model e contents.' } });
+    }
+
+    // Resolve API key: custom header → env var
+    const customKey = req.headers['x-gemini-api-key'] as string || '';
+    const apiKey = customKey || process.env.GEMINI_API_KEY || '';
+
+    if (!apiKey) {
+      return res.status(401).json({
+        error: {
+          code: 'MISSING_API_KEY',
+          message: 'Chave da API do Gemini não configurada. Adicione sua chave nas configurações da IA ou configure a variável de ambiente GEMINI_API_KEY.',
+        }
+      });
+    }
+
+    // Normalize model
+    let normalizedModel = model;
+    if (model === 'gemini-3-flash-preview' || model === 'gemini-3.1-pro-preview') {
+      normalizedModel = 'gemini-2.5-flash';
+    }
+
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${normalizedModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
+    const requestBody: any = { contents };
+    if (genConfig) requestBody.generationConfig = genConfig;
+
+    try {
+      const geminiResponse = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      });
+
+      if (!geminiResponse.ok) {
+        let errBody: any = {};
+        try { errBody = await geminiResponse.json(); } catch {}
+        const message = errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`;
+        return res.status(geminiResponse.status).json({ error: { code: errBody?.error?.code || 'GEMINI_ERROR', message } });
       }
-    });
+
+      res.setHeader('Content-Type', 'application/x-ndjson');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('X-Accel-Buffering', 'no');
+
+      const reader = geminiResponse.body?.getReader();
+      if (!reader) return res.status(502).json({ error: { message: 'Stream vazio da API Gemini.' } });
+
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        sseBuffer += decoder.decode(value, { stream: true });
+        const lines = sseBuffer.split('\n');
+        sseBuffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed === 'data: [DONE]') continue;
+          const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+          try {
+            const parsed = JSON.parse(data);
+            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            if (text) {
+              res.write(JSON.stringify({ text }) + '\n');
+            }
+          } catch {
+            // Ignore malformed SSE chunks
+          }
+        }
+      }
+
+      reader.releaseLock();
+      res.end();
+    } catch (err: any) {
+      console.error("Gemini proxy error:", err);
+      if (!res.headersSent) {
+        res.status(502).json({ error: { message: `Falha ao conectar com a API Gemini: ${err.message}` } });
+      }
+    }
   });
 
   // Unified AI endpoint
