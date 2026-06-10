@@ -5,11 +5,10 @@ import { pipeline } from 'node:stream/promises';
 
 const token = process.env.HF_TOKEN;
 if (!token) {
-  console.error("Error: HF_TOKEN environment variable not set. Exiting.");
-  process.exit(1);
+  console.log("Info: HF_TOKEN environment variable not set. Downloading public files without authentication.");
 }
 
-const headers = { "Authorization": `Bearer ${token}` };
+const headers = token ? { "Authorization": `Bearer ${token}` } : {};
 const destDir = "public/models";
 
 if (!fs.existsSync(destDir)) {
