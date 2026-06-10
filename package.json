@@ -13,6 +13,8 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/core": "^8.4.0",
+    "@codetrix-studio/capacitor-google-auth": "^3.4.0-rc.4",
     "@google/genai": "^1.29.0",
     "@mlc-ai/web-llm": "^0.2.82",
     "@react-three/drei": "^10.7.7",
