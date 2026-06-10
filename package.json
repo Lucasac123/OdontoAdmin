@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "download-models": "powershell -ExecutionPolicy Bypass -File download_models.ps1",
+    "download-models": "node download_models.js",
     "build": "npm run download-models && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
