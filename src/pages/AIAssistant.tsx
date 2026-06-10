@@ -397,11 +397,18 @@ export const AIAssistant: React.FC = () => {
   // Ref to track if we aborted because the user clicked "Responder agora"
   const isRespondingNowRef = useRef<boolean>(false);
 
+  // Ref to track the current accumulated streaming response text in real-time
+  const currentResponseTextRef = useRef<string>('');
+
   // Handle "Responder agora" — stop streaming and accept whatever was generated
   const handleRespondNow = useCallback(() => {
     if (abortControllerRef.current) {
       isRespondingNowRef.current = true;
-      abortControllerRef.current.abort();
+      // If we already have some text (at least 30 chars), abort the stream immediately to cut it off.
+      // Otherwise, keep the stream alive so that it connects and streams the first sentence.
+      if (currentResponseTextRef.current.trim().length >= 30) {
+        abortControllerRef.current.abort();
+      }
     }
   }, []);
 
@@ -1021,6 +1028,7 @@ export const AIAssistant: React.FC = () => {
         }
 
       let fullRepliedText = '';
+      currentResponseTextRef.current = ''; // Reset ref at the beginning of the inference
       let isFirstFrame = true;
 
       try {
@@ -1035,6 +1043,8 @@ export const AIAssistant: React.FC = () => {
 
           if (chunk.text) {
             fullRepliedText += chunk.text;
+            currentResponseTextRef.current = fullRepliedText;
+
             setChatMessages(prev => {
               const updated = [...prev];
               const activeWrite = updated[updated.length - 1];
@@ -1043,6 +1053,17 @@ export const AIAssistant: React.FC = () => {
               }
               return updated;
             });
+
+            // If "Responder agora" was clicked early (while connecting or with very short text),
+            // stop as soon as we have a complete sentence or reach a decent text size.
+            if (isRespondingNowRef.current) {
+              const trimmed = fullRepliedText.trim();
+              const hasSentenceEnd = /[.!?]\s*$/.test(trimmed) || trimmed.includes('.') || trimmed.includes('!') || trimmed.includes('?');
+              if (trimmed.length >= 80 || (trimmed.length >= 25 && hasSentenceEnd)) {
+                abortControllerRef.current?.abort();
+                break;
+              }
+            }
           }
         }
       } catch (streamErr: any) {
@@ -1057,8 +1078,8 @@ export const AIAssistant: React.FC = () => {
         isRespondingNowRef.current = false; // Reset
         
         const trimmedText = fullRepliedText.trim();
-        if (trimmedText.length < 80) {
-          // Case 1: Very short or empty text
+        if (trimmedText.length < 30) {
+          // Case 1: Extremely short or empty text — fallback to a quick API response with a generous timeout
           try {
             // Update state to show we are finalizing the quick response
             setChatMessages(prev => {
@@ -1087,7 +1108,7 @@ export const AIAssistant: React.FC = () => {
             );
             
             const timeoutPromise = new Promise<{ text: string }>((_, reject) => {
-              setTimeout(() => reject(new Error('Timeout')), 2500);
+              setTimeout(() => reject(new Error('Timeout')), 7000); // 7s timeout is reliable and handles temporary high latencies
             });
             
             const result = await Promise.race([fastPromise, timeoutPromise]);
@@ -1101,61 +1122,21 @@ export const AIAssistant: React.FC = () => {
             }
           }
         } else {
-          // Case 2: We have a partial response, check if it ends abruptly
+          // Case 2: We have a useful partial response.
+          // Truncate it to the last complete sentence locally (0ms latency, 100% reliable)
           const lastChar = trimmedText.slice(-1);
           const endsAbruptly = !['.', '!', '?', ';', '"', '`'].includes(lastChar);
           
           if (endsAbruptly) {
-            try {
-              // Show completion indicator
-              setChatMessages(prev => {
-                const updated = [...prev];
-                const last = updated[updated.length - 1];
-                if (last && last.role === 'model') {
-                  last.text = fullRepliedText + '... *[concluindo]*';
-                }
-                return updated;
-              });
-
-              const completionPrompt = [
-                {
-                  role: 'user',
-                  parts: [{
-                    text: `Você é um assistente de odontologia. A resposta anterior foi interrompida pelo usuário. Continue e conclua o pensamento de forma extremamente breve (no máximo 1 frase curta). Retorne APENAS o restante do texto que conclui a frase/ideia, sem repetir nada do que já foi escrito e sem introduções.\n\nTexto gerado até agora:\n"${fullRepliedText}"`
-                  }]
-                }
-              ];
-
-              const fastPromise = generateContent(
-                selectedModel || 'gemini-2.5-flash',
-                completionPrompt,
-                { maxOutputTokens: 50 }
-              );
-              
-              const timeoutPromise = new Promise<{ text: string }>((_, reject) => {
-                setTimeout(() => reject(new Error('Timeout')), 2000);
-              });
-
-              const result = await Promise.race([fastPromise, timeoutPromise]);
-              if (result && result.text) {
-                const completion = result.text.trim();
-                const needsSpace = !fullRepliedText.endsWith(' ') && !completion.startsWith(' ') && !completion.startsWith(',') && !completion.startsWith('.');
-                fullRepliedText = fullRepliedText + (needsSpace ? ' ' : '') + completion;
-              }
-            } catch (err) {
-              console.error("Erro ao completar resposta:", err);
-              // Fallback: just truncate to last sentence or add ellipsis
-              const lastSentenceEnd = Math.max(
-                fullRepliedText.lastIndexOf('.'),
-                fullRepliedText.lastIndexOf('!'),
-                fullRepliedText.lastIndexOf('?')
-              );
-              if (lastSentenceEnd > fullRepliedText.length * 0.4) {
-                fullRepliedText = fullRepliedText.substring(0, lastSentenceEnd + 1);
-              } else {
-                fullRepliedText = fullRepliedText.trim() + '...';
-              }
-              fullRepliedText += '\n\n⚠️ *A conclusão da resposta falhou por timeout de conexão.*';
+            const lastSentenceEnd = Math.max(
+              fullRepliedText.lastIndexOf('.'),
+              fullRepliedText.lastIndexOf('!'),
+              fullRepliedText.lastIndexOf('?')
+            );
+            if (lastSentenceEnd > fullRepliedText.length * 0.4) {
+              fullRepliedText = fullRepliedText.substring(0, lastSentenceEnd + 1);
+            } else {
+              fullRepliedText = fullRepliedText.trim() + '...';
             }
           }
         }
