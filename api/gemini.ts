@@ -10,7 +10,7 @@ export const config = {
 };
 
 export default async function handler(req: any, res?: any) {
-  const isNode = typeof res !== 'undefined';
+  const isNode = typeof res !== 'undefined' && typeof res.setHeader === 'function';
 
   const sendNodeJson = (status: number, data: any) => {
     if (typeof res.status === 'function') {
@@ -65,7 +65,7 @@ export default async function handler(req: any, res?: any) {
     }
   }
 
-  const { model, contents, config: genConfig } = body;
+  const { model, contents, config: genConfig } = body || {};
 
   if (!model || !contents) {
     const errObj = { error: 'Parâmetros obrigatórios ausentes: model e contents.' };
