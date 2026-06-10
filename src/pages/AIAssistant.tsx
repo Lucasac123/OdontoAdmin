@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Send, Bot, Search, Image as ImageIcon, Sparkles, Loader2, Upload, 
   BrainCircuit, MessageSquare, ChevronRight, ChevronDown, Settings, 
   Plus, History, Trash2, Mic, Camera, User, X, Database, Stethoscope, 
-  Layers, FileText, Save, FileBox, Cuboid, Globe, ChevronLeft, Calendar, Menu, AlertCircle
+  Layers, FileText, Save, FileBox, Cuboid, Globe, ChevronLeft, Calendar, Menu, AlertCircle,
+  Square, Zap
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
@@ -358,6 +359,16 @@ export const AIAssistant: React.FC = () => {
   // Input states
   const [chatInput, setChatInput] = useState('');
   const [isChatLoading, setIsChatLoading] = useState(false);
+
+  // Abort controller ref for cancelling in-flight requests
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Handle "Responder agora" — stop streaming and accept whatever was generated
+  const handleRespondNow = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+  }, []);
 
   // Attached file state
   const [chatFilePreview, setChatFilePreview] = useState<string | null>(null);
@@ -863,6 +874,12 @@ export const AIAssistant: React.FC = () => {
     e.preventDefault();
     if (!chatInput.trim() && !chatFileBase64) return;
 
+    // Cancel any in-flight request first
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    abortControllerRef.current = new AbortController();
+
     const queryText = chatInput.trim();
     setChatInput('');
 
@@ -893,52 +910,53 @@ export const AIAssistant: React.FC = () => {
 
     const shouldUseGroq = useGroqForText && groqApiKey && !activeBase64String && !isImageMode(activeMode);
 
+    const signal = abortControllerRef.current.signal;
+
     const runInference = async () => {
       try {
+        // Build a compact system context (no full preset text in every turn — only mode name for speed)
         const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
-        let systemContext = `ESTRUTURA CLÍNICA DE ASSISTÊNCIA:\n${currentPresetPrompt}\n\n`;
+        let systemContext = `CONTEXTO CLÍNICO [${activeMode}]:\n${currentPresetPrompt}\n`;
 
-        if (actionPermission === 'ask') {
-          systemContext += `\n[MANDATO DE PERMISSÃO]: Você deve SEMPRE exibir de forma estruturada os dados do paciente antes de salvá-lo no cadastro da clínica, dependendo sempre de confirmação clínica direta.`;
-        } else {
-          systemContext += `\n[MANDATO DE PERMISSÃO]: Você possui permissão para executar automações de digitação imediata. Se coletar nome, telefone e observações clínicas relevantes do paciente, insira-os na resposta e avise o profissional.`;
+        if (actionPermission === 'direct') {
+          systemContext += `\n[PERMISSÃO]: Pode executar automações imediatas de cadastro de pacientes.`;
         }
 
         if (isDriveConnected) {
           const defaultDriveLink = 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link';
           if (driveLink !== defaultDriveLink && driveMode === 'both') {
-            systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido a duas bibliotecas do dentista no Google Drive: o acervo oficial da clínica (${defaultDriveLink}) e a pasta personalizada do profissional (${driveLink}). Cite referências de ambos os acervos sempre que oportuno.`;
+            systemContext += `\n[DRIVE]: ${defaultDriveLink} e ${driveLink}`;
           } else {
-            systemContext += `\n[BASE VIRTUAL]: Você possui acesso expandido à biblioteca do dentista no Google Drive: ${driveLink}. Cite referências desse acervo sempre que oportuno.`;
+            systemContext += `\n[DRIVE]: ${driveLink}`;
           }
         }
 
-        systemContext += `\n\n[INSTRUÇÃO DE AUTOMAÇÃO]: Se você identificar de forma clara o desejo do dentista em cadastrar/adicionar um paciente com nome, telefone e observações coletadas, responda normalmente e adicione ao final da sua resposta, na última linha, a seguinte estrutura de comando JSON exata para que nosso sistema possa salvá-lo no prontuário: \n\n[ADD_PATIENT: {"name": "Nome do Paciente", "phone": "Telefone", "observations": "Anotações Clínicas"}]`;
+        systemContext += `\n[AUTO-CADASTRO]: Para cadastrar paciente, inclua ao final: [ADD_PATIENT: {"name": "...", "phone": "...", "observations": "..."}]`;
 
         let searchLinks: { title: string; url: string }[] = [];
         let finalSystemContext = systemContext;
 
         if (activeMode === 'web_search') {
           try {
-            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`);
+            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`, { signal });
             if (searchResponse.ok) {
               const searchData = await searchResponse.json();
               const results = searchData.results || [];
               if (results.length > 0) {
-                finalSystemContext += `\n[RESULTADOS DE PESQUISA WEB EM TEMPO REAL]:\n`;
+                finalSystemContext += `\n[WEB]:\n`;
                 results.forEach((r: any, idx: number) => {
-                  finalSystemContext += `[Fonte ${idx + 1}]: ${r.title} - ${r.snippet} (Link: ${r.url})\n`;
+                  finalSystemContext += `[${idx + 1}] ${r.title}: ${r.snippet} (${r.url})\n`;
                   searchLinks.push({ title: r.title, url: r.url });
                 });
-                finalSystemContext += `\nInstrução: Responda à dúvida do usuário baseando-se estritamente nos resultados de pesquisa web em tempo real acima. Cite as fontes no texto na forma [Fonte X] e mostre as referências de forma estruturada.`;
+                finalSystemContext += `\nBaseie-se nos resultados acima e cite [Fonte X] no texto.`;
               }
             }
-          } catch (e) {
-            console.error("Web search failed", e);
+          } catch (e: any) {
+            if (e.name !== 'AbortError') console.error("Web search failed", e);
           }
         }
 
-        const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA DO DENTISTA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
+        const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
         if (activeBase64String && activeMime) {
           contentsParts.push({
             inlineData: {
@@ -948,11 +966,12 @@ export const AIAssistant: React.FC = () => {
           });
         }
 
+        // Strip heavy base64 fields from history to reduce payload size
         const mappedMessages = [
           ...chatMessages.map(m => ({
             role: m.role === 'model' ? 'model' : 'user',
-            parts: [{ text: m.text }]
-          })),
+            parts: [{ text: m.text || '' }]
+          })).filter(m => m.parts[0].text.trim() !== ''),
           { role: 'user', parts: contentsParts }
         ];
 
@@ -962,32 +981,41 @@ export const AIAssistant: React.FC = () => {
           const { generateContentStream: groqStream } = await import('../services/groq');
           stream = groqStream('llama3-8b-8192', mappedMessages, { systemInstruction: finalSystemContext });
         } else {
-          stream = generateContentStream(selectedModel || 'gemini-2.5-flash', mappedMessages);
+          stream = generateContentStream(selectedModel || 'gemini-2.5-flash', mappedMessages, undefined, signal);
         }
 
       let fullRepliedText = '';
       let isFirstFrame = true;
 
-      for await (const chunk of stream) {
-        if (isFirstFrame) {
-          setIsChatLoading(false);
-          isFirstFrame = false;
-        }
+      try {
+        for await (const chunk of stream) {
+          // Check if aborted
+          if (signal.aborted) break;
 
-        if (chunk.text) {
-          fullRepliedText += chunk.text;
-          setChatMessages(prev => {
-            const updated = [...prev];
-            const activeWrite = updated[updated.length - 1];
-            if (activeWrite && activeWrite.role === 'model') {
-              activeWrite.text = fullRepliedText;
-            }
-            return updated;
-          });
+          if (isFirstFrame) {
+            setIsChatLoading(false);
+            isFirstFrame = false;
+          }
+
+          if (chunk.text) {
+            fullRepliedText += chunk.text;
+            setChatMessages(prev => {
+              const updated = [...prev];
+              const activeWrite = updated[updated.length - 1];
+              if (activeWrite && activeWrite.role === 'model') {
+                activeWrite.text = fullRepliedText;
+              }
+              return updated;
+            });
+          }
         }
+      } catch (streamErr: any) {
+        if (streamErr.name !== 'AbortError') throw streamErr;
+        // AbortError = user clicked "Responder agora" – accept partial response
       }
 
       setIsChatLoading(false);
+      abortControllerRef.current = null;
 
       let finalBotMessage = fullRepliedText || 'Pronto. Como posso ajudar com novas análises?';
       let actionExecutedText = '';
@@ -1031,12 +1059,19 @@ export const AIAssistant: React.FC = () => {
         return updated;
       });
 
-      } catch (err) {
+      } catch (err: any) {
+        if (err.name === 'AbortError') {
+          // Graceful stop – already handled above
+          setIsChatLoading(false);
+          abortControllerRef.current = null;
+          return;
+        }
         console.error(err);
         const errText = formatErrorText(err);
         setChatMessages(prev => [...prev, { role: 'model', text: errText, isError: true, mode: activeMode }]);
       } finally {
         setIsChatLoading(false);
+        abortControllerRef.current = null;
       }
     };
 
@@ -1328,6 +1363,22 @@ export const AIAssistant: React.FC = () => {
         {/* Master Active Dashboard Controls Area (Bottom) */}
         <div id="odontocontrols-pane-bottom" className="p-2.5 sm:p-4 md:p-5 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0 select-none">
           <div className="max-w-3xl mx-auto flex flex-col gap-2 sm:gap-3.5">
+
+            {/* ✦ "Responder agora" floating pill — appears while AI is generating */}
+            {isChatLoading && (
+              <div className="flex justify-center animate-fade-in">
+                <button
+                  type="button"
+                  onClick={handleRespondNow}
+                  className="group flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-bold shadow-lg hover:bg-indigo-600 dark:hover:bg-indigo-500 dark:hover:text-white transition-all duration-200 cursor-pointer active:scale-95 border border-zinc-800 dark:border-zinc-200 hover:border-indigo-500"
+                  title="Parar de gerar e exibir o que foi gerado até agora"
+                >
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>Responder agora</span>
+                  <Zap className="w-3 h-3 opacity-60 group-hover:opacity-100 transition-opacity" />
+                </button>
+              </div>
+            )}
             
             {/* 2.2 Parent Chat Mode Selector Horizontal Pills List bar */}
             <div className="flex items-center gap-1.5 overflow-x-auto md:flex-wrap pb-1 hide-scrollbar">

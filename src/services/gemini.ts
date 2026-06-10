@@ -74,7 +74,8 @@ export async function generateContent(
 export async function* generateContentStream(
   model: string,
   contents: any,
-  config?: any
+  config?: any,
+  signal?: AbortSignal
 ): AsyncGenerator<any, void, unknown> {
   // Normalize model ID if needed (e.g., mapping obsolete mock models to stable ones)
   let normalizedModel = model;
@@ -94,6 +95,7 @@ export async function* generateContentStream(
   const res = await fetch('/api/gemini', {
     method: 'POST',
     headers,
+    signal,
     body: JSON.stringify({
       model: normalizedModel,
       contents,
