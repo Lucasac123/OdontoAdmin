@@ -4,7 +4,7 @@
  */
 
 export const config = {
-  maxDuration: 60, // segundos (plano Hobby do Vercel suporta até 60s)
+  runtime: 'edge',
 };
 
 export default async function handler(req: Request) {
@@ -52,10 +52,12 @@ export default async function handler(req: Request) {
     );
   }
 
-  // Normaliza o model ID
+  // Normalize model ID to real models supported by the Google Gemini API
   let normalizedModel = model;
-  if (model === 'gemini-3-flash-preview' || model === 'gemini-3.1-pro-preview') {
-    normalizedModel = 'gemini-2.5-flash';
+  if (model === 'gemini-2.5-flash' || model === 'gemini-3-flash-preview' || model === 'gemini-2.0-flash') {
+    normalizedModel = 'gemini-1.5-flash';
+  } else if (model === 'gemini-2.5-pro' || model === 'gemini-3.1-pro-preview') {
+    normalizedModel = 'gemini-1.5-pro';
   }
 
   const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${normalizedModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
