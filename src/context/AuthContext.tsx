@@ -38,6 +38,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Handle Google redirect result (when returning from signInWithRedirect)
     getRedirectResult(auth).then(async (result) => {
       if (result) {
+        // Extrair o token caso tenha vindo de um SignIn de Google Drive/Calendar
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        if (credential && credential.accessToken) {
+          sessionStorage.setItem('gdrive_access_token', credential.accessToken);
+          sessionStorage.setItem('gcalendar_access_token', credential.accessToken);
+        }
+
         try {
           const userRef = doc(db, 'users', result.user.uid);
           const userSnap = await getDoc(userRef);

@@ -339,7 +339,10 @@ export const Profile: React.FC = () => {
         }
       } catch (error: any) {
         console.error('Drive auth error:', error);
-        if (error?.code === 'auth/popup-blocked' || error?.message?.includes('popup-blocked')) {
+        if (error?.message?.includes('redirecting_to_google')) {
+          // O aplicativo está redirecionando para o login do Google, não faça nada
+          return;
+        } else if (error?.code === 'auth/popup-blocked' || error?.message?.includes('popup-blocked')) {
           alert('O bloqueador de pop-ups do seu navegador impediu a tela de login do Google.\\n\\nPor favor, permita pop-ups para este site (ícone na barra de endereços) e tente novamente.');
         } else {
           alert(`Erro ao conectar com o Google Drive: ${error?.message || error}`);

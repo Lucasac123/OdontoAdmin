@@ -14,7 +14,7 @@ import { db, auth } from '../firebase';
 import { collection, addDoc } from 'firebase/firestore';
 import { gemma4E2BService } from '../services/gemma4E2B';
 import { useWebLLM } from '../context/WebLLMContext';
-import { generateContentStream, getApiUrl } from '../services/gemini';
+import { generateContentStream, generateContent, getApiUrl } from '../services/gemini';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -363,9 +363,13 @@ export const AIAssistant: React.FC = () => {
   // Abort controller ref for cancelling in-flight requests
   const abortControllerRef = useRef<AbortController | null>(null);
 
+  // Ref to track if we aborted because the user clicked "Responder agora"
+  const isRespondingNowRef = useRef<boolean>(false);
+
   // Handle "Responder agora" — stop streaming and accept whatever was generated
   const handleRespondNow = useCallback(() => {
     if (abortControllerRef.current) {
+      isRespondingNowRef.current = true;
       abortControllerRef.current.abort();
     }
   }, []);
@@ -878,6 +882,7 @@ export const AIAssistant: React.FC = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
+    isRespondingNowRef.current = false;
     abortControllerRef.current = new AbortController();
 
     const queryText = chatInput.trim();
@@ -1016,6 +1021,118 @@ export const AIAssistant: React.FC = () => {
 
       setIsChatLoading(false);
       abortControllerRef.current = null;
+
+      if (isRespondingNowRef.current) {
+        isRespondingNowRef.current = false; // Reset
+        
+        const trimmedText = fullRepliedText.trim();
+        if (trimmedText.length < 80) {
+          // Case 1: Very short or empty text
+          try {
+            // Update state to show we are finalizing the quick response
+            setChatMessages(prev => {
+              const updated = [...prev];
+              const last = updated[updated.length - 1];
+              if (last && last.role === 'model') {
+                last.text = '*Finalizando resposta curta...*';
+              }
+              return updated;
+            });
+
+            // Call Gemini with a timeout and low max tokens
+            const fastPrompt = [
+              {
+                role: 'user',
+                parts: [{
+                  text: `Você é um assistente odontológico experiente. O usuário solicitou uma resposta rápida. Responda à seguinte pergunta de forma extremamente direta, clara e concisa (máximo de 2 a 3 frases):\n\nPergunta: ${queryText}`
+                }]
+              }
+            ];
+            
+            const fastPromise = generateContent(
+              selectedModel || 'gemini-2.5-flash',
+              fastPrompt,
+              { maxOutputTokens: 120 }
+            );
+            
+            const timeoutPromise = new Promise<{ text: string }>((_, reject) => {
+              setTimeout(() => reject(new Error('Timeout')), 2500);
+            });
+            
+            const result = await Promise.race([fastPromise, timeoutPromise]);
+            if (result && result.text) {
+              fullRepliedText = result.text.trim();
+            }
+          } catch (err) {
+            console.error("Erro na resposta rápida:", err);
+            if (fullRepliedText.trim().length === 0) {
+              fullRepliedText = 'Pronto. Como posso ajudar com novas análises?';
+            }
+          }
+        } else {
+          // Case 2: We have a partial response, check if it ends abruptly
+          const lastChar = trimmedText.slice(-1);
+          const endsAbruptly = !['.', '!', '?', ';', '"', '`'].includes(lastChar);
+          
+          if (endsAbruptly) {
+            try {
+              // Show completion indicator
+              setChatMessages(prev => {
+                const updated = [...prev];
+                const last = updated[updated.length - 1];
+                if (last && last.role === 'model') {
+                  last.text = fullRepliedText + '... *[concluindo]*';
+                }
+                return updated;
+              });
+
+              const completionPrompt = [
+                {
+                  role: 'user',
+                  parts: [{
+                    text: `Você é um assistente de odontologia. A resposta anterior foi interrompida pelo usuário. Continue e conclua o pensamento de forma extremamente breve (no máximo 1 frase curta). Retorne APENAS o restante do texto que conclui a frase/ideia, sem repetir nada do que já foi escrito e sem introduções.\n\nTexto gerado até agora:\n"${fullRepliedText}"`
+                  }]
+                }
+              ];
+
+              const fastPromise = generateContent(
+                selectedModel || 'gemini-2.5-flash',
+                completionPrompt,
+                { maxOutputTokens: 50 }
+              );
+              
+              const timeoutPromise = new Promise<{ text: string }>((_, reject) => {
+                setTimeout(() => reject(new Error('Timeout')), 2000);
+              });
+
+              const result = await Promise.race([fastPromise, timeoutPromise]);
+              if (result && result.text) {
+                const completion = result.text.trim();
+                const needsSpace = !fullRepliedText.endsWith(' ') && !completion.startsWith(' ') && !completion.startsWith(',') && !completion.startsWith('.');
+                fullRepliedText = fullRepliedText + (needsSpace ? ' ' : '') + completion;
+              }
+            } catch (err) {
+              console.error("Erro ao completar resposta:", err);
+              // Fallback: just truncate to last sentence or add ellipsis
+              const lastSentenceEnd = Math.max(
+                fullRepliedText.lastIndexOf('.'),
+                fullRepliedText.lastIndexOf('!'),
+                fullRepliedText.lastIndexOf('?')
+              );
+              if (lastSentenceEnd > fullRepliedText.length * 0.4) {
+                fullRepliedText = fullRepliedText.substring(0, lastSentenceEnd + 1);
+              } else {
+                fullRepliedText = fullRepliedText.trim() + '...';
+              }
+            }
+          }
+        }
+        
+        // Append a subtle note indicating the response was wrapped up early
+        if (!fullRepliedText.endsWith('*(Resposta resumida/finalizada antecipadamente pelo usuário)*')) {
+          fullRepliedText += '\n\n*(Resposta resumida/finalizada antecipadamente pelo usuário)*';
+        }
+      }
 
       let finalBotMessage = fullRepliedText || 'Pronto. Como posso ajudar com novas análises?';
       let actionExecutedText = '';

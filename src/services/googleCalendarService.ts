@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
-import { getAuth, signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, signInWithPopup, signInWithRedirect, GoogleAuthProvider } from 'firebase/auth';
 
 export const getCalendarAccessToken = async (): Promise<string | null> => {
   return new Promise(async (resolve) => {
@@ -38,7 +38,20 @@ export const getCalendarAccessToken = async (): Promise<string | null> => {
         prompt: 'consent'
       });
       
-      const result = await signInWithPopup(auth, provider);
+      let result;
+      try {
+        result = await signInWithPopup(auth, provider);
+      } catch (popupError: any) {
+        if (popupError.code === 'auth/popup-blocked' || popupError.message?.includes('popup-blocked')) {
+          console.warn('Popup blocked, falling back to signInWithRedirect...');
+          await signInWithRedirect(auth, provider);
+          // O navegador vai recarregar para o login do Google
+          resolve(null);
+          return;
+        }
+        throw popupError;
+      }
+
       const credential = GoogleAuthProvider.credentialFromResult(result);
       
       if (credential && credential.accessToken) {

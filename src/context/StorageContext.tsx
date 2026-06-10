@@ -10,7 +10,15 @@ interface StorageContextType {
 const StorageContext = createContext<StorageContextType | undefined>(undefined);
 
 export const StorageProvider = ({ children }: { children: ReactNode }) => {
-  const [storageLocation, setStorageLocation] = useState<StorageLocation>('firebase');
+  const [storageLocation, setStorageLocationState] = useState<StorageLocation>(() => {
+    const saved = localStorage.getItem('odonto_storage_location');
+    return (saved as StorageLocation) || 'firebase';
+  });
+
+  const setStorageLocation = (location: StorageLocation) => {
+    localStorage.setItem('odonto_storage_location', location);
+    setStorageLocationState(location);
+  };
 
   return (
     <StorageContext.Provider value={{ storageLocation, setStorageLocation }}>
