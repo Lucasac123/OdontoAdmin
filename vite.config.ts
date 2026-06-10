@@ -15,33 +15,7 @@ export default defineConfig(({mode}) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        manifest: {
-          name: 'OdontoAdmin - Gestão Clínica',
-          short_name: 'OdontoAdmin',
-          description: 'Gestão inteligente para o seu consultório odontológico.',
-          theme_color: '#4f46e5',
-          background_color: '#ffffff',
-          display: 'standalone',
-          orientation: 'portrait',
-          icons: [
-            {
-              src: 'icon.png',
-              sizes: '192x192',
-              type: 'image/png'
-            },
-            {
-              src: 'icon.png',
-              sizes: '512x512',
-              type: 'image/png'
-            },
-            {
-              src: 'icon.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any maskable'
-            }
-          ]
-        },
+        manifest: false,
         workbox: {
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024, // Aumentado para 15 MiB para suportar apps maiores
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}']

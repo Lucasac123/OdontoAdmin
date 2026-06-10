@@ -480,24 +480,20 @@ export const Layout: React.FC = () => {
             </div>
           )}
           <div className="pt-6 p-4 md:pt-10 md:p-8 w-full min-h-full flex flex-col">
-            <AnimatePresence mode="wait">
-              <motion.div 
-                key={location.pathname}
-                initial={{ opacity: 0, y: 16, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -16, scale: 0.99 }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 380,
-                  damping: 32,
-                  mass: 0.9,
-                  opacity: { duration: 0.15 }
-                }}
-                className="flex-1 flex flex-col"
-              >
-                {outlet}
-              </motion.div>
-            </AnimatePresence>
+            <motion.div 
+              key={location.pathname}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{
+                type: 'spring',
+                stiffness: 400,
+                damping: 30,
+                opacity: { duration: 0.2 }
+              }}
+              className="flex-1 flex flex-col"
+            >
+              {outlet}
+            </motion.div>
           </div>
         </main>
       </div>

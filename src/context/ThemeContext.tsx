@@ -162,17 +162,30 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (appleLink) appleLink.href = iconUrl;
 
       const manifestUrl = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
-        "name": "OdontoAdmin",
+        "name": "OdontoAdmin - Gestão Clínica",
         "short_name": "OdontoAdmin",
+        "description": "Gestão inteligente para o seu consultório odontológico.",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#f5f5f1",
-        "theme_color": "#f5f5f1",
+        "orientation": "portrait",
+        "background_color": "#ffffff",
+        "theme_color": "#4f46e5",
         "icons": [
           {
             "src": iconUrl,
-            "sizes": "192x192 512x512",
+            "sizes": "192x192",
             "type": "image/png"
+          },
+          {
+            "src": iconUrl,
+            "sizes": "512x512",
+            "type": "image/png"
+          },
+          {
+            "src": iconUrl,
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
           }
         ]
       }));
