@@ -24,7 +24,8 @@ async function downloadFile(url, dest) {
   
   const response = await fetch(url, { headers });
   if (!response.ok) {
-    throw new Error(`Failed to download ${url}: ${response.statusText}`);
+    console.warn(`  Warning: Failed to download ${url}: ${response.statusText}. Skipping this file.`);
+    return;
   }
   
   await pipeline(
