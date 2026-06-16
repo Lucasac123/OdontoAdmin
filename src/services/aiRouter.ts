@@ -173,16 +173,15 @@ export async function* generateContentRouterStream(
         
         return; // Success, exit generator
 
+      } catch (error: any) {
+        if (signal?.aborted) throw error; // User actually aborted
+        console.warn(`Provider ${providerId} threw error/stalled:`, error);
+        // Continue to fallback
       } finally {
         if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
         if (signal) signal.removeEventListener('abort', abortListener);
       }
-    } catch (error: any) {
-      if (signal?.aborted) throw error; // User actually aborted
-      console.warn(`Provider ${providerId} threw error/stalled:`, error);
-      // Continue to fallback
     }
-  }
 
   throw new Error('All configured AI providers failed or no API keys are available.');
 }
