@@ -60,6 +60,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   deepseekApiKey,
   setDeepseekApiKey
 }) => {
+  return (
     <AnimatePresence>
       {isOpen && (
         <>
