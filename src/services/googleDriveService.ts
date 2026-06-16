@@ -35,7 +35,7 @@ export const getDriveAccessToken = async (): Promise<string | null> => {
       provider.addScope('https://www.googleapis.com/auth/contacts');
       provider.addScope('https://www.googleapis.com/auth/drive.file');
       provider.addScope('https://www.googleapis.com/auth/drive.readonly');
-      provider.addScope('https://www.googleapis.com/auth/keep');
+      // Removed Google Keep scope to fix invalid_scope error during OAuth
       provider.addScope('https://www.googleapis.com/auth/presentations');
       provider.setCustomParameters({
         prompt: 'consent'
