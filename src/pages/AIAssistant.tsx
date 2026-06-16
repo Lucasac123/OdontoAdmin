@@ -462,6 +462,7 @@ export const AIAssistant: React.FC = () => {
   useEffect(() => {
     localStorage.setItem('odontoadmin_deepseek_api_key', deepseekApiKey);
   }, [deepseekApiKey]);
+  useEffect(() => {
     localStorage.setItem('odontoadmin_use_groq_text', String(useGroqForText));
   }, [useGroqForText]);
 
