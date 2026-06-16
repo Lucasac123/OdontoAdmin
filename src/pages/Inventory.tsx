@@ -11,7 +11,6 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../context/SyncContext';
 import { generateContent } from '../services/gemini';
-import { useWebLLM } from '../context/WebLLMContext';
 
 const DENTAL_BRANDS = [
   'Neodent', 'Straumann', 'Nobel Biocare', 'SIN Implantes', 'Implacil De Bortoli', 'Intraoss',
@@ -378,12 +377,11 @@ const Inventory = () => {
     }
   };
 
-  const handleGenerateAiKit = () => {
+  const handleGenerateAiKit = async () => {
     if (!aiProcedure.trim()) return;
 
-    requireModel(async () => {
-      setIsGeneratingAiKit(true);
-      setAiGeneratedKit(null);
+    setIsGeneratingAiKit(true);
+    setAiGeneratedKit(null);
     try {
       const prompt = `Atue como um especialista em compras e gestão odontológica. A partir do procedimento "${aiProcedure}", liste os instrumentais e materiais essenciais para realizar esse procedimento. Para cada item, pesquise (ou estime caso não encontre) o preço médio atual cobrado pelas principais dentais do Brasil (ex: Dental Cremer, Surya, Dental Speed) e defina e inclua as quantidades necessárias de cada. Responda ESTRITAMENTE num formato JSON válido.
       O JSON deve conter:
@@ -402,19 +400,48 @@ const Inventory = () => {
         ]
       }`;
 
-      const response = await generateContent('gemma-local', prompt);
-      const fullText = response.text;
+      const groqApiKey = localStorage.getItem('odontoadmin_groq_api_key');
+      const openaiApiKey = localStorage.getItem('odontoadmin_openai_api_key');
+      const deepseekApiKey = localStorage.getItem('odontoadmin_deepseek_api_key');
+      const customApiKey = localStorage.getItem('odontoadmin_custom_gemini_api_key');
+      const anthropicApiKey = localStorage.getItem('odontoadmin_anthropic_api_key');
 
-      // Limpar json caso o modelo retorne com ```json
-      let jsonStr = fullText.trim();
+      const apiKeys = {
+        groq: groqApiKey || '',
+        openai: openaiApiKey || '',
+        deepseek: deepseekApiKey || '',
+        anthropic: anthropicApiKey || '',
+        gemini: customApiKey || 'default'
+      };
+
+      const providersPriority = [];
+      if (groqApiKey) providersPriority.push('groq');
+      if (openaiApiKey) providersPriority.push('openai');
+      if (deepseekApiKey) providersPriority.push('deepseek');
+      if (anthropicApiKey) providersPriority.push('anthropic');
+      providersPriority.push('gemini');
+
+      const { generateContentRouterStream } = await import('../services/aiRouter');
+      const mappedMessages = [{ role: 'user', parts: [{ text: prompt }] }];
+      const stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, undefined, undefined);
+
+      let fullRepliedText = '';
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          fullRepliedText += chunk.text;
+        }
+      }
+
+      let jsonStr = fullRepliedText.trim();
       const match = jsonStr.match(/```(?:json)?\n?([\s\S]*?)```/);
       if (match && match[1]) {
         jsonStr = match[1].trim();
       } else {
         jsonStr = jsonStr.replace(/^```json\n|```$/gm, '').trim();
       }
-      const parsedKit = JSON.parse(jsonStr);
       
+      const parsedKit = JSON.parse(jsonStr);
+
       // Check and add unique id to items
       if (parsedKit && Array.isArray(parsedKit.items)) {
         parsedKit.items = parsedKit.items.map((item: any, idx: number) => ({
@@ -426,11 +453,10 @@ const Inventory = () => {
       setAiGeneratedKit(parsedKit);
     } catch (err: any) {
       console.error(err);
-      alert('Erro ao gerar kit via Gemma Local: ' + (err.message || err));
-      } finally {
-        setIsGeneratingAiKit(false);
-      }
-    });
+      alert('Erro ao gerar kit via IA: ' + (err.message || err));
+    } finally {
+      setIsGeneratingAiKit(false);
+    }
   };
 
   const handleSaveAiKit = async () => {

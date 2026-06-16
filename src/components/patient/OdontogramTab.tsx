@@ -5,7 +5,6 @@ import { Patient, FileRecord } from '../../types';
 import { Save, Loader2, Info, ChevronRight, AlertCircle, CheckCircle2, BrainCircuit, Activity, XCircle, CheckCircle, Copy, Sparkles, Wand2, Image as ImageIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { generateContent } from '../../services/gemini';
-import { useWebLLM } from '../../context/WebLLMContext';
 import { useSync } from '../../context/SyncContext';
 import Markdown from 'react-markdown';
 
@@ -699,7 +698,6 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
   const [aiAnalysis, setAiAnalysis] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isHybridMode, setIsHybridMode] = useState(false);
-  const { requireModel } = useWebLLM();
   const { addSyncTask } = useSync();
 
   useEffect(() => {
@@ -742,69 +740,69 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
     return () => unsubscribe();
   }, [patient.id]);
 
-  const analyzeTooth = (toothId: number) => {
-    requireModel(async () => {
-      setIsAnalyzing(true);
-      setAiAnalysis(null);
-      
-      try {
-        const getToothStatusLabel = (status: string) => {
-          const map: Record<string, string> = {
-            healthy: 'Hígido (Saudável)',
-            missing: 'Ausente',
-            extracted: 'Extraído',
-            implant: 'Implante Dentário',
-            protese: 'Prótese',
-            faceta: 'Faceta Estética',
-            onlay: 'Restauração Onlay',
-            inlay: 'Restauração Inlay',
-            pino: 'Pino Intraradicular',
-            endo: 'Tratamento Endodôntico (Canal)',
-            caries: 'Lesão de Cárie Ativa',
-            restored: 'Restaurado',
-            periodontia: 'Comprometimento Periodontal'
-          };
-          return map[status] || status;
+  const analyzeTooth = async (toothId: number) => {
+    setIsAnalyzing(true);
+    setAiAnalysis(null);
+    
+    try {
+      const getToothStatusLabel = (status: string) => {
+        const map: Record<string, string> = {
+          healthy: 'Hígido (Saudável)',
+          missing: 'Ausente',
+          extracted: 'Extraído',
+          implant: 'Implante Dentário',
+          protese: 'Prótese',
+          faceta: 'Faceta Estética',
+          onlay: 'Restauração Onlay',
+          inlay: 'Restauração Inlay',
+          pino: 'Pino Intraradicular',
+          endo: 'Tratamento Endodôntico (Canal)',
+          caries: 'Lesão de Cárie Ativa',
+          restored: 'Restaurado',
+          periodontia: 'Comprometimento Periodontal'
         };
+        return map[status] || status;
+      };
 
-        const tooth = teethState[toothId];
-        let toothContext = `Mapeamento FDI do Dente ${toothId}:\n`;
-        if (tooth) {
-          const activeConds = tooth.statuses && tooth.statuses.length > 0 ? tooth.statuses : [tooth.status || 'healthy'];
-          toothContext += `- Condições Clínicas Mapeadas: ${activeConds.map(getToothStatusLabel).join(', ')}\n`;
-          
-          if (tooth.faces) {
-            const activeFaces = Object.entries(tooth.faces)
-              .filter(([_, active]) => active)
-              .map(([face]) => face);
-            if (activeFaces.length > 0) {
-              toothContext += `- Faces Dentárias Afetadas: ${activeFaces.join(', ')}\n`;
-            }
-          }
-          
-          if (tooth.notes) {
-            toothContext += `- Anotações do Dentista: "${tooth.notes}"\n`;
-          }
-        } else {
-          toothContext += `- Dente hígido ou sem alterações mapeadas no prontuário.\n`;
-        }
-
-        const prompt = `Como assistente odontológico clínico de alta competência (Gemma 4 E2B), analise os achados do Dente FDI ${toothId} para o paciente ${patient.name}:\n\n${toothContext}\nForneça uma análise de diagnóstico hipotético preliminar, considerações de prognóstico para a saúde bucal geral e sugestões de conduta clínica apropriada para o dentista. Seja direto, estruturado e use tom acadêmico profissional.`;
-
-        const { webLlmService } = await import('../../services/webLlm');
-        const text = await webLlmService.generateResponse(
-          prompt,
-          "Você é o Gemma 4 E2B, um co-piloto odontológico local avançado. Auxilie o dentista na elaboração de planejamentos clínicos."
-        );
+      const tooth = teethState[toothId];
+      let toothContext = `Mapeamento FDI do Dente ${toothId}:\n`;
+      if (tooth) {
+        const activeConds = tooth.statuses && tooth.statuses.length > 0 ? tooth.statuses : [tooth.status || 'healthy'];
+        toothContext += `- Condições Clínicas Mapeadas: ${activeConds.map(getToothStatusLabel).join(', ')}\n`;
         
-        setAiAnalysis(`*(Análise Local via Gemma 4 E2B)*\n\n${text}`);
-      } catch (error) {
-        console.error('AI analysis error', error);
-        setAiAnalysis('Erro ao realizar a análise clínica local.');
-      } finally {
-        setIsAnalyzing(false);
+        if (tooth.faces) {
+          const activeFaces = Object.entries(tooth.faces)
+            .filter(([_, active]) => active)
+            .map(([face]) => face);
+          if (activeFaces.length > 0) {
+            toothContext += `- Faces Dentárias Afetadas: ${activeFaces.join(', ')}\n`;
+          }
+        }
+        
+        if (tooth.notes) {
+          toothContext += `- Anotações do Dentista: "${tooth.notes}"\n`;
+        }
+      } else {
+        toothContext += `- Dente hígido ou sem alterações mapeadas no prontuário.\n`;
       }
-    });
+
+      const prompt = `Como assistente odontológico clínico de alta competência, analise os achados do Dente FDI ${toothId} para o paciente ${patient.name}:\n\n${toothContext}\nForneça uma análise de diagnóstico hipotético preliminar, considerações de prognóstico para a saúde bucal geral e sugestões de conduta clínica apropriada para o dentista. Seja direto, estruturado e use tom acadêmico profissional.`;
+
+      const text = await generateContent(
+        'gemini-2.5-flash',
+        [{ role: 'user', parts: [{ text: prompt }] }],
+        {
+          systemInstruction: "Você é um co-piloto odontológico avançado. Auxilie o dentista na elaboração de planejamentos clínicos baseando-se nos dados do odontograma."
+        }
+      );
+      
+      setAiAnalysis(`*(Análise IA)*\n\n${text}`);
+    } catch (error) {
+      console.error('AI analysis error', error);
+      setAiAnalysis('Erro ao realizar a análise clínica.');
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   // Analysis is now triggered manually by the user

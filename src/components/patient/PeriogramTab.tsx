@@ -4,7 +4,6 @@ import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import { Save, Mic, MicOff, AlertCircle, Plus, Printer } from 'lucide-react';
 import { generateContent } from '../../services/gemini';
-import { useWebLLM } from '../../context/WebLLMContext';
 
 interface SiteData {
   mg: string;
@@ -46,7 +45,6 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const recognitionRef = useRef<any>(null);
-  const { requireModel } = useWebLLM();
 
   const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
   const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -234,7 +232,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
       setIsListening(false);
     } else {
       intentionallyStoppedRef.current = false;
-      requireModel(() => startListening());
+      startListening();
     }
   };
 
@@ -328,13 +326,11 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     if (!text.trim()) return;
     
     try {
-      const response = await generateContent('gemini-1.5-flash', [
-        {
-          text: `Você é um assistente odontológico que escuta os comandos do dentista para preencher o periograma.
+      const promptText = `Você é um assistente odontológico que escuta os comandos do dentista para preencher o periograma.
 O último dente trabalhado (contexto) foi o: ${lastToothRef.current || 'Nenhum'}. Se o dentista falar medidas mas NÃO Falar um novo número de dente, aplique essas medidas a este dente de contexto (tooth: ${lastToothRef.current}).
 O dentista acabou de dizer: "${text}".
 
-Sua tarefa é analisar o que o dentista disse e retornar as instruções de preenchimento. Retorne APENAS um objeto JSON válido, sem MD formatting, contendo um array de operações.
+Sua tarefa é analisar o que o dentista disse e retornar as instruções de preenchimento. Retorne APENAS um objeto JSON válido, sem MD formatting, com a chave "operations" contendo um array de operações.
 Campos válidos (field): 'mg' (string), 'ps' (string), 'pl' (boolean), 'ss' (boolean), 'mob' (string), 'imp' (boolean), 'furc' (string).
 'surface' pode ser 'v' (vestibular) ou 'p' (palatina/lingual/palatino).
 'tooth' é o número do dente.
@@ -359,22 +355,48 @@ Para dentes do QUADRANTE 2 (21 a 28) e QUADRANTE 3 (31 a 38):
 Se o dentista falar 3 números de vez (ex: "margem 1 2 1"), aplique nos índices 0, 1 e 2 respectivamente.
 
 Por exemplo, "Dente 16 mesio-vestibular margem zero profundidade três" (O 16 é Quad 1, mesial = index 2)
-JSON: [ {"tooth": 16, "surface": "v", "index": 2, "field": "mg", "value": "0"}, {"tooth": 16, "surface": "v", "index": 2, "field": "ps", "value": "3"} ]
+JSON: { "operations": [ {"tooth": 16, "surface": "v", "index": 2, "field": "mg", "value": "0"}, {"tooth": 16, "surface": "v", "index": 2, "field": "ps", "value": "3"} ] }
 "Dente 21 vestibular profundidade 2" (O 21 é Quad 2, vestibular 'solto' = index 1 = centro)
-JSON: [ {"tooth": 21, "surface": "v", "index": 1, "field": "ps", "value": "2"} ]
+JSON: { "operations": [ {"tooth": 21, "surface": "v", "index": 1, "field": "ps", "value": "2"} ] }
 
-Apenas responda JSON:`
-        }
-      ], { responseMimeType: 'application/json' });
+Apenas responda JSON:`;
 
       let operations = [];
-      try {
-        const cleanedText = response.text.replace(/```json/g, '').replace(/```/g, '').trim();
-        operations = JSON.parse(cleanedText);
-      } catch (e) {
-        console.error('Failed to parse Gemma response', e);
-        return;
+      const groqApiKey = localStorage.getItem('odontoadmin_groq_api_key');
+      const openaiApiKey = localStorage.getItem('odontoadmin_openai_api_key');
+      const deepseekApiKey = localStorage.getItem('odontoadmin_deepseek_api_key');
+      const customApiKey = localStorage.getItem('odontoadmin_custom_gemini_api_key');
+      const anthropicApiKey = localStorage.getItem('odontoadmin_anthropic_api_key');
+
+      const apiKeys = {
+        groq: groqApiKey || '',
+        openai: openaiApiKey || '',
+        deepseek: deepseekApiKey || '',
+        anthropic: anthropicApiKey || '',
+        gemini: customApiKey || 'default'
+      };
+
+      const providersPriority = [];
+      if (groqApiKey) providersPriority.push('groq');
+      if (openaiApiKey) providersPriority.push('openai');
+      if (deepseekApiKey) providersPriority.push('deepseek');
+      if (anthropicApiKey) providersPriority.push('anthropic');
+      providersPriority.push('gemini');
+
+      const { generateContentRouterStream } = await import('../../services/aiRouter');
+      const mappedMessages = [{ role: 'user', parts: [{ text: promptText }] }];
+      const stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, undefined, undefined);
+
+      let fullRepliedText = '';
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          fullRepliedText += chunk.text;
+        }
       }
+
+      const cleanedText = fullRepliedText.replace(/```(?:json)?\n?([\s\S]*?)```/, '$1').replace(/^```json\n|```$/gm, '').trim();
+      const parsed = JSON.parse(cleanedText);
+      operations = parsed.operations ? parsed.operations : parsed;
 
       for (const op of operations) {
         if (op.tooth) lastToothRef.current = op.tooth;
@@ -387,8 +409,8 @@ Apenas responda JSON:`
       }
 
     } catch (e: any) {
-       console.error('Error processing offline voice command', e);
-       alert('Ocorreu um problema ao processar seu comando por voz offline. Certifique-se de que o Gemma está ativo nas Configurações.');
+       console.error('Error processing voice command', e);
+       alert('Ocorreu um problema ao processar seu comando por voz. Verifique sua conexão com a internet ou sua chave de API nas Configurações.');
     }
   };
 
@@ -732,7 +754,7 @@ Apenas responda JSON:`
             <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
             <div className="text-sm">
               <span className="font-semibold">Reconhecimento de Voz:</span> 
-              <p>Fale as medidas pausadamente. Exemplo: <b>"Dente 16 disto-vestibular margem zero profundidade três"</b>. O motor local Gemma 4 E2B será usado para processar o texto de forma 100% offline, segura e privada.</p>
+              <p>Fale as medidas pausadamente. Exemplo: <b>"Dente 16 disto-vestibular margem zero profundidade três"</b>. A Inteligência Artificial irá processar o texto e preencher automaticamente.</p>
               <div className="mt-2 text-xs opacity-80 min-h-[40px] max-w-full italic overflow-hidden text-clip whitespace-normal w-full">
                 {transcript || "Ouvindo..."}
               </div>

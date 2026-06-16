@@ -9,8 +9,6 @@ import { Layout } from './components/Layout';
 import { LoadingScreen } from './components/LoadingScreen';
 import { db } from './firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
-import { WebLLMProvider } from './context/WebLLMContext';
-import { GemmaDownloadModal } from './components/GemmaDownloadModal';
 
 // Lazy loading pages for better performance
 const Dashboard = lazy(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
@@ -77,7 +75,6 @@ export default function App() {
       <ThemeProvider>
         <StorageProvider>
           <SyncProvider>
-            <WebLLMProvider>
               <BrowserRouter>
                 <Suspense fallback={<LoadingScreen />}>
                   <Routes>
@@ -99,9 +96,7 @@ export default function App() {
                     </Route>
                   </Routes>
                 </Suspense>
-                <GemmaDownloadModal />
               </BrowserRouter>
-            </WebLLMProvider>
           </SyncProvider>
         </StorageProvider>
       </ThemeProvider>

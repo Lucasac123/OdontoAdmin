@@ -13,8 +13,8 @@ import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
 import { collection, addDoc } from 'firebase/firestore';
 import { gemma4E2BService } from '../services/gemma4E2B';
-import { useWebLLM } from '../context/WebLLMContext';
 import { generateContentStream, generateContent, getApiUrl } from '../services/gemini';
+import { generateContentRouterStream } from '../services/aiRouter';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -61,7 +61,7 @@ Seja sistemático e didático nas suas considerações.`,
    - Endodontia: tratamentos realizados, prognóstico
    - Implantodontia: volume ósseo disponível para futuras reabilitações
    - Prótese: suporte ósseo para reabilitações
-Seja descritivo, objetivo e use linguagem técnica apropriada.`,
+Seja descritivo, objetivo e use linguagem técnica apropriada. Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`,
 
   periapical: `Você é radiologista especializado em análise periapical. Avalie com máximo detalhe:
 - **Coroa**: presença de cárie, restaurações, adaptação marginal, sobremordidas
@@ -73,20 +73,22 @@ Seja descritivo, objetivo e use linguagem técnica apropriada.`,
 **Considerações multidisciplinares obrigatórias**:
 - Indique se há necessidade de tratamento endodôntico, retratamento ou cirurgia paraendodôntica
 - Avalie se o dente tem suporte periodontal suficiente (Periodontia)
-- Opine sobre o prognóstico restaurador (Dentística/Prótese)`,
+- Opine sobre o prognóstico restaurador (Dentística/Prótese)
+Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`,
 
   intraoral: `Você é um especialista em diagnóstico visual e documentação clínica odontológica analisando uma fotografia intraoral de alta resolução.
 Realize uma avaliação completa e multidisciplinar:
 1. **Tecidos Duros (Dentes)**: Presença de cáries, trincas ou fraturas dentárias aparentes, qualidade das restaurações, desgastes oclusais proeminentes.
 2. **Tecidos Moles (gengiva, mucosa)**: Coloração gengival, presença de cálculo salivar, depósitos bacterianos, recessão periodontal, sinais de sangramento visível.
 3. **Oclusão e apinhamentos**: Apinhamentos dentários severos, giroversões dos dentes, diastemas proeminentes, overjet ou overbite.
-Mencione soluções ortodônticas, periodontais e estéticas cabíveis.`,
+Mencione soluções ortodônticas, periodontais e estéticas cabíveis. Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`,
 
   extraoral: `Você é especialista em análise facial, fotografia clínica e harmonização orofacial (HOF) integrando perspectivas odontológicas. Realize uma avaliação extraoral detalhada:
 1. **Análise de Proporções e Simetria Facial**: Terços faciais superior, médio e inferior, linha bipupilar, desvios mandibulares ou mentonianos evidentes.
 2. **Sinais e Envelhecimento cutâneo**: Ptose de bochecha, qualidade da pele facial, sulco nasolabial proeminente (bigode chinês), rugas dinâmicas ou estáticas frontais e periorbiculares.
 3. **Análise Labial**: Volume, assimetria de lábios, suporte dentário e impacto na projeção dos lábios.
-4. **Estratégia e Plano HOF recomendados**: Toxina botulínica preventiva ou corretiva, bioestimuladores de colágeno, preenchimentos lipídicos ou de ácido hialurônico. Identifique zonas de segurança de anatomia arterial e plano de injeção aplicável.`,
+4. **Estratégia e Plano HOF recomendados**: Toxina botulínica preventiva ou corretiva, bioestimuladores de colágeno, preenchimentos lipídicos ou de ácido hialurônico. Identifique zonas de segurança de anatomia arterial e plano de injeção aplicável.
+Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`,
 
   odontograma: `Atue como clínico experiente realizando mapeamento bucal sistematizado. Use a **Notação FDI (ISO 3950)** para todos os dentes mapeados.
 Liste por elemento dente os achados: dentes hígidos, ausentes, fraturados, com tratamento endodôntico visível ou lesões cariosas.
@@ -96,7 +98,8 @@ Ao final, recomende um plano estruturado de prioridades em odontologia preventiv
 1. Avalie as corticais ósseas alveolares se há rompimento, adelgaçamento ou expansão cortical.
 2. Descreva lesões osteolíticas ou neoformações ósseas proeminentes.
 3. Classifique possíveis cistos odontogênicos (como cisto dentígero, ceratocisto, ameloblastoma) ou não-odontogênicas.
-4. Comente sobre o volume ósseo linear aproximado para implantação na área edêntula.`,
+4. Comente sobre o volume ósseo linear aproximado para implantação na área edêntula.
+Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`,
 
   doc_reader: `Atue como docente e pesquisador em Odontologia Baseada em Evidências científicas. Você receberá um documento PDF médico ou clínico anexo e deverá:
 1. Entender o tema científico do PDF.
@@ -108,14 +111,14 @@ Realize uma avaliação detalhada e profissional da fotografia extraoral:
 1. **Análise de Terços Faciais e Alinhamento**: Simetria dos olhos, asas do nariz, comissuras labiais e linha média facial.
 2. **Sorriso e Estética**: Tipo de linha de sorriso (alta, média ou baixa), corredor bucal, exposição gengival e harmonia dos dentes anteriores.
 3. **Morfologia Labial e Suporte Dentário**: Relação dos lábios em repouso e sorriso, volume labial e projeção.
-Foque na documentação clínica objetiva e nos aspectos estéticos odontológicos básicos.`,
+Foque na documentação clínica objetiva e nos aspectos estéticos odontológicos básicos. Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`,
 
   escaneamento: `Você é especialista em Odontologia Digital e análise de modelos tridimensionais / escaneamento intraoral.
 Analise a imagem ou representação do escaneamento digital obtido:
 1. **Morfologia dos Arcos**: Forma dos arcos (parabólico, elíptico), apinhamentos, giroversões ou diastemas.
 2. **Relações de Mordida e Oclusão**: Relação intermaxilar, guias de desoclusão (se visível), overjet, overbite, contatos prematuros.
 3. **Qualidade do Escaneamento**: Definição das margens de preparo protético, junção mucogengival, ausência de distorções na captura.
-Recomende planejamento ortodôntico, reabilitador ou protético guiado por tecnologia CAD/CAM.`
+Recomende planejamento ortodôntico, reabilitador ou protético guiado por tecnologia CAD/CAM. Indique as normalidades brevemente, evidencie as anormalidades e sugira opções de tratamento.`
 };
 
 // Available modes for row selector
@@ -418,6 +421,7 @@ export const AIAssistant: React.FC = () => {
   const [chatFileMimeType, setChatFileMimeType] = useState<string | null>(null);
   const [fileType, setFileType] = useState<'image' | 'dcm' | 'stl' | 'pdf' | 'audio' | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [imageType, setImageType] = useState<string>('none');
   const [stlGeometry, setStlGeometry] = useState<THREE.BufferGeometry | null>(null);
 
   const [selectedModel, setSelectedModel] = useState('gemini-2.5-flash');
@@ -425,7 +429,9 @@ export const AIAssistant: React.FC = () => {
   const [groqApiKey, setGroqApiKey] = useState(() => localStorage.getItem('odontoadmin_groq_api_key') || '');
   const [useGroqForText, setUseGroqForText] = useState(() => localStorage.getItem('odontoadmin_use_groq_text') === 'true');
   const [isHybridMode, setIsHybridMode] = useState(false);
-  const { localModelStatus, downloadAndInitGemma, requireModel } = useWebLLM();
+  const [openaiApiKey, setOpenaiApiKey] = useState(() => localStorage.getItem('odontoadmin_openai_api_key') || '');
+  const [anthropicApiKey, setAnthropicApiKey] = useState(() => localStorage.getItem('odontoadmin_anthropic_api_key') || '');
+  const [deepseekApiKey, setDeepseekApiKey] = useState(() => localStorage.getItem('odontoadmin_deepseek_api_key') || '');
   const [isDriveConnected, setIsDriveConnected] = useState(() => localStorage.getItem('odontoadmin_is_drive_connected') !== 'false');
   const [driveLink, setDriveLink] = useState(() => {
     const saved = localStorage.getItem('odontoadmin_drive_link');
@@ -446,6 +452,16 @@ export const AIAssistant: React.FC = () => {
   }, [groqApiKey]);
 
   useEffect(() => {
+    localStorage.setItem('odontoadmin_openai_api_key', openaiApiKey);
+  }, [openaiApiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_anthropic_api_key', anthropicApiKey);
+  }, [anthropicApiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_deepseek_api_key', deepseekApiKey);
+  }, [deepseekApiKey]);
     localStorage.setItem('odontoadmin_use_groq_text', String(useGroqForText));
   }, [useGroqForText]);
 
@@ -961,6 +977,10 @@ export const AIAssistant: React.FC = () => {
         const currentPresetPrompt = CLINICAL_PRESETS[activeMode] || CLINICAL_PRESETS.clinic_general;
         let systemContext = `CONTEXTO CLÍNICO [${activeMode}]:\n${currentPresetPrompt}\n`;
 
+        if (activeFileClass === 'image' && imageType !== 'none') {
+          systemContext += `\n[TIPO DE IMAGEM ANEXADA]: A imagem anexada é do tipo: ${imageType}. Ao analisar a imagem, forneça as principais considerações técnicas direcionadas a esse tipo específico de exame, indicando brevemente as normalidades e evidenciando as anormalidades e sugerindo opções de tratamento adequadas.`;
+        }
+
         if (actionPermission === 'direct') {
           systemContext += `\n[PERMISSÃO]: Pode executar automações imediatas de cadastro de pacientes.`;
         }
@@ -992,10 +1012,19 @@ export const AIAssistant: React.FC = () => {
                   searchLinks.push({ title: r.title, url: r.url });
                 });
                 finalSystemContext += `\nBaseie-se nos resultados acima e cite [Fonte X] no texto.`;
+              } else {
+                searchLinks.push({ title: "Nenhum resultado encontrado no DuckDuckGo", url: "#" });
+                finalSystemContext += `\n[WEB]: A busca não retornou resultados. Informe ao usuário que a busca web falhou.`;
               }
+            } else {
+               throw new Error("HTTP " + searchResponse.status);
             }
           } catch (e: any) {
-            if (e.name !== 'AbortError') console.error("Web search failed", e);
+            if (e.name !== 'AbortError') {
+              console.error("Web search failed", e);
+              searchLinks.push({ title: `Falha na Pesquisa Web: ${e.message}`, url: "#" });
+              finalSystemContext += `\n[WEB]: A busca na web falhou devido a um erro. Informe ao usuário que você está respondendo apenas com seu conhecimento prévio.`;
+            }
           }
         }
 
@@ -1020,12 +1049,22 @@ export const AIAssistant: React.FC = () => {
 
         let stream;
         
-        if (shouldUseGroq) {
-          const { generateContentStream: groqStream } = await import('../services/groq');
-          stream = groqStream('llama3-8b-8192', mappedMessages, { systemInstruction: finalSystemContext });
-        } else {
-          stream = generateContentStream(selectedModel || 'gemini-2.5-flash', mappedMessages, undefined, signal);
-        }
+        const apiKeys = {
+          groq: groqApiKey,
+          openai: openaiApiKey,
+          deepseek: deepseekApiKey,
+          anthropic: anthropicApiKey,
+          gemini: customApiKey || 'default'
+        };
+
+        const providersPriority = [];
+        if (shouldUseGroq && groqApiKey) providersPriority.push('groq');
+        if (openaiApiKey) providersPriority.push('openai');
+        if (deepseekApiKey) providersPriority.push('deepseek');
+        if (anthropicApiKey) providersPriority.push('anthropic');
+        providersPriority.push('gemini'); // Always fallback to Gemini last
+
+        stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, finalSystemContext, signal);
 
       let fullRepliedText = '';
       currentResponseTextRef.current = ''; // Reset ref at the beginning of the inference
@@ -1049,7 +1088,11 @@ export const AIAssistant: React.FC = () => {
               const updated = [...prev];
               const activeWrite = updated[updated.length - 1];
               if (activeWrite && activeWrite.role === 'model') {
-                activeWrite.text = fullRepliedText;
+                updated[updated.length - 1] = {
+                  ...activeWrite,
+                  text: fullRepliedText,
+                  links: searchLinks.length > 0 ? searchLinks : undefined
+                };
               }
               return updated;
             });
@@ -1086,7 +1129,10 @@ export const AIAssistant: React.FC = () => {
               const updated = [...prev];
               const last = updated[updated.length - 1];
               if (last && last.role === 'model') {
-                last.text = '*Finalizando resposta curta...*';
+                updated[updated.length - 1] = {
+                  ...last,
+                  text: '*Finalizando resposta curta...*'
+                };
               }
               return updated;
             });
@@ -1179,10 +1225,11 @@ export const AIAssistant: React.FC = () => {
         const updated = [...prev];
         const last = updated[updated.length - 1];
         if (last && last.role === 'model') {
-          last.text = finalBotMessage + actionExecutedText;
-          if (searchLinks.length > 0) {
-            last.links = searchLinks;
-          }
+          updated[updated.length - 1] = {
+            ...last,
+            text: finalBotMessage + actionExecutedText,
+            links: searchLinks.length > 0 ? searchLinks : last.links
+          };
         }
         
         saveSessionsToDatabase(updated);
@@ -1583,7 +1630,23 @@ export const AIAssistant: React.FC = () => {
 
                   <div className="min-w-0">
                     <p className="text-xs font-extrabold text-zinc-800 dark:text-zinc-200 truncate">{fileName || 'Exame de Odonto'}</p>
-                    <p className="text-[9px] text-zinc-400 font-bold uppercase tracking-wider">Ativo {fileType?.toUpperCase()}</p>
+                    <p className="text-[9px] text-zinc-400 font-bold uppercase tracking-wider mb-1">Ativo {fileType?.toUpperCase()}</p>
+                    {fileType === 'image' && (
+                      <select
+                        value={imageType}
+                        onChange={(e) => setImageType(e.target.value)}
+                        className="text-[10px] font-semibold bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 text-zinc-600 dark:text-zinc-300 focus:outline-none focus:border-indigo-500 shadow-sm"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <option value="none">Tipo de imagem...</option>
+                        <option value="Panorâmica">Panorâmica</option>
+                        <option value="Periapical">Periapical</option>
+                        <option value="Tomografia (Cone Beam)">Tomografia (Cone Beam)</option>
+                        <option value="Escaneamento 3D">Escaneamento 3D</option>
+                        <option value="Foto Extraoral">Foto Extraoral</option>
+                        <option value="Foto Intraoral">Foto Intraoral</option>
+                      </select>
+                    )}
                   </div>
                 </div>
 
@@ -1718,6 +1781,12 @@ export const AIAssistant: React.FC = () => {
         setCustomApiKey={setCustomApiKey}
         groqApiKey={groqApiKey}
         setGroqApiKey={setGroqApiKey}
+        openaiApiKey={openaiApiKey}
+        setOpenaiApiKey={setOpenaiApiKey}
+        anthropicApiKey={anthropicApiKey}
+        setAnthropicApiKey={setAnthropicApiKey}
+        deepseekApiKey={deepseekApiKey}
+        setDeepseekApiKey={setDeepseekApiKey}
         useGroqForText={useGroqForText}
         setUseGroqForText={setUseGroqForText}
         isHybridMode={isHybridMode}

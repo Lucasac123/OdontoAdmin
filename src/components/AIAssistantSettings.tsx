@@ -1,7 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Settings, BrainCircuit, Sparkles, Cpu, Download, ExternalLink, Folder, Globe } from 'lucide-react';
-import { useWebLLM } from '../context/WebLLMContext';
+import { X, Settings, Sparkles, Folder, Globe } from 'lucide-react';
 
 interface AIModel {
   id: string;
@@ -19,6 +18,12 @@ interface AIAssistantSettingsProps {
   setCustomApiKey?: (key: string) => void;
   groqApiKey?: string;
   setGroqApiKey?: (key: string) => void;
+  openaiApiKey?: string;
+  setOpenaiApiKey?: (key: string) => void;
+  anthropicApiKey?: string;
+  setAnthropicApiKey?: (key: string) => void;
+  deepseekApiKey?: string;
+  setDeepseekApiKey?: (key: string) => void;
   useGroqForText?: boolean;
   setUseGroqForText?: (enabled: boolean) => void;
   isHybridMode?: boolean;
@@ -48,11 +53,13 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   customApiKey,
   setCustomApiKey,
   groqApiKey,
-  setGroqApiKey
+  openaiApiKey,
+  setOpenaiApiKey,
+  anthropicApiKey,
+  setAnthropicApiKey,
+  deepseekApiKey,
+  setDeepseekApiKey
 }) => {
-  const { localModelStatus, downloadProgress, downloadText, downloadAndInitGemma } = useWebLLM();
-
-  return (
     <AnimatePresence>
       {isOpen && (
         <>
@@ -88,66 +95,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                 </button>
               </div>
 
-              {/* Content */}
               <div className="p-5 space-y-5 overflow-y-auto max-h-[70vh] hide-scrollbar">
-                
-                {/* Section: Local AI (Gemma 4 E2B) */}
-                <div className="space-y-2.5">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                    <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                    Inteligência Artificial Local (Gemma 4 E2B)
-                  </span>
-                  
-                  <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
-                    <div className="flex-1">
-                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Gemma-4-E2B-it (Local)</p>
-                      <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight mt-1">
-                        Toda a IA do OdontoAdmin está configurada para rodar exclusivamente no seu dispositivo via WebGPU, garantindo total privacidade e processamento offline.
-                      </p>
-                    </div>
-
-                    {/* Download interface */}
-                    <div className="border-t border-zinc-100 dark:border-zinc-800/80 pt-2.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
-                          Status do Motor Local:
-                        </span>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-300">
-                          {localModelStatus === 'ready' ? 'Ativo / Pronto' : 
-                           localModelStatus === 'downloading' ? 'Baixando...' : 
-                           localModelStatus === 'not_installed' ? 'Erro WebGPU' : 
-                           'Não Instalado'}
-                        </span>
-                      </div>
-
-                      {downloadProgress !== undefined && downloadProgress > 0 && downloadProgress < 100 && (
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                            <span className="truncate max-w-[150px]">{downloadText || 'Baixando...'}</span>
-                            <span className="font-bold">{Math.round(downloadProgress)}%</span>
-                          </div>
-                          <div className="w-full h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
-                            <div 
-                              className="h-full bg-indigo-500 transition-all duration-300" 
-                              style={{ width: `${downloadProgress}%` }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {localModelStatus !== 'ready' && (
-                        <button
-                          onClick={downloadAndInitGemma}
-                          disabled={localModelStatus === 'downloading'}
-                          className="w-full py-1.5 bg-indigo-50 hover:bg-indigo-100/60 transition-all border border-indigo-200/50 dark:bg-indigo-950/20 dark:hover:bg-indigo-900/10 dark:border-indigo-900/30 text-indigo-650 dark:text-indigo-400 rounded-lg text-[10px] font-extrabold flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" />
-                          {localModelStatus === 'downloading' ? 'Baixando Gemma...' : 'Baixar e Ativar Gemma Local (2.6GB)'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
 
                 {/* Section: Cloud AI Routing */}
                 <div className="space-y-2.5">
@@ -169,12 +117,45 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                     </div>
                     
                     <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
-                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Groq API Key (Necessária para texto/áudio):</label>
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Groq API Key (Altíssima Velocidade):</label>
                       <input
                         type="password"
                         value={groqApiKey || ''}
                         onChange={(e) => setGroqApiKey?.(e.target.value)}
                         placeholder="gsk_..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
+                      />
+                    </div>
+                    
+                    <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">OpenAI API Key (ChatGPT):</label>
+                      <input
+                        type="password"
+                        value={openaiApiKey || ''}
+                        onChange={(e) => setOpenaiApiKey?.(e.target.value)}
+                        placeholder="sk-..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">DeepSeek API Key:</label>
+                      <input
+                        type="password"
+                        value={deepseekApiKey || ''}
+                        onChange={(e) => setDeepseekApiKey?.(e.target.value)}
+                        placeholder="sk-..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800/80">
+                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Anthropic API Key (Claude):</label>
+                      <input
+                        type="password"
+                        value={anthropicApiKey || ''}
+                        onChange={(e) => setAnthropicApiKey?.(e.target.value)}
+                        placeholder="sk-ant-..."
                         className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
                       />
                     </div>

@@ -91,23 +91,46 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
   };
 
   const handleScanTemplate = async () => {
-    const rawText = window.prompt("Cole o texto bruto do documento (receita, atestado, etc.) abaixo. O Gemma Local irá formatá-lo, remover dados pessoais e estruturá-lo como um modelo limpo:");
+    const rawText = window.prompt("Cole o texto bruto do documento (receita, atestado, etc.) abaixo. A Inteligência Artificial irá formatá-lo, remover dados pessoais e estruturá-lo como um modelo limpo:");
     if (!rawText || !rawText.trim()) return;
 
     setIsScanning(true);
     try {
       const prompt = `Extraia e formate o texto deste documento odontológico de forma limpa, mantendo a estrutura de parágrafos e listas. Substitua nomes de pacientes, CPFs ou datas por espaços em branco (Ex: ________) para que possa ser preenchido como modelo. Retorne apenas o texto final formatado:\n\n${rawText}`;
       
-      const response = await generateContent('gemma-local', [{ text: prompt }]);
+      let text = '';
+      const groqApiKey = localStorage.getItem('odontoadmin_groq_api_key');
       
-      const text = response.text;
+      if (groqApiKey) {
+        // Usa Groq
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${groqApiKey}`,
+          },
+          body: JSON.stringify({
+            model: 'llama3-8b-8192',
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.2
+          }),
+        });
+        if (!res.ok) throw new Error("Falha na API do Groq");
+        const data = await res.json();
+        text = data.choices[0].message.content;
+      } else {
+        // Fallback Gemini
+        const response = await generateContent('gemini-2.5-flash', [{ text: prompt }]);
+        text = response.text;
+      }
+      
       if (text) {
         onSelectTemplate(text);
         onClose();
       }
     } catch (error) {
       console.error("Erro ao analisar documento:", error);
-      alert("Erro ao formatar o modelo via Gemma Local.");
+      alert("Erro ao formatar o modelo via IA.");
     } finally {
       setIsScanning(false);
     }
@@ -169,7 +192,7 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
                     onClick={handleScanTemplate}
                     disabled={isScanning}
                     className="p-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors disabled:opacity-50"
-                    title="Formatar texto com IA Local (Gemma)"
+                    title="Formatar texto com IA"
                   >
                     {isScanning ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />}
                   </button>
