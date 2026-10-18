@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Printer, FileText, CheckSquare, Square } from 'lucide-react';
+import { 
+  X, Printer, FileText, CheckSquare, Square, 
+  ZoomIn, ZoomOut, Maximize2, Layers, Sliders, Check, Sparkles
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { collection, query, where, getDocs, onSnapshot, orderBy } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, orderBy } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
 import { Patient, DocumentTemplate } from '../../types';
 import { PatientPrintView } from './PatientPrintView';
+
+export type CopiesMode = '1via_paciente' | '1via_farmacia' | '2vias_separadas' | '2vias_mesma_folha';
 
 interface PatientPrintModalProps {
   isOpen: boolean;
@@ -33,6 +38,9 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
   const [includeCustomDocument, setIncludeCustomDocument] = useState<boolean>(false);
   const [showDentistSignature, setShowDentistSignature] = useState(true);
   const [showPatientSignature, setShowPatientSignature] = useState(true);
+  const [showClinicHeader, setShowClinicHeader] = useState(true);
+  const [copiesMode, setCopiesMode] = useState<CopiesMode>('1via_paciente');
+  const [zoomLevel, setZoomLevel] = useState<number>(85); // %
   const [isPrinting, setIsPrinting] = useState(false);
   const [evolutions, setEvolutions] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
@@ -44,6 +52,9 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
       }
       if (customDocument) {
         setIncludeCustomDocument(true);
+        if (customDocument.numCopies === 2) {
+          setCopiesMode('2vias_mesma_folha');
+        }
       }
     }
   }, [preSelectedTab, customDocument, isOpen]);
@@ -63,7 +74,7 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
       setTemplates(data);
     });
 
-    // Fetch evolutions for this patient (needed for print view if selected)
+    // Fetch evolutions for this patient
     const qEvolutions = query(
       collection(db, 'clinical_evolutions'),
       where('patientId', '==', patient.id),
@@ -114,7 +125,6 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
   const handlePrint = () => {
     setIsPrinting(true);
     
-    // Force light mode for print to avoid any "tarja preta" or dark background bleeding
     const wasDarkMode = document.documentElement.classList.contains('dark');
     if (wasDarkMode) {
       document.documentElement.classList.remove('dark');
@@ -122,58 +132,31 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
     
     document.body.classList.add('is-unified-printing');
 
-    // Dynamically inject A4 orientation stylesheet to force browser settings
-    const selectedTemplateObjects = templates.filter(t => selectedTemplates.includes(t.id));
-
-    const isPrescriptionTwoCopies = includeCustomDocument && customDocument && 
-                                    customDocument.type === 'prescription' && 
-                                    customDocument.numCopies === 2;
-
-    const isPrescriptionOneCopy = includeCustomDocument && customDocument && 
-                                   customDocument.type === 'prescription' && 
-                                   customDocument.numCopies === 1;
-
-    const hasLandscape = selectedSections.includes('recomendacoes') || 
-                         selectedTemplateObjects.some(t => t.type === 'prescription' || t.type === 'postop') ||
-                         isPrescriptionTwoCopies ||
-                         (includeCustomDocument && customDocument && 
-                           (customDocument.type === 'postop' || 
-                            customDocument.type === 'recomendacoes'));
-
-    const hasPortrait = selectedSections.some(s => s !== 'recomendacoes') || 
-                        selectedTemplateObjects.some(t => t.type !== 'prescription' && t.type !== 'postop') || 
-                        isPrescriptionOneCopy ||
-                        (includeCustomDocument && customDocument && 
-                          customDocument.type !== 'prescription' && 
-                          customDocument.type !== 'postop' && 
-                          customDocument.type !== 'recomendacoes');
+    const isLandscape = copiesMode === '2vias_mesma_folha';
 
     const styleEl = document.createElement('style');
     styleEl.id = 'dynamic-print-page-style';
     
-    if (hasLandscape && !hasPortrait) {
+    if (isLandscape) {
       styleEl.innerHTML = `
         @page {
           size: A4 landscape !important;
-          margin: 10mm 10mm 10mm 10mm !important;
+          margin: 8mm 8mm 8mm 8mm !important;
         }
       `;
-      document.head.appendChild(styleEl);
-    } else if (hasPortrait && !hasLandscape) {
+    } else {
       styleEl.innerHTML = `
         @page {
           size: A4 portrait !important;
-          margin: 15mm 15mm 15mm 15mm !important;
+          margin: 12mm 12mm 12mm 12mm !important;
         }
       `;
-      document.head.appendChild(styleEl);
     }
+    document.head.appendChild(styleEl);
     
-    // Give React a moment to render the print view in the DOM before opening the print dialog
     setTimeout(() => {
       window.print();
       
-      // Cleanup after print dialog closes
       document.body.classList.remove('is-unified-printing');
       const dynamicStyle = document.getElementById('dynamic-print-page-style');
       if (dynamicStyle) {
@@ -184,209 +167,262 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
       }
       setIsPrinting(false);
       onClose();
-    }, 500);
+    }, 450);
   };
 
   const baseSections = [
-    { id: 'personal', label: 'Dados Pessoais' },
-    { id: 'anamnesis', label: 'Anamnese' },
-    { id: 'odontogram', label: 'Odontograma' },
-    { id: 'periogram', label: 'Periograma' },
-    { id: 'evolution', label: 'Evolução Clínica' },
-    { id: 'treatment', label: 'Plano de Tratamento' },
-    { id: 'payments', label: 'Histórico Financeiro' },
-    { id: 'atestado', label: 'Atestado Odontológico' },
-    { id: 'recomendacoes', label: 'Recomendações Pós-Op' },
+    { id: 'personal', label: 'Dados Pessoais & Cadastrais' },
+    { id: 'anamnesis', label: 'Anamnese Médica Odontológica' },
+    { id: 'odontogram', label: 'Odontograma Completo' },
+    { id: 'periogram', label: 'Periograma Clínico' },
+    { id: 'evolution', label: 'Evolução Clínica & Procedimentos' },
+    { id: 'treatment', label: 'Plano de Tratamento / Orçamento' },
+    { id: 'payments', label: 'Extrato Financeiro do Paciente' },
+    { id: 'atestado', label: 'Atestado Odontológico Padrão' },
+    { id: 'recomendacoes', label: 'Recomendações Pós-Operatórias' },
   ];
 
   return (
     <>
       <AnimatePresence>
         {isOpen && (
-        <motion.div 
-          initial={{ opacity: 0 }} 
-          animate={{ opacity: 1 }} 
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-2 sm:p-6 no-print backdrop-blur-sm"
-        >
           <motion.div 
-            initial={{ scale: 0.95, y: 20 }} 
-            animate={{ scale: 1, y: 0 }} 
-            exit={{ scale: 0.95, y: 20 }}
-            className="bg-zinc-100 dark:bg-zinc-900 rounded-2xl w-full max-w-7xl h-[95vh] flex flex-col overflow-hidden shadow-2xl ring-1 ring-white/10"
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-2 sm:p-4 no-print backdrop-blur-sm"
           >
-            {/* Header */}
-            <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex justify-between items-center bg-white dark:bg-zinc-900 shrink-0">
-              <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                <Printer className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                Impressão de Prontuário
-              </h2>
-              <div className="flex items-center gap-4">
-                <button 
-                  onClick={handlePrint}
-                  disabled={(selectedSections.length === 0 && selectedTemplates.length === 0 && !includeCustomDocument) || isPrinting}
-                  className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors font-medium shadow-md"
-                >
-                  <Printer className="w-4 h-4" />
-                  {isPrinting ? 'Preparando...' : 'Gerar PDF / Imprimir'}
-                </button>
-                <button onClick={onClose} className="p-2 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            
-            <div className="flex-1 overflow-hidden flex flex-col md:flex-row">
-              {/* Sidebar Settings */}
-              <div className="w-full md:w-80 lg:w-96 bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 overflow-y-auto shrink-0 p-5">
-                <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-6">
-                  Selecione os elementos que deseja incluir. O preview ao lado mostra como o documento ficará impresso.
-                </p>
-
-                <div className="space-y-8">
-                  {/* Fixed Sections */}
-                <div>
-                  <h3 className="font-bold text-text-primary mb-4 flex items-center gap-2 border-b border-gray-200 dark:border-gray-800 pb-2">
-                    Elementos Padrão
-                  </h3>
-                  <div className="space-y-3">
-                    {baseSections.map(section => (
-                      <button
-                        key={`section-${section.id}`}
-                        onClick={() => handleToggleSection(section.id)}
-                        className="flex items-center gap-3 w-full text-left p-2 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors"
-                      >
-                        {selectedSections.includes(section.id) ? (
-                          <CheckSquare className="w-5 h-5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-                        ) : (
-                          <Square className="w-5 h-5 text-gray-400 flex-shrink-0" />
-                        )}
-                        <span className="text-sm font-medium text-text-primary">{section.label}</span>
-                      </button>
-                    ))}
+            <motion.div 
+              initial={{ scale: 0.96, y: 15 }} 
+              animate={{ scale: 1, y: 0 }} 
+              exit={{ scale: 0.96, y: 15 }}
+              className="bg-zinc-100 dark:bg-zinc-900 rounded-3xl w-full max-w-7xl h-[94vh] flex flex-col overflow-hidden shadow-2xl ring-1 ring-white/10"
+            >
+              {/* Top Navigation Bar */}
+              <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap justify-between items-center bg-white dark:bg-zinc-900 shrink-0 gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                    <Printer className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                      Central de Impressão & Visualização A4 Real
+                    </h2>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      Paciente: <strong>{patient.name}</strong> | Proporção exata de folha A4 (210 x 297 mm)
+                    </p>
                   </div>
                 </div>
 
-                {/* Custom Templates */}
-                <div className="space-y-6">
-                  <div>
-                    <h3 className="font-bold text-text-primary mb-4 flex items-center gap-2 border-b border-gray-200 dark:border-gray-800 pb-2">
-                      Documentos
-                    </h3>
-                    
-                    <div className="space-y-3 mb-4">
-                      {customDocument && (
+                {/* Right controls: Zoom & Print */}
+                <div className="flex items-center gap-3">
+                  {/* Zoom controls */}
+                  <div className="hidden sm:flex items-center bg-zinc-100 dark:bg-zinc-800 rounded-xl p-1 gap-1 text-xs">
+                    <button
+                      onClick={() => setZoomLevel(Math.max(50, zoomLevel - 10))}
+                      className="p-1.5 hover:bg-white dark:hover:bg-zinc-700 rounded-lg text-zinc-600 dark:text-zinc-300"
+                      title="Diminuir Zoom"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="px-2 font-mono font-medium text-text-primary">{zoomLevel}%</span>
+                    <button
+                      onClick={() => setZoomLevel(Math.min(120, zoomLevel + 10))}
+                      className="p-1.5 hover:bg-white dark:hover:bg-zinc-700 rounded-lg text-zinc-600 dark:text-zinc-300"
+                      title="Aumentar Zoom"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setZoomLevel(85)}
+                      className="px-2 py-1 hover:bg-white dark:hover:bg-zinc-700 rounded-lg text-[11px] font-semibold text-indigo-600 dark:text-indigo-400"
+                    >
+                      Ajustar
+                    </button>
+                  </div>
+
+                  <button 
+                    onClick={handlePrint}
+                    disabled={(selectedSections.length === 0 && selectedTemplates.length === 0 && !includeCustomDocument) || isPrinting}
+                    className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl disabled:opacity-50 transition-colors text-sm font-bold shadow-md shadow-indigo-600/20"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>{isPrinting ? 'Preparando...' : 'Imprimir / Salvar PDF'}</span>
+                  </button>
+
+                  <button 
+                    onClick={onClose} 
+                    className="p-2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+              
+              {/* Main Content Area: Sidebar + Real Sheet Canvas */}
+              <div className="flex-1 overflow-hidden flex flex-col md:flex-row">
+                {/* Left Sidebar: Controls & Options */}
+                <div className="w-full md:w-80 lg:w-96 bg-white dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 overflow-y-auto shrink-0 p-5 space-y-6">
+                  {/* Seletor de Vias */}
+                  <div className="space-y-2.5">
+                    <label className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-indigo-600" /> Seletor de Vias
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {[
+                        { id: '1via_paciente', label: '1ª Via (Paciente)' },
+                        { id: '1via_farmacia', label: '2ª Via (Farmácia/Arquivo)' },
+                        { id: '2vias_separadas', label: '2 Vias (Páginas A4 Separadas)' },
+                        { id: '2vias_mesma_folha', label: '2 Vias na Mesma Folha (A4 Dividida)' }
+                      ].map((mode) => (
                         <button
-                          onClick={() => setIncludeCustomDocument(!includeCustomDocument)}
-                          className="flex items-start gap-3 w-full text-left p-2 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors border-2 border-indigo-100 dark:border-indigo-900/30 bg-indigo-50/50 dark:bg-indigo-900/10"
+                          key={mode.id}
+                          onClick={() => setCopiesMode(mode.id as CopiesMode)}
+                          className={`p-2.5 rounded-xl border text-left transition-all ${
+                            copiesMode === mode.id
+                              ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-600 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
+                              : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-secondary hover:text-text-primary'
+                          }`}
                         >
-                          <div className="mt-0.5">
-                            {includeCustomDocument ? (
-                              <CheckSquare className="w-5 h-5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-                            ) : (
-                              <Square className="w-5 h-5 text-gray-400 flex-shrink-0" />
-                            )}
-                          </div>
-                          <div>
-                            <span className="text-sm font-bold text-indigo-900 dark:text-indigo-100 block leading-tight">{customDocument.title}</span>
-                            <span className="text-xs text-indigo-600 dark:text-indigo-400 uppercase mt-1 block">Documento Atual</span>
-                          </div>
+                          <span className="block leading-tight">{mode.label}</span>
                         </button>
-                      )}
+                      ))}
                     </div>
-
-                    <h4 className="text-xs font-bold text-text-secondary uppercase tracking-widest mb-3">Modelos Salvos</h4>
-                    {templates.length === 0 ? (
-                      <p className="text-sm text-text-secondary italic p-2">Nenhum modelo salvo encontrado.</p>
-                    ) : (
-                      <div className="space-y-3 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
-                        {templates.map(template => (
-                          <button
-                            key={`template-${template.id}`}
-                            onClick={() => handleToggleTemplate(template.id)}
-                            className="flex items-start gap-3 w-full text-left p-2 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors"
-                          >
-                            <div className="mt-0.5">
-                              {selectedTemplates.includes(template.id) ? (
-                                <CheckSquare className="w-5 h-5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-                              ) : (
-                                <Square className="w-5 h-5 text-gray-400 flex-shrink-0" />
-                              )}
-                            </div>
-                            <div>
-                              <span className="text-sm font-medium text-text-primary block leading-tight">{template.title}</span>
-                              <span className="text-xs text-text-secondary uppercase mt-1 block">{template.type}</span>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
                   </div>
 
-                  <div>
-                    <h3 className="font-bold text-text-primary mb-4 flex items-center gap-2 border-b border-gray-200 dark:border-gray-800 pb-2">
-                      Assinaturas no Rodapé
-                    </h3>
-                    <div className="space-y-3">
+                  {/* Header & Signatures Settings */}
+                  <div className="space-y-3 pt-3 border-t border-zinc-150 dark:border-zinc-800">
+                    <label className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
+                      <Sliders className="w-3.5 h-3.5 text-indigo-600" /> Configuração do Papel
+                    </label>
+                    
+                    <button
+                      onClick={() => setShowClinicHeader(!showClinicHeader)}
+                      className="flex items-center gap-2.5 w-full text-left p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-xl transition-colors text-xs"
+                    >
+                      {showClinicHeader ? (
+                        <CheckSquare className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                      ) : (
+                        <Square className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+                      )}
+                      <span className="font-medium text-text-primary">Exibir Timbrado da Clínica no Topo</span>
+                    </button>
+
+                    <button
+                      onClick={() => setShowDentistSignature(!showDentistSignature)}
+                      className="flex items-center gap-2.5 w-full text-left p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-xl transition-colors text-xs"
+                    >
+                      {showDentistSignature ? (
+                        <CheckSquare className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                      ) : (
+                        <Square className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+                      )}
+                      <span className="font-medium text-text-primary">Campo de Assinatura do Dentista</span>
+                    </button>
+
+                    <button
+                      onClick={() => setShowPatientSignature(!showPatientSignature)}
+                      className="flex items-center gap-2.5 w-full text-left p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-xl transition-colors text-xs"
+                    >
+                      {showPatientSignature ? (
+                        <CheckSquare className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                      ) : (
+                        <Square className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+                      )}
+                      <span className="font-medium text-text-primary">Campo de Assinatura do Paciente</span>
+                    </button>
+                  </div>
+
+                  {/* Document Elements Selector */}
+                  <div className="space-y-3 pt-3 border-t border-zinc-150 dark:border-zinc-800">
+                    <label className="text-xs font-bold text-text-secondary uppercase tracking-wider block">
+                      Seções Clínicas a Incluir:
+                    </label>
+
+                    {/* Active custom document from current tab */}
+                    {customDocument && (
                       <button
-                        onClick={() => setShowDentistSignature(!showDentistSignature)}
-                        className="flex items-center gap-3 w-full text-left p-2 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors"
+                        onClick={() => setIncludeCustomDocument(!includeCustomDocument)}
+                        className={`flex items-start gap-2.5 w-full text-left p-3 rounded-xl border transition-all ${
+                          includeCustomDocument
+                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 shadow-sm'
+                            : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800'
+                        }`}
                       >
-                        {showDentistSignature ? (
-                          <CheckSquare className="w-5 h-5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-                        ) : (
-                          <Square className="w-5 h-5 text-gray-400 flex-shrink-0" />
-                        )}
-                        <span className="text-sm font-medium text-text-primary">Espaço p/ Assinatura do Dentista</span>
+                        <div className="mt-0.5">
+                          {includeCustomDocument ? (
+                            <CheckSquare className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                          ) : (
+                            <Square className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+                          )}
+                        </div>
+                        <div>
+                          <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200 block">
+                            {customDocument.title}
+                          </span>
+                          <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold uppercase block">
+                            Documento Atual da Aba
+                          </span>
+                        </div>
                       </button>
-                      <button
-                        onClick={() => setShowPatientSignature(!showPatientSignature)}
-                        className="flex items-center gap-3 w-full text-left p-2 hover:bg-gray-50 dark:hover:bg-gray-800 rounded-lg transition-colors"
-                      >
-                        {showPatientSignature ? (
-                          <CheckSquare className="w-5 h-5 text-indigo-600 dark:text-indigo-400 flex-shrink-0" />
-                        ) : (
-                          <Square className="w-5 h-5 text-gray-400 flex-shrink-0" />
-                        )}
-                        <span className="text-sm font-medium text-text-primary">Espaço p/ Assinatura do Paciente</span>
-                      </button>
+                    )}
+
+                    <div className="space-y-1.5">
+                      {baseSections.map((sec) => (
+                        <button
+                          key={sec.id}
+                          onClick={() => handleToggleSection(sec.id)}
+                          className="flex items-center gap-2.5 w-full text-left p-2 hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-xl transition-colors text-xs"
+                        >
+                          {selectedSections.includes(sec.id) ? (
+                            <CheckSquare className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                          ) : (
+                            <Square className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+                          )}
+                          <span className="font-medium text-text-primary">{sec.label}</span>
+                        </button>
+                      ))}
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
 
-              {/* Preview Area */}
-              <div className="flex-1 bg-zinc-200 dark:bg-zinc-800 overflow-y-auto p-4 sm:p-8 flex justify-center print-preview-container">
-                {/* We render PatientPrintView inside the preview container so the user can see it */}
-                {/* To ensure light mode colors, we force text-black and light mode backgrounds inside PatientPrintView */}
-                {(selectedSections.length > 0 || selectedTemplates.length > 0 || includeCustomDocument) ? (
-                  <div className="w-full flex flex-col items-center pointer-events-none">
-                    <PatientPrintView 
-                      patient={patient}
-                      selectedSections={selectedSections}
-                      selectedTemplates={templates.filter(t => selectedTemplates.includes(t.id))}
-                      evolutions={evolutions}
-                      payments={payments}
-                      customDocument={includeCustomDocument ? customDocument : undefined}
-                      showDentistSignature={showDentistSignature}
-                      showPatientSignature={showPatientSignature}
-                    />
-                  </div>
-                ) : (
-                  <div className="bg-white w-[210mm] h-[297mm] flex flex-col items-center justify-center text-zinc-400 p-20 text-center shadow-xl border border-zinc-200">
-                    <FileText className="w-16 h-16 mb-4 opacity-20" />
-                    <p className="text-lg font-medium">Nenhum item selecionado</p>
-                    <p className="text-sm">Selecione ao menos um elemento na aba lateral para visualizar a impressão.</p>
-                  </div>
-                )}
+                {/* Right Preview Area: Real A4 Canvas */}
+                <div className="flex-1 bg-zinc-300 dark:bg-zinc-950 overflow-y-auto p-4 sm:p-8 flex justify-center print-preview-container items-start">
+                  {(selectedSections.length > 0 || selectedTemplates.length > 0 || includeCustomDocument) ? (
+                    <div 
+                      className="transition-transform duration-200 origin-top flex flex-col items-center gap-6"
+                      style={{ transform: `scale(${zoomLevel / 100})` }}
+                    >
+                      <PatientPrintView 
+                        patient={patient}
+                        selectedSections={selectedSections}
+                        selectedTemplates={templates.filter(t => selectedTemplates.includes(t.id))}
+                        evolutions={evolutions}
+                        payments={payments}
+                        customDocument={includeCustomDocument ? customDocument : undefined}
+                        showDentistSignature={showDentistSignature}
+                        showPatientSignature={showPatientSignature}
+                        showClinicHeader={showClinicHeader}
+                        copiesMode={copiesMode}
+                      />
+                    </div>
+                  ) : (
+                    <div className="bg-white w-[210mm] h-[297mm] flex flex-col items-center justify-center text-zinc-400 p-20 text-center shadow-xl border border-zinc-200 rounded-sm">
+                      <FileText className="w-16 h-16 mb-4 opacity-20" />
+                      <p className="text-base font-bold text-zinc-700">Nenhum elemento selecionado</p>
+                      <p className="text-xs text-zinc-500 mt-1">
+                        Selecione ao menos uma seção ou o documento atual na barra lateral esquerda para pré-visualizar a folha A4.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
+            </motion.div>
           </motion.div>
-        </motion.div>
-      )}
+        )}
       </AnimatePresence>
 
+      {/* Portal for native window.print() */}
       {isOpen && createPortal(
         <div className="unified-print-only">
           <PatientPrintView 
@@ -398,6 +434,8 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
             customDocument={includeCustomDocument ? customDocument : undefined}
             showDentistSignature={showDentistSignature}
             showPatientSignature={showPatientSignature}
+            showClinicHeader={showClinicHeader}
+            copiesMode={copiesMode}
           />
         </div>,
         document.body

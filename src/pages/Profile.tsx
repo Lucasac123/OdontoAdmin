@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { getDriveAccessToken } from '../services/googleDriveService';
 import { backupToDrive, restoreFromDrive } from '../services/backupService';
+import { BackupManager } from '../components/sync/BackupManager';
 
 // Premium color presets specifically designed for clinical and dental aesthetics
 const COLOR_PRESETS = [
@@ -1202,8 +1203,8 @@ export const Profile: React.FC = () => {
                   <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Armazenamento & Nuvem</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Sincronização e backups secundários</p>
+                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Armazenamento & Backup</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Backup Local (.json), Google Drive e Fila Offline Persistente</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
@@ -1213,158 +1214,8 @@ export const Profile: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="p-4 sm:p-8 space-y-6 sm:space-y-8">
-                      
-                      {/* Database Cloud Panel Indicators */}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-                        
-                        {/* Firebase Indicator Card - Built with Flex shrink security */}
-                        <div className="p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/20 flex flex-col justify-between gap-4 min-w-0">
-                          <div className="flex items-center justify-between gap-3 min-w-0">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-150 dark:border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
-                                <Database className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <h4 className="text-xs font-black text-text-primary truncate">Firebase Cloud</h4>
-                                <p className="text-[8px] sm:text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest leading-none mt-1 truncate">Banco de Dados principal</p>
-                              </div>
-                            </div>
-                            
-                            <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-emerald-100 dark:border-emerald-850 animate-pulse shrink-0">
-                              <CheckCircle className="w-3 h-3" />
-                              Ativo
-                            </span>
-                          </div>
-                          <p className="text-[11px] font-semibold text-text-secondary leading-relaxed">
-                            Seu prontuário, ficha de pacientes e agenda estão armazenados com segurança e replicados globalmente.
-                          </p>
-                        </div>
-
-                        {/* Google Drive Connection Card - Built with Flex shrink security */}
-                        <div className="p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/20 flex flex-col justify-between gap-4 min-w-0">
-                          <div className="flex items-center justify-between gap-3 min-w-0">
-                            <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-150 dark:border-indigo-500/20 flex items-center justify-center text-indigo-650 dark:text-indigo-400 shrink-0">
-                                <CloudLightning className="w-4.5 h-4.5 sm:w-5 sm:h-5" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <h4 className="text-xs font-black text-text-primary truncate">Google Drive</h4>
-                                <p className="text-[8px] sm:text-[9px] font-bold text-zinc-400 dark:text-zinc-500 uppercase tracking-widest leading-none mt-1 truncate">Nuvem de Segurança</p>
-                              </div>
-                            </div>
-                            
-                            {storageLocation === 'drive' ? (
-                              <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-indigo-100 dark:border-indigo-850 shrink-0">
-                                <CheckCircle className="w-3 h-3" />
-                                Conectado
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 bg-zinc-100 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 rounded-full text-[8px] sm:text-[9px] font-black uppercase tracking-wider border border-zinc-200 dark:border-zinc-750 shrink-0">
-                                Offline
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] font-semibold text-text-secondary leading-relaxed">
-                            Habilite backups secundários em seu próprio Google Drive pessoal para garantir a integridade absoluta dos seus relatórios.
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Environment Toggle Select */}
-                      <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
-                        <div className="space-y-3">
-                          <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Ambiente Ativo de Armazenamento</label>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <button
-                              type="button"
-                              onClick={() => handleStorageChange('firebase')}
-                              className={`flex items-center gap-3 p-4 rounded-xl sm:rounded-2xl border-2 transition-all cursor-pointer ${
-                                storageLocation === 'firebase' 
-                                ? 'bg-zinc-50/50 dark:bg-zinc-800/50 text-text-primary shadow-sm' 
-                                : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700 bg-transparent'
-                              }`}
-                              style={storageLocation === 'firebase' ? { borderColor: accentColor } : {}}
-                            >
-                              <Database className="w-5 h-5 shrink-0" style={storageLocation === 'firebase' ? { color: accentColor } : {}} />
-                              <div className="text-left min-w-0">
-                                <p className="text-xs font-black truncate">Firebase</p>
-                                <p className="text-[9px] font-semibold text-zinc-400 dark:text-zinc-500 truncate mt-0.5">Cloud Padrão do Sistema</p>
-                              </div>
-                            </button>
-                            
-                            <button
-                              type="button"
-                              onClick={() => handleStorageChange('drive')}
-                              disabled={isAuthenticatingDrive}
-                              className={`flex items-center gap-3 p-4 rounded-xl sm:rounded-2xl border-2 transition-all cursor-pointer ${
-                                storageLocation === 'drive' 
-                                ? 'bg-zinc-50/50 dark:bg-zinc-800/50 text-text-primary shadow-sm' 
-                                : 'border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:border-zinc-300 dark:hover:border-zinc-700 bg-transparent'
-                              } disabled:opacity-50`}
-                              style={storageLocation === 'drive' ? { borderColor: accentColor } : {}}
-                            >
-                              {isAuthenticatingDrive ? (
-                                <Loader2 className="w-5 h-5 shrink-0 animate-spin" style={storageLocation === 'drive' ? { color: accentColor } : {}} />
-                              ) : (
-                                <CloudLightning className="w-5 h-5 shrink-0" style={storageLocation === 'drive' ? { color: accentColor } : {}} />
-                              )}
-                              <div className="text-left min-w-0">
-                                <p className="text-xs font-black truncate">Google Drive</p>
-                                <p className="text-[9px] font-semibold text-zinc-400 dark:text-zinc-500 truncate mt-0.5">Sua Conta Google Pessoal</p>
-                              </div>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Google Drive Action Backups Grid with AnimatePresence */}
-                        <AnimatePresence>
-                          {storageLocation === 'drive' && (
-                            <motion.div 
-                              initial={{ opacity: 0, scale: 0.98, y: 10 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.98, y: 10 }}
-                              className="p-4 sm:p-5 rounded-2xl bg-indigo-50/20 dark:bg-indigo-900/10 border border-indigo-100 dark:border-indigo-800/30 space-y-4 mt-4"
-                            >
-                              <div className="flex gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full mt-1.5 shrink-0" style={{ backgroundColor: accentColor }} />
-                                <p className="text-xs font-semibold text-text-primary leading-relaxed">
-                                  Você está conectado à pasta remota **DentalApp_Data** no Google Drive. Use os botões abaixo para gerenciar backups:
-                                </p>
-                              </div>
-                              
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                                <button
-                                  onClick={handleBackup}
-                                  disabled={isBackingUp || isRestoring}
-                                  className="flex items-center justify-center gap-2 px-5 py-3 bg-zinc-950 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 cursor-pointer shadow-sm"
-                                >
-                                  {isBackingUp ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                                  Gerar Backup no Drive
-                                </button>
-                                
-                                <button
-                                  onClick={handleRestore}
-                                  disabled={isBackingUp || isRestoring}
-                                  className="flex items-center justify-center gap-2 px-5 py-3 bg-white dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/40 text-xs font-black uppercase tracking-wider rounded-xl transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-xs"
-                                >
-                                  {isRestoring ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                                  Restaurar do Drive
-                                </button>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-
-                        {storageLocation === 'firebase' && (
-                          <div className="p-4 rounded-xl bg-emerald-50/20 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-850/55 mt-4">
-                            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 leading-relaxed flex items-center gap-2.5">
-                              <CheckCircle className="w-4 h-4 shrink-0 stroke-[2.5]" />
-                              Seus dados clínicos estão seguros e sincronizados em tempo real com a nuvem DentalApp.
-                            </p>
-                          </div>
-                        )}
-                      </div>
+                    <div className="p-4 sm:p-8 space-y-6">
+                      <BackupManager />
 
                       {/* Versões Offline & Aplicativos Card */}
                       <div className="pt-6 border-t border-zinc-150 dark:border-zinc-800/80 space-y-4">

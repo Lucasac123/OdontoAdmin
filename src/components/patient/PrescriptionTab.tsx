@@ -13,6 +13,9 @@ import { QuickTemplatesList } from './QuickTemplatesList';
 import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
 import { TWO_COPY_MEDICATIONS } from '../../data/clinicalData';
+import { ClinicalProtocolsModal } from './ClinicalProtocolsModal';
+import { ClinicalProtocol } from '../../data/clinicalProtocols';
+import { Sparkles } from 'lucide-react';
 
 export const PrescriptionTab = ({ 
   patient,
@@ -39,6 +42,23 @@ export const PrescriptionTab = ({
   const [showSystemicTable, setShowSystemicTable] = useState(false);
   const [showPosologyTable, setShowPosologyTable] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showClinicalProtocols, setShowClinicalProtocols] = useState(false);
+
+  const handleApplyClinicalProtocol = (protocol: ClinicalProtocol, mode: 'append' | 'replace') => {
+    const protocolFormatted = protocol.drugs.map((d, i) => {
+      return `${i + 1}. ${d.name} ${d.concentration} (${d.form})\n${d.instruction}\nDuração: ${d.duration}`;
+    }).join('\n\n');
+
+    if (protocol.isTwoCopies) {
+      setNumCopies(2);
+    }
+
+    if (mode === 'replace') {
+      setPrescriptionText(`Para: ${patient.name}\nData: ${new Date().toLocaleDateString('pt-BR')}\n\nUso Interno / Externo:\n${protocolFormatted}`);
+    } else {
+      setPrescriptionText(prev => `${prev.trim()}\n\n--- PROTOCOLO: ${protocol.title.toUpperCase()} ---\n${protocolFormatted}`);
+    }
+  };
   
   const [childWeight, setChildWeight] = useState('');
   const [selectedDrug, setSelectedDrug] = useState('amoxicilina');
@@ -302,10 +322,18 @@ export const PrescriptionTab = ({
               <span className="sm:hidden">Exame</span>
             </button>
           </div>
-          <div className="flex items-center gap-2 sm:gap-4 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <button 
+              onClick={() => setShowClinicalProtocols(true)}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors text-sm font-semibold shadow-sm"
+            >
+              <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span className="hidden sm:inline">Protocolos Clínicos</span>
+              <span className="sm:hidden">Protocolos</span>
+            </button>
             <button 
               onClick={() => setShowTemplates(true)}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-4 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors text-sm font-medium"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-text-primary px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-medium"
             >
               <BookOpen className="w-4 h-4" />
               Modelos
@@ -319,6 +347,21 @@ export const PrescriptionTab = ({
             </button>
           </div>
         </div>
+
+        {documentType === 'prescription' && checkNeedsTwoCopies(prescriptionText) && numCopies === 1 && (
+          <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 p-3 rounded-2xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+              <span>Detectado medicamento de controle especial ou antibiótico. Recomendado emissão em <strong>2 Vias</strong>.</span>
+            </div>
+            <button
+              onClick={() => setNumCopies(2)}
+              className="px-3 py-1 bg-amber-200 dark:bg-amber-900 font-bold rounded-lg hover:bg-amber-300 transition-colors"
+            >
+              Mudar para 2 Vias
+            </button>
+          </div>
+        )}
 
         {documentType === 'prescription' && (
           <div className="bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 p-4 rounded-2xl flex items-center justify-between">
@@ -747,6 +790,14 @@ export const PrescriptionTab = ({
         </div>
       );
     })()}
+
+      {/* Modal de Protocolos Clínicos Especializados */}
+      <ClinicalProtocolsModal
+        isOpen={showClinicalProtocols}
+        onClose={() => setShowClinicalProtocols(false)}
+        patient={patient}
+        onApplyProtocol={handleApplyClinicalProtocol}
+      />
     </>
   );
 };

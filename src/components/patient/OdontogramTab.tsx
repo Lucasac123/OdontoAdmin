@@ -7,6 +7,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { generateContent } from '../../services/gemini';
 import { useSync } from '../../context/SyncContext';
 import Markdown from 'react-markdown';
+import { extractFindingsFromOdontogram, getPeriodontalRiskMap, ClinicalFindingItem, PeriodontalToothRisk } from '../../services/clinicalSyncService';
+import { ClinicalSyncModal } from './ClinicalSyncModal';
 
 type ToothStatus = 'healthy' | 'caries' | 'restored' | 'extracted' | 'missing' | 'implant' | 'endo' | 'periodontia' | 'protese' | 'faceta' | 'onlay' | 'inlay' | 'pino';
 
@@ -88,6 +90,7 @@ const ToothIcon = ({
   isSelected, 
   proteseType, 
   isLinkedByProtese,
+  perioRisk,
   onClick 
 }: { 
   id: number; 
@@ -97,6 +100,7 @@ const ToothIcon = ({
   isSelected: boolean; 
   proteseType?: string; 
   isLinkedByProtese?: boolean;
+  perioRisk?: PeriodontalToothRisk;
   onClick: () => void 
 }) => {
   const activeStatuses = (statuses && statuses.length > 0) ? statuses : [status];
@@ -557,6 +561,12 @@ const ToothIcon = ({
                 <text x="20" y="94.5" textAnchor="middle" fontSize="7.5" fontWeight="bold" className={`${badgeTextClass} select-none pointer-events-none font-sans`}>
                   {id}
                 </text>
+                {perioRisk?.hasDeepPocket && (
+                  <g transform="translate(26, 88)" className="cursor-help">
+                    <title>{`Alerta Periodontal: Bolsa de ${perioRisk.maxDepth}mm`}</title>
+                    <circle cx="2" cy="2" r="2.5" fill="#EF4444" stroke="#FFFFFF" strokeWidth="0.8" className="animate-pulse" />
+                  </g>
+                )}
               </g>
             ) : (
               <g transform="translate(0, 0)">
@@ -564,6 +574,12 @@ const ToothIcon = ({
                 <text x="20" y="9.5" textAnchor="middle" fontSize="7.5" fontWeight="bold" className={`${badgeTextClass} select-none pointer-events-none font-sans`}>
                   {id}
                 </text>
+                {perioRisk?.hasDeepPocket && (
+                  <g transform="translate(26, 3)" className="cursor-help">
+                    <title>{`Alerta Periodontal: Bolsa de ${perioRisk.maxDepth}mm`}</title>
+                    <circle cx="2" cy="2" r="2.5" fill="#EF4444" stroke="#FFFFFF" strokeWidth="0.8" className="animate-pulse" />
+                  </g>
+                )}
               </g>
             );
           })()}
@@ -699,6 +715,26 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isHybridMode, setIsHybridMode] = useState(false);
   const { addSyncTask } = useSync();
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncFindings, setSyncFindings] = useState<ClinicalFindingItem[]>([]);
+
+  // Compute Periodontal risk map from patient.periograms or patient.periogram
+  const periodontalRiskMap = React.useMemo(() => {
+    let periogramData: Record<number, any> = {};
+    if (patient.periograms) {
+      try {
+        const hist = JSON.parse(patient.periograms);
+        if (Array.isArray(hist) && hist.length > 0) {
+          periogramData = hist[0].data || {};
+        }
+      } catch (e) {}
+    } else if (patient.periogram) {
+      try {
+        periogramData = JSON.parse(patient.periogram);
+      } catch (e) {}
+    }
+    return getPeriodontalRiskMap(periogramData);
+  }, [patient.periograms, patient.periogram]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1399,6 +1435,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                   isSelected={selectedTooth === id}
                   proteseType={effectiveProteseType}
                   isLinkedByProtese={isLinkedByProtese}
+                  perioRisk={periodontalRiskMap[id]}
                   onClick={() => handleToothClick(id)}
                 />
               </g>
@@ -1442,6 +1479,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                   isSelected={selectedTooth === id}
                   proteseType={effectiveProteseType}
                   isLinkedByProtese={isLinkedByProtese}
+                  perioRisk={periodontalRiskMap[id]}
                   onClick={() => handleToothClick(id)}
                 />
               </g>
@@ -1483,8 +1521,22 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
           </div>
           
           <button 
+            type="button"
+            onClick={() => {
+              const findings = extractFindingsFromOdontogram(JSON.stringify(teethState));
+              setSyncFindings(findings);
+              setIsSyncModalOpen(true);
+            }}
+            className="flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 px-4 py-2.5 rounded-xl transition-all shadow-xs text-sm font-bold cursor-pointer"
+            title="Gerar procedimentos no Plano de Tratamento e registrar na Evolução Clínica"
+          >
+            <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span className="hidden sm:inline">Integrar à Ficha</span>
+          </button>
+
+          <button 
             onClick={() => handleSave()}
-            className="flex items-center justify-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none text-sm font-bold"
+            className="flex items-center justify-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none text-sm font-bold cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span className="hidden sm:inline">Salvar</span>
@@ -1781,6 +1833,19 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
           </AnimatePresence>
         </div>
       </div>
+
+      {/* Modal de Integração Clínica (Plano de Tratamento + Evolução) */}
+      <ClinicalSyncModal
+        isOpen={isSyncModalOpen}
+        onClose={() => setIsSyncModalOpen(false)}
+        patient={patient}
+        findings={syncFindings}
+        sourceTitle="Odontograma"
+        onSuccess={() => {
+          setShowSuccess(true);
+          setTimeout(() => setShowSuccess(false), 3000);
+        }}
+      />
     </div>
   );
 };

@@ -18,6 +18,7 @@ import { ClinicalEvolutionTab } from '../components/patient/ClinicalEvolutionTab
 import { ConsentFormsTab } from '../components/patient/ConsentFormsTab';
 import { LabJobsTab } from '../components/patient/LabJobsTab';
 import { PatientPrintModal } from '../components/patient/PatientPrintModal';
+import { PatientClinicalBanner } from '../components/patient/PatientClinicalBanner';
 import { FileSignature, Briefcase, Microscope, Printer } from 'lucide-react';
 
 export const PatientDetail: React.FC = () => {
@@ -180,6 +181,9 @@ export const PatientDetail: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Banner Permanente de Alertas Clínicos e Identificação */}
+      <PatientClinicalBanner patient={patient} onNavigateTab={handleTabChange} />
 
       <div className="bg-surface rounded-2xl shadow-premium border border-zinc-200 dark:border-zinc-800 overflow-hidden text-sm">
         <div className="border-b border-zinc-200 dark:border-zinc-800">

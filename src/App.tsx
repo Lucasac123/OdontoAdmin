@@ -14,7 +14,7 @@ import { doc, getDocFromServer } from 'firebase/firestore';
 const Dashboard = lazy(() => import('./pages/Dashboard').then(module => ({ default: module.Dashboard })));
 const Patients = lazy(() => import('./pages/Patients').then(module => ({ default: module.Patients })));
 const PatientDetail = lazy(() => import('./pages/PatientDetail').then(module => ({ default: module.PatientDetail })));
-const Dentists = lazy(() => import('./pages/Dentists').then(module => ({ default: module.Dentists })));
+const Dentists = lazy(() => import('./pages/Dentists').then(module => ({ default: module.default || module.Dentists })));
 const Agenda = lazy(() => import('./pages/Agenda').then(module => ({ default: module.Agenda })));
 const Financial = lazy(() => import('./pages/Financial').then(module => ({ default: module.Financial })));
 const AIAssistant = lazy(() => import('./pages/AIAssistant').then(module => ({ default: module.AIAssistant })));

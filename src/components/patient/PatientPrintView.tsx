@@ -3,6 +3,8 @@ import { Patient, DocumentTemplate } from '../../types';
 import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
 
+export type CopiesMode = '1via_paciente' | '1via_farmacia' | '2vias_separadas' | '2vias_mesma_folha';
+
 interface PatientPrintViewProps {
   patient: Patient;
   selectedSections: string[];
@@ -17,6 +19,8 @@ interface PatientPrintViewProps {
   };
   showDentistSignature?: boolean;
   showPatientSignature?: boolean;
+  showClinicHeader?: boolean;
+  copiesMode?: CopiesMode;
 }
 
 export const PatientPrintView: React.FC<PatientPrintViewProps> = ({
@@ -28,6 +32,8 @@ export const PatientPrintView: React.FC<PatientPrintViewProps> = ({
   customDocument,
   showDentistSignature,
   showPatientSignature,
+  showClinicHeader = true,
+  copiesMode = '1via_paciente',
 }) => {
   if (selectedSections.length === 0 && selectedTemplates.length === 0 && !customDocument) return null;
 
@@ -686,28 +692,85 @@ export const PatientPrintView: React.FC<PatientPrintViewProps> = ({
     );
   };
 
+  const renderCustomDocumentSingleSheet = (title: string, content: string, type: string, viaText: string, keySuffix: string) => {
+    const isTcle = type === 'tcle' || type === 'image-release';
+    const sigType = isTcle ? 'both' : 'dentist';
+
+    return (
+      <div key={`customdoc-single-${keySuffix}`} className="print-page-sheet">
+        {showClinicHeader ? (
+          <PrintHeader 
+            title={title} 
+            subtitle="Documento Odontológico Oficial"
+            patientName={patient.name} 
+            patientCpf={patient.cpf} 
+            patientDob={patientDob} 
+            via={viaText}
+          />
+        ) : (
+          <div className="border-b-[1.5px] border-slate-800 pb-2 mb-4 flex justify-between items-center">
+            <h2 className="text-base font-bold uppercase tracking-wider text-slate-900">{title}</h2>
+            <span className="text-[9px] font-black uppercase text-slate-800 border border-slate-800 px-2.5 py-0.5 rounded tracking-widest">
+              {viaText}
+            </span>
+          </div>
+        )}
+
+        <div className="flex-grow text-sm text-slate-800 leading-relaxed text-justify space-y-4 whitespace-pre-wrap px-2">
+          {content}
+        </div>
+
+        {/* Digital Signature if captured */}
+        {isTcle && patient.tcleSignatureUrl && (
+          <div className="my-2 p-2 bg-slate-50 border border-slate-200 rounded-lg text-center">
+            <span className="text-[8px] font-bold uppercase tracking-wider text-slate-500 block mb-0.5">
+              Assinatura Digital Capturada no Prontuário Eletrônico
+            </span>
+            <img 
+              src={patient.tcleSignatureUrl} 
+              alt="Assinatura Digital" 
+              className="max-h-12 mx-auto object-contain"
+            />
+            {patient.tcleSignedAt && (
+              <span className="text-[8px] text-slate-400 block mt-0.5">
+                Data do Registro: {new Date(patient.tcleSignedAt).toLocaleString('pt-BR')}
+              </span>
+            )}
+          </div>
+        )}
+
+        <PrintFooter 
+          showDentistSignature={showDentistSignature} 
+          showPatientSignature={showPatientSignature} 
+          signatureType={sigType} 
+          patientName={patient.name} 
+        />
+      </div>
+    );
+  };
+
   const renderCustomDocument = () => {
     if (!customDocument) return null;
     const title = customDocument.title || 'Documento Odontológico';
-    const sigType = customDocument.type === 'tcle' ? 'both' : 'dentist';
 
-    const isLandscape = (customDocument.type === 'prescription' && customDocument.numCopies === 2) || 
-                        customDocument.type === 'postop' || 
-                        customDocument.type === 'recomendacoes';
-    
-    if (isLandscape) {
+    if (copiesMode === '2vias_mesma_folha') {
       return renderCustomDocumentLandscape(title, customDocument.content, customDocument.type);
     }
 
-    return (
-      <div key="customdoc-section" className="print-page-sheet">
-        <PrintHeader title={title} patientName={patient.name} patientCpf={patient.cpf} patientDob={patientDob} />
-        <div className="flex-grow text-sm text-slate-800 leading-loose text-justify space-y-6 whitespace-pre-wrap px-4">
-          {customDocument.content}
-        </div>
-        <PrintFooter showDentistSignature={showDentistSignature} showPatientSignature={showPatientSignature} signatureType={sigType} patientName={patient.name} />
-      </div>
-    );
+    if (copiesMode === '2vias_separadas') {
+      return (
+        <React.Fragment key="customdoc-dual-sheets">
+          {renderCustomDocumentSingleSheet(title, customDocument.content, customDocument.type, "1ª VIA - PACIENTE", "via1")}
+          {renderCustomDocumentSingleSheet(title, customDocument.content, customDocument.type, "2ª VIA - RETENÇÃO DA FARMÁCIA / CLÍNICA", "via2")}
+        </React.Fragment>
+      );
+    }
+
+    if (copiesMode === '1via_farmacia') {
+      return renderCustomDocumentSingleSheet(title, customDocument.content, customDocument.type, "2ª VIA - RETENÇÃO DA FARMÁCIA / CLÍNICA", "farmacia");
+    }
+
+    return renderCustomDocumentSingleSheet(title, customDocument.content, customDocument.type, "1ª VIA - PACIENTE", "paciente");
   };
 
   return (

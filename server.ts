@@ -50,11 +50,12 @@ process.on('unhandledRejection', (reason, promise) => {
       return res.status(400).json({ error: { message: 'Parâmetros obrigatórios ausentes: model e contents.' } });
     }
 
-    // Resolve API key: custom header → env var
+    // Resolve API keys in order of preference: custom key (if provided) followed by server key
     const customKey = req.headers['x-gemini-api-key'] as string || '';
-    const apiKey = customKey || process.env.GEMINI_API_KEY || '';
+    const serverKey = process.env.GEMINI_API_KEY || '';
+    const candidateKeys = Array.from(new Set([customKey, serverKey])).filter(Boolean);
 
-    if (!apiKey) {
+    if (candidateKeys.length === 0) {
       return res.status(401).json({
         error: {
           code: 'MISSING_API_KEY',
@@ -63,7 +64,7 @@ process.on('unhandledRejection', (reason, promise) => {
       });
     }
 
-    // Normalize model ID — remap only truly invalid/fictional preview names
+    // Normalize model ID — remap preview names
     let normalizedModel = model;
     if (model === 'gemini-3-flash-preview') {
       normalizedModel = 'gemini-2.5-flash';
@@ -71,80 +72,152 @@ process.on('unhandledRejection', (reason, promise) => {
       normalizedModel = 'gemini-2.5-pro';
     }
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${normalizedModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
+    // Cascade models for silent fallback in case of rate limits or temporary service load
+    const candidateModels = Array.from(new Set([
+      normalizedModel,
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash'
+    ]));
+
+    // Build the request body properly conforming to Gemini v1beta REST specification:
+    // Top-level systemInstruction MUST be { parts: [{ text: "..." }] }
     const requestBody: any = { contents };
-    if (genConfig) requestBody.generationConfig = genConfig;
-
-    const proxyAbort = new AbortController();
-    const proxyTimeout = setTimeout(() => proxyAbort.abort(), 15000);
-
-    try {
-      const geminiResponse = await fetch(geminiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-        signal: proxyAbort.signal,
-      });
-      clearTimeout(proxyTimeout);
-
-      if (!geminiResponse.ok) {
-        let errBody: any = {};
-        try { errBody = await geminiResponse.json(); } catch {}
-        const message = errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`;
-        return res.status(geminiResponse.status).json({ error: { code: errBody?.error?.code || 'GEMINI_ERROR', message } });
+    if (genConfig) {
+      let sysInstruction = genConfig.systemInstruction || req.body.systemInstruction;
+      if (sysInstruction) {
+        requestBody.systemInstruction = typeof sysInstruction === 'string'
+          ? { parts: [{ text: sysInstruction }] }
+          : sysInstruction;
       }
-
-      res.setHeader('Content-Type', 'application/x-ndjson');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('X-Accel-Buffering', 'no');
-
-      const reader = geminiResponse.body?.getReader();
-      if (!reader) return res.status(502).json({ error: { message: 'Stream vazio da API Gemini.' } });
-
-      const decoder = new TextDecoder();
-      let sseBuffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        sseBuffer += decoder.decode(value, { stream: true });
-        const lines = sseBuffer.split('\n');
-        sseBuffer = lines.pop() || '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed === 'data: [DONE]') continue;
-          const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
-          try {
-            const parsed = JSON.parse(data);
-            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            if (text) {
-              res.write(JSON.stringify({ text }) + '\n');
-            }
-          } catch {
-            // Ignore malformed SSE chunks
-          }
-        }
+      const { systemInstruction: _ignore, ...cleanGenConfig } = genConfig;
+      if (Object.keys(cleanGenConfig).length > 0) {
+        requestBody.generationConfig = cleanGenConfig;
       }
+    } else if (req.body.systemInstruction) {
+      requestBody.systemInstruction = typeof req.body.systemInstruction === 'string'
+        ? { parts: [{ text: req.body.systemInstruction }] }
+        : req.body.systemInstruction;
+    }
 
-      reader.releaseLock();
-      res.end();
-    } catch (err: any) {
-      clearTimeout(proxyTimeout);
-      console.error("Gemini proxy error:", err);
-      if (!res.headersSent) {
-        if (err.name === 'AbortError') {
-          res.status(504).json({
-            error: {
-              code: 'TIMEOUT_ERROR',
-              message: 'A conexão com a API do Gemini expirou (15s). Verifique sua rede.'
-            }
+    let lastError: any = null;
+    let streamEstablished = false;
+
+    // Outer loop: candidate keys (if custom key fails with 400/401/403, try serverKey)
+    keyLoop: for (const apiKey of candidateKeys) {
+      for (const currentModel of candidateModels) {
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
+
+        const proxyAbort = new AbortController();
+        const proxyTimeout = setTimeout(() => proxyAbort.abort(), 15000);
+
+        try {
+          const geminiResponse = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+            signal: proxyAbort.signal,
           });
-        } else {
-          res.status(502).json({ error: { message: `Falha ao conectar com a API Gemini: ${err.message}` } });
+          clearTimeout(proxyTimeout);
+
+          if (!geminiResponse.ok) {
+            let errBody: any = {};
+            try { errBody = await geminiResponse.json(); } catch {}
+            lastError = {
+              status: geminiResponse.status,
+              code: errBody?.error?.code || 'GEMINI_ERROR',
+              message: errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`
+            };
+
+            // If API key invalid (400 with key error, 401, 403), break out to next key!
+            if ([400, 401, 403].includes(geminiResponse.status) && apiKey !== serverKey && serverKey) {
+              console.warn(`[Gemini Proxy] Custom key failed (${geminiResponse.status}), falling back to server GEMINI_API_KEY...`);
+              continue keyLoop;
+            }
+
+            // If rate limit (429) or temporary server error (500, 502, 503), attempt next model silently
+            if ([429, 500, 502, 503].includes(geminiResponse.status)) {
+              console.warn(`[Gemini Proxy] Model ${currentModel} returned ${geminiResponse.status}, trying fallback model...`);
+              continue;
+            }
+
+            // Other errors return immediately if on server key or no alternative
+            if (apiKey === serverKey) {
+              return res.status(geminiResponse.status).json({ error: lastError });
+            }
+            continue;
+          }
+
+          const reader = geminiResponse.body?.getReader();
+          if (!reader) {
+            lastError = { status: 502, message: 'Stream vazio retornado pela API Gemini.' };
+            continue;
+          }
+
+          res.setHeader('Content-Type', 'application/x-ndjson');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('X-Accel-Buffering', 'no');
+          streamEstablished = true;
+
+          // Send metadata chunk first to let client know active model and fallback status
+          res.write(JSON.stringify({
+            meta: {
+              modelUsed: currentModel,
+              isFallback: currentModel !== normalizedModel,
+              provider: 'gemini'
+            }
+          }) + '\n');
+
+          const decoder = new TextDecoder();
+          let sseBuffer = '';
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+
+            sseBuffer += decoder.decode(value, { stream: true });
+            const lines = sseBuffer.split('\n');
+            sseBuffer = lines.pop() || '';
+
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed || trimmed === 'data: [DONE]') continue;
+              const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+              try {
+                const parsed = JSON.parse(data);
+                const candidate = parsed?.candidates?.[0];
+                const text = candidate?.content?.parts?.[0]?.text || '';
+                const groundingMetadata = candidate?.groundingMetadata || parsed?.groundingMetadata;
+                if (text || groundingMetadata) {
+                  res.write(JSON.stringify({ text, groundingMetadata }) + '\n');
+                }
+              } catch {
+                // Ignore malformed SSE chunks
+              }
+            }
+          }
+
+          reader.releaseLock();
+          res.end();
+          return; // Stream completed successfully
+        } catch (err: any) {
+          clearTimeout(proxyTimeout);
+          if (err.name === 'AbortError') {
+            lastError = { status: 504, code: 'TIMEOUT_ERROR', message: `Tempo limite esgotado no modelo ${currentModel}.` };
+          } else {
+            lastError = { status: 502, code: 'NETWORK_ERROR', message: `Erro de conexão com modelo ${currentModel}: ${err.message}` };
+          }
+          console.warn(`[Gemini Proxy] Failed on model ${currentModel}:`, err.message);
         }
       }
+    }
+
+    if (!streamEstablished && !res.headersSent) {
+      return res.status(lastError?.status || 502).json({
+        error: {
+          code: lastError?.code || 'CASCADE_EXHAUSTED',
+          message: lastError?.message || 'Todos os modelos do servidor estão temporariamente ocupados. Tente novamente em instantes ou configure uma chave manual.'
+        }
+      });
     }
   });
 
@@ -416,9 +489,6 @@ process.on('unhandledRejection', (reason, promise) => {
     app.listen(PORT, "0.0.0.0", () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });
-  } else {
-    // Export for Vercel serverless deployment
-    export default app;
   }
 }
 

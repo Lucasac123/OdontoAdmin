@@ -4,7 +4,7 @@ import path from 'path';
 import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({mode}) => {
+export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
     define: {
@@ -15,6 +15,9 @@ export default defineConfig(({mode}) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        devOptions: {
+          enabled: false,
+        },
         manifest: {
           name: 'OdontoAdmin',
           short_name: 'OdontoAdmin',
@@ -29,9 +32,29 @@ export default defineConfig(({mode}) => {
       })
     ],
     resolve: {
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, './src'),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-router-dom',
+        'lucide-react',
+        'motion/react',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'firebase/storage',
+        'date-fns',
+        'clsx',
+        'tailwind-merge'
+      ],
     },
     server: {
       hmr: process.env.DISABLE_HMR !== 'true',
@@ -40,10 +63,13 @@ export default defineConfig(({mode}) => {
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
         output: {
-          manualChunks: {
-            react: ['react', 'react-dom'],
-            three: ['three', '@react-three/fiber', '@react-three/drei'],
-            recharts: ['recharts']
+          manualChunks(id) {
+            if (id.includes('node_modules/three') || id.includes('node_modules/@react-three')) {
+              return 'three';
+            }
+            if (id.includes('node_modules/recharts')) {
+              return 'recharts';
+            }
           }
         }
       }

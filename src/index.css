@@ -25,6 +25,9 @@
   --color-indigo-900: var(--accent-900);
   --color-indigo-950: var(--accent-900);
   
+  --color-zinc-850: #1a1a1f;
+  --color-zinc-955: #0a0a0d;
+
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-text-primary: var(--text-primary);

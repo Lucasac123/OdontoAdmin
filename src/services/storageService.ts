@@ -8,6 +8,24 @@ export interface DataService {
   saveData: (collection: string, id: string, data: any) => Promise<void>;
 }
 
+// Sanitiza objetos para o Firestore removendo chaves com valor undefined
+export function sanitizeFirestoreData(data: any): any {
+  if (data === undefined) return null;
+  if (data === null || typeof data !== 'object') return data;
+  if (Array.isArray(data)) {
+    return data
+      .filter(item => item !== undefined)
+      .map(sanitizeFirestoreData);
+  }
+  const clean: Record<string, any> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== undefined) {
+      clean[key] = sanitizeFirestoreData(value);
+    }
+  }
+  return clean;
+}
+
 // Implementação Firebase
 const firebaseService: DataService = {
   getData: async (collection, id) => {
@@ -27,7 +45,8 @@ const firebaseService: DataService = {
   },
   saveData: async (collection, id, data) => {
     const docRef = doc(db, collection, id);
-    await setDoc(docRef, data, { merge: true });
+    const cleanedData = sanitizeFirestoreData(data);
+    await setDoc(docRef, cleanedData, { merge: true });
   }
 };
 

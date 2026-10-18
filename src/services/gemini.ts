@@ -94,7 +94,7 @@ export async function* generateContentStream(
     headers['x-gemini-api-key'] = customKey;
   }
 
-  const res = await fetch('/api/gemini', {
+  const res = await fetch(getApiUrl('/api/gemini'), {
     method: 'POST',
     headers,
     signal,
@@ -144,11 +144,13 @@ export async function* generateContentStream(
     buffer = lines.pop() || '';
 
     for (const line of lines) {
-      if (line.trim() === '') continue;
+      const trimmed = line.trim();
+      if (!trimmed || trimmed === 'data: [DONE]' || trimmed === '[DONE]') continue;
+      const jsonStr = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
       try {
-        yield JSON.parse(line);
+        yield JSON.parse(jsonStr);
       } catch (e) {
-        console.error('Erro ao analisar chunk da resposta:', line);
+        // Ignore malformed chunks or non-json lines
       }
     }
   }

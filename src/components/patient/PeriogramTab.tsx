@@ -2,8 +2,17 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Patient } from '../../types';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
-import { Save, Mic, MicOff, AlertCircle, Plus, Printer } from 'lucide-react';
+import { Save, Mic, MicOff, AlertCircle, Plus, Printer, Sparkles, Volume2 } from 'lucide-react';
 import { generateContent } from '../../services/gemini';
+import { 
+  parseVoiceCommandLocally, 
+  playVoiceConfirmationChime, 
+  playVoiceStartChime, 
+  playVoiceErrorChime,
+  PeriogramOperation 
+} from '../../services/voicePeriogramParser';
+import { extractFindingsFromPeriogram, ClinicalFindingItem } from '../../services/clinicalSyncService';
+import { ClinicalSyncModal } from './ClinicalSyncModal';
 
 interface SiteData {
   mg: string;
@@ -45,6 +54,10 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const recognitionRef = useRef<any>(null);
+  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncFindings, setSyncFindings] = useState<ClinicalFindingItem[]>([]);
+  const [recentVoiceFeedback, setRecentVoiceFeedback] = useState<string | null>(null);
+  const [highlightedTooth, setHighlightedTooth] = useState<number | null>(null);
 
   const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
   const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
@@ -225,11 +238,42 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     }));
   };
 
+  const applyOperations = (operations: PeriogramOperation[]) => {
+    setData(prev => {
+      const updated = { ...prev };
+      for (const op of operations) {
+        if (!op.tooth) continue;
+        lastToothRef.current = op.tooth;
+
+        const currentTooth = updated[op.tooth] || defaultTooth(op.tooth);
+
+        if (op.field === 'mob' || op.field === 'imp' || op.field === 'furc') {
+          updated[op.tooth] = {
+            ...currentTooth,
+            [op.field]: op.value
+          };
+        } else if (op.surface && op.index !== undefined) {
+          const newSurface = [...currentTooth[op.surface]];
+          newSurface[op.index] = {
+            ...newSurface[op.index],
+            [op.field]: op.value
+          };
+          updated[op.tooth] = {
+            ...currentTooth,
+            [op.surface]: newSurface as any
+          };
+        }
+      }
+      return updated;
+    });
+  };
+
   const toggleListen = () => {
     if (isListening) {
       intentionallyStoppedRef.current = true;
       recognitionRef.current?.stop();
       setIsListening(false);
+      setRecentVoiceFeedback(null);
     } else {
       intentionallyStoppedRef.current = false;
       startListening();
@@ -244,7 +288,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
         processVoiceCommand(textToProcess);
         lastProcessedTextRef.current = fullText;
       }
-    }, 2500); // Increased debounce to reduce number of requests
+    }, 1500); // Shorter debounce with local parser taking precedence
   };
 
   const startListening = async () => {
@@ -254,8 +298,6 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     }
 
     try {
-      // First, explicitly request microphone access to trigger the prompt only now.
-      // This ensures we have permission before initializing SpeechRecognition.
       await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e: any) {
       console.error('Microphone access denied', e);
@@ -270,6 +312,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     setTranscript('');
     previousFinalsRef.current = '';
     lastProcessedTextRef.current = '';
+    playVoiceStartChime();
 
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     const recognition = new SpeechRecognition();
@@ -287,14 +330,32 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
            iTrans += event.results[i][0].transcript.toLowerCase();
         }
       }
-      
-      if (fTrans) {
-         previousFinalsRef.current += fTrans;
+
+      const activeChunk = (fTrans || iTrans).trim();
+      if (!activeChunk) return;
+      setTranscript(activeChunk);
+
+      // 1. Instant 0ms local parse attempt
+      const localResult = parseVoiceCommandLocally(activeChunk, lastToothRef.current);
+      if (localResult && localResult.operations.length > 0) {
+        applyOperations(localResult.operations);
+        playVoiceConfirmationChime();
+        if (localResult.recognizedTooth) {
+          lastToothRef.current = localResult.recognizedTooth;
+          setHighlightedTooth(localResult.recognizedTooth);
+          setTimeout(() => setHighlightedTooth(null), 1800);
+        }
+        setRecentVoiceFeedback(localResult.summaryText);
+        previousFinalsRef.current = '';
+        lastProcessedTextRef.current = '';
+        return;
       }
-      const newFullText = previousFinalsRef.current + iTrans;
-      
-      setTranscript(newFullText);
-      enqueueVoiceProcessing(newFullText);
+
+      // 2. If final phrase and local parse couldn't recognize, queue for AI router fallback
+      if (fTrans) {
+        previousFinalsRef.current += fTrans;
+        enqueueVoiceProcessing(previousFinalsRef.current);
+      }
     };
 
     recognition.onerror = (event: any) => {
@@ -307,11 +368,16 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
 
     recognition.onend = () => {
       if (!intentionallyStoppedRef.current) {
-        try {
-          recognition.start();
-        } catch (e) {
-          setIsListening(false);
-        }
+        // Continuous auto-restart on silence or browser drop
+        setTimeout(() => {
+          if (!intentionallyStoppedRef.current && recognitionRef.current) {
+            try {
+              recognition.start();
+            } catch (e) {
+              console.warn("SpeechRecognition auto-restart:", e);
+            }
+          }
+        }, 150);
       } else {
         setIsListening(false);
       }
@@ -335,33 +401,12 @@ Campos válidos (field): 'mg' (string), 'ps' (string), 'pl' (boolean), 'ss' (boo
 'surface' pode ser 'v' (vestibular) ou 'p' (palatina/lingual/palatino).
 'tooth' é o número do dente.
 
-Importante sobre transcrição de voz e análise:
-- O texto conterá falhas (ex: "digito vestibular" = disto-vestibular, "metro vestibular" = mesio-vestibular, "médio" = mesial, "centro" = vestibular/centro). Corrija.
-- Se o dentista disser APENAS "vestibular", "lingual" ou "palatina", trata-se estritamente do index CENTRO (1).
-- Se o dentista disser "mesio-vestibular", "disto-vestibular", "mesio-lingual", "disto-palatina", VOCÊ DEVE SEPARAR a face (surface: 'v' ou 'p') e mapear a posição (M / D / Centro) para o INDEX EXATO, em vez de assumir tudo no mesmo index!
-
-**MUITO IMPORTANTE SOBRE O INDEX (posição visual de 0 a 2):**
-O index 0 é esquerda, 1 é centro, 2 é direita daquele dente.
-Para dentes do QUADRANTE 1 (18 a 11) e QUADRANTE 4 (48 a 41):
-- Distal (disto-...) = index 0
-- Centro (só vestibular/palatina) = index 1
-- Mesial (mesio-...) = index 2
-
-Para dentes do QUADRANTE 2 (21 a 28) e QUADRANTE 3 (31 a 38):
-- Mesial (mesio-...) = index 0
-- Centro (só vestibular/palatina) = index 1
-- Distal (disto-...) = index 2
-
-Se o dentista falar 3 números de vez (ex: "margem 1 2 1"), aplique nos índices 0, 1 e 2 respectivamente.
-
-Por exemplo, "Dente 16 mesio-vestibular margem zero profundidade três" (O 16 é Quad 1, mesial = index 2)
-JSON: { "operations": [ {"tooth": 16, "surface": "v", "index": 2, "field": "mg", "value": "0"}, {"tooth": 16, "surface": "v", "index": 2, "field": "ps", "value": "3"} ] }
-"Dente 21 vestibular profundidade 2" (O 21 é Quad 2, vestibular 'solto' = index 1 = centro)
-JSON: { "operations": [ {"tooth": 21, "surface": "v", "index": 1, "field": "ps", "value": "2"} ] }
-
+Importante sobre o index (0 a 2):
+Quad 1 (18-11) e Quad 4 (48-41): Distal=0, Centro=1, Mesial=2.
+Quad 2 (21-28) e Quad 3 (31-38): Mesial=0, Centro=1, Distal=2.
 Apenas responda JSON:`;
 
-      let operations = [];
+      let operations: PeriogramOperation[] = [];
       const groqApiKey = localStorage.getItem('odontoadmin_groq_api_key');
       const openaiApiKey = localStorage.getItem('odontoadmin_openai_api_key');
       const deepseekApiKey = localStorage.getItem('odontoadmin_deepseek_api_key');
@@ -398,19 +443,21 @@ Apenas responda JSON:`;
       const parsed = JSON.parse(cleanedText);
       operations = parsed.operations ? parsed.operations : parsed;
 
-      for (const op of operations) {
-        if (op.tooth) lastToothRef.current = op.tooth;
-        
-        if (op.field === 'mob' || op.field === 'imp' || op.field === 'furc') {
-            updateTooth(op.tooth, op.field, op.value);
-        } else {
-            updateSite(op.tooth, op.surface, op.index, op.field, op.value);
+      if (operations.length > 0) {
+        applyOperations(operations);
+        playVoiceConfirmationChime();
+        if (lastToothRef.current) {
+          setHighlightedTooth(lastToothRef.current);
+          setTimeout(() => setHighlightedTooth(null), 1800);
         }
+        setRecentVoiceFeedback(`Dente ${lastToothRef.current || 'atual'}: Atualizado via IA`);
+      } else {
+        playVoiceErrorChime();
       }
 
     } catch (e: any) {
-       console.error('Error processing voice command', e);
-       alert('Ocorreu um problema ao processar seu comando por voz. Verifique sua conexão com a internet ou sua chave de API nas Configurações.');
+       console.error('Error processing voice command with AI', e);
+       playVoiceErrorChime();
     }
   };
 
@@ -601,10 +648,29 @@ Apenas responda JSON:`;
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left w-24">Dente</th>
                 {arch.map(id => (
-                  <td key={`d-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative ${missingTeeth.has(id) ? 'bg-zinc-200 text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-600' : 'bg-zinc-50 dark:bg-zinc-800'}`}>
+                  <td 
+                    key={`d-${id}`} 
+                    colSpan={3} 
+                    onClick={() => {
+                      if (!missingTeeth.has(id)) {
+                        lastToothRef.current = id;
+                        setHighlightedTooth(id);
+                      }
+                    }}
+                    className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-all duration-200 ${
+                      highlightedTooth === id 
+                        ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 ring-2 ring-emerald-500 scale-105 z-10 shadow-sm animate-pulse' 
+                        : missingTeeth.has(id) 
+                        ? 'bg-zinc-200 text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-600' 
+                        : 'bg-zinc-50 dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-750'
+                    }`}
+                  >
                     <div className="flex items-center justify-center gap-1">
                       {missingTeeth.has(id) && <span className="text-rose-500 text-[10px]">✕</span>}
                       {id}
+                      {highlightedTooth === id && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping absolute top-0.5 right-0.5" />
+                      )}
                     </div>
                   </td>
                 ))}
@@ -616,15 +682,15 @@ Apenas responda JSON:`;
                    <tr>
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Mobilidade</th>
                     {arch.map(id => (
-                      <td key={`m-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="text" className="w-full text-center bg-transparent outline-none" disabled={missingTeeth.has(id)} value={data[id]?.mob || ''} onChange={e => updateTooth(id, 'mob', e.target.value)} />
+                      <td key={`m-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/40 ring-1 ring-emerald-400/50' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.mob || ''} onChange={e => updateTooth(id, 'mob', e.target.value)} />
                       </td>
                     ))}
                   </tr>
                   <tr>
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Implante</th>
                     {arch.map(id => (
-                      <td key={`i-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                      <td key={`i-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/40 ring-1 ring-emerald-400/50' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
                         <input type="checkbox" disabled={missingTeeth.has(id)} checked={data[id]?.imp || false} onChange={e => updateTooth(id, 'imp', e.target.checked)} />
                       </td>
                     ))}
@@ -632,8 +698,8 @@ Apenas responda JSON:`;
                   <tr>
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Furca</th>
                     {arch.map(id => (
-                      <td key={`f-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="text" className="w-full text-center bg-transparent outline-none" disabled={missingTeeth.has(id)} value={data[id]?.furc || ''} onChange={e => updateTooth(id, 'furc', e.target.value)} />
+                      <td key={`f-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/40 ring-1 ring-emerald-400/50' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.furc || ''} onChange={e => updateTooth(id, 'furc', e.target.value)} />
                       </td>
                     ))}
                   </tr>
@@ -644,7 +710,7 @@ Apenas responda JSON:`;
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">SS</th>
                 {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`ss-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.ss ? 'bg-red-500' : '')}`}>
+                  <td key={`ss-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${highlightedTooth === id ? 'ring-1 ring-emerald-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.ss ? 'bg-red-500' : highlightedTooth === id ? 'bg-emerald-50/40 dark:bg-emerald-950/30' : '')}`}>
                     {!missingTeeth.has(id) && (
                       <div className="flex items-center justify-center w-full h-full cursor-pointer" onClick={() => updateSite(id, surface, idx, 'ss', !data[id][surface][idx].ss)}>
                         {data[id]?.[surface]?.[idx]?.ss && <span className="w-2 h-2 rounded-full bg-white block"></span>}
@@ -658,7 +724,7 @@ Apenas responda JSON:`;
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Placa</th>
                  {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`pl-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.pl ? 'bg-blue-500' : '')}`}>
+                  <td key={`pl-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${highlightedTooth === id ? 'ring-1 ring-emerald-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.pl ? 'bg-blue-500' : highlightedTooth === id ? 'bg-emerald-50/40 dark:bg-emerald-950/30' : '')}`}>
                     {!missingTeeth.has(id) && (
                       <div className="flex items-center justify-center w-full h-full cursor-pointer" onClick={() => updateSite(id, surface, idx, 'pl', !data[id][surface][idx].pl)}>
                         {data[id]?.[surface]?.[idx]?.pl && <span className="w-2 h-2 rounded-full bg-white block"></span>}
@@ -672,8 +738,8 @@ Apenas responda JSON:`;
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">MG</th>
                 {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`mg-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.mg || ''} onChange={e => updateSite(id, surface, idx, 'mg', e.target.value)} />
+                  <td key={`mg-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-emerald-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.mg || ''} onChange={e => updateSite(id, surface, idx, 'mg', e.target.value)} />
                   </td>
                 )))}
               </tr>
@@ -682,8 +748,8 @@ Apenas responda JSON:`;
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">PS</th>
                  {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`ps-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.ps || ''} onChange={e => updateSite(id, surface, idx, 'ps', e.target.value)} />
+                  <td key={`ps-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-emerald-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono font-semibold" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.ps || ''} onChange={e => updateSite(id, surface, idx, 'ps', e.target.value)} />
                   </td>
                 )))}
               </tr>
@@ -719,28 +785,46 @@ Apenas responda JSON:`;
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <button
             onClick={toggleListen}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
-              isListening ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400'
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-xs cursor-pointer ${
+              isListening 
+                ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-200 dark:shadow-none animate-pulse' 
+                : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/50'
             }`}
           >
             {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            <span>{isListening ? 'Parar' : 'Escutar'}</span>
+            <span>{isListening ? 'Parar Escuta' : 'Modo Escuta'}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const findings = extractFindingsFromPeriogram(data);
+              setSyncFindings(findings);
+              setIsSyncModalOpen(true);
+            }}
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-sm font-semibold transition-all shadow-xs cursor-pointer"
+            title="Gerar procedimentos no Plano de Tratamento e registrar na Evolução Clínica a partir dos achados periodontais"
+          >
+            <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Integrar à Ficha</span>
+          </button>
+
           <button
             onClick={() => onOpenPrintModal?.({
               title: 'Periograma Periodontal',
               content: '',
               type: 'periogram'
             })}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-xl text-sm font-medium transition-colors"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>Imprimir</span>
           </button>
+          
           <button
             onClick={() => savePeriogram()}
             disabled={isSaving}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold transition-all shadow-sm shadow-indigo-200 dark:shadow-none disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Salvando...' : 'Salvar'}</span>
@@ -748,17 +832,64 @@ Apenas responda JSON:`;
         </div>
       </div>
 
-       {isListening && (
-        <div className="bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 p-4 rounded-xl flex flex-col gap-2 relative overflow-hidden">
-          <div className="flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-            <div className="text-sm">
-              <span className="font-semibold">Reconhecimento de Voz:</span> 
-              <p>Fale as medidas pausadamente. Exemplo: <b>"Dente 16 disto-vestibular margem zero profundidade três"</b>. A Inteligência Artificial irá processar o texto e preencher automaticamente.</p>
-              <div className="mt-2 text-xs opacity-80 min-h-[40px] max-w-full italic overflow-hidden text-clip whitespace-normal w-full">
-                {transcript || "Ouvindo..."}
-              </div>
+      {/* Floating / Banner de Telemetria de Voz Hands-Free */}
+      {isListening && (
+        <div className="bg-gradient-to-r from-rose-50 via-red-50 to-amber-50 dark:from-rose-950/30 dark:via-red-950/20 dark:to-zinc-900/60 border border-rose-200 dark:border-rose-900/50 p-4 rounded-2xl flex flex-col gap-3 shadow-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/60 dark:border-rose-900/40 pb-2.5">
+            <div className="flex items-center gap-2.5">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+              </span>
+              <span className="font-bold text-sm text-rose-800 dark:text-rose-300">
+                Escuta Clínica Ativa (Hands-Free)
+              </span>
+              <span className="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300">
+                0ms Local + Fallback IA
+              </span>
             </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-zinc-600 dark:text-zinc-400">Dente em foco:</span>
+              <span className="font-mono font-bold px-2.5 py-0.5 rounded-lg bg-white dark:bg-zinc-800 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300">
+                {lastToothRef.current ? `Dente ${lastToothRef.current}` : 'Fale o dente (ex: Dente 16)'}
+              </span>
+              <span className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 font-mono" title="Feedback sonoro ativo via Web Audio API">
+                <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Bip ON</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+            <div className="flex-1 min-w-0">
+              <span className="text-zinc-500 dark:text-zinc-400 block font-medium mb-1">
+                Transcrição em tempo real:
+              </span>
+              <p className="font-mono text-zinc-800 dark:text-zinc-200 bg-white/70 dark:bg-zinc-800/70 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700/60 truncate max-w-full">
+                {transcript || 'Aguardando ditado... (ex: "Dente 16 vestibular quatro três quatro sangramento")'}
+              </p>
+            </div>
+
+            {recentVoiceFeedback && (
+              <div className="flex-shrink-0 bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800/80 flex items-center gap-1.5 font-medium">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>{recentVoiceFeedback}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 flex flex-wrap gap-2 pt-1 border-t border-rose-100 dark:border-rose-950/40">
+            <span className="font-semibold text-zinc-600 dark:text-zinc-300">Dica rápida:</span>
+            <span>"Dente 16 vestibular 4 3 4"</span>
+            <span>•</span>
+            <span>"Palatina margem 1 profundidade 3"</span>
+            <span>•</span>
+            <span>"Sangramento"</span>
+            <span>•</span>
+            <span>"Placa"</span>
+            <span>•</span>
+            <span>"Mobilidade grau 1"</span>
           </div>
         </div>
       )}
@@ -772,6 +903,18 @@ Apenas responda JSON:`;
         </div>
       )}
 
+      {/* Modal de Integração Clínica do Periograma (Plano de Tratamento + Evolução) */}
+      <ClinicalSyncModal
+        isOpen={isSyncModalOpen}
+        onClose={() => setIsSyncModalOpen(false)}
+        patient={patient}
+        findings={syncFindings}
+        sourceTitle="Periograma"
+        onSuccess={() => {
+          // Salva automaticamente o periograma após gerar proposta se desejar
+          savePeriogram();
+        }}
+      />
     </div>
   );
 };

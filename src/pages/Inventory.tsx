@@ -194,7 +194,6 @@ const Inventory = () => {
   const [kits, setKits] = useState<InventoryKit[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isKitModalOpen, setIsKitModalOpen] = useState(false);
-  const { requireModel } = useWebLLM();
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [editingKit, setEditingKit] = useState<InventoryKit | null>(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);

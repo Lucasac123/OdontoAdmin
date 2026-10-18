@@ -28,6 +28,14 @@ export interface Patient {
   zipCode?: string;
   source?: string;
   status?: 'Controlado' | 'Inativo' | 'Em Tratamento';
+  socialName?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyContactRelation?: string;
+  healthInsurance?: string;
+  healthInsuranceNumber?: string;
+  neighborhood?: string;
+  asaScore?: 'ASA I' | 'ASA II' | 'ASA III' | 'ASA IV';
   tcleStatus?: 'nao_impresso' | 'nao_assinado' | 'assinado';
   tcleSignedAt?: string;
   tcleSignatureUrl?: string;

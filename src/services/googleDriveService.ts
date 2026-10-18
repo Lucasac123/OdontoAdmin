@@ -284,5 +284,114 @@ export const googleDriveService = {
     if (!response.ok) {
       throw new Error(`Erro ao salvar arquivo ${fileName} na pasta`);
     }
+  },
+
+  uploadCustomBackup: async (fileName: string, data: any): Promise<{ id: string; name: string }> => {
+    const token = await getDriveAccessToken();
+    if (!token) throw new Error('Não autenticado no Google Drive');
+
+    const folderId = await getAppFolderId(token);
+    if (!folderId) throw new Error('Falha ao obter pasta do aplicativo no Google Drive');
+
+    const metadata = {
+      name: fileName,
+      mimeType: 'application/json',
+      parents: [folderId]
+    };
+
+    const boundary = '-------314159265358979323846';
+    const delimiter = "\r\n--" + boundary + "\r\n";
+    const close_delim = "\r\n--" + boundary + "--";
+
+    const multipartRequestBody =
+      delimiter +
+      'Content-Type: application/json\r\n\r\n' +
+      JSON.stringify(metadata) +
+      delimiter +
+      'Content-Type: application/json\r\n\r\n' +
+      JSON.stringify(data) +
+      close_delim;
+
+    const url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`
+      },
+      body: multipartRequestBody
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Google Drive API error: ${response.status} - ${errorText}`);
+    }
+
+    const resJson = await response.json();
+    return { id: resJson.id, name: fileName };
+  },
+
+  listBackups: async (): Promise<Array<{ id: string; name: string; size?: string; modifiedTime: string }>> => {
+    const token = await getDriveAccessToken();
+    if (!token) return [];
+
+    const folderId = await getAppFolderId(token);
+    if (!folderId) return [];
+
+    const query = encodeURIComponent(`'${folderId}' in parents and trashed=false and (name contains 'backup' or name contains 'OdontoCloud')`);
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name,size,modifiedTime)&orderBy=modifiedTime desc&spaces=drive`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) {
+        sessionStorage.removeItem('gdrive_access_token');
+      }
+      return [];
+    }
+
+    const data = await response.json();
+    return data.files || [];
+  },
+
+  downloadBackup: async (fileId: string): Promise<any> => {
+    const token = await getDriveAccessToken();
+    if (!token) throw new Error('Não autenticado no Google Drive');
+
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Erro ao baixar arquivo do Drive: ${response.status} - ${errorText}`);
+    }
+
+    return await response.json();
+  },
+
+  deleteBackup: async (fileId: string): Promise<void> => {
+    const token = await getDriveAccessToken();
+    if (!token) throw new Error('Não autenticado no Google Drive');
+
+    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Erro ao excluir arquivo do Drive: ${response.status}`);
+    }
+  },
+
+  isDriveConnected: (): boolean => {
+    return !!(sessionStorage.getItem('gdrive_access_token') || sessionStorage.getItem('gcalendar_access_token'));
+  },
+
+  disconnectDrive: (): void => {
+    sessionStorage.removeItem('gdrive_access_token');
+    sessionStorage.removeItem('gcalendar_access_token');
+    localStorage.removeItem('gdrive_app_folder_id');
   }
 };

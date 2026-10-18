@@ -1,20 +1,19 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Send, Bot, Search, Image as ImageIcon, Sparkles, Loader2, Upload, 
   BrainCircuit, MessageSquare, ChevronRight, ChevronDown, Settings, 
   Plus, History, Trash2, Mic, Camera, User, X, Database, Stethoscope, 
   Layers, FileText, Save, FileBox, Cuboid, Globe, ChevronLeft, Calendar, Menu, AlertCircle,
-  Square, Zap
+  Square, Zap, Copy, Check
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
 import { collection, addDoc } from 'firebase/firestore';
-import { gemma4E2BService } from '../services/gemma4E2B';
 import { generateContentStream, generateContent, getApiUrl } from '../services/gemini';
-import { generateContentRouterStream } from '../services/aiRouter';
+import { generateContentRouterStream, estimateMessagesTokens, estimateTokens } from '../services/aiRouter';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -26,14 +25,16 @@ import * as THREE from 'three';
 import daikon from 'daikon';
 
 // Modular Subcomponents
-import { AIAssistantSettings } from '../components/AIAssistantSettings';
+import { AIAssistantSettings, ResponseLength } from '../components/AIAssistantSettings';
 import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
+import { ClinicalReportModal } from '../components/ClinicalReportModal';
+import { TreatmentToRecordModal, ProposedProcedureItem } from '../components/TreatmentToRecordModal';
 
 // Master list of models
 const MODELS = [
-  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', fullName: 'Gemini 2.5 Flash', description: 'Modelo rápido da Google especializado em análise visual e respostas instantâneas.' },
-  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', fullName: 'Gemini 2.5 Pro', description: 'Alta capacidade de raciocínio lógico e diagnóstico clínico avançado.' },
-  { id: 'gemini-2.0-flash', name: 'Gemini 2.0 Flash', fullName: 'Gemini 2.0 Flash', description: 'Modelo legado otimizado para baixíssima latência e fluxos de texto.' }
+  { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', fullName: 'Gemini 2.5 Flash', description: 'Modelo rápido da Google com respostas clínicas instantâneas e visão computacional.' },
+  { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite', fullName: 'Gemini 2.5 Flash Lite', description: 'Modelo ultra veloz com contingência silenciosa automática.' },
+  { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', fullName: 'Gemini 2.5 Pro', description: 'Alta capacidade de raciocínio lógico e diagnóstico clínico avançado.' }
 ];
 
 // Master list of preset instructions
@@ -171,6 +172,7 @@ interface ChatMessage {
   fileName?: string | null;
   mode?: string;
   links?: { title: string; url: string }[];
+  proposedTreatments?: ProposedProcedureItem[];
 }
 
 interface ChatSession {
@@ -394,6 +396,11 @@ export const AIAssistant: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [isChatLoading, setIsChatLoading] = useState(false);
 
+  // Live estimated token count for active conversation and draft input
+  const estimatedTokens = useMemo(() => {
+    return estimateMessagesTokens(chatMessages) + estimateTokens(chatInput);
+  }, [chatMessages, chatInput]);
+
   // Abort controller ref for cancelling in-flight requests
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -442,6 +449,69 @@ export const AIAssistant: React.FC = () => {
   });
   const [driveMode, setDriveMode] = useState<'both' | 'custom_only'>(() => (localStorage.getItem('odontoadmin_drive_mode') as 'both' | 'custom_only') || 'both');
   const [actionPermission, setActionPermission] = useState<'ask' | 'direct'>('ask');
+
+  const [responseLength, setResponseLength] = useState<ResponseLength>(() => {
+    const saved = localStorage.getItem('odontoadmin_response_length');
+    if (saved === 'curta' || saved === 'media' || saved === 'longa') {
+      return saved;
+    }
+    return 'media'; // Média como padrão
+  });
+
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_response_length', responseLength);
+  }, [responseLength]);
+
+  const [connectionStatus, setConnectionStatus] = useState<{
+    provider: string;
+    model: string;
+    isFallback: boolean;
+    isHealthy: boolean;
+  }>({
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    isFallback: false,
+    isHealthy: true
+  });
+
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [selectedReportContent, setSelectedReportContent] = useState('');
+  const [isTreatmentModalOpen, setIsTreatmentModalOpen] = useState(false);
+  const [selectedTreatmentItems, setSelectedTreatmentItems] = useState<ProposedProcedureItem[]>([]);
+
+  const extractProceduresFromText = useCallback((text: string): ProposedProcedureItem[] => {
+    if (!text) return [];
+    
+    // Check for JSON format [PROPOSE_TREATMENT: [...]]
+    const match = text.match(/\[PROPOSE_TREATMENT:\s*(\[.*?\])\]/s);
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[1]);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch {}
+    }
+
+    // Heuristic detection for common dental procedures mentioned in text
+    const items: ProposedProcedureItem[] = [];
+    const lines = text.split('\n');
+    const procedureRegex = /(restauração|resina|endodontia|canal|exodontia|extração|implante|profilaxia|raspagem|clareamento|coroa|faceta|prótese|gengivoplastia|enxerto|toxina botulínica|preenchimento)/i;
+    const toothRegex = /(?:dente|elemento|regi[aã]o|n[oº]?)\s*([1-4][1-8])/i;
+
+    for (const line of lines) {
+      const trimmed = line.replace(/^[*\s\-\d.]+/, '').trim();
+      if (trimmed.length > 5 && trimmed.length < 120 && procedureRegex.test(trimmed)) {
+        const toothMatch = trimmed.match(toothRegex);
+        items.push({
+          procedure: trimmed.replace(/[*_#]/g, '').trim(),
+          tooth: toothMatch ? toothMatch[1] : undefined,
+          estimatedCost: 200
+        });
+        if (items.length >= 4) break;
+      }
+    }
+
+    return items;
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('odontoadmin_custom_gemini_api_key', customApiKey);
@@ -996,6 +1066,15 @@ export const AIAssistant: React.FC = () => {
         }
 
         systemContext += `\n[AUTO-CADASTRO]: Para cadastrar paciente, inclua ao final: [ADD_PATIENT: {"name": "...", "phone": "...", "observations": "..."}]`;
+        systemContext += `\n[PLANO-TRATAMENTO]: Se sugerir condutas ou procedimentos clínicos/estéticos específicos, inclua ao final em formato estruturado: [PROPOSE_TREATMENT: [{"procedure": "Nome do Procedimento", "tooth": "Número do dente (ex: 16) ou Região", "estimatedCost": 250, "description": "Breve justificativa"}]]`;
+
+        if (responseLength === 'curta') {
+          systemContext += `\n[EXTENSÃO DA RESPOSTA]: CURTA e OBJETIVA. Forneça respostas diretas, sucintas e enxutas, sem introduções prolixas ou repetições. Vá direto ao ponto clínico.`;
+        } else if (responseLength === 'longa') {
+          systemContext += `\n[EXTENSÃO DA RESPOSTA]: LONGA e DETALHADA. Forneça uma análise aprofundada, com diagnósticos diferenciais minuciosos, considerações anatômicas/radiológicas, referências e passo a passo detalhado do plano clínico.`;
+        } else {
+          systemContext += `\n[EXTENSÃO DA RESPOSTA]: MÉDIA (Equilibrada - Padrão). Forneça uma explicação concisa e prática, destacando os pontos essenciais e a conduta recomendada de forma clara.`;
+        }
 
         let searchLinks: { title: string; url: string }[] = [];
         let finalSystemContext = systemContext;
@@ -1055,7 +1134,8 @@ export const AIAssistant: React.FC = () => {
           openai: openaiApiKey,
           deepseek: deepseekApiKey,
           anthropic: anthropicApiKey,
-          gemini: customApiKey || 'default'
+          gemini: customApiKey || 'default',
+          geminiModel: selectedModel || 'gemini-2.5-flash'
         };
 
         const providersPriority = [];
@@ -1075,6 +1155,16 @@ export const AIAssistant: React.FC = () => {
         for await (const chunk of stream) {
           // Check if aborted
           if (signal.aborted) break;
+
+          if (chunk.meta) {
+            setConnectionStatus(prev => ({
+              ...prev,
+              model: chunk.meta.modelUsed || prev.model,
+              isFallback: !!chunk.meta.isFallback,
+              provider: chunk.meta.provider || prev.provider,
+              isHealthy: true
+            }));
+          }
 
           if (isFirstFrame) {
             setIsChatLoading(false);
@@ -1221,16 +1311,31 @@ export const AIAssistant: React.FC = () => {
         }
       }
 
+      // Extract proposed clinical treatments if present in response
+      const proposedTreatments = extractProceduresFromText(fullRepliedText);
+      const treatmentRegex = /\[PROPOSE_TREATMENT:\s*(\[.*?\])\]/s;
+      if (treatmentRegex.test(finalBotMessage)) {
+        finalBotMessage = finalBotMessage.replace(treatmentRegex, '').trim();
+      }
+
       // Save complete record in session history database
       setChatMessages(prev => {
         const updated = [...prev];
         const last = updated[updated.length - 1];
         if (last && last.role === 'model') {
-          updated[updated.length - 1] = {
+          const updatedMessage: ChatMessage = {
             ...last,
             text: finalBotMessage + actionExecutedText,
-            links: searchLinks.length > 0 ? searchLinks : last.links
           };
+          if (searchLinks.length > 0) {
+            updatedMessage.links = searchLinks;
+          } else if (last.links) {
+            updatedMessage.links = last.links;
+          }
+          if (proposedTreatments && proposedTreatments.length > 0) {
+            updatedMessage.proposedTreatments = proposedTreatments;
+          }
+          updated[updated.length - 1] = updatedMessage;
         }
         
         saveSessionsToDatabase(updated);
@@ -1253,11 +1358,7 @@ export const AIAssistant: React.FC = () => {
       }
     };
 
-    if (shouldUseGroq) {
-      runInference();
-    } else {
-      requireModel(runInference);
-    }
+    runInference();
   };
 
   // Writes finalized message lists back to general storage location choices (Firestore / local)
@@ -1304,7 +1405,32 @@ export const AIAssistant: React.FC = () => {
       }
 
       setSessions(recentSessions);
-      await service.saveData('ai_chat_sessions', user.uid, { sessions: recentSessions });
+
+      // Clean sessions so no field contains undefined or invalid types for Firestore
+      const sanitizedSessions = recentSessions.map(session => ({
+        id: session.id,
+        title: session.title,
+        date: session.date,
+        lastMode: session.lastMode || null,
+        messages: session.messages.map(m => {
+          const cleanMsg: Record<string, any> = {
+            role: m.role,
+            text: m.text || ''
+          };
+          if (m.mode) cleanMsg.mode = m.mode;
+          if (m.isError) cleanMsg.isError = true;
+          if (m.filePreview) cleanMsg.filePreview = m.filePreview;
+          if (m.fileType) cleanMsg.fileType = m.fileType;
+          if (m.fileName) cleanMsg.fileName = m.fileName;
+          if (m.links && m.links.length > 0) cleanMsg.links = m.links;
+          if (m.proposedTreatments && m.proposedTreatments.length > 0) {
+            cleanMsg.proposedTreatments = m.proposedTreatments;
+          }
+          return cleanMsg;
+        })
+      }));
+
+      await service.saveData('ai_chat_sessions', user.uid, { sessions: sanitizedSessions });
     } catch (err) {
       console.error("Failed writing unified chats to DB:", err);
     }
@@ -1332,23 +1458,42 @@ export const AIAssistant: React.FC = () => {
         {/* Header toolbar banner */}
         <div className="relative h-14 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-950/20 shrink-0 select-none">
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold shrink-0 shadow-xs">
                 <BrainCircuit className="w-4 h-4" />
               </div>
-              <div className="min-w-0">
-                <h2 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-50 truncate max-w-[150px] sm:max-w-[300px]">
+              <div className="min-w-0 flex flex-col justify-center pt-0.5">
+                <h2 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-50 truncate max-w-[150px] sm:max-w-[280px] leading-snug">
                   {currentActiveSession ? currentActiveSession.title : 'Nova Consulta Clínica'}
                 </h2>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[9px] text-zinc-400 font-bold uppercase tracking-wider">Odonto Expert Live</span>
+                <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums leading-none">
+                  <span className="flex items-center gap-1">
+                    <span className={`w-1.5 h-1.5 rounded-full ${connectionStatus.isFallback ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                    <span className="truncate max-w-[140px]" title={connectionStatus.isFallback ? 'Alternância de contingência ativa por limite de requisição' : 'Conexão estável com IA'}>
+                      {connectionStatus.isFallback 
+                        ? `Fallback: ${connectionStatus.model}` 
+                        : customApiKey 
+                          ? `Chave Própria (${connectionStatus.model})` 
+                          : `Servidor Ativo (${connectionStatus.model})`}
+                    </span>
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span title="Estimativa de tokens no contexto ativo">~{estimatedTokens > 1000 ? `${(estimatedTokens / 1000).toFixed(1)}k` : estimatedTokens} tok</span>
+                  <span aria-hidden="true">·</span>
+                  <span title="Turnos de conversa">{chatMessages.length} msgs</span>
                 </div>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <div 
+              className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[11px] font-medium"
+              title="Janela deslizante de contexto ativa para economia de tokens e velocidade"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Otimizado</span>
+            </div>
             <button
               onClick={() => setIsSidebarOpen(!isSidebarOpen)}
               className="p-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-zinc-650 dark:text-zinc-300 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
@@ -1367,6 +1512,7 @@ export const AIAssistant: React.FC = () => {
             <button
               onClick={() => setIsSettingsOpen(true)}
               className="p-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 rounded-xl text-zinc-550 dark:text-zinc-300 transition-colors cursor-pointer"
+              title="Configurações de IA"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -1525,6 +1671,95 @@ export const AIAssistant: React.FC = () => {
                                 </a>
                               ))}
                             </div>
+                          </div>
+                        )}
+
+                        {/* Proposed Clinical Treatments Card */}
+                        {!isUser && msg.proposedTreatments && msg.proposedTreatments.length > 0 && (
+                          <div className="mt-4 p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 space-y-2.5">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2">
+                                <Stethoscope className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
+                                  Tratamento Sugerido pela IA
+                                </span>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  setSelectedTreatmentItems(msg.proposedTreatments || []);
+                                  setIsTreatmentModalOpen(true);
+                                }}
+                                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Adicionar ao Prontuário</span>
+                              </button>
+                            </div>
+                            <div className="space-y-1.5">
+                              {msg.proposedTreatments.map((t, idx) => (
+                                <div key={idx} className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-white/80 dark:bg-zinc-900/70 border border-indigo-100 dark:border-indigo-900/40">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">{t.procedure}</span>
+                                    {t.tooth && (
+                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300">
+                                        Dente {t.tooth}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {t.estimatedCost && t.estimatedCost > 0 ? (
+                                    <span className="font-mono text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                      R$ {t.estimatedCost.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Action buttons for model message (Laudo PDF, Prontuário, Copiar) */}
+                        {!isUser && msg.text && msg.text.trim() !== '' && (
+                          <div className="mt-3 pt-2.5 flex items-center justify-between border-t border-zinc-100 dark:border-zinc-800/60 text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                onClick={() => {
+                                  const cleanText = msg.text
+                                    .replace(/\[ADD_PATIENT:\s*({.*?})\]/gs, '')
+                                    .replace(/\[PROPOSE_TREATMENT:\s*(\[.*?\])\]/gs, '')
+                                    .trim();
+                                  setSelectedReportContent(cleanText);
+                                  setIsReportModalOpen(true);
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-zinc-650 dark:text-zinc-350 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
+                                title="Gerar laudo clínico odontológico formatado em PDF"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-indigo-500" />
+                                <span>Gerar Laudo PDF</span>
+                              </button>
+
+                              <button
+                                onClick={() => {
+                                  const items = msg.proposedTreatments || extractProceduresFromText(msg.text);
+                                  setSelectedTreatmentItems(items);
+                                  setIsTreatmentModalOpen(true);
+                                }}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-zinc-650 dark:text-zinc-350 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
+                                title="Vincular procedimentos ao prontuário de um paciente"
+                              >
+                                <Stethoscope className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>Vincular ao Prontuário</span>
+                              </button>
+                            </div>
+
+                            <button
+                              onClick={() => {
+                                navigator.clipboard.writeText(msg.text);
+                              }}
+                              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                              title="Copiar texto da resposta"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1778,6 +2013,8 @@ export const AIAssistant: React.FC = () => {
         onClose={() => setIsSettingsOpen(false)}
         selectedModel={selectedModel}
         setSelectedModel={setSelectedModel}
+        responseLength={responseLength}
+        setResponseLength={setResponseLength}
         customApiKey={customApiKey}
         setCustomApiKey={setCustomApiKey}
         groqApiKey={groqApiKey}
@@ -1801,6 +2038,21 @@ export const AIAssistant: React.FC = () => {
         actionPermission={actionPermission}
         setActionPermission={setActionPermission}
         models={MODELS}
+      />
+
+      {/* 4. Clinical Report (Laudo Odontológico) PDF Modal */}
+      <ClinicalReportModal
+        isOpen={isReportModalOpen}
+        onClose={() => setIsReportModalOpen(false)}
+        reportContent={selectedReportContent}
+        defaultMode={PRIMARY_CHAT_MODES.find(m => m.id === activeMode)?.name || 'Clínica Geral'}
+      />
+
+      {/* 5. Treatment to Patient Record Integration Modal */}
+      <TreatmentToRecordModal
+        isOpen={isTreatmentModalOpen}
+        onClose={() => setIsTreatmentModalOpen(false)}
+        proposedItems={selectedTreatmentItems}
       />
     </div>
   );

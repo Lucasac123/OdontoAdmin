@@ -132,7 +132,7 @@ export const Dashboard: React.FC = () => {
       const notes = await googleKeepService.listNotes();
       setKeepNotes(notes);
     } catch (error) {
-      console.error('Erro ao buscar notas do Keep:', error);
+      console.warn('Notas do Google Keep não disponíveis:', error);
     } finally {
       setIsKeepLoading(false);
     }
@@ -161,7 +161,7 @@ export const Dashboard: React.FC = () => {
           await googleKeepService.createNote(newNote, 'Nota OdontoAdmin');
           fetchKeepNotes();
         } catch (keepError) {
-          console.error('Erro ao salvar no Keep:', keepError);
+          console.warn('Sincronização com Google Keep não disponível:', keepError);
         }
       }
 

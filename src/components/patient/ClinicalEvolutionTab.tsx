@@ -272,14 +272,64 @@ export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
             </div>
           </div>
           <div>
-            <label className="block text-sm font-medium text-text-secondary mb-1">Descrição da Evolução *</label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider">
+                Descrição da Evolução Clínica *
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-[11px] text-zinc-400">Atalhos rápidos:</span>
+                <button
+                  type="button"
+                  onClick={() => setNewNote(prev => ({
+                    ...prev,
+                    content: `[Subjetivo]: Paciente relata...\n[Objetivo]: Ao exame clínico...\n[Avaliação]: Condição...\n[Plano]: Realizado... Próxima sessão:...`
+                  }))}
+                  className="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold hover:bg-indigo-100 transition-colors"
+                >
+                  SOAP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewNote(prev => ({
+                    ...prev,
+                    procedure: 'Exodontia',
+                    content: `Anestesia local infiltrativa/bloqueio com Lidocaína 2% com epinefrina. Exodontia realizada sem intercorrências. Hemostasia obtida com sutura em fio de seda 3-0. Entregue receita medicamentosa e orientações pós-operatórias.`
+                  }))}
+                  className="px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 transition-colors"
+                >
+                  + Exodontia
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewNote(prev => ({
+                    ...prev,
+                    procedure: 'Restauração em Resina',
+                    content: `Anestesia local. Isolamento absoluto do campo. Remoção de tecido cariado e preparo cavitário. Condicionamento ácido por 15s, aplicação do sistema adesivo e fotoativação. Restauração incremental com resina composta. Ajuste oclusal e polimento.`
+                  }))}
+                  className="px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 transition-colors"
+                >
+                  + Restauração
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewNote(prev => ({
+                    ...prev,
+                    procedure: 'Profilaxia e Raspagem',
+                    content: `Profilaxia com taça de borracha e pasta profilática. Raspagem supragengival de cálculo com ultrassom e curetas periodontais. Remoção de manchas extrínsecas. Aplicação tópica de flúor gel neutro.`
+                  }))}
+                  className="px-2 py-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 transition-colors"
+                >
+                  + Profilaxia
+                </button>
+              </div>
+            </div>
             <textarea
               required
               disabled={isSaving}
               value={newNote.content}
               onChange={(e) => setNewNote({ ...newNote, content: e.target.value })}
               placeholder="Descreva o que foi feito na consulta de hoje..."
-              className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none resize-none h-32 disabled:opacity-50"
+              className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none resize-none h-32 disabled:opacity-50 text-sm"
             />
           </div>
           <div className="flex justify-end">

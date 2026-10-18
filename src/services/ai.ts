@@ -1,0 +1,51 @@
+import { GoogleGenAI } from "@google/genai";
+
+const getAIClient = () => {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '';
+  return new GoogleGenAI({ apiKey });
+};
+
+export async function getTextResponse(prompt: string): Promise<string> {
+  const ai = getAIClient();
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: prompt,
+  });
+  return response.text || "";
+}
+
+export async function getAudioResponse(audioBase64: string, prompt?: string): Promise<string> {
+  const ai = getAIClient();
+  const cleanAudio = audioBase64.replace(/^data:audio\/[a-z0-9]+;base64,/, '');
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: [
+      {
+        inlineData: {
+          mimeType: "audio/mp3",
+          data: cleanAudio,
+        },
+      },
+      prompt || "Transcreva e responda ao áudio fornecido.",
+    ],
+  });
+  return response.text || "";
+}
+
+export async function analyzeImage(imageBase64: string, prompt?: string): Promise<string> {
+  const ai = getAIClient();
+  const cleanBase64 = imageBase64.replace(/^data:image\/[a-z0-9]+;base64,/, '');
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: [
+      {
+        inlineData: {
+          mimeType: "image/jpeg",
+          data: cleanBase64,
+        },
+      },
+      prompt || "Analise clinicamente esta imagem odontológica.",
+    ],
+  });
+  return response.text || "";
+}
