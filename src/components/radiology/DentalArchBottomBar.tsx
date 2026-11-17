@@ -9,7 +9,7 @@ interface DentalArchBottomBarProps {
 }
 
 export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
-  findings,
+  findings = [],
   selectedTooth,
   onSelectTooth
 }) => {
@@ -18,7 +18,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
   const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
 
   const getToothStatus = (toothNumber: number) => {
-    const finding = findings.find(f => f.toothNumber === toothNumber);
+    const finding = (findings || []).find(f => f.toothNumber === toothNumber);
     if (!finding) return { status: 'healthy', label: 'Hígido', color: 'text-zinc-400 bg-zinc-800/40 border-zinc-700/60' };
     
     switch (finding.type) {

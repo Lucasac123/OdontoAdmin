@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RotateCcw, RefreshCw, Home } from 'lucide-react';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -9,12 +9,13 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   error?: Error;
+  showDetails?: boolean;
 }
 
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, showDetails: false };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
@@ -24,6 +25,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('ErrorBoundary caught an error:', error, errorInfo);
   }
+
+  handleReset = () => {
+    this.setState({ hasError: false, error: undefined });
+  };
 
   render() {
     if (this.state.hasError) {
@@ -36,16 +41,35 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               <AlertTriangle className="w-8 h-8" />
             </div>
             <h2 className="text-xl font-bold text-text-primary mb-2">Ops! Algo deu errado</h2>
-            <p className="text-text-secondary mb-8 text-sm leading-relaxed">
+            <p className="text-text-secondary mb-6 text-sm leading-relaxed">
               Ocorreu um erro inesperado ao carregar este conteúdo.
             </p>
-            <button
-              onClick={() => window.location.reload()}
-              className="flex items-center justify-center gap-2 w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-500/20 active:scale-95"
-            >
-              <RotateCcw className="w-4 h-4" />
-              Recarregar Aplicativo
-            </button>
+
+            {this.state.error?.message && (
+              <div className="mb-6 p-3 bg-red-50/50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl text-left">
+                <p className="text-[11px] font-mono text-red-600 dark:text-red-400 break-words">
+                  {this.state.error.message}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2.5">
+              <button
+                onClick={this.handleReset}
+                className="flex items-center justify-center gap-2 w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-500/20 active:scale-95 cursor-pointer text-sm"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Tentar Novamente
+              </button>
+
+              <button
+                onClick={() => window.location.reload()}
+                className="flex items-center justify-center gap-2 w-full py-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary rounded-xl font-semibold transition-all active:scale-95 cursor-pointer text-xs"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Recarregar Aplicativo
+              </button>
+            </div>
           </div>
         </div>
       );

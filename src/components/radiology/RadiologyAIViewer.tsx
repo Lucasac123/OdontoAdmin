@@ -82,7 +82,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   // Select exam handler
   const handleSelectExam = (exam: RadiographicExam) => {
     setSelectedExamId(exam.id);
-    if (exam.findings.length > 0) {
+    if (exam?.findings && exam.findings.length > 0) {
       setSelectedFinding(exam.findings[0]);
       setSelectedTooth(exam.findings[0].toothNumber || null);
     } else {
@@ -565,7 +565,7 @@ Responda APENAS em JSON no formato:
             >
               <div className="relative">
                 <FileText className="w-4 h-4" />
-                {activeExam.findings.length > 0 && (
+                {activeExam?.findings && activeExam.findings.length > 0 && (
                   <span className="absolute -top-1 -right-2 text-[9px] font-mono px-1 rounded-full bg-pink-600 text-white">
                     {activeExam.findings.length}
                   </span>

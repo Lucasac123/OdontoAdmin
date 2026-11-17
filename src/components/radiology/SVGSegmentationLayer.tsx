@@ -17,7 +17,7 @@ interface SVGSegmentationLayerProps {
 }
 
 export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
-  findings,
+  findings = [],
   selectedFindingId,
   hoveredFindingId,
   onSelectFinding,
@@ -50,7 +50,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
       </defs>
 
       {/* Render Findings Overlays */}
-      {findings.map((f) => {
+      {(findings || []).map((f) => {
         const isSelected = selectedFindingId === f.id;
         const isHovered = hoveredFindingId === f.id;
 
