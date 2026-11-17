@@ -1589,15 +1589,13 @@ export const AIAssistant: React.FC = () => {
         <div className="relative h-14 border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-6 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-950/20 shrink-0 select-none gap-2">
           {/* Left: Icon and Title */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-white font-bold shrink-0 shadow-xs ${
-              assistantViewMode === 'image_analysis' ? 'bg-pink-600' : 'bg-indigo-600'
-            }`}>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-white font-bold shrink-0 shadow-xs bg-indigo-600">
               {assistantViewMode === 'image_analysis' ? <Scan className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <BrainCircuit className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
             </div>
             <div className="min-w-0 flex flex-col justify-center">
               <h2 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-50 truncate max-w-[100px] sm:max-w-[220px] md:max-w-[280px] leading-tight">
                 {assistantViewMode === 'image_analysis' 
-                  ? 'Análise de Imagem IA' 
+                  ? 'Análise Radiográfica IA' 
                   : (currentActiveSession ? currentActiveSession.title : 'Nova Consulta')}
               </h2>
               <div className="hidden sm:flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums leading-none">
@@ -1605,10 +1603,10 @@ export const AIAssistant: React.FC = () => {
                   <>
                     <span className="flex items-center gap-1 text-emerald-500 font-medium">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      Negatoscópio Digital Ativo
+                      Negatoscópio Ativo
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-pink-500 font-semibold">Segmentação IA</span>
+                    <span className="text-indigo-500 font-medium">Diagnóstico IA</span>
                   </>
                 ) : (
                   <>
@@ -1632,8 +1630,8 @@ export const AIAssistant: React.FC = () => {
             </div>
           </div>
 
-          {/* Center Mode Switch: Chat Clínico vs Análise de Imagem */}
-          <div className="flex items-center p-0.5 bg-zinc-200 dark:bg-zinc-800 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold select-none shadow-xs shrink-0">
+          {/* Center Mode Switch: Chat Clínico vs Análise de Imagem (Harmonioso & Elegante) */}
+          <div className="inline-flex items-center p-0.5 sm:p-1 bg-zinc-200/80 dark:bg-zinc-800/90 rounded-xl border border-zinc-300 dark:border-zinc-700/80 text-xs font-semibold select-none shadow-xs shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1644,15 +1642,14 @@ export const AIAssistant: React.FC = () => {
                   return n;
                 });
               }}
-              className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-[11px] sm:text-xs cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-xs cursor-pointer ${
                 assistantViewMode === 'chat'
                   ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>Chat</span>
-              <span className="hidden sm:inline">Clínico</span>
+              <span>Chat Clínico</span>
             </button>
             
             <button
@@ -1665,15 +1662,14 @@ export const AIAssistant: React.FC = () => {
                   return n;
                 });
               }}
-              className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-[11px] sm:text-xs cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-xs cursor-pointer ${
                 assistantViewMode === 'image_analysis'
-                  ? 'bg-zinc-950 text-pink-400 shadow-xs font-bold ring-1 ring-pink-500/50'
+                  ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
                   : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
-              <Scan className="w-3.5 h-3.5 text-pink-500" />
+              <Scan className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
               <span>RX IA</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-pink-500 animate-pulse hidden sm:inline-block" />
             </button>
           </div>
 

@@ -194,13 +194,34 @@ export const PatientClinicalBanner: React.FC<PatientClinicalBannerProps> = ({
 
         {/* Right: Actions */}
         <div className="flex items-center gap-2 self-end lg:self-auto">
+          {onNavigateTab && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('odontogram')}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg transition-colors border border-zinc-200 dark:border-zinc-700/60"
+                title="Abrir Odontograma"
+              >
+                <span>Odontograma</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('periogram')}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-zinc-700 dark:text-zinc-200 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg transition-colors border border-zinc-200 dark:border-zinc-700/60"
+                title="Abrir Periograma"
+              >
+                <span>Periograma</span>
+              </button>
+            </div>
+          )}
+
           <button
             onClick={handleCopySummary}
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-lg transition-colors"
             title="Copiar resumo clínico formatado"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Copiado!' : 'Copiar Resumo'}</span>
+            <span className="hidden sm:inline">{copied ? 'Copiado!' : 'Copiar Resumo'}</span>
           </button>
 
           {onNavigateTab && (

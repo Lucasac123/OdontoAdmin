@@ -207,15 +207,15 @@ export const Dentists: React.FC = () => {
       </AnimatePresence>
 
       <div className="bg-surface rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden w-full">
-        <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/30">
+        <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-900/40">
           <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-zinc-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-zinc-400 dark:text-zinc-500" />
             <input
               type="text"
               placeholder="Buscar por nome, CRO ou especialidade..."
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all"
+              className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/90 rounded-xl text-sm text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:focus:border-zinc-700 outline-none transition-all placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
             />
           </div>
         </div>

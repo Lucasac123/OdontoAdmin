@@ -343,24 +343,18 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
 
   return (
     <div className="space-y-6">
-      {/* Banner de Acesso à Estação Especializada de Radiologia IA */}
-      <div className="bg-gradient-to-r from-zinc-950 via-zinc-900 to-indigo-950 p-5 rounded-3xl border border-zinc-800 text-white shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-pink-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shrink-0">
-            <Scan className="w-6 h-6" />
+      {/* Banner Limpo e Profissional da Estação Radiográfica */}
+      <div className="bg-zinc-50 dark:bg-zinc-900/60 p-4 sm:p-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
+            <Scan className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono uppercase bg-pink-500/20 text-pink-300 px-2 py-0.5 rounded-full border border-pink-500/30 font-bold">
-                IA Multimodal & Negatoscópio
-              </span>
-              <span className="text-zinc-400 text-xs font-mono">Precisão 99.88%</span>
-            </div>
-            <h3 className="text-base font-bold text-white mt-0.5">
-              Estação Especializada de Radiologia e Tomografia IA
+            <h3 className="text-sm sm:text-base font-bold text-text-primary">
+              Estação Radiográfica & Negatoscópio Digital
             </h3>
-            <p className="text-xs text-zinc-300 max-w-xl mt-0.5 leading-relaxed">
-              Analise panorâmicas com mapeamento automático do canal do nervo alveolar, contornos de dentes e máscaras de cárie com conversão em plano de tratamento.
+            <p className="text-xs text-text-secondary mt-0.5">
+              Análise e diagnóstico radiográfico com segmentação anatômica de estruturas.
             </p>
           </div>
         </div>
@@ -368,10 +362,10 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
         <button
           type="button"
           onClick={() => navigate(`/ai-assistant?mode=image_analysis&patientId=${patient.id}`)}
-          className="w-full md:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all active:scale-[0.99] shrink-0 cursor-pointer"
+          className="w-full md:w-auto px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98] shrink-0 cursor-pointer border border-zinc-800 dark:border-zinc-200"
         >
-          <Scan className="w-4 h-4" />
-          <span>Abrir Análise Radiográfica IA</span>
+          <Scan className="w-4 h-4 text-indigo-400 dark:text-indigo-600" />
+          <span>Abrir Radiografia IA</span>
         </button>
       </div>
 

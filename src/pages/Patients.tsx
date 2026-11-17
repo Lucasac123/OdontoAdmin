@@ -126,28 +126,28 @@ export const Patients: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4 mb-4 sm:mb-6">
         <div>
           <h1 className="font-display text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Pacientes</h1>
-          <p className="text-sm text-text-secondary mt-1">Gerencie o cadastro e histórico de seus pacientes</p>
+          <p className="text-xs sm:text-sm text-text-secondary mt-0.5">Gerencie prontuários e histórico dos pacientes</p>
         </div>
-        <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-          <div className="relative w-full sm:w-80 group">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-text-secondary group-focus-within:text-accent transition-colors" />
+        <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
+          <div className="relative w-full sm:w-72 group">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 dark:text-zinc-500 group-focus-within:text-accent transition-colors" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar por nome..."
-              className="w-full bg-surface border border-border-subtle rounded-2xl pl-10 pr-4 py-3 text-sm text-text-primary focus:outline-none focus:ring-4 focus:ring-accent/10 focus:border-accent transition-all shadow-sm"
+              className="w-full bg-surface border border-zinc-200 dark:border-zinc-800/90 rounded-xl pl-9 pr-4 py-2 text-xs sm:text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/15 focus:border-accent dark:focus:border-zinc-700 transition-all shadow-xs placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
             />
           </div>
           <button
             onClick={() => setIsAdding(true)}
-            className="w-full sm:w-auto max-w-full flex items-center justify-center gap-2 bg-accent text-white px-6 py-3 rounded-2xl hover:bg-accent-hover active:scale-[0.98] transition-all shadow-md shadow-accent/10 font-black uppercase text-[10px] tracking-widest shrink-0"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-accent text-white px-4 py-2 rounded-xl hover:bg-accent-hover active:scale-[0.98] transition-all shadow-xs font-semibold text-xs tracking-wide shrink-0"
           >
-            <Plus className="w-5 h-5" />
-            Novo Paciente
+            <Plus className="w-4 h-4" />
+            <span>Novo Paciente</span>
           </button>
         </div>
       </div>

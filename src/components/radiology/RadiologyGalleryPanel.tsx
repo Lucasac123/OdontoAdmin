@@ -200,8 +200,17 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
       {/* Exam List */}
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5 scrollbar-thin scrollbar-thumb-zinc-700">
         {filteredExams.length === 0 ? (
-          <div className="text-center py-8 text-zinc-500 text-xs">
-            Nenhum exame encontrado.
+          <div className="text-center py-12 px-4 text-zinc-500 text-xs flex flex-col items-center">
+            <Upload className="w-8 h-8 text-zinc-600 mb-2 opacity-60" />
+            <p className="font-semibold text-zinc-300 mb-1">Nenhum exame no momento</p>
+            <p className="text-[11px] text-zinc-500 max-w-[200px] mb-4">Clique no botão abaixo para adicionar a primeira radiografia.</p>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-xs cursor-pointer"
+            >
+              + Adicionar Exame
+            </button>
           </div>
         ) : (
           filteredExams.map((exam) => {

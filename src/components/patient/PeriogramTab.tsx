@@ -92,6 +92,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const intentionallyStoppedRef = useRef(false);
   const lastToothRef = useRef<number | null>(null);
+  const lastSurfaceRef = useRef<'v' | 'p'>('v');
 
   useEffect(() => {
     let loadedHistory: PeriogramRecord[] = [];
@@ -267,9 +268,17 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const toggleListen = () => {
     if (isListening) {
       intentionallyStoppedRef.current = true;
+      // Ao parar a escuta, processa qualquer transcrição residual pendente
+      if (transcript && transcript.trim()) {
+        const localResult = parseVoiceCommandLocally(transcript.trim(), lastToothRef.current, lastSurfaceRef.current);
+        if (localResult && localResult.operations.length > 0) {
+          applyOperations(localResult.operations);
+          playVoiceConfirmationChime();
+          setRecentVoiceFeedback(localResult.summaryText);
+        }
+      }
       recognitionRef.current?.stop();
       setIsListening(false);
-      setRecentVoiceFeedback(null);
     } else {
       intentionallyStoppedRef.current = false;
       startListening();
@@ -332,7 +341,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
       setTranscript(activeChunk);
 
       // 1. Instant 0ms local parse attempt
-      const localResult = parseVoiceCommandLocally(activeChunk, lastToothRef.current);
+      const localResult = parseVoiceCommandLocally(activeChunk, lastToothRef.current, lastSurfaceRef.current);
       if (localResult && localResult.operations.length > 0) {
         applyOperations(localResult.operations);
         playVoiceConfirmationChime();
@@ -650,6 +659,7 @@ Apenas responda JSON:`;
                     onClick={() => {
                       if (!missingTeeth.has(id)) {
                         lastToothRef.current = id;
+                        lastSurfaceRef.current = surface;
                         setHighlightedTooth(id);
                       }
                     }}

@@ -25,11 +25,11 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   onNavigateToPatient
 }) => {
   const [exams, setExams] = useState<RadiographicExam[]>(INITIAL_RADIOLOGY_EXAMS);
-  const [selectedExamId, setSelectedExamId] = useState<string>(INITIAL_RADIOLOGY_EXAMS[0].id);
+  const [selectedExamId, setSelectedExamId] = useState<string>(INITIAL_RADIOLOGY_EXAMS[0]?.id || '');
   const [selectedFinding, setSelectedFinding] = useState<RadiographicFinding | null>(
-    INITIAL_RADIOLOGY_EXAMS[0].findings[0] // Default to 38 caries 99.88%
+    INITIAL_RADIOLOGY_EXAMS[0]?.findings?.[0] || null
   );
-  const [selectedTooth, setSelectedTooth] = useState<number | null>(38);
+  const [selectedTooth, setSelectedTooth] = useState<number | null>(null);
   const [isGalleryCollapsed, setIsGalleryCollapsed] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
@@ -69,7 +69,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     fetchPatients();
   }, []);
 
-  const activeExam = exams.find(e => e.id === selectedExamId) || exams[0];
+  const activeExam = exams.find(e => e.id === selectedExamId) || exams[0] || null;
 
   // Show auto-dismissing toast
   const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
@@ -105,7 +105,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   // Select tooth from bottom odontogram bar
   const handleSelectTooth = (toothNumber: number) => {
     setSelectedTooth(toothNumber);
-    const findingForTooth = activeExam.findings.find(f => f.toothNumber === toothNumber);
+    const findingForTooth = activeExam?.findings?.find(f => f.toothNumber === toothNumber);
     if (findingForTooth) {
       setSelectedFinding(findingForTooth);
     } else {
@@ -375,6 +375,7 @@ Responda APENAS em JSON no formato:
 
   // Export radiography
   const handleExportRadiography = () => {
+    if (!activeExam) return;
     const link = document.createElement('a');
     link.href = activeExam.imageUrl;
     link.download = `radiografia_laudo_${activeExam.id}.jpg`;

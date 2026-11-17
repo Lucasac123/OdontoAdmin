@@ -159,7 +159,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     try {
-      await promise;
+      // Garantia de timeout de 6s para não prender a interface em "Salvando..."
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Tempo limite excedido na gravação')), 6000)
+      );
+      await Promise.race([promise, timeoutPromise]);
       const now = new Date();
       setLastSyncTime(now);
       localStorage.setItem('odonto_last_sync_time', now.toISOString());
@@ -251,6 +255,16 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => clearTimeout(timer);
   }, [user]);
+
+  // Watchdog de segurança: reseta activeTasks se ficar preso > 0 por mais de 7 segundos
+  useEffect(() => {
+    if (activeTasks > 0) {
+      const timer = setTimeout(() => {
+        setActiveTasks(0);
+      }, 7000);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTasks]);
 
   const isSyncing = activeTasks > 0;
   const pendingCount = offlineQueue.length;

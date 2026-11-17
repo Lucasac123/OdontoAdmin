@@ -4,11 +4,11 @@ import { SVGSegmentationLayer } from './SVGSegmentationLayer';
 import { DentalArchBottomBar } from './DentalArchBottomBar';
 import { 
   ZoomIn, ZoomOut, RotateCcw, Eye, EyeOff, Sliders, 
-  Sun, Contrast, Layers, Maximize2, Move
+  Sun, Contrast, Layers, Maximize2, Move, Scan, Upload
 } from 'lucide-react';
 
 interface RadiographyCanvasStageProps {
-  exam: RadiographicExam;
+  exam?: RadiographicExam | null;
   selectedFinding: RadiographicFinding | null;
   onSelectFinding: (finding: RadiographicFinding) => void;
   selectedTooth: number | null;
@@ -49,11 +49,11 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, [exam.id]);
+  }, [exam?.id]);
 
   // Center/focus on tooth when selected
   useEffect(() => {
-    if (selectedTooth) {
+    if (selectedTooth && exam?.findings) {
       const toothFinding = exam.findings.find(f => f.toothNumber === selectedTooth);
       if (toothFinding && toothFinding.overlay.points && toothFinding.overlay.points[0]) {
         // Center around normalized coordinate
@@ -66,7 +66,23 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
         });
       }
     }
-  }, [selectedTooth, exam.findings]);
+  }, [selectedTooth, exam?.findings]);
+
+  if (!exam) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center h-full bg-zinc-950 text-zinc-400 p-8 text-center select-none border-x border-zinc-900">
+        <div className="w-16 h-16 rounded-3xl bg-zinc-900/80 border border-zinc-800 flex items-center justify-center text-zinc-500 mb-4 shadow-inner">
+          <Scan className="w-8 h-8 text-indigo-400" />
+        </div>
+        <h3 className="text-base font-bold text-zinc-200 mb-1">
+          Nenhum Exame Radiográfico Selecionado
+        </h3>
+        <p className="text-xs text-zinc-400 max-w-sm mb-6 leading-relaxed">
+          Selecione uma radiografia na galeria lateral ou adicione um novo exame (Panorâmica, Periapical ou Tomografia CBCT) para carregar no negatoscópio e diagnóstico IA.
+        </p>
+      </div>
+    );
+  }
 
   // Mouse wheel zoom
   const handleWheel = (e: React.WheelEvent) => {

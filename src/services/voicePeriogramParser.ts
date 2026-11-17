@@ -165,9 +165,41 @@ function normalizePhonetics(text: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Normalize tooth verbalizations:
-  // "um seis" -> "16", "quatro sete" -> "47", "um um" -> "11", "dois um" -> "21"
+  // Normalize tooth verbalizations (both full words and digit-pairs):
   cleaned = cleaned
+    .replace(/\b(dente\s+)?onze\b/g, '11')
+    .replace(/\b(dente\s+)?doze\b/g, '12')
+    .replace(/\b(dente\s+)?treze\b/g, '13')
+    .replace(/\b(dente\s+)?quatorze\b/g, '14')
+    .replace(/\b(dente\s+)?catorze\b/g, '14')
+    .replace(/\b(dente\s+)?quinze\b/g, '15')
+    .replace(/\b(dente\s+)?dezesseis\b/g, '16')
+    .replace(/\b(dente\s+)?dezessete\b/g, '17')
+    .replace(/\b(dente\s+)?dezoito\b/g, '18')
+    .replace(/\b(dente\s+)?vinte\s+e\s+um\b/g, '21')
+    .replace(/\b(dente\s+)?vinte\s+e\s+dois\b/g, '22')
+    .replace(/\b(dente\s+)?vinte\s+e\s+tr[êe]s\b/g, '23')
+    .replace(/\b(dente\s+)?vinte\s+e\s+quatro\b/g, '24')
+    .replace(/\b(dente\s+)?vinte\s+e\s+cinco\b/g, '25')
+    .replace(/\b(dente\s+)?vinte\s+e\s+seis\b/g, '26')
+    .replace(/\b(dente\s+)?vinte\s+e\s+sete\b/g, '27')
+    .replace(/\b(dente\s+)?vinte\s+e\s+oito\b/g, '28')
+    .replace(/\b(dente\s+)?trinta\s+e\s+um\b/g, '31')
+    .replace(/\b(dente\s+)?trinta\s+e\s+dois\b/g, '32')
+    .replace(/\b(dente\s+)?trinta\s+e\s+tr[êe]s\b/g, '33')
+    .replace(/\b(dente\s+)?trinta\s+e\s+quatro\b/g, '34')
+    .replace(/\b(dente\s+)?trinta\s+e\s+cinco\b/g, '35')
+    .replace(/\b(dente\s+)?trinta\s+e\s+seis\b/g, '36')
+    .replace(/\b(dente\s+)?trinta\s+e\s+sete\b/g, '37')
+    .replace(/\b(dente\s+)?trinta\s+e\s+oito\b/g, '38')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+um\b/g, '41')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+dois\b/g, '42')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+tr[êe]s\b/g, '43')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+quatro\b/g, '44')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+cinco\b/g, '45')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+seis\b/g, '46')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+sete\b/g, '47')
+    .replace(/\b(dente\s+)?quarenta\s+e\s+oito\b/g, '48')
     .replace(/\bum\s+oito\b/g, '18')
     .replace(/\bum\s+sete\b/g, '17')
     .replace(/\bum\s+seis\b/g, '16')
@@ -294,7 +326,8 @@ function extractProbingNumbers(text: string): number[] {
 
 export function parseVoiceCommandLocally(
   rawText: string,
-  currentContextTooth?: number | null
+  currentContextTooth?: number | null,
+  currentContextSurface?: 'v' | 'p' | null
 ): VoiceParseResult | null {
   if (!rawText || !rawText.trim()) return null;
 
@@ -307,6 +340,14 @@ export function parseVoiceCommandLocally(
     return null;
   }
 
+  // Remove the tooth number token from text so it doesn't get extracted as probing numbers!
+  let textWithoutTooth = normalized;
+  if (detectedTooth) {
+    textWithoutTooth = normalized.replace(new RegExp(`\\b(dente\\s+)?${detectedTooth}\\b`, 'g'), ' ').replace(/\s+/g, ' ').trim();
+  } else if (currentContextTooth) {
+    textWithoutTooth = normalized.replace(new RegExp(`\\b(dente\\s+)?${currentContextTooth}\\b`, 'g'), ' ').replace(/\s+/g, ' ').trim();
+  }
+
   const operations: PeriogramOperation[] = [];
 
   // Determine surface: Vestibular ('v') vs Palatina/Lingual ('p')
@@ -315,6 +356,10 @@ export function parseVoiceCommandLocally(
     surface = 'v';
   } else if (/\b(palatina|palatino|lingual|ling)\b/.test(normalized)) {
     surface = 'p';
+  } else if (currentContextSurface) {
+    surface = currentContextSurface;
+  } else {
+    surface = 'v';
   }
 
   // Determine specific position on the surface: mesial, distal, centro
@@ -332,8 +377,8 @@ export function parseVoiceCommandLocally(
   const isDepthCommand = /\b(profundidade|ps|sondagem|bolsa)\b/.test(normalized);
   const isMarginCommand = /\b(margem|mg|recessao|recessão)\b/.test(normalized);
 
-  // Extract numeric series
-  const numericValues = extractProbingNumbers(normalized.replace(/\bdente\s+\d{2}\b/g, ''));
+  // Extract numeric series from textWithoutTooth
+  const numericValues = extractProbingNumbers(textWithoutTooth);
 
   if (surface && (isDepthCommand || (!isMarginCommand && numericValues.length > 0))) {
     if (numericValues.length >= 3) {

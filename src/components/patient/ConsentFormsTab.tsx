@@ -148,18 +148,20 @@ export const ConsentFormsTab = ({
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-zinc-50 dark:bg-zinc-800/40 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-text-primary flex items-center gap-2">
-                <FileSignature className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                Termos de Consentimento Livre e Esclarecido (TCLE)
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-base sm:text-lg font-bold text-text-primary flex items-center gap-2">
+                <FileSignature className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>Termos de Consentimento (TCLE)</span>
               </h2>
               {patient.tcleStatus === 'assinado' ? (
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 flex items-center gap-1 border border-emerald-300 dark:border-emerald-700">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Assinado Digitalmente
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Assinado Digitalmente</span>
                 </span>
               ) : (
-                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-                  Pendente de Assinatura
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                  <span>Pendente de Assinatura</span>
                 </span>
               )}
             </div>

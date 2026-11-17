@@ -639,39 +639,39 @@ export const Financial: React.FC = () => {
   const companyValuation = currentAverageIncome + inventoryValue + assetsValue + inventoryAssetsValue;
 
   return (
-    <div className="space-y-8 overflow-hidden">
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6">
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-4 sm:mb-6">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Financeiro</h1>
-          <p className="text-sm text-text-secondary mt-1">Gestão inteligente e transparente do seu consultório</p>
+          <p className="text-xs sm:text-sm text-text-secondary mt-1">Gestão inteligente e transparente do seu consultório</p>
         </div>
         
-        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto flex-shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto">
           <div className="relative w-full sm:w-auto">
             <input 
               type="month" 
               value={selectedMonth}
               onChange={e => setSelectedMonth(e.target.value)}
-              className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-5 py-3 text-xs font-black uppercase tracking-widest text-text-primary focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto appearance-none cursor-pointer shadow-sm transition-all hover:border-zinc-300 dark:hover:border-zinc-700"
+              className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-text-primary focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto appearance-none cursor-pointer shadow-xs transition-all hover:border-zinc-300 dark:hover:border-zinc-700"
             />
           </div>
           
-          <div className="flex flex-wrap gap-3 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto">
             <button
               onClick={() => alert('Escaneamento de nota não suportado com modelo local. Por favor, insira manualmente.')}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-text-primary px-6 py-3 rounded-2xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all text-[10px] font-black uppercase tracking-[0.2em] disabled:opacity-50 active:scale-95 border border-zinc-200 dark:border-zinc-800"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:text-text-primary px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all text-xs font-medium border border-zinc-200 dark:border-zinc-700/60 shadow-xs"
               title="Escanear Nota Fiscal com IA (desativado)"
             >
-              <Camera className="w-4 h-4" />
-              <span>Escanear (desativado)</span>
+              <Camera className="w-3.5 h-3.5" />
+              <span>Escanear</span>
             </button>
 
             <button
               onClick={handlePrintTaxReport}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 px-6 py-3 rounded-2xl hover:bg-indigo-500/20 transition-all text-[10px] font-black uppercase tracking-[0.2em] active:scale-95"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-all text-xs font-semibold shadow-xs"
               title="Imprimir Relatório de Imposto de Renda (Carnê-Leão & Livro Caixa)"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Imposto de Renda</span>
             </button>
 
