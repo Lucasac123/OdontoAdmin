@@ -109,7 +109,8 @@ export async function* generateContentRouterStream(
   apiKeys: Record<string, string>,
   messages: any[],
   systemInstruction?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  extraConfig?: any
 ): AsyncGenerator<{ text: string; [key: string]: any }, void, unknown> {
   // Apply token optimization and sliding window pruning to input messages
   const optimizedMessages = pruneMessagesForTokenEfficiency(messages, 6);
@@ -128,17 +129,21 @@ export async function* generateContentRouterStream(
       let chunkTimeoutId: NodeJS.Timeout | undefined;
       const resetChunkTimeout = () => {
         if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
-        chunkTimeoutId = setTimeout(() => providerController.abort(), 25000);
+        chunkTimeoutId = setTimeout(() => providerController.abort(), 45000);
       };
 
       try {
         const { generateContentStream } = await import('./gemini');
         const geminiModel = apiKeys['geminiModel'] || PROVIDERS.gemini.defaultModel;
 
+        const geminiConfig: any = {};
+        if (systemInstruction) geminiConfig.systemInstruction = systemInstruction;
+        if (extraConfig?.tools) geminiConfig.tools = extraConfig.tools;
+
         const geminiStream = generateContentStream(
           geminiModel,
           optimizedMessages,
-          systemInstruction ? { systemInstruction } : undefined,
+          Object.keys(geminiConfig).length > 0 ? geminiConfig : undefined,
           providerController.signal
         );
 

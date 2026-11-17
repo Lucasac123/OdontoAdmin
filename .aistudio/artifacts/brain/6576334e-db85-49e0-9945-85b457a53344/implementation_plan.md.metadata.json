@@ -1,6 +1,0 @@
-{
-  "summary": "Plano de implementação completo e detalhado para modernização e reformulação de todas as abas da Ficha do Paciente, integrando banner permanente de alertas clínicos, autopreenchimento cruzado, catálogo completo de protocolos e dosagens clínicas por especialidade, otimização de termos (TCLE) e receituários, além de um motor de pré-visualização e impressão em folha A4 real com paginação e seletor de vias.",
-  "updatedAt": "2026-10-18T14:40:22.584013291Z",
-  "requestFeedback": true,
-  "userFacing": true
-}

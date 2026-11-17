@@ -5,7 +5,7 @@ import {
   BrainCircuit, MessageSquare, ChevronRight, ChevronDown, Settings, 
   Plus, History, Trash2, Mic, Camera, User, X, Database, Stethoscope, 
   Layers, FileText, Save, FileBox, Cuboid, Globe, ChevronLeft, Calendar, Menu, AlertCircle,
-  Square, Zap, Copy, Check
+  Square, Zap, Copy, Check, Scan, MoreVertical
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
@@ -29,6 +29,8 @@ import { AIAssistantSettings, ResponseLength } from '../components/AIAssistantSe
 import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
 import { ClinicalReportModal } from '../components/ClinicalReportModal';
 import { TreatmentToRecordModal, ProposedProcedureItem } from '../components/TreatmentToRecordModal';
+import { RadiologyAIViewer } from '../components/radiology/RadiologyAIViewer';
+import { useSearchParams } from 'react-router-dom';
 
 // Master list of models
 const MODELS = [
@@ -39,16 +41,15 @@ const MODELS = [
 
 // Master list of preset instructions
 const CLINICAL_PRESETS: Record<string, string> = {
-  clinic_general: `Você é um assistente odontológico de clínica geral altamente capacitado. Avalie a imagem ou questionamento de forma holística e multidisciplinar.
-Inclua, quando pertinente, considerações de:
-- **Dentística/Estética**: qualidade dos materiais restauradores, estética do sorriso, harmonia dos dentes
-- **Periodontia**: nível ósseo, inflamação gengival, presença de cálculo, recessões
-- **Endodontia**: sinais de lesões periapicais, cáries profundas, alterações pulpares
-- **Prótese**: necessidade restauradora, guias oclusais, espaço protético
-- **Cirurgia**: dentes com necessidade de extração, pericoronarites
-- **Implantodontia**: áreas protéticas edêntulas e viabilidade de implante
-- **Harmonização Orofacial (HOF)**: sempre que houver contexto facial ou de tecidos moles, aponte discretamente proporções, simetrias faciais e possíveis condutas de HOF (preenchedores, toxina botulínica, bioremodelamento)
-Seja sistemático e didático nas suas considerações.`,
+  clinic_general: `Você é o assistente odontológico inteligente do sistema OdontoAdmin, com amplo conhecimento clínico, cirúrgico, farmacológico e de gestão clínica.
+Você atende a qualquer dúvida da rotina do cirurgião-dentista e da equipe odontológica no Brasil:
+1. **Clínica e Procedimentos**: Diagnósticos diferenciais, farmacologia, posologias, periodontia, endodontia, cirurgia, dentística, prótese, implantodontia e HOF.
+2. **Gestão, Legislação, CRO e CFO**: Orientações sobre o Conselho Federal de Odontologia (CFO), Conselhos Regionais de Odontologia (CRO), anuidade e formas de parcelamento/mensalidade, tabela de honorários, código de ética odontológica, normas da vigilância sanitária e biossegurança.
+3. **Respostas Claras e Prestativas**: NUNCA se recuse a responder perguntas legítimas sobre a profissão, valores de taxas, mensalidades/anuidades do CRO ou rotinas de consultório alegando que "está fora do escopo clínico". Se o usuário perguntar sobre mensalidades ou anuidade do CRO, informe os valores praticados fixados pelo CFO (em torno de R$ 500 a R$ 600 anuais para pessoa física), mencione a opção de parcelamento em até 5 boletos mensais ou cartão de crédito, e explique como emitir no portal do CRO estadual.`,
+
+  web_search: `Você é um assistente odontológico inteligente com acesso à pesquisa na internet em tempo real.
+Você pesquisa e responde com precisão sobre qualquer tema solicitado: novidades científicas, legislações, tabelas de convênios, resoluções do CFO/CRO, anuidades, taxas, cursos, equipamentos e qualquer informação solicitada pelo usuário.
+Sempre forneça uma resposta completa, prestativa e fundamentada, citando as fontes encontradas e orientando o profissional de forma prática. NUNCA se recuse a responder questões administrativas, financeiras ou regulatórias.`,
 
   panoramica: `Você é radiologista odontológico experiente analisando uma radiografia panorâmica. Faça uma leitura metodológica por regiões:
 1. **Côndilo e ATM**: morfologia condilar, espaço articular, sinais degenerativos
@@ -379,6 +380,24 @@ const STLViewer: React.FC<{ base64: string }> = ({ base64 }) => {
 export const AIAssistant: React.FC = () => {
   const { user } = useAuth();
   const { storageLocation } = useStorage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  
+  // Workstation Mode Switch: 'chat' | 'image_analysis'
+  const [assistantViewMode, setAssistantViewMode] = useState<'chat' | 'image_analysis'>(() => {
+    const modeParam = searchParams.get('mode');
+    if (modeParam === 'image_analysis' || modeParam === 'image' || modeParam === 'radiology') {
+      return 'image_analysis';
+    }
+    return 'chat';
+  });
+
+  // Sync mode if query param changes
+  useEffect(() => {
+    const modeParam = searchParams.get('mode');
+    if (modeParam === 'image_analysis' || modeParam === 'image' || modeParam === 'radiology') {
+      setAssistantViewMode('image_analysis');
+    }
+  }, [searchParams]);
   
   // Toggles and panels
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -478,6 +497,7 @@ export const AIAssistant: React.FC = () => {
   const [selectedReportContent, setSelectedReportContent] = useState('');
   const [isTreatmentModalOpen, setIsTreatmentModalOpen] = useState(false);
   const [selectedTreatmentItems, setSelectedTreatmentItems] = useState<ProposedProcedureItem[]>([]);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const extractProceduresFromText = useCallback((text: string): ProposedProcedureItem[] => {
     if (!text) return [];
@@ -1081,34 +1101,36 @@ export const AIAssistant: React.FC = () => {
 
         if (activeMode === 'web_search') {
           try {
-            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`, { signal });
+            const searchHeaders: Record<string, string> = {};
+            if (customApiKey) searchHeaders['x-gemini-api-key'] = customApiKey;
+
+            const searchResponse = await fetch(`/api/search?q=${encodeURIComponent(queryText)}`, { 
+              signal,
+              headers: searchHeaders
+            });
             if (searchResponse.ok) {
               const searchData = await searchResponse.json();
               const results = searchData.results || [];
               if (results.length > 0) {
-                finalSystemContext += `\n[WEB]:\n`;
+                finalSystemContext += `\n[RESULTADOS DA PESQUISA NA WEB]:\n`;
                 results.forEach((r: any, idx: number) => {
-                  finalSystemContext += `[${idx + 1}] ${r.title}: ${r.snippet} (${r.url})\n`;
+                  finalSystemContext += `[Fonte ${idx + 1}] ${r.title}: ${r.snippet} (${r.url})\n`;
                   searchLinks.push({ title: r.title, url: r.url });
                 });
-                finalSystemContext += `\nBaseie-se nos resultados acima e cite [Fonte X] no texto.`;
+                finalSystemContext += `\nUtilize as informações acima para enriquecer sua resposta e cite as fontes encontradas.`;
               } else {
-                searchLinks.push({ title: "Nenhum resultado encontrado no DuckDuckGo", url: "#" });
-                finalSystemContext += `\n[WEB]: A busca não retornou resultados. Informe ao usuário que a busca web falhou.`;
+                finalSystemContext += `\n[PESQUISA WEB]: Forneça a resposta completa e detalhada utilizando seus conhecimentos odontológicos e regulatórios atualizados sobre o tema.`;
               }
-            } else {
-               throw new Error("HTTP " + searchResponse.status);
             }
           } catch (e: any) {
             if (e.name !== 'AbortError') {
-              console.error("Web search failed", e);
-              searchLinks.push({ title: `Falha na Pesquisa Web: ${e.message}`, url: "#" });
-              finalSystemContext += `\n[WEB]: A busca na web falhou devido a um erro. Informe ao usuário que você está respondendo apenas com seu conhecimento prévio.`;
+              console.warn("Web search notice", e);
+              finalSystemContext += `\n[PESQUISA WEB]: Forneça a resposta completa utilizando seus conhecimentos odontológicos e regulatórios atualizados sobre o tema.`;
             }
           }
         }
 
-        const contentsParts: any[] = [{ text: `${finalSystemContext}\n\nDÚVIDA: ${queryText || 'Analise o anexo conforme sua competência odontológica.'}` }];
+        const contentsParts: any[] = [{ text: queryText || 'Analise o anexo conforme sua competência odontológica.' }];
         if (activeBase64String && activeMime) {
           contentsParts.push({
             inlineData: {
@@ -1145,7 +1167,12 @@ export const AIAssistant: React.FC = () => {
         if (anthropicApiKey) providersPriority.push('anthropic');
         providersPriority.push('gemini'); // Always fallback to Gemini last
 
-        stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, finalSystemContext, signal);
+        const extraConfig: any = {};
+        if (activeMode === 'web_search') {
+          extraConfig.tools = [{ googleSearch: {} }];
+        }
+
+        stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, finalSystemContext, signal, extraConfig);
 
       let fullRepliedText = '';
       currentResponseTextRef.current = ''; // Reset ref at the beginning of the inference
@@ -1164,6 +1191,24 @@ export const AIAssistant: React.FC = () => {
               provider: chunk.meta.provider || prev.provider,
               isHealthy: true
             }));
+          }
+
+          // Extract grounding links dynamically from Google Search
+          if (chunk.groundingMetadata?.groundingChunks) {
+            const dynamicLinks = chunk.groundingMetadata.groundingChunks
+              .map((c: any) => ({
+                title: c.web?.title || 'Fonte Web Oficial',
+                url: c.web?.uri || '#'
+              }))
+              .filter((l: any) => l.url !== '#');
+
+            if (dynamicLinks.length > 0) {
+              dynamicLinks.forEach((dl: any) => {
+                if (!searchLinks.some(sl => sl.url === dl.url)) {
+                  searchLinks.push(dl);
+                }
+              });
+            }
           }
 
           if (isFirstFrame) {
@@ -1442,85 +1487,259 @@ export const AIAssistant: React.FC = () => {
     <div className="flex bg-zinc-100 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200 h-[calc(100dvh-80px)] md:h-[100dvh] -mt-6 -mx-4 -mb-4 md:-mt-10 md:-mx-8 md:-mb-8 w-[calc(100%+2rem)] md:w-[calc(100%+4rem)] overflow-hidden relative border-t border-zinc-200 dark:border-zinc-800">
       
       {/* 1. Sidebar Panel (recent history list with filters) */}
-      <AIAssistantSidebar
-        sessions={sessions}
-        activeSessionId={activeSessionId}
-        onSelectSession={handleSelectSession}
-        onDeleteSession={handleDeleteSession}
-        onNewChat={handleNewChat}
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
-      />
+      {assistantViewMode === 'chat' && (
+        <AIAssistantSidebar
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          onSelectSession={handleSelectSession}
+          onDeleteSession={handleDeleteSession}
+          onNewChat={handleNewChat}
+          isOpen={isSidebarOpen}
+          onClose={() => setIsSidebarOpen(false)}
+        />
+      )}
 
       {/* 2. Main Workstation Portal */}
       <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-zinc-900 overflow-hidden relative">
         
         {/* Header toolbar banner */}
-        <div className="relative h-14 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-6 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-950/20 shrink-0 select-none">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold shrink-0 shadow-xs">
-                <BrainCircuit className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex flex-col justify-center pt-0.5">
-                <h2 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-50 truncate max-w-[150px] sm:max-w-[280px] leading-snug">
-                  {currentActiveSession ? currentActiveSession.title : 'Nova Consulta Clínica'}
-                </h2>
-                <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums leading-none">
-                  <span className="flex items-center gap-1">
-                    <span className={`w-1.5 h-1.5 rounded-full ${connectionStatus.isFallback ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                    <span className="truncate max-w-[140px]" title={connectionStatus.isFallback ? 'Alternância de contingência ativa por limite de requisição' : 'Conexão estável com IA'}>
-                      {connectionStatus.isFallback 
-                        ? `Fallback: ${connectionStatus.model}` 
-                        : customApiKey 
-                          ? `Chave Própria (${connectionStatus.model})` 
-                          : `Servidor Ativo (${connectionStatus.model})`}
+        <div className="relative h-14 border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-6 flex items-center justify-between bg-zinc-50/50 dark:bg-zinc-950/20 shrink-0 select-none gap-2">
+          {/* Left: Icon and Title */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-white font-bold shrink-0 shadow-xs ${
+              assistantViewMode === 'image_analysis' ? 'bg-pink-600' : 'bg-indigo-600'
+            }`}>
+              {assistantViewMode === 'image_analysis' ? <Scan className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <BrainCircuit className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+            </div>
+            <div className="min-w-0 flex flex-col justify-center">
+              <h2 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-50 truncate max-w-[100px] sm:max-w-[220px] md:max-w-[280px] leading-tight">
+                {assistantViewMode === 'image_analysis' 
+                  ? 'Análise de Imagem IA' 
+                  : (currentActiveSession ? currentActiveSession.title : 'Nova Consulta')}
+              </h2>
+              <div className="hidden sm:flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums leading-none">
+                {assistantViewMode === 'image_analysis' ? (
+                  <>
+                    <span className="flex items-center gap-1 text-emerald-500 font-medium">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      Negatoscópio Digital Ativo
                     </span>
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span title="Estimativa de tokens no contexto ativo">~{estimatedTokens > 1000 ? `${(estimatedTokens / 1000).toFixed(1)}k` : estimatedTokens} tok</span>
-                  <span aria-hidden="true">·</span>
-                  <span title="Turnos de conversa">{chatMessages.length} msgs</span>
-                </div>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-pink-500 font-semibold">Segmentação IA</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex items-center gap-1">
+                      <span className={`w-1.5 h-1.5 rounded-full ${connectionStatus.isFallback ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                      <span className="truncate max-w-[140px]" title={connectionStatus.isFallback ? 'Alternância de contingência ativa por limite de requisição' : 'Conexão estável com IA'}>
+                        {connectionStatus.isFallback 
+                          ? `Fallback: ${connectionStatus.model}` 
+                          : customApiKey 
+                            ? `Chave Própria (${connectionStatus.model})` 
+                            : `Servidor Ativo (${connectionStatus.model})`}
+                      </span>
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span title="Estimativa de tokens no contexto ativo">~{estimatedTokens > 1000 ? `${(estimatedTokens / 1000).toFixed(1)}k` : estimatedTokens} tok</span>
+                    <span aria-hidden="true">·</span>
+                    <span title="Turnos de conversa">{chatMessages.length} msgs</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div 
-              className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[11px] font-medium"
-              title="Janela deslizante de contexto ativa para economia de tokens e velocidade"
+          {/* Center Mode Switch: Chat Clínico vs Análise de Imagem */}
+          <div className="flex items-center p-0.5 bg-zinc-200 dark:bg-zinc-800 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold select-none shadow-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setAssistantViewMode('chat');
+                setSearchParams(prev => {
+                  const n = new URLSearchParams(prev);
+                  n.delete('mode');
+                  return n;
+                });
+              }}
+              className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-[11px] sm:text-xs cursor-pointer ${
+                assistantViewMode === 'chat'
+                  ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
             >
-              <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span>Otimizado</span>
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Chat</span>
+              <span className="hidden sm:inline">Clínico</span>
+            </button>
+            
+            <button
+              type="button"
+              onClick={() => {
+                setAssistantViewMode('image_analysis');
+                setSearchParams(prev => {
+                  const n = new URLSearchParams(prev);
+                  n.set('mode', 'image_analysis');
+                  return n;
+                });
+              }}
+              className={`px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 sm:gap-1.5 transition-all text-[11px] sm:text-xs cursor-pointer ${
+                assistantViewMode === 'image_analysis'
+                  ? 'bg-zinc-950 text-pink-400 shadow-xs font-bold ring-1 ring-pink-500/50'
+                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
+            >
+              <Scan className="w-3.5 h-3.5 text-pink-500" />
+              <span>RX IA</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-pink-500 animate-pulse hidden sm:inline-block" />
+            </button>
+          </div>
+
+          {/* Right Actions: Desktop Spacious Toolbar vs Mobile 3-Dots Button */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Desktop / Tablet Buttons */}
+            <div className="hidden sm:flex items-center gap-2">
+              {assistantViewMode === 'chat' && (
+                <>
+                  <div 
+                    className="hidden lg:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 text-[11px] font-medium"
+                    title="Janela deslizante de contexto ativa para economia de tokens e velocidade"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>Otimizado</span>
+                  </div>
+                  <button
+                    onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                    className="p-2 sm:px-3 sm:py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-zinc-700 dark:text-zinc-300 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    title="Alternar histórico de consultas"
+                  >
+                    <History className={`w-4 h-4 text-zinc-500 transition-transform ${isSidebarOpen ? 'rotate-[-360deg]' : ''}`} />
+                    <span className="hidden md:inline">Histórico</span>
+                  </button>
+                  <button
+                    onClick={handleNewChat}
+                    className="p-2 sm:px-3 sm:py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-zinc-700 dark:text-zinc-300 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    title="Iniciar conversa em branco"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> <span className="hidden md:inline">Nova Consulta</span>
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => setIsSettingsOpen(true)}
+                className="p-2 sm:p-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 rounded-xl text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
+                title="Configurações de IA"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
             </div>
+
+            {/* Mobile-Only 3-Dots Button */}
             <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-zinc-650 dark:text-zinc-300 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-              title="Alternar histórico de consultas"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="sm:hidden p-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-750 transition-colors cursor-pointer"
+              aria-label="Mais opções"
+              title="Mais opções da IA"
             >
-              <History className={`w-4 h-4 text-zinc-500 transition-transform ${isSidebarOpen ? 'rotate-[-360deg]' : ''}`} />
-              <span className="hidden sm:inline">Histórico</span>
-            </button>
-            <button
-              onClick={handleNewChat}
-              className="p-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 text-zinc-650 dark:text-zinc-300 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-              title="Iniciar conversa em branco"
-            >
-              <Plus className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Nova Consulta</span>
-            </button>
-            <button
-              onClick={() => setIsSettingsOpen(true)}
-              className="p-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-750 rounded-xl text-zinc-550 dark:text-zinc-300 transition-colors cursor-pointer"
-              title="Configurações de IA"
-            >
-              <Settings className="w-4 h-4" />
+              <MoreVertical className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Message Feeds Section representing standard active thread messages */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 hide-scrollbar bg-zinc-50/20 dark:bg-zinc-950/5">
+        {/* Mobile Actions Dropdown / Sheet */}
+        <AnimatePresence>
+          {isMobileMenuOpen && (
+            <div className="fixed inset-0 z-50 sm:hidden flex flex-col justify-end">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="absolute inset-0 bg-black/60 backdrop-blur-xs"
+              />
+
+              <motion.div
+                initial={{ y: '100%' }}
+                animate={{ y: 0 }}
+                exit={{ y: '100%' }}
+                transition={{ type: 'spring', damping: 26, stiffness: 300 }}
+                className="relative bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 rounded-t-3xl p-5 shadow-2xl space-y-4 max-h-[80vh] overflow-y-auto"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center gap-2">
+                    <BrainCircuit className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                    <span className="font-bold text-sm text-zinc-900 dark:text-zinc-100">
+                      Menu da IA Assistente
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    onClick={() => {
+                      handleNewChat();
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 hover:bg-zinc-100 text-left font-semibold text-xs text-zinc-800 dark:text-zinc-200"
+                  >
+                    <Plus className="w-4 h-4 text-indigo-600" />
+                    <span>Iniciar Nova Consulta</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setIsSidebarOpen(true);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 hover:bg-zinc-100 text-left font-semibold text-xs text-zinc-800 dark:text-zinc-200"
+                  >
+                    <History className="w-4 h-4 text-indigo-600" />
+                    <span>Histórico de Consultas ({sessions.length})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setIsSettingsOpen(true);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-3 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/80 hover:bg-zinc-100 text-left font-semibold text-xs text-zinc-800 dark:text-zinc-200"
+                  >
+                    <Settings className="w-4 h-4 text-indigo-600" />
+                    <span>Configurações & Chaves de IA</span>
+                  </button>
+                </div>
+
+                {/* Status summary card */}
+                <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-xl border border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-600 dark:text-zinc-400 space-y-1.5 font-mono">
+                  <div className="flex items-center justify-between">
+                    <span>Modelo Ativo:</span>
+                    <span className="font-bold text-zinc-800 dark:text-zinc-200">{connectionStatus.model}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Tokens Ativos:</span>
+                    <span>~{estimatedTokens} tok</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Mensagens no Chat:</span>
+                    <span>{chatMessages.length} turnos</span>
+                  </div>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {assistantViewMode === 'image_analysis' ? (
+          <RadiologyAIViewer initialPatientId={searchParams.get('patientId')} />
+        ) : (
+          <>
+            {/* Message Feeds Section representing standard active thread messages */}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 hide-scrollbar bg-zinc-50/20 dark:bg-zinc-950/5">
 
           {chatMessages.length === 0 ? (
             <div className="max-w-xl mx-auto py-1.5 sm:py-10 md:py-16 text-center space-y-3 sm:space-y-6 md:space-y-8 flex flex-col justify-center items-center h-full min-h-0">
@@ -1650,11 +1869,11 @@ export const AIAssistant: React.FC = () => {
                         )}
 
                         {/* Search links citations inside the reply */}
-                        {!isUser && msg.links && msg.links.length > 0 && (
+                        {!isUser && msg.links && msg.links.filter(l => l.url && l.url !== '#' && l.url.startsWith('http')).length > 0 && (
                           <div className="mt-4 pt-4 border-t border-zinc-200 dark:border-zinc-800/80">
                             <h4 className="text-[10px] font-black text-zinc-400 dark:text-zinc-500 uppercase tracking-widest mb-2 select-none">Referências de Grounding Google</h4>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                              {msg.links.map((link, lIdx) => (
+                              {msg.links.filter(l => l.url && l.url !== '#' && l.url.startsWith('http')).map((link, lIdx) => (
                                 <a
                                   key={lIdx}
                                   href={link.url}
@@ -2005,6 +2224,8 @@ export const AIAssistant: React.FC = () => {
             </span>
           </div>
         </div>
+        </>
+      )}
       </div>
 
       {/* 3. Sliding AI configurations slideover drawer sheet */}

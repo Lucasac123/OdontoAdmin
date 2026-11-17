@@ -2,17 +2,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Patient } from '../../types';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
-import { Save, Mic, MicOff, AlertCircle, Plus, Printer, Sparkles, Volume2 } from 'lucide-react';
+import { Save, Mic, MicOff, AlertCircle, Plus, Printer, Volume2, Sparkles } from 'lucide-react';
 import { generateContent } from '../../services/gemini';
 import { 
   parseVoiceCommandLocally, 
   playVoiceConfirmationChime, 
   playVoiceStartChime, 
   playVoiceErrorChime,
-  PeriogramOperation 
+  PeriogramOperation
 } from '../../services/voicePeriogramParser';
-import { extractFindingsFromPeriogram, ClinicalFindingItem } from '../../services/clinicalSyncService';
-import { ClinicalSyncModal } from './ClinicalSyncModal';
 
 interface SiteData {
   mg: string;
@@ -54,8 +52,6 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const recognitionRef = useRef<any>(null);
-  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
-  const [syncFindings, setSyncFindings] = useState<ClinicalFindingItem[]>([]);
   const [recentVoiceFeedback, setRecentVoiceFeedback] = useState<string | null>(null);
   const [highlightedTooth, setHighlightedTooth] = useState<number | null>(null);
 
@@ -796,20 +792,6 @@ Apenas responda JSON:`;
           </button>
 
           <button
-            type="button"
-            onClick={() => {
-              const findings = extractFindingsFromPeriogram(data);
-              setSyncFindings(findings);
-              setIsSyncModalOpen(true);
-            }}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-sm font-semibold transition-all shadow-xs cursor-pointer"
-            title="Gerar procedimentos no Plano de Tratamento e registrar na Evolução Clínica a partir dos achados periodontais"
-          >
-            <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Integrar à Ficha</span>
-          </button>
-
-          <button
             onClick={() => onOpenPrintModal?.({
               title: 'Periograma Periodontal',
               content: '',
@@ -903,18 +885,6 @@ Apenas responda JSON:`;
         </div>
       )}
 
-      {/* Modal de Integração Clínica do Periograma (Plano de Tratamento + Evolução) */}
-      <ClinicalSyncModal
-        isOpen={isSyncModalOpen}
-        onClose={() => setIsSyncModalOpen(false)}
-        patient={patient}
-        findings={syncFindings}
-        sourceTitle="Periograma"
-        onSuccess={() => {
-          // Salva automaticamente o periograma após gerar proposta se desejar
-          savePeriogram();
-        }}
-      />
     </div>
   );
 };
