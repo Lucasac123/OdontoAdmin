@@ -8,6 +8,7 @@ import { generateContent } from '../../services/gemini';
 import { useSync } from '../../context/SyncContext';
 import Markdown from 'react-markdown';
 import { getPeriodontalRiskMap, PeriodontalToothRisk } from '../../services/clinicalSyncService';
+import { TECHNICAL_TEETH_DATA } from './technicalDentalData';
 
 type ToothStatus = 'healthy' | 'caries' | 'restored' | 'extracted' | 'missing' | 'implant' | 'endo' | 'periodontia' | 'protese' | 'faceta' | 'onlay' | 'inlay' | 'pino';
 
@@ -124,71 +125,51 @@ const ToothIcon = ({
   const isUpper = isUpperArch(id);
   const toothClass = getToothClass(id);
   const mapping = getToothFacesMapping(id);
+  const tech = TECHNICAL_TEETH_DATA[id];
 
-  // Select SVG paths based on class and arch
-  let rootPath = '';
-  let crownPath = '';
-  let extraCanalPaths: string[] = [];
+  // Select SVG paths based on technical morphology with robust fallbacks
+  let rootPath = tech?.rootPath || '';
+  let crownPath = tech?.crownPath || '';
+  let extraCanalPaths: string[] = tech?.canalPaths || [];
+  const occlusalGrooves: string[] = tech?.occlusalGrooves || [];
 
-  if (isUpper) {
-    // UPPER ARCH (Y=12 to 45 for root, Y=45 to 82 for crown)
-    if (toothClass === 'molar') {
-      rootPath = 'M 8 45 C 5 28, 2 12, 10 8 C 12 12, 15 28, 17 38 C 17 28, 18 12, 20 10 C 22 10, 23 28, 24 38 C 25 28, 28 12, 30 8 C 38 12, 35 28, 32 45 Z';
-      crownPath = 'M 8 45 C 6 48, 4 65, 8 72 C 10 75, 13 78, 14 78 C 16 78, 18 73, 20 73 C 22 73, 24 78, 26 78 C 27 78, 30 75, 32 72 C 36 65, 34 48, 32 45 Z';
-      extraCanalPaths = [
-        'M 18 45 Q 15 32 10 12',
-        'M 20 45 L 20 12',
-        'M 22 45 Q 25 32 30 12'
-      ];
-    } else if (toothClass === 'premolar') {
-      rootPath = 'M 10 45 C 8 28, 5 15, 14 12 C 16 16, 18 28, 20 38 C 22 28, 24 16, 26 12 C 35 15, 32 28, 30 45 Z';
-      crownPath = 'M 10 45 C 8 48, 7 63, 11 67 C 14 71, 18 75, 20 75 C 22 75, 26 71, 29 67 C 33 63, 32 48, 30 45 Z';
-      extraCanalPaths = [
-        'M 19 45 Q 15 30 12 14',
-        'M 21 45 Q 25 30 28 14'
-      ];
-    } else if (toothClass === 'canine') {
-      rootPath = 'M 12 45 C 10 32, 14 6, 20 3 C 26 6, 30 32, 28 45 Z';
-      crownPath = 'M 12 45 C 10 52, 9 68, 20 81 C 31 68, 30 52, 28 45 Z';
-      extraCanalPaths = ['M 20 45 L 20 6'];
-    } else { // incisor
-      const isCentral = [11, 21, 31, 41, 51, 61, 71, 81].includes(id);
-      if (isCentral) {
+  if (!rootPath || !crownPath) {
+    if (isUpper) {
+      if (toothClass === 'molar') {
+        rootPath = 'M 8 45 C 5 28, 2 12, 10 8 C 12 12, 15 28, 17 38 C 17 28, 18 12, 20 10 C 22 10, 23 28, 24 38 C 25 28, 28 12, 30 8 C 38 12, 35 28, 32 45 Z';
+        crownPath = 'M 8 45 C 6 48, 4 65, 8 72 C 10 75, 13 78, 14 78 C 16 78, 18 73, 20 73 C 22 73, 24 78, 26 78 C 27 78, 30 75, 32 72 C 36 65, 34 48, 32 45 Z';
+        extraCanalPaths = ['M 18 45 Q 15 32 10 12', 'M 20 45 L 20 12', 'M 22 45 Q 25 32 30 12'];
+      } else if (toothClass === 'premolar') {
+        rootPath = 'M 10 45 C 8 28, 5 15, 14 12 C 16 16, 18 28, 20 38 C 22 28, 24 16, 26 12 C 35 15, 32 28, 30 45 Z';
+        crownPath = 'M 10 45 C 8 48, 7 63, 11 67 C 14 71, 18 75, 20 75 C 22 75, 26 71, 29 67 C 33 63, 32 48, 30 45 Z';
+        extraCanalPaths = ['M 19 45 Q 15 30 12 14', 'M 21 45 Q 25 30 28 14'];
+      } else if (toothClass === 'canine') {
+        rootPath = 'M 12 45 C 10 32, 14 6, 20 3 C 26 6, 30 32, 28 45 Z';
+        crownPath = 'M 12 45 C 10 52, 9 68, 20 81 C 31 68, 30 52, 28 45 Z';
+        extraCanalPaths = ['M 20 45 L 20 6'];
+      } else {
         rootPath = 'M 14 45 C 12 30, 15 10, 20 8 C 25 10, 28 30, 26 45 Z';
         crownPath = 'M 14 45 C 11 50, 9 75, 10 79 Q 20 82 30 79 C 31 75, 29 50, 26 45 Z';
-      } else { // lateral
-        rootPath = 'M 13 45 C 11 30, 15 10, 20 8 C 25 10, 29 30, 27 45 Z';
-        crownPath = 'M 13 45 C 11 50, 10 75, 11 79 Q 20 82 29 79 C 30 75, 29 50, 27 45 Z';
+        extraCanalPaths = ['M 20 45 L 20 10'];
       }
-      extraCanalPaths = ['M 20 45 L 20 10'];
-    }
-  } else {
-    // LOWER ARCH (Y=18 to 55 for crown, Y=55 to 88 for root - pointing down)
-    if (toothClass === 'molar') {
-      crownPath = 'M 8 52 C 6 49, 4 32, 8 25 C 10 22, 13 19, 14 19 C 16 19, 18 24, 20 24 C 22 24, 24 19, 26 19 C 27 19, 30 22, 32 25 C 36 32, 34 49, 32 52 Z';
-      rootPath = 'M 8 52 C 8 64, 4 86, 11 94 C 14 94, 16 78, 18 65 C 19 65, 20 78, 22 94 C 29 94, 25 64, 32 52 Z';
-      extraCanalPaths = [
-        'M 18 52 Q 13 68 11 91',
-        'M 22 52 Q 27 68 29 91'
-      ];
-    } else if (toothClass === 'premolar') {
-      crownPath = 'M 10 52 C 8 49, 7 34, 11 27 C 14 23, 18 19, 20 19 C 22 19, 26 23, 29 27 C 33 34, 32 49, 30 52 Z';
-      rootPath = 'M 10 52 C 10 66, 14 88, 20 92 C 26 88, 30 66, 30 52 Z';
-      extraCanalPaths = ['M 20 52 L 20 88'];
-    } else if (toothClass === 'canine') {
-      crownPath = 'M 12 52 C 10 45, 9 29, 20 17 C 31 29, 30 45, 28 52 Z';
-      rootPath = 'M 12 52 C 10 65, 14 89, 20 94 C 26 89, 30 65, 28 52 Z';
-      extraCanalPaths = ['M 20 52 L 20 91'];
-    } else { // incisor
-      const isCentral = [11, 21, 31, 41, 51, 61, 71, 81].includes(id);
-      if (isCentral) {
+    } else {
+      if (toothClass === 'molar') {
+        crownPath = 'M 8 52 C 6 49, 4 32, 8 25 C 10 22, 13 19, 14 19 C 16 19, 18 24, 20 24 C 22 24, 24 19, 26 19 C 27 19, 30 22, 32 25 C 36 32, 34 49, 32 52 Z';
+        rootPath = 'M 8 52 C 8 64, 4 86, 11 94 C 14 94, 16 78, 18 65 C 19 65, 20 78, 22 94 C 29 94, 25 64, 32 52 Z';
+        extraCanalPaths = ['M 18 52 Q 13 68 11 91', 'M 22 52 Q 27 68 29 91'];
+      } else if (toothClass === 'premolar') {
+        crownPath = 'M 10 52 C 8 49, 7 34, 11 27 C 14 23, 18 19, 20 19 C 22 19, 26 23, 29 27 C 33 34, 32 49, 30 52 Z';
+        rootPath = 'M 10 52 C 10 66, 14 88, 20 92 C 26 88, 30 66, 30 52 Z';
+        extraCanalPaths = ['M 20 52 L 20 88'];
+      } else if (toothClass === 'canine') {
+        crownPath = 'M 12 52 C 10 45, 9 29, 20 17 C 31 29, 30 45, 28 52 Z';
+        rootPath = 'M 12 52 C 10 65, 14 89, 20 94 C 26 89, 30 65, 28 52 Z';
+        extraCanalPaths = ['M 20 52 L 20 91'];
+      } else {
         crownPath = 'M 14.5 52 C 13 47, 10 25, 12 21 Q 20 19, 28 21 C 30 25, 27 47, 25.5 52 Z';
         rootPath = 'M 14.5 52 C 13.5 64, 15.5 85, 20 90 C 24.5 85, 26.5 64, 25.5 52 Z';
-      } else { // lateral
-        crownPath = 'M 13.5 52 C 12 47, 11 25, 12.5 21 Q 20 19, 27.5 21 C 29 25, 28 47, 26.5 52 Z';
-        rootPath = 'M 13.5 52 C 12.5 64, 15 85, 20 90 C 25 85, 27.5 64, 26.5 52 Z';
+        extraCanalPaths = ['M 20 52 L 20 86'];
       }
-      extraCanalPaths = ['M 20 52 L 20 86'];
     }
   }
 
@@ -198,22 +179,20 @@ const ToothIcon = ({
     : 'stroke-[#1E293B] dark:stroke-[#94A3B8] stroke-[1.2px]';
   const rootStroke = isSelected 
     ? 'stroke-[var(--accent)] dark:stroke-[var(--accent)] stroke-[1.8px]' 
-    : 'stroke-[#475569] dark:stroke-[#475569] stroke-[0.9px]';
+    : 'stroke-[#334155] dark:stroke-[#64748B] stroke-[1px]';
 
   // Face geometries helper inside crown bounds
-  // UPPER (Midpoint around CX=20, CY=63.5)
-  const upperCenterFace = 'M 14 63.5 L 20 57.5 L 26 63.5 L 20 69.5 Z';
-  const upperTopFace = 'M -10 35 L 50 35 L 26 57.5 L 14 57.5 Z';
-  const upperBottomFace = 'M 14 69.5 L 26 69.5 L 50 90 L -10 90 Z';
-  const upperLeftFace = 'M -10 35 L 14 57.5 L 14 69.5 L -10 90 Z';
-  const upperRightFace = 'M 50 35 L 50 90 L 26 69.5 L 26 57.5 Z';
+  const upperCenterFace = tech?.faces.center || 'M 14 63.5 L 20 57.5 L 26 63.5 L 20 69.5 Z';
+  const upperTopFace = tech?.faces.palatalOrLingual || 'M -10 35 L 50 35 L 26 57.5 L 14 57.5 Z';
+  const upperBottomFace = tech?.faces.vestibular || 'M 14 69.5 L 26 69.5 L 50 90 L -10 90 Z';
+  const upperLeftFace = tech?.faces.mesial || 'M -10 35 L 14 57.5 L 14 69.5 L -10 90 Z';
+  const upperRightFace = tech?.faces.distal || 'M 50 35 L 50 90 L 26 69.5 L 26 57.5 Z';
 
-  // LOWER (Midpoint around CX=20, CY=33.5)
-  const lowerCenterFace = 'M 14 33.5 L 20 27.5 L 26 33.5 L 20 39.5 Z';
-  const lowerTopFace = 'M -10 10 L 50 10 L 26 27.5 L 14 27.5 Z';
-  const lowerBottomFace = 'M 14 39.5 L 26 39.5 L 50 60 L -10 60 Z';
-  const lowerLeftFace = 'M -10 10 L 14 27.5 L 14 39.5 L -10 60 Z';
-  const lowerRightFace = 'M 50 10 L 50 60 L 26 39.5 L 26 27.5 Z';
+  const lowerCenterFace = tech?.faces.center || 'M 14 33.5 L 20 27.5 L 26 33.5 L 20 39.5 Z';
+  const lowerTopFace = tech?.faces.vestibular || 'M -10 10 L 50 10 L 26 27.5 L 14 27.5 Z';
+  const lowerBottomFace = tech?.faces.palatalOrLingual || 'M 14 39.5 L 26 39.5 L 50 60 L -10 60 Z';
+  const lowerLeftFace = tech?.faces.mesial || 'M -10 10 L 14 27.5 L 14 39.5 L -10 60 Z';
+  const lowerRightFace = tech?.faces.distal || 'M 50 10 L 50 60 L 26 39.5 L 26 27.5 Z';
 
   const getRegionFill = (region: 'center' | 'top' | 'bottom' | 'left' | 'right') => {
     const key = mapping[region];
@@ -332,6 +311,20 @@ const ToothIcon = ({
                   <path d={isUpper ? upperTopFace : lowerTopFace} fill={getRegionFill('top')} stroke="#CBD5E1" strokeWidth="0.3" strokeOpacity="0.4" className="transition-colors duration-300" />
                   <path d={isUpper ? upperBottomFace : lowerBottomFace} fill={getRegionFill('bottom')} stroke="#CBD5E1" strokeWidth="0.3" strokeOpacity="0.4" className="transition-colors duration-300" />
                   <path d={isUpper ? upperCenterFace : lowerCenterFace} fill={getRegionFill('center')} stroke="#CBD5E1" strokeWidth="0.3" strokeOpacity="0.3" className="transition-colors duration-300" />
+                  
+                  {/* Linhas de sulcos anatômicos da anatomia técnica */}
+                  {occlusalGrooves.map((groovePath, gIdx) => (
+                    <path
+                      key={`groove-${gIdx}`}
+                      d={groovePath}
+                      fill="none"
+                      stroke="#475569"
+                      strokeWidth="0.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="opacity-70 dark:opacity-60 pointer-events-none"
+                    />
+                  ))}
                 </g>
               )}
 
