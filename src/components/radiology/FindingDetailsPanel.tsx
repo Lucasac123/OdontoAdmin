@@ -33,9 +33,10 @@ export const FindingDetailsPanel: React.FC<FindingDetailsPanelProps> = ({
     try {
       if (onAddToTreatmentPlan) {
         await onAddToTreatmentPlan(treatment);
-      } else if (patientId) {
+      } else if (patientId && auth.currentUser) {
         // Direct fallback to Firestore treatment plans
         await addDoc(collection(db, 'treatment_plans'), {
+          dentistId: auth.currentUser.uid,
           patientId,
           procedureName: treatment.title,
           description: treatment.description,

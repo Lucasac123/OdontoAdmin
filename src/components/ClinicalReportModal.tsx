@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Printer, Copy, Check, FileText, User, Calendar, Stethoscope } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { db, auth } from '../firebase';
+import { doc, getDoc } from 'firebase/firestore';
 
 interface ClinicalReportModalProps {
   isOpen: boolean;
@@ -22,6 +24,19 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
   const [cro, setCro] = useState('CRO-UF 00000');
   const [clinicName, setClinicName] = useState('Consultório Odontológico OdontoAdmin');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!auth.currentUser) return;
+    const userRef = doc(db, 'users', auth.currentUser.uid);
+    getDoc(userRef).then(snap => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.name) setDentistName(data.name);
+        if (data.cro) setCro(data.cro.startsWith('CRO') ? data.cro : `CRO: ${data.cro}`);
+        if (data.clinicName) setClinicName(data.clinicName);
+      }
+    }).catch(err => console.warn("Failed to load user profile in report modal:", err));
+  }, []);
 
   const currentDate = new Date().toLocaleDateString('pt-BR', {
     day: '2-digit',

@@ -387,7 +387,7 @@ process.on('unhandledRejection', (reason, promise) => {
       }
       
       const idToken = authHeader.split("Bearer ")[1];
-      const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.CUSTOM_GEMINI_API_KEY || "AQ.Ab8RN6I8nwAkTIp4DVFkLLPtkIspzhePLfECQSqKu_8PMog8-w"; // default key
+      const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.CUSTOM_GEMINI_API_KEY || "";
       let firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY;
       
       if (!firebaseApiKey) {

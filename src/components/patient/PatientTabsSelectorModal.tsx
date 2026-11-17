@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, Search, Check, ChevronRight,
   User, FileText, Activity, ClipboardList, Ruler, 

@@ -46,8 +46,8 @@ export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
     // Notes subscription
     const q = query(
       collection(db, 'clinical_evolutions'),
-      where('patientId', '==', patient.id),
-      orderBy('createdAt', 'desc')
+      where('dentistId', '==', auth.currentUser.uid),
+      where('patientId', '==', patient.id)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -55,6 +55,12 @@ export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
         id: doc.id,
         ...doc.data()
       })) as EvolutionNote[];
+      // Sort client-side by date to avoid composite index requirement
+      data.sort((a, b) => {
+        const timeA = a.executionDate ? new Date(a.executionDate).getTime() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
+        const timeB = b.executionDate ? new Date(b.executionDate).getTime() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : 0);
+        return timeB - timeA;
+      });
       setNotes(data);
       setLoading(false);
     }, (error) => {

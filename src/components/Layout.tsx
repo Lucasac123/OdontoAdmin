@@ -489,7 +489,9 @@ export const Layout: React.FC = () => {
               }}
               className="flex-1 flex flex-col"
             >
-              {outlet}
+              <ErrorBoundary>
+                {outlet}
+              </ErrorBoundary>
             </motion.div>
           </div>
         </main>

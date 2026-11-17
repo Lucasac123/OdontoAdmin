@@ -5,13 +5,14 @@ import { Patient, ProcedureTemplate, TreatmentProposal, TreatmentProcedure } fro
 import { 
   Save, Loader2, Plus, Trash2, Printer, DollarSign, 
   CheckCircle2, AlertCircle, ChevronRight, Layout, List,
-  Copy, FileText, Check, Edit2, Calendar, Clock, Presentation, ExternalLink
+  Copy, FileText, Check, Edit2, Calendar, Clock, Presentation, ExternalLink, Sparkles
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../../context/SyncContext';
 import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
 import { googleSlidesService } from '../../services/googleSlidesService';
+import { extractFindingsFromOdontogram, extractFindingsFromPeriogram } from '../../services/clinicalSyncService';
 
 export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
   const [proposals, setProposals] = useState<TreatmentProposal[]>([]);
@@ -395,6 +396,58 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     }
   };
 
+  const handleSyncClinicalFindings = () => {
+    let periogramData: Record<number, any> = {};
+    if (patient.periogram) {
+      try {
+        periogramData = typeof patient.periogram === 'string' ? JSON.parse(patient.periogram) : patient.periogram;
+      } catch {}
+    }
+    const odontogramFindings = extractFindingsFromOdontogram(patient.odontogram);
+    const periogramFindings = extractFindingsFromPeriogram(periogramData);
+    const allFindings = [...odontogramFindings, ...periogramFindings];
+
+    if (allFindings.length === 0) {
+      alert('Nenhum achado clínico (como cáries, canais ou bolsas periodontais) foi detectado no Odontograma ou Periograma deste paciente.');
+      return;
+    }
+
+    let currentCategories = [...categories];
+    if (currentCategories.length === 0) {
+      currentCategories = [{ name: 'Clínica Geral', createdAt: new Date().toISOString() }];
+      saveCategories(currentCategories);
+    }
+
+    const procedures: TreatmentProcedure[] = allFindings.map((f, idx) => ({
+      id: `proc_sync_${Date.now()}_${idx}`,
+      name: f.suggestedProcedure,
+      tooth: f.tooth ? String(f.tooth) : undefined,
+      quantity: 1,
+      unitPrice: f.defaultPrice,
+      totalPrice: f.defaultPrice,
+      status: 'não_realizado' as const,
+      paymentStatus: 'pendente' as const
+    }));
+
+    const totalVal = procedures.reduce((acc, p) => acc + p.totalPrice, 0);
+
+    const newProposal: TreatmentProposal = {
+      id: `prop_sync_${Date.now()}`,
+      title: `Plano Gerado por Achados Clínicos (${new Date().toLocaleDateString('pt-BR')})`,
+      category: currentCategories[0].name,
+      procedures,
+      totalValue: totalVal,
+      status: 'proposed',
+      createdAt: new Date().toISOString()
+    };
+
+    const updated = [newProposal, ...proposals];
+    saveProposals(updated);
+    setSelectedProposalId(newProposal.id);
+    setSelectedCategory('all');
+    alert(`${allFindings.length} achado(s) clínico(s) do Odontograma e Periograma foram convertidos em proposta de tratamento com sucesso!`);
+  };
+
   const currentProposal = proposals.find(p => p.id === selectedProposalId);
 
   return (
@@ -410,17 +463,25 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
         </div>
         
         {categories.length > 0 && (
-          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2 w-full sm:w-auto">
+            <button
+              onClick={handleSyncClinicalFindings}
+              title="Detecta cáries, canais e bolsas periodontais no prontuário e gera um plano automaticamente"
+              className="flex justify-center items-center gap-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-4 py-2.5 rounded-2xl transition-all font-bold text-sm shadow-sm cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-violet-200" />
+              Sincronizar Achados Clínicos
+            </button>
             <button
               onClick={() => setIsAddingCategory(true)}
-              className="flex justify-center items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-5 py-2.5 rounded-2xl transition-all font-bold text-sm border border-zinc-200/40 dark:border-zinc-700"
+              className="flex justify-center items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-5 py-2.5 rounded-2xl transition-all font-bold text-sm border border-zinc-200/40 dark:border-zinc-700 cursor-pointer"
             >
               <Plus className="w-4 h-4 text-indigo-500" />
               Novo Tipo / Fase
             </button>
             <button
               onClick={() => setIsAddingProposal(true)}
-              className="flex justify-center items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm"
+              className="flex justify-center items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Nova Proposta
@@ -443,13 +504,22 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
               Por favor, crie um Caso Clínico ou Tipo de Tratamento para começar a planejar e segmentar as propostas deste paciente.
             </p>
           </div>
-          <button
-            onClick={() => setIsAddingCategory(true)}
-            className="inline-flex items-center gap-2 bg-indigo-600 text-white px-6 py-3 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm"
-          >
-            <Plus className="w-5 h-5 animate-pulse" />
-            Criar Tipo de Tratamento
-          </button>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              onClick={handleSyncClinicalFindings}
+              className="inline-flex items-center gap-2 bg-gradient-to-r from-violet-600 to-indigo-600 text-white px-5 py-3 rounded-2xl hover:from-violet-500 hover:to-indigo-500 transition-all shadow-md font-bold text-sm cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-violet-200" />
+              Sincronizar Achados Clínicos
+            </button>
+            <button
+              onClick={() => setIsAddingCategory(true)}
+              className="inline-flex items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-6 py-3 rounded-2xl transition-all font-bold text-sm cursor-pointer"
+            >
+              <Plus className="w-5 h-5" />
+              Criar Tipo de Tratamento
+            </button>
+          </div>
         </div>
       ) : (
         <>

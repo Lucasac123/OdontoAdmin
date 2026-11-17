@@ -19,7 +19,7 @@ import { ConsentFormsTab } from '../components/patient/ConsentFormsTab';
 import { LabJobsTab } from '../components/patient/LabJobsTab';
 import { PatientPrintModal } from '../components/patient/PatientPrintModal';
 import { PatientClinicalBanner } from '../components/patient/PatientClinicalBanner';
-import { FileSignature, Briefcase, Microscope, Printer, Scan } from 'lucide-react';
+import { FileSignature, Briefcase, Microscope, Printer, Scan, Bot } from 'lucide-react';
 
 export const PatientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -173,6 +173,14 @@ export const PatientDetail: React.FC = () => {
         </div>
         <div className="ml-auto flex items-center gap-2">
           <button
+            onClick={() => navigate(`/ai-assistant?patientId=${patient.id}`)}
+            className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 px-3.5 py-2 rounded-xl transition-all font-medium text-sm border border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer"
+            title="Tirar dúvidas e cruzar informações clínicas deste paciente com IA"
+          >
+            <Bot className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <span className="hidden sm:inline">Consultar IA</span>
+          </button>
+          <button
             onClick={() => navigate(`/ai-assistant?mode=image_analysis&patientId=${patient.id}`)}
             className="flex items-center gap-2 bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white px-3.5 py-2 rounded-xl transition-all font-medium text-sm shadow-sm hover:shadow active:scale-[0.99] cursor-pointer"
             title="Abrir exame e análise radiográfica deste paciente com IA"
@@ -182,7 +190,7 @@ export const PatientDetail: React.FC = () => {
           </button>
           <button
             onClick={() => setIsPrintModalOpen(true)}
-            className="flex items-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-4 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors font-medium text-sm shadow-sm cursor-pointer"
+            className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 px-4 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium text-sm shadow-sm cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span className="hidden sm:inline">Imprimir Prontuário</span>

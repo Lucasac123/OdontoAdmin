@@ -67,9 +67,7 @@ export const Dashboard: React.FC = () => {
 
     const qAppointments = query(
       collection(db, 'appointments'),
-      where('dentistId', '==', auth.currentUser.uid),
-      where('date', '>=', today.toISOString()),
-      where('date', '<', tomorrow.toISOString())
+      where('dentistId', '==', auth.currentUser.uid)
     );
 
     const qFinances = query(
@@ -93,7 +91,11 @@ export const Dashboard: React.FC = () => {
     );
 
     const unsubAppointments = onSnapshot(qAppointments, (snapshot) => {
-      const sortedData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Appointment))
+      const todayStart = today.toISOString();
+      const todayEnd = tomorrow.toISOString();
+      const sortedData = snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() } as Appointment))
+        .filter(a => a.date >= todayStart && a.date < todayEnd)
         .sort((a, b) => a.date.localeCompare(b.date));
       setAppointments(sortedData);
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'appointments'));

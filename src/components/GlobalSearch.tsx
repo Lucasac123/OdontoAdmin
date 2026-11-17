@@ -282,18 +282,18 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       {variant === 'sidebar' ? (
         <button
           onClick={() => setIsOpen(true)}
-          className={`flex items-center gap-2.5 bg-zinc-100 dark:bg-zinc-800/90 hover:bg-zinc-200/80 dark:hover:bg-zinc-700/80 text-zinc-650 dark:text-zinc-200 rounded-xl transition-all cursor-pointer border border-transparent dark:border-zinc-750/50 ${
+          className={`flex items-center gap-2.5 bg-zinc-100 dark:bg-zinc-900/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 rounded-xl transition-all cursor-pointer border border-zinc-200/60 dark:border-zinc-800/80 ${
             isCollapsed ? 'w-10 h-10 justify-center p-0 mx-auto' : 'px-3 py-2 w-full justify-between'
           }`}
           title="Buscar ou Executar Comando (Ctrl+K)"
           aria-label="Buscar ou Executar Comando (Ctrl+K)"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-400 shrink-0" />
+            <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
             {!isCollapsed && <span className="text-xs font-medium truncate">Buscar comando...</span>}
           </div>
           {!isCollapsed && (
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-bold text-zinc-400 dark:text-zinc-400 bg-zinc-200/60 dark:bg-zinc-750/70 rounded border border-zinc-300/40 dark:border-zinc-700">
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-bold text-zinc-500 dark:text-zinc-400 bg-zinc-200/70 dark:bg-zinc-950/80 rounded border border-zinc-300/60 dark:border-zinc-800">
               Ctrl K
             </kbd>
           )}
@@ -301,12 +301,12 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
       ) : (
         <button
           onClick={() => setIsOpen(true)}
-          className="flex items-center gap-2 px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800/90 text-zinc-650 dark:text-zinc-200 hover:bg-zinc-200/80 dark:hover:bg-zinc-700/80 rounded-xl transition-all border border-zinc-200 dark:border-zinc-700/70 cursor-pointer shadow-xs"
+          className="flex items-center gap-2 px-3 py-1.5 bg-zinc-100 dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 rounded-xl transition-all border border-zinc-200/60 dark:border-zinc-800/80 cursor-pointer shadow-xs"
           aria-label="Buscar comando"
         >
-          <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-400 shrink-0" />
+          <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
           <span className="hidden sm:inline text-xs font-medium">Buscar...</span>
-          <kbd className="hidden md:inline-flex text-[9px] font-mono font-bold text-zinc-400 dark:text-zinc-400 px-1 rounded bg-zinc-200/50 dark:bg-zinc-750/70">
+          <kbd className="hidden md:inline-flex text-[9px] font-mono font-bold text-zinc-500 dark:text-zinc-400 px-1 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-950/80 border border-zinc-300/60 dark:border-zinc-800">
             Ctrl+K
           </kbd>
         </button>

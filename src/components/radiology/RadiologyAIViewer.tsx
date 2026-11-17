@@ -9,8 +9,8 @@ import { RadiologyGalleryPanel } from './RadiologyGalleryPanel';
 import { RadiographyCanvasStage } from './RadiographyCanvasStage';
 import { FindingDetailsPanel } from './FindingDetailsPanel';
 import { generateContent } from '../../services/gemini';
-import { collection, query, getDocs, addDoc } from 'firebase/firestore';
-import { db } from '../../firebase';
+import { collection, query, getDocs, addDoc, doc, getDoc, updateDoc, where } from 'firebase/firestore';
+import { db, auth } from '../../firebase';
 import { Patient } from '../../types';
 import { CheckCircle2, AlertCircle, FileText, Download, X, Image as ImageIcon, Scan } from 'lucide-react';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
@@ -46,7 +46,11 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   useEffect(() => {
     const fetchPatients = async () => {
       try {
-        const q = query(collection(db, 'patients'));
+        if (!auth.currentUser) return;
+        const q = query(
+          collection(db, 'patients'),
+          where('dentistId', '==', auth.currentUser.uid)
+        );
         const snap = await getDocs(q);
         if (!snap.empty) {
           const list = snap.docs.map(d => ({
@@ -176,7 +180,7 @@ Responda APENAS em JSON no formato:
 }`;
 
           const res = await generateContent(
-            'gemini-3.8-flash',
+            'gemini-2.5-flash',
             [
               {
                 role: 'user',
@@ -311,24 +315,61 @@ Responda APENAS em JSON no formato:
   // Add treatment to treatment plan handler
   const handleAddToTreatmentPlan = async (treatment: SuggestedTreatment) => {
     try {
-      await addDoc(collection(db, 'treatment_plans'), {
-        patientId: selectedPatientId,
-        patientName: patients.find(p => p.id === selectedPatientId)?.name || 'Paciente',
-        procedureName: treatment.title,
-        description: treatment.description,
-        tooth: treatment.tooth || null,
-        faces: treatment.faces || '',
-        value: treatment.estimatedValue,
-        status: 'Pendente',
-        source: 'radiology_ai',
-        urgency: treatment.urgency,
-        createdAt: new Date().toISOString()
-      });
+      if (selectedPatientId && selectedPatientId !== 'patient-default') {
+        const patientRef = doc(db, 'patients', selectedPatientId);
+        const patientSnap = await getDoc(patientRef);
+        if (patientSnap.exists()) {
+          const patientData = patientSnap.data();
+          let proposals: any[] = [];
+          if (patientData.treatmentProposals) {
+            try {
+              proposals = JSON.parse(patientData.treatmentProposals);
+            } catch {
+              proposals = [];
+            }
+          }
 
-      showToast(`Procedimento "${treatment.title}" adicionado ao Plano de Tratamento!`, "success");
+          const newProc = {
+            id: `proc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+            name: treatment.title,
+            tooth: treatment.tooth ? String(treatment.tooth) : undefined,
+            quantity: 1,
+            unitPrice: treatment.estimatedValue || 0,
+            totalPrice: treatment.estimatedValue || 0,
+            status: 'não_realizado' as const,
+            paymentStatus: 'pendente' as const
+          };
+
+          // Find or create category/proposal for Radiology
+          let aiProposal = proposals.find((p: any) => p.category === 'Radiologia IA' || p.title?.includes('Radiologia'));
+          if (aiProposal) {
+            aiProposal.procedures = [...(aiProposal.procedures || []), newProc];
+            aiProposal.totalValue = (aiProposal.totalValue || 0) + newProc.totalPrice;
+          } else {
+            proposals.unshift({
+              id: `prop_${Date.now()}`,
+              title: 'Plano Sugerido por Radiologia IA',
+              category: 'Radiologia IA',
+              procedures: [newProc],
+              totalValue: newProc.totalPrice,
+              status: 'proposed',
+              createdAt: new Date().toISOString()
+            });
+          }
+
+          await updateDoc(patientRef, {
+            treatmentProposals: JSON.stringify(proposals),
+            updatedAt: new Date().toISOString()
+          });
+
+          showToast(`Procedimento "${treatment.title}" adicionado ao Plano de Tratamento do paciente!`, "success");
+          return;
+        }
+      }
+      showToast(`Procedimento "${treatment.title}" anotado (selecione um paciente cadastrado para salvar no prontuário).`, "info");
     } catch (err) {
-      console.warn("Offline treatment plan addition:", err);
-      showToast(`"${treatment.title}" incluído com sucesso no plano!`, "success");
+      console.error("Erro ao adicionar procedimento ao plano:", err);
+      showToast(`Erro ao salvar no plano de tratamento.`, "error");
     }
   };
 

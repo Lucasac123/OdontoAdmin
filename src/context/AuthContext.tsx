@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { User, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence, sendEmailVerification, updateProfile, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
+import { User, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence, sendEmailVerification, updateProfile, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { auth, googleProvider, getDocFromCache } from '../firebase';
@@ -139,9 +139,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           console.error("Error creating user document after Google sign in:", firestoreError);
         }
       } else {
-        // Web: use redirect instead of popup to avoid browser blocking
-        await signInWithRedirect(auth, googleProvider);
-        return; // Page will redirect away
+        // Web: use popup (avoids storage partitioning and missing-initial-state errors)
+        let result;
+        try {
+          result = await signInWithPopup(auth, googleProvider);
+        } catch (popupErr: any) {
+          if (popupErr.code === 'auth/popup-blocked') {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          }
+          throw popupErr;
+        }
+
+        if (result) {
+          const credential = GoogleAuthProvider.credentialFromResult(result);
+          if (credential && credential.accessToken) {
+            sessionStorage.setItem('gdrive_access_token', credential.accessToken);
+            sessionStorage.setItem('gcalendar_access_token', credential.accessToken);
+          }
+
+          try {
+            const userRef = doc(db, 'users', result.user.uid);
+            const userSnap = await getDoc(userRef);
+            if (!userSnap.exists()) {
+              await setDoc(userRef, {
+                uid: result.user.uid,
+                email: result.user.email,
+                name: result.user.displayName || 'Dentist',
+                role: 'dentist',
+                createdAt: new Date().toISOString()
+              });
+            }
+          } catch (firestoreError) {
+            console.error("Error creating user document after Google sign in:", firestoreError);
+          }
+        }
       }
     } catch (error: any) {
       if (error.message?.includes('cancel')) {

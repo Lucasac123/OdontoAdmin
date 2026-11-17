@@ -11,9 +11,10 @@ import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, addDoc, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
 import { generateContentStream, generateContent, getApiUrl } from '../services/gemini';
 import { generateContentRouterStream, estimateMessagesTokens, estimateTokens } from '../services/aiRouter';
+import { Patient } from '../types';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -415,6 +416,49 @@ export const AIAssistant: React.FC = () => {
   const [chatInput, setChatInput] = useState('');
   const [isChatLoading, setIsChatLoading] = useState(false);
 
+  // Patient Context states for cross-referencing
+  const [patientsList, setPatientsList] = useState<Patient[]>([]);
+  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(searchParams.get('patientId') || null);
+  const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+
+  useEffect(() => {
+    if (!auth.currentUser) return;
+    const q = query(
+      collection(db, 'patients'),
+      where('dentistId', '==', auth.currentUser.uid)
+    );
+    const unsub = onSnapshot(q, (snapshot) => {
+      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient));
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      setPatientsList(list);
+    }, (err) => console.warn("Failed to load patients for AI assistant:", err));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const pId = searchParams.get('patientId');
+    if (pId && pId !== selectedPatientId) {
+      setSelectedPatientId(pId);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!selectedPatientId) {
+      setSelectedPatient(null);
+      return;
+    }
+    const found = patientsList.find(p => p.id === selectedPatientId);
+    if (found) {
+      setSelectedPatient(found);
+    } else {
+      getDoc(doc(db, 'patients', selectedPatientId)).then(snap => {
+        if (snap.exists()) {
+          setSelectedPatient({ id: snap.id, ...snap.data() } as Patient);
+        }
+      }).catch(err => console.warn("Could not fetch selected patient:", err));
+    }
+  }, [selectedPatientId, patientsList]);
+
   // Live estimated token count for active conversation and draft input
   const estimatedTokens = useMemo(() => {
     return estimateMessagesTokens(chatMessages) + estimateTokens(chatInput);
@@ -667,7 +711,7 @@ export const AIAssistant: React.FC = () => {
   // Check global or local key presence
   useEffect(() => {
     const key = process.env.GEMINI_API_KEY;
-    if (!key || key === 'AIzaSyAMYaNxkyY58-u0tPBUNPt1mnRMWyAXbk8') {
+    if (!key) {
       if (!localStorage.getItem('odontoadmin_custom_gemini_api_key')) {
         setIsApiKeyMissing(true);
       } else {
@@ -1004,9 +1048,9 @@ export const AIAssistant: React.FC = () => {
       return "🔑 **Chave de API inválida ou ausente:** Configure uma chave válida da API Gemini nas configurações (ícone ⚙️ no canto superior direito). Você pode obter uma chave gratuita em [aistudio.google.com](https://aistudio.google.com).";
     }
 
-    // HTTP 400 — Migração para Gemma local
-    if (status === 400 || msg.includes('GEMINI_API_MIGRATED') || msg.includes('MISSING_API_KEY')) {
-      return "🔑 **API não configurada:** A chave da API Gemini não está configurada. Acesse as **Configurações da IA** (ícone ⚙️) e insira sua chave da API para continuar usando a assistente com respostas em nuvem.";
+    // HTTP 400 — Chave ausente ou erro de requisição
+    if (status === 400 || msg.includes('MISSING_API_KEY')) {
+      return "🔑 **API não configurada:** A chave da API Gemini não está configurada no servidor ou nas configurações. Acesse as **Configurações da IA** (ícone ⚙️) e insira sua chave da API para continuar.";
     }
 
     // Network errors
@@ -1070,6 +1114,45 @@ export const AIAssistant: React.FC = () => {
 
         if (activeFileClass === 'image' && imageType !== 'none') {
           systemContext += `\n[TIPO DE IMAGEM ANEXADA]: A imagem anexada é do tipo: ${imageType}. Ao analisar a imagem, forneça as principais considerações técnicas direcionadas a esse tipo específico de exame, indicando brevemente as normalidades e evidenciando as anormalidades e sugerindo opções de tratamento adequadas.`;
+        }
+
+        if (selectedPatient) {
+          const age = selectedPatient.dob 
+            ? Math.floor((Date.now() - new Date(selectedPatient.dob).getTime()) / (365.25 * 24 * 3600 * 1000))
+            : 'não informada';
+          let anamnesisObj: any = {};
+          if (selectedPatient.anamnesis) {
+            try { anamnesisObj = JSON.parse(selectedPatient.anamnesis); } catch {}
+          }
+          const conditions: string[] = [];
+          if (anamnesisObj.hypertension) conditions.push('Hipertensão arterial');
+          if (anamnesisObj.diabetes) conditions.push('Diabetes');
+          if (anamnesisObj.cardiacIssues) conditions.push('Cardiopatia / Risco de Endocardite');
+          if (anamnesisObj.bleedingDisorders) conditions.push('Distúrbio de coagulação / Risco de sangramento');
+          if (anamnesisObj.pregnancy) conditions.push('Gestante');
+          if (anamnesisObj.asthma) conditions.push('Asma');
+          if (anamnesisObj.anesthesiaReaction) conditions.push('Histórico de reação a anestésicos locais');
+          if (anamnesisObj.medications) conditions.push(`Medicamentos: ${anamnesisObj.medications}`);
+
+          systemContext += `\n[DOSSIÊ DO PACIENTE ATUALMENTE VINCULADO]:\n` +
+            `• Nome: ${selectedPatient.name}\n` +
+            `• Idade: ${age} anos | Sexo: ${selectedPatient.sex || 'Não informado'}\n` +
+            `• Alergias: ${selectedPatient.allergies || anamnesisObj.allergies || 'Nenhuma alergia conhecida'}\n` +
+            `• Condições Sistêmicas: ${conditions.length > 0 ? conditions.join(', ') : 'Nenhuma alteração sistêmica relatada'}\n` +
+            `• Risco ASA: ${selectedPatient.asaScore || 'ASA I'}\n`;
+
+          if (selectedPatient.treatmentProposals) {
+            try {
+              const proposals = JSON.parse(selectedPatient.treatmentProposals);
+              if (proposals.length > 0) {
+                systemContext += `• Procedimentos Planejados:\n` +
+                  proposals.map((pr: any) => `  - ${pr.title}: ${pr.procedures?.map((proc: any) => `${proc.name}${proc.tooth ? ` (dente ${proc.tooth})` : ''}`).join(', ')}`).join('\n') + '\n';
+              }
+            } catch {}
+          }
+
+          systemContext += `\n[DIRETRIZ DE CRUZAMENTO CLÍNICO]:\n` +
+            `Cruze as perguntas ou diagnósticos com o histórico acima. Se for sugerir fármacos ou condutas, verifique imediatamente contraindicações específicas deste paciente (alergias a antibióticos/anti-inflamatórios, hipertensão, risco hemorrágico, gravidez ou cardiopatias) e ALERTE o dentista explicitamente.\n`;
         }
 
         if (actionPermission === 'direct') {
@@ -1342,17 +1425,17 @@ export const AIAssistant: React.FC = () => {
             dentistId: auth.currentUser.uid,
             name: patientData.name || 'Ficha Sem Nome',
             phone: patientData.phone || null,
-            observations: patientData.observations || 'Mapeado automaticamente via inteligência odontológica Gemma.',
+            observations: patientData.observations || 'Mapeado automaticamente via inteligência odontológica.',
             status: 'Controlado',
-            source: 'IA Copilot (Gemma 4 E2B)',
+            source: 'IA Copilot OdontoAdmin',
             createdAt: new Date().toISOString()
           };
 
           await addDoc(collection(db, 'patients'), patientObj);
-          actionExecutedText = `\n\n*(Ficha cadastrada com sucesso via Gemma Local! Paciente **${patientData.name}** foi inserido nas fichas da clínica odontológica)*`;
+          actionExecutedText = `\n\n*(Ficha cadastrada com sucesso! Paciente **${patientData.name}** foi inserido nas fichas da clínica odontológica)*`;
           finalBotMessage = fullRepliedText.replace(patientRegex, '').trim();
         } catch (e) {
-          console.error("Erro ao analisar dados do paciente gerados pelo Gemma:", e);
+          console.error("Erro ao analisar dados do paciente gerados pela IA:", e);
         }
       }
 
@@ -1738,6 +1821,76 @@ export const AIAssistant: React.FC = () => {
           <RadiologyAIViewer initialPatientId={searchParams.get('patientId')} />
         ) : (
           <>
+            {/* Patient Context Active Bar for Medical/Dental Cross-referencing */}
+            <div className="px-4 py-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 font-medium">
+                  <User className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                  <span className="text-[11px] uppercase tracking-wider font-bold">Contexto do Paciente:</span>
+                </div>
+                {selectedPatient ? (
+                  <div className="flex items-center gap-2 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 px-2.5 py-1 rounded-lg">
+                    <span className="font-bold text-indigo-900 dark:text-indigo-200 text-xs">
+                      {selectedPatient.name}
+                    </span>
+                    {selectedPatient.allergies && (
+                      <span className="text-[10px] bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-bold px-1.5 py-0.5 rounded">
+                        Alergia: {selectedPatient.allergies}
+                      </span>
+                    )}
+                    {selectedPatient.asaScore && selectedPatient.asaScore !== 'ASA I' && (
+                      <span className="text-[10px] bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold px-1.5 py-0.5 rounded">
+                        {selectedPatient.asaScore}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedPatientId(null);
+                        setSearchParams(prev => {
+                          const n = new URLSearchParams(prev);
+                          n.delete('patientId');
+                          return n;
+                        });
+                      }}
+                      className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer p-0.5"
+                      title="Desvincular paciente do chat"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-zinc-400 dark:text-zinc-500 text-[11px] italic">
+                    Nenhum paciente vinculado (consultas gerais e teóricas)
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedPatientId || ''}
+                  onChange={(e) => {
+                    const val = e.target.value || null;
+                    setSelectedPatientId(val);
+                    setSearchParams(prev => {
+                      const n = new URLSearchParams(prev);
+                      if (val) n.set('patientId', val);
+                      else n.delete('patientId');
+                      return n;
+                    });
+                  }}
+                  className="text-xs bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg px-2.5 py-1 text-zinc-700 dark:text-zinc-200 outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer max-w-[220px]"
+                >
+                  <option value="">+ Vincular Paciente ao Chat...</option>
+                  {patientsList.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             {/* Message Feeds Section representing standard active thread messages */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6 hide-scrollbar bg-zinc-50/20 dark:bg-zinc-950/5">
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Check, Search, Plus, Trash2, Calendar, DollarSign, UserCheck, Stethoscope } from 'lucide-react';
-import { collection, query, where, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { Patient, TreatmentProcedure } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -119,18 +119,36 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
         paymentStatus: 'pendente'
       }));
 
-      const newProposalData = {
-        patientId: selectedPatientId,
-        dentistId: auth.currentUser?.uid || '',
+      const newProposal = {
+        id: `prop_${Date.now()}`,
         title: proposalTitle.trim() || 'Plano de Tratamento IA',
         procedures: formattedProcedures,
         totalValue: totalCalculated,
-        status: 'proposed',
+        status: 'proposed' as const,
         category: 'Avaliação IA',
         createdAt: new Date().toISOString()
       };
 
-      await addDoc(collection(db, 'treatment_proposals'), newProposalData);
+      const patientRef = doc(db, 'patients', selectedPatientId);
+      const patientSnap = await getDoc(patientRef);
+      let proposals: any[] = [];
+      if (patientSnap.exists()) {
+        const pData = patientSnap.data();
+        if (pData.treatmentProposals) {
+          try {
+            proposals = JSON.parse(pData.treatmentProposals);
+          } catch {
+            proposals = [];
+          }
+        }
+      }
+
+      const updatedProposals = [newProposal, ...proposals];
+
+      await updateDoc(patientRef, {
+        treatmentProposals: JSON.stringify(updatedProposals),
+        updatedAt: new Date().toISOString()
+      });
 
       setSuccessMsg(`Plano de tratamento salvo no prontuário de ${patient?.name || 'paciente'}!`);
       if (onSuccess) onSuccess(patient?.name || '');
