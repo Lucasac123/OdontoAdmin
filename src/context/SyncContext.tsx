@@ -107,10 +107,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await fetch('/api/health', { method: 'GET', cache: 'no-store' });
       latencyMs = Math.round(performance.now() - start);
+      // Se o endpoint retornou 200 OK, a conexão está 100% ativa
       online = res.ok;
     } catch {
       latencyMs = Math.round(performance.now() - start);
-      // Se /api/health falhou por estar em SPA local, testa ping simples
+      // Se /api/health falhou por oscilação de rota, usa status nativo do navegador
       online = navigator.onLine;
     }
 
