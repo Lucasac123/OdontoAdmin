@@ -5,8 +5,8 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { Patient, Dentist } from '../types';
 import { 
   ArrowLeft, User, FileText, FileImage, ClipboardList, Pill, DollarSign, 
-  Activity, UserCircle, Ruler, FileSignature, Microscope, Printer, Scan, 
-  Bot, LayoutGrid, ChevronLeft, ChevronRight, Calendar 
+  Activity, UserCircle, Ruler, FileSignature, Microscope, Printer, 
+  LayoutGrid, ChevronLeft, ChevronRight, Calendar 
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -202,25 +202,6 @@ export const PatientDetail: React.FC = () => {
           >
             <LayoutGrid className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
             <span>Seções</span>
-          </button>
-
-          <button
-            onClick={() => navigate(`/ai-assistant?patientId=${patient.id}`)}
-            className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 px-3 py-2 rounded-xl transition-all font-medium text-xs sm:text-sm border border-indigo-200 dark:border-indigo-800 shadow-xs cursor-pointer"
-            title="Tirar dúvidas e cruzar informações clínicas deste paciente com IA"
-          >
-            <Bot className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-            <span className="hidden sm:inline">Consultar IA</span>
-          </button>
-
-          <button
-            onClick={() => navigate(`/ai-assistant?mode=image_analysis&patientId=${patient.id}`)}
-            className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 px-3 py-2 rounded-xl transition-all font-medium text-xs sm:text-sm shadow-xs cursor-pointer border border-zinc-800 dark:border-zinc-200"
-            title="Abrir exame e análise radiográfica deste paciente com IA"
-          >
-            <Scan className="w-4 h-4 text-indigo-400 dark:text-indigo-600" />
-            <span className="hidden sm:inline">Análise Radiográfica IA</span>
-            <span className="sm:hidden">RX IA</span>
           </button>
 
           <button

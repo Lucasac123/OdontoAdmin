@@ -2,14 +2,38 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Patient } from '../../types';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
-import { Save, Mic, MicOff, AlertCircle, Plus, Printer, Volume2, Sparkles } from 'lucide-react';
-import { generateContent } from '../../services/gemini';
+import { 
+  Save, 
+  Mic, 
+  MicOff, 
+  AlertCircle, 
+  Plus, 
+  Printer, 
+  Volume2, 
+  VolumeX, 
+  Sparkles, 
+  ChevronRight, 
+  ChevronLeft, 
+  RotateCcw, 
+  CheckCircle2, 
+  HelpCircle, 
+  Zap, 
+  X,
+  Volume1
+} from 'lucide-react';
 import { 
   parseVoiceCommandLocally, 
   playVoiceConfirmationChime, 
   playVoiceStartChime, 
   playVoiceErrorChime,
-  PeriogramOperation
+  playVoiceNavChime,
+  speakVoiceFeedback,
+  getNextClinicalTooth,
+  getPrevClinicalTooth,
+  PeriogramOperation,
+  VoiceParseResult,
+  UPPER_TEETH,
+  LOWER_TEETH
 } from '../../services/voicePeriogramParser';
 
 interface SiteData {
@@ -49,14 +73,19 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const [data, setData] = useState<{ [key: number]: ToothData }>({});
   const [history, setHistory] = useState<PeriogramRecord[]>([]);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+
+  // Voice listening state
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
-  const recognitionRef = useRef<any>(null);
   const [recentVoiceFeedback, setRecentVoiceFeedback] = useState<string | null>(null);
-  const [highlightedTooth, setHighlightedTooth] = useState<number | null>(null);
+  const [focusedTooth, setFocusedTooth] = useState<number>(18);
+  const [activeSurface, setActiveSurface] = useState<'v' | 'p'>('v');
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
+  const [audioFeedbackMode, setAudioFeedbackMode] = useState<'both' | 'chime' | 'speech' | 'muted'>('chime');
+  const [showVoiceHelp, setShowVoiceHelp] = useState<boolean>(false);
 
-  const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
-  const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+  const upperTeeth = UPPER_TEETH;
+  const lowerTeeth = LOWER_TEETH;
 
   const missingTeeth = React.useMemo(() => {
     const missing = new Set<number>();
@@ -67,7 +96,6 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
           const toothId = tooth?.id !== undefined ? Number(tooth.id) : Number(key);
           if (isNaN(toothId)) return;
 
-          // Check for missing/extracted in various formats
           const status = (typeof tooth === 'string') ? tooth : (tooth?.status || 'healthy');
           const statuses = tooth?.statuses || [];
           
@@ -87,12 +115,32 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     return missing;
   }, [patient.odontogram]);
 
-  const previousFinalsRef = useRef('');
-  const lastProcessedTextRef = useRef('');
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const intentionallyStoppedRef = useRef(false);
-  const lastToothRef = useRef<number | null>(null);
+  // Voice engine refs
+  const recognitionRef = useRef<any>(null);
+  const isListeningRef = useRef(false);
+  const restartTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastToothRef = useRef<number>(18);
   const lastSurfaceRef = useRef<'v' | 'p'>('v');
+  const autoAdvanceRef = useRef(autoAdvance);
+  const audioFeedbackModeRef = useRef(audioFeedbackMode);
+  const lastSignatureRef = useRef<string>('');
+  const lastSignatureTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    autoAdvanceRef.current = autoAdvance;
+  }, [autoAdvance]);
+
+  useEffect(() => {
+    audioFeedbackModeRef.current = audioFeedbackMode;
+  }, [audioFeedbackMode]);
+
+  useEffect(() => {
+    lastToothRef.current = focusedTooth;
+  }, [focusedTooth]);
+
+  useEffect(() => {
+    lastSurfaceRef.current = activeSurface;
+  }, [activeSurface]);
 
   useEffect(() => {
     let loadedHistory: PeriogramRecord[] = [];
@@ -119,12 +167,9 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     setHistory(loadedHistory);
 
     if (loadedHistory.length > 0) {
-      // Keep selected logic or take freshest
-      setSelectedRecordId(prev => prev && loadedHistory.some(r => r.id === prev) ? prev : loadedHistory[0].id);
-      setData(prev => {
-        const targetId = selectedRecordId && loadedHistory.some(r => r.id === selectedRecordId) ? selectedRecordId : loadedHistory[0].id;
-        return loadedHistory.find(r => r.id === targetId)?.data || newData();
-      });
+      const targetId = selectedRecordId && loadedHistory.some(r => r.id === selectedRecordId) ? selectedRecordId : loadedHistory[0].id;
+      setSelectedRecordId(targetId);
+      setData(loadedHistory.find(r => r.id === targetId)?.data || newData());
     } else {
       initData();
     }
@@ -151,20 +196,22 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     historyRef.current = history;
     selectedRecordIdRef.current = selectedRecordId;
     
-    // Track the initial data of the current selection to detect changes
     if (!initialDataStrRef.current && Object.keys(data).length > 0) {
-        initialDataStrRef.current = JSON.stringify(data);
+      initialDataStrRef.current = JSON.stringify(data);
     }
   }, [data, history, selectedRecordId]);
 
   useEffect(() => {
     return () => {
+      // Cleanup speech recognition on unmount
+      stopListening();
+
       if (Object.keys(dataRef.current).length > 0) {
         const currentRecord = selectedRecordIdRef.current ? historyRef.current.find(r => r.id === selectedRecordIdRef.current) : null;
         const baseDataStr = currentRecord ? JSON.stringify(currentRecord.data) : initialDataStrRef.current;
         
         if (JSON.stringify(dataRef.current) !== baseDataStr) {
-           savePeriogram(true, dataRef.current);
+          savePeriogram(true, dataRef.current);
         }
       }
     };
@@ -191,7 +238,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
       const patientRef = doc(db, 'patients', patient.id);
       await updateDoc(patientRef, {
         periograms: JSON.stringify(newHistory),
-        periogram: JSON.stringify(newHistory[0].data), // sync latest for backward compat if needed
+        periogram: JSON.stringify(newHistory[0].data),
         updatedAt: now,
       });
 
@@ -220,18 +267,23 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
 
   const updateSite = (tooth: number, surface: 'v' | 'p', index: number, field: keyof SiteData, value: string | boolean) => {
     setData(prev => {
-      const newTooth = { ...prev[tooth] };
-      const newSurfaceArray = [...newTooth[surface]];
+      const currentTooth = prev[tooth] || defaultTooth(tooth);
+      const newSurfaceArray = [...currentTooth[surface]];
       newSurfaceArray[index] = { ...newSurfaceArray[index], [field]: value };
-      newTooth[surface] = newSurfaceArray as any;
-      return { ...prev, [tooth]: newTooth };
+      return { 
+        ...prev, 
+        [tooth]: { 
+          ...currentTooth, 
+          [surface]: newSurfaceArray as any 
+        } 
+      };
     });
   };
 
   const updateTooth = (tooth: number, field: keyof ToothData, value: string | boolean) => {
     setData(prev => ({
       ...prev,
-      [tooth]: { ...prev[tooth], [field]: value }
+      [tooth]: { ...(prev[tooth] || defaultTooth(tooth)), [field]: value }
     }));
   };
 
@@ -240,8 +292,6 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
       const updated = { ...prev };
       for (const op of operations) {
         if (!op.tooth) continue;
-        lastToothRef.current = op.tooth;
-
         const currentTooth = updated[op.tooth] || defaultTooth(op.tooth);
 
         if (op.field === 'mob' || op.field === 'imp' || op.field === 'furc') {
@@ -265,216 +315,383 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     });
   };
 
+  // --------------------------------------------------------------------------
+  // Audio Feedback Dispatcher
+  // --------------------------------------------------------------------------
+  const triggerAudioFeedback = (chimeFn: () => void, spokenText?: string) => {
+    const mode = audioFeedbackModeRef.current;
+    if (mode === 'muted') return;
+
+    if (mode === 'chime' || mode === 'both') {
+      chimeFn();
+    }
+
+    if ((mode === 'speech' || mode === 'both') && spokenText) {
+      speakVoiceFeedback(spokenText);
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // Navigation Helpers (Next / Prev / Toggle Face)
+  // --------------------------------------------------------------------------
+  const navigateNextTooth = (isAuto = false) => {
+    const currentTooth = lastToothRef.current || 18;
+    const currentSurface = lastSurfaceRef.current || 'v';
+    const { nextTooth, nextSurface } = getNextClinicalTooth(currentTooth, currentSurface, missingTeeth);
+
+    lastToothRef.current = nextTooth;
+    setFocusedTooth(nextTooth);
+
+    if (nextSurface !== currentSurface) {
+      lastSurfaceRef.current = nextSurface;
+      setActiveSurface(nextSurface);
+    }
+
+    const surfaceLabel = nextSurface === 'v' ? 'Vestibular' : 'Palatina/Lingual';
+    const feedbackMsg = `Dente ${nextTooth} (${surfaceLabel})`;
+    setRecentVoiceFeedback(isAuto ? `⚡ ${feedbackMsg}` : feedbackMsg);
+
+    triggerAudioFeedback(
+      playVoiceNavChime,
+      `Dente ${nextTooth}`
+    );
+  };
+
+  const navigatePrevTooth = () => {
+    const currentTooth = lastToothRef.current || 18;
+    const currentSurface = lastSurfaceRef.current || 'v';
+    const { prevTooth, prevSurface } = getPrevClinicalTooth(currentTooth, currentSurface, missingTeeth);
+
+    lastToothRef.current = prevTooth;
+    setFocusedTooth(prevTooth);
+
+    if (prevSurface !== currentSurface) {
+      lastSurfaceRef.current = prevSurface;
+      setActiveSurface(prevSurface);
+    }
+
+    const surfaceLabel = prevSurface === 'v' ? 'Vestibular' : 'Palatina/Lingual';
+    const feedbackMsg = `Dente ${prevTooth} (${surfaceLabel})`;
+    setRecentVoiceFeedback(feedbackMsg);
+
+    triggerAudioFeedback(
+      playVoiceNavChime,
+      `Dente ${prevTooth}`
+    );
+  };
+
+  const toggleCurrentSurface = () => {
+    const nextSurf = lastSurfaceRef.current === 'v' ? 'p' : 'v';
+    lastSurfaceRef.current = nextSurf;
+    setActiveSurface(nextSurf);
+    const label = nextSurf === 'v' ? 'Vestibular' : 'Palatina/Lingual';
+    setRecentVoiceFeedback(`Face alternada para ${label}`);
+    triggerAudioFeedback(playVoiceNavChime, label);
+  };
+
+  // --------------------------------------------------------------------------
+  // Voice Recognition Engine
+  // --------------------------------------------------------------------------
+  const startListening = async () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      alert('Seu navegador não possui suporte à API de Reconhecimento de Voz. Recomendamos o uso do Google Chrome ou Microsoft Edge.');
+      return;
+    }
+
+    try {
+      // Explicit mic check and permission trigger
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(t => t.stop());
+    } catch (e: any) {
+      console.error('Microphone access denied', e);
+      if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+        alert('Acesso ao microfone negado. Por favor, permita o microfone nas permissões do navegador.');
+      } else {
+        alert('Não foi possível inicializar o microfone. Verifique as configurações de áudio.');
+      }
+      return;
+    }
+
+    isListeningRef.current = true;
+    setIsListening(true);
+    setTranscript('');
+    playVoiceStartChime();
+
+    // Default to first non-missing upper tooth if not already set
+    if (!lastToothRef.current || missingTeeth.has(lastToothRef.current)) {
+      const firstUpper = upperTeeth.find(t => !missingTeeth.has(t)) || 18;
+      lastToothRef.current = firstUpper;
+      setFocusedTooth(firstUpper);
+    }
+
+    startRecognitionSession();
+  };
+
+  const startRecognitionSession = () => {
+    if (!isListeningRef.current) return;
+
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    try {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.onstart = null;
+          recognitionRef.current.onresult = null;
+          recognitionRef.current.onerror = null;
+          recognitionRef.current.onend = null;
+          recognitionRef.current.abort();
+        } catch (e) {}
+        recognitionRef.current = null;
+      }
+
+      const rec = new SpeechRecognition();
+      rec.lang = 'pt-BR';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      rec.onresult = (event: any) => {
+        let interimText = '';
+        let finalText = '';
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          if (res.isFinal) {
+            finalText += res[0].transcript + ' ';
+          } else {
+            interimText += res[0].transcript;
+          }
+        }
+
+        const currentSpoken = (finalText || interimText).trim();
+        if (currentSpoken) {
+          setTranscript(currentSpoken);
+        }
+
+        if (finalText.trim()) {
+          handleIncomingVoiceCommand(finalText.trim(), false);
+        } else if (interimText.trim()) {
+          // Instant interim match for immediate responsiveness with signature deduplication
+          handleIncomingVoiceCommand(interimText.trim(), true);
+        }
+      };
+
+      rec.onerror = (event: any) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          console.error('Speech recognition permission denied:', event.error);
+          isListeningRef.current = false;
+          setIsListening(false);
+          alert('Permissão de microfone negada ou indisponível.');
+        }
+        // 'no-speech' is expected during silent examination pauses
+      };
+
+      rec.onend = () => {
+        if (isListeningRef.current) {
+          // Clean auto-restart on pause/silence timeout
+          if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+          restartTimeoutRef.current = setTimeout(() => {
+            if (isListeningRef.current) {
+              startRecognitionSession();
+            }
+          }, 150);
+        } else {
+          setIsListening(false);
+        }
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+    } catch (e) {
+      console.warn('SpeechRecognition start error:', e);
+      if (isListeningRef.current) {
+        restartTimeoutRef.current = setTimeout(() => {
+          if (isListeningRef.current) startRecognitionSession();
+        }, 500);
+      }
+    }
+  };
+
+  const stopListening = () => {
+    isListeningRef.current = false;
+    setIsListening(false);
+    if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onstart = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        recognitionRef.current.abort();
+      } catch (e) {}
+      recognitionRef.current = null;
+    }
+    setTranscript('');
+  };
+
   const toggleListen = () => {
     if (isListening) {
-      intentionallyStoppedRef.current = true;
-      // Ao parar a escuta, processa qualquer transcrição residual pendente
-      if (transcript && transcript.trim()) {
-        const localResult = parseVoiceCommandLocally(transcript.trim(), lastToothRef.current, lastSurfaceRef.current);
-        if (localResult && localResult.operations.length > 0) {
-          applyOperations(localResult.operations);
-          playVoiceConfirmationChime();
-          setRecentVoiceFeedback(localResult.summaryText);
-        }
-      }
-      recognitionRef.current?.stop();
-      setIsListening(false);
+      stopListening();
     } else {
-      intentionallyStoppedRef.current = false;
       startListening();
     }
   };
 
-  const enqueueVoiceProcessing = (fullText: string) => {
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    debounceTimerRef.current = setTimeout(() => {
-      const textToProcess = fullText.slice(lastProcessedTextRef.current.length).trim();
-      if (textToProcess) {
-        processVoiceCommand(textToProcess);
-        lastProcessedTextRef.current = fullText;
-      }
-    }, 1500); // Shorter debounce with local parser taking precedence
-  };
+  // --------------------------------------------------------------------------
+  // Incoming Voice Command Dispatcher & Signature Deduplication
+  // --------------------------------------------------------------------------
+  const handleIncomingVoiceCommand = (text: string, isInterim: boolean) => {
+    if (!text || !text.trim()) return;
 
-  const startListening = async () => {
-    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-      alert('Seu navegador não suporta reconhecimento de voz.');
-      return;
-    }
+    const currentTooth = lastToothRef.current;
+    const currentSurface = lastSurfaceRef.current;
 
-    try {
-      await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (e: any) {
-      console.error('Microphone access denied', e);
-      if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
-        alert('Acesso ao microfone negado. Por favor, permita o acesso para usar os comandos de voz.');
-      } else {
-        alert('Não foi possível acessar o microfone. Verifique suas configurações.');
-      }
-      return;
-    }
-    
-    setTranscript('');
-    previousFinalsRef.current = '';
-    lastProcessedTextRef.current = '';
-    playVoiceStartChime();
-
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'pt-BR';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-
-    recognition.onresult = (event: any) => {
-      let fTrans = '';
-      let iTrans = '';
-      for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-           fTrans += event.results[i][0].transcript.toLowerCase() + ' ';
-        } else {
-           iTrans += event.results[i][0].transcript.toLowerCase();
-        }
-      }
-
-      const activeChunk = (fTrans || iTrans).trim();
-      if (!activeChunk) return;
-      setTranscript(activeChunk);
-
-      // 1. Instant 0ms local parse attempt
-      const localResult = parseVoiceCommandLocally(activeChunk, lastToothRef.current, lastSurfaceRef.current);
-      if (localResult && localResult.operations.length > 0) {
-        applyOperations(localResult.operations);
-        playVoiceConfirmationChime();
-        if (localResult.recognizedTooth) {
-          lastToothRef.current = localResult.recognizedTooth;
-          setHighlightedTooth(localResult.recognizedTooth);
-          setTimeout(() => setHighlightedTooth(null), 1800);
-        }
-        setRecentVoiceFeedback(localResult.summaryText);
-        previousFinalsRef.current = '';
-        lastProcessedTextRef.current = '';
-        return;
-      }
-
-      // 2. If final phrase and local parse couldn't recognize, queue for AI router fallback
-      if (fTrans) {
-        previousFinalsRef.current += fTrans;
-        enqueueVoiceProcessing(previousFinalsRef.current);
-      }
-    };
-
-    recognition.onerror = (event: any) => {
-      console.error('Speech recognition error', event.error);
-      if (event.error === 'not-allowed') {
-        intentionallyStoppedRef.current = true;
-        setIsListening(false);
-      }
-    };
-
-    recognition.onend = () => {
-      if (!intentionallyStoppedRef.current) {
-        // Continuous auto-restart on silence or browser drop
-        setTimeout(() => {
-          if (!intentionallyStoppedRef.current && recognitionRef.current) {
-            try {
-              recognition.start();
-            } catch (e) {
-              console.warn("SpeechRecognition auto-restart:", e);
-            }
-          }
-        }, 150);
-      } else {
-        setIsListening(false);
-      }
-    };
-
-    recognitionRef.current = recognition;
-    recognition.start();
-    setIsListening(true);
-  };
-
-  const processVoiceCommand = async (text: string) => {
-    if (!text.trim()) return;
-    
-    try {
-      const promptText = `Você é um assistente odontológico que escuta os comandos do dentista para preencher o periograma.
-O último dente trabalhado (contexto) foi o: ${lastToothRef.current || 'Nenhum'}. Se o dentista falar medidas mas NÃO Falar um novo número de dente, aplique essas medidas a este dente de contexto (tooth: ${lastToothRef.current}).
-O dentista acabou de dizer: "${text}".
-
-Sua tarefa é analisar o que o dentista disse e retornar as instruções de preenchimento. Retorne APENAS um objeto JSON válido, sem MD formatting, com a chave "operations" contendo um array de operações.
-Campos válidos (field): 'mg' (string), 'ps' (string), 'pl' (boolean), 'ss' (boolean), 'mob' (string), 'imp' (boolean), 'furc' (string).
-'surface' pode ser 'v' (vestibular) ou 'p' (palatina/lingual/palatino).
-'tooth' é o número do dente.
-
-Importante sobre o index (0 a 2):
-Quad 1 (18-11) e Quad 4 (48-41): Distal=0, Centro=1, Mesial=2.
-Quad 2 (21-28) e Quad 3 (31-38): Mesial=0, Centro=1, Distal=2.
-Apenas responda JSON:`;
-
-      let operations: PeriogramOperation[] = [];
-      const groqApiKey = localStorage.getItem('odontoadmin_groq_api_key');
-      const openaiApiKey = localStorage.getItem('odontoadmin_openai_api_key');
-      const deepseekApiKey = localStorage.getItem('odontoadmin_deepseek_api_key');
-      const customApiKey = localStorage.getItem('odontoadmin_custom_gemini_api_key');
-      const anthropicApiKey = localStorage.getItem('odontoadmin_anthropic_api_key');
-
-      const apiKeys = {
-        groq: groqApiKey || '',
-        openai: openaiApiKey || '',
-        deepseek: deepseekApiKey || '',
-        anthropic: anthropicApiKey || '',
-        gemini: customApiKey || 'default'
-      };
-
-      const providersPriority = [];
-      if (groqApiKey) providersPriority.push('groq');
-      if (openaiApiKey) providersPriority.push('openai');
-      if (deepseekApiKey) providersPriority.push('deepseek');
-      if (anthropicApiKey) providersPriority.push('anthropic');
-      providersPriority.push('gemini');
-
-      const { generateContentRouterStream } = await import('../../services/aiRouter');
-      const mappedMessages = [{ role: 'user', parts: [{ text: promptText }] }];
-      const stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, undefined, undefined);
-
-      let fullRepliedText = '';
-      for await (const chunk of stream) {
-        if (chunk.text) {
-          fullRepliedText += chunk.text;
-        }
-      }
-
-      const cleanedText = fullRepliedText.replace(/```(?:json)?\n?([\s\S]*?)```/, '$1').replace(/^```json\n|```$/gm, '').trim();
-      const parsed = JSON.parse(cleanedText);
-      operations = parsed.operations ? parsed.operations : parsed;
-
-      if (operations.length > 0) {
-        applyOperations(operations);
-        playVoiceConfirmationChime();
-        if (lastToothRef.current) {
-          setHighlightedTooth(lastToothRef.current);
-          setTimeout(() => setHighlightedTooth(null), 1800);
-        }
-        setRecentVoiceFeedback(`Dente ${lastToothRef.current || 'atual'}: Atualizado via IA`);
-      } else {
+    const result = parseVoiceCommandLocally(text, currentTooth, currentSurface);
+    if (!result) {
+      if (!isInterim) {
+        // Fallback or subtle error chime on final unrecognized speech
         playVoiceErrorChime();
       }
+      return;
+    }
 
-    } catch (e: any) {
-       console.error('Error processing voice command with AI', e);
-       playVoiceErrorChime();
+    // Deduplication key: prevents same utterance from firing repeatedly in interim and final
+    const opSignature = result.operations.map(o => `${o.field}:${o.index}:${o.value}`).join(';');
+    const signature = `${result.actionType}-${result.recognizedTooth || currentTooth}-${result.targetSurface || currentSurface}-${opSignature}`;
+    const now = Date.now();
+
+    if (signature === lastSignatureRef.current && (now - lastSignatureTimeRef.current) < 2500) {
+      return;
+    }
+
+    lastSignatureRef.current = signature;
+    lastSignatureTimeRef.current = now;
+
+    executeVoiceAction(result);
+  };
+
+  const executeVoiceAction = (result: VoiceParseResult) => {
+    setRecentVoiceFeedback(result.summaryText);
+
+    switch (result.actionType) {
+      case 'set_tooth': {
+        if (result.recognizedTooth) {
+          lastToothRef.current = result.recognizedTooth;
+          setFocusedTooth(result.recognizedTooth);
+          if (result.targetSurface) {
+            lastSurfaceRef.current = result.targetSurface;
+            setActiveSurface(result.targetSurface);
+          }
+          triggerAudioFeedback(
+            playVoiceNavChime,
+            `Dente ${result.recognizedTooth}`
+          );
+        }
+        break;
+      }
+
+      case 'set_surface': {
+        if (result.targetSurface) {
+          lastSurfaceRef.current = result.targetSurface;
+          setActiveSurface(result.targetSurface);
+          triggerAudioFeedback(
+            playVoiceNavChime,
+            result.targetSurface === 'v' ? 'Vestibular' : 'Palatina'
+          );
+        }
+        break;
+      }
+
+      case 'toggle_surface': {
+        toggleCurrentSurface();
+        break;
+      }
+
+      case 'next_tooth': {
+        navigateNextTooth(false);
+        break;
+      }
+
+      case 'prev_tooth': {
+        navigatePrevTooth();
+        break;
+      }
+
+      case 'clear_tooth': {
+        const tooth = lastToothRef.current;
+        if (tooth) {
+          setData(prev => ({
+            ...prev,
+            [tooth]: defaultTooth(tooth)
+          }));
+          triggerAudioFeedback(
+            playVoiceConfirmationChime,
+            `Dente ${tooth} limpo`
+          );
+        }
+        break;
+      }
+
+      case 'save_periogram': {
+        savePeriogram();
+        triggerAudioFeedback(
+          playVoiceConfirmationChime,
+          'Periograma salvo'
+        );
+        break;
+      }
+
+      case 'apply_data': {
+        if (result.operations.length > 0) {
+          applyOperations(result.operations);
+
+          if (result.recognizedTooth && result.recognizedTooth !== lastToothRef.current) {
+            lastToothRef.current = result.recognizedTooth;
+            setFocusedTooth(result.recognizedTooth);
+          }
+          if (result.targetSurface && result.targetSurface !== lastSurfaceRef.current) {
+            lastSurfaceRef.current = result.targetSurface;
+            setActiveSurface(result.targetSurface);
+          }
+
+          // Spoken short phrase (e.g. "3, 2, 3")
+          const psOps = result.operations.filter(o => o.field === 'ps');
+          let spoken = '';
+          if (psOps.length === 3) {
+            spoken = `${psOps.map(o => o.value).join(', ')}`;
+          } else {
+            spoken = result.summaryText;
+          }
+
+          triggerAudioFeedback(
+            playVoiceConfirmationChime,
+            spoken
+          );
+
+          // Auto-advance if 3 points were probed and autoAdvance is active
+          if (autoAdvanceRef.current && result.autoAdvance) {
+            setTimeout(() => {
+              navigateNextTooth(true);
+            }, 600);
+          }
+        }
+        break;
+      }
     }
   };
 
+  // --------------------------------------------------------------------------
+  // SVG Graphic Render
+  // --------------------------------------------------------------------------
   const renderGraphic = (arch: number[], surface: 'v' | 'p', isUpper: boolean) => {
-    // Canvas settings
     const toothWidth = 40;
     const width = arch.length * toothWidth;
     const height = 140;
-    const cejY = 70; // Cementoenamel junction Y
-    const mmToPixel = 3; // 1mm = 3 pixels
+    const cejY = 70;
+    const mmToPixel = 3;
 
-    // Calculate lines
     const mgPoints: [number, number][] = [];
     const psPoints: [number, number][] = [];
 
@@ -491,16 +708,10 @@ Apenas responda JSON:`;
         let yPs = cejY;
 
         if (isUpper) {
-          // Upper teeth: root is UP (-Y)
-          // Positive MG (recession) goes apical -> UP (-Y)
           yMg = cejY - (mgVal * mmToPixel);
-          // Pocket depth (PS) goes apical from MG -> UP (-Y)
           yPs = yMg - (psVal * mmToPixel);
         } else {
-          // Lower teeth: root is DOWN (+Y)
-          // Positive MG (recession) goes apical -> DOWN (+Y)
           yMg = cejY + (mgVal * mmToPixel);
-          // Pocket depth (PS) goes apical from MG -> DOWN (+Y)
           yPs = yMg + (psVal * mmToPixel);
         }
 
@@ -517,58 +728,73 @@ Apenas responda JSON:`;
     const drawTooth = (x: number, y: number, toothId: number, isUpper: boolean) => {
       const isMolar = [16, 17, 18, 26, 27, 28, 36, 37, 38, 46, 47, 48].includes(toothId);
       const isPremolar = [14, 15, 24, 25, 34, 35, 44, 45].includes(toothId);
-      const isCanine = [13, 23, 33, 43, 53, 63, 73, 83].includes(toothId);
+      const isCanine = [13, 23, 33, 43].includes(toothId);
       
-      let paths = [];
+      let paths: string[] = [];
 
       if (isUpper) {
-          if (isMolar) {
-              paths.push(`M ${x+8},${y} C ${x+6},${y+3}, ${x+4},${y+20}, ${x+8},${y+27} C ${x+10},${y+30}, ${x+13},${y+33}, ${x+14},${y+33} C ${x+16},${y+33}, ${x+18},${y+28}, ${x+20},${y+28} C ${x+22},${y+28}, ${x+24},${y+33}, ${x+26},${y+33} C ${x+27},${y+33}, ${x+30},${y+30}, ${x+32},${y+27} C ${x+36},${y+20}, ${x+34},${y+3}, ${x+32},${y} Z`); // Odontogram-style Crown
-              paths.push(`M ${x+8},${y} C ${x+5},${y-17}, ${x+2},${y-33}, ${x+10},${y-37} C ${x+12},${y-33}, ${x+15},${y-17}, ${x+17},${y-7} C ${x+17},${y-17}, ${x+18},${y-33}, ${x+20},${y-35} C ${x+22},${y-35}, ${x+23},${y-17}, ${x+24},${y-7} C ${x+25},${y-17}, ${x+28},${y-33}, ${x+30},${y-37} C ${x+38},${y-33}, ${x+35},${y-17}, ${x+32},${y} Z`); // Odontogram-style Root
-          } else if (isPremolar) {
-              paths.push(`M ${x+10},${y} C ${x+8},${y+3}, ${x+7},${y+18}, ${x+11},${y+22} C ${x+14},${y+26}, ${x+18},${y+30}, ${x+20},${y+30} C ${x+22},${y+30}, ${x+26},${y+26}, ${x+29},${y+22} C ${x+33},${y+18}, ${x+32},${y+3}, ${x+30},${y} Z`); // Odontogram-style Crown
-              paths.push(`M ${x+10},${y} C ${x+8},${y-17}, ${x+5},${y-30}, ${x+14},${y-33} C ${x+16},${y-29}, ${x+18},${y-17}, ${x+20},${y-7} C ${x+22},${y-17}, ${x+24},${y-29}, ${x+26},${y-33} C ${x+35},${y-30}, ${x+32},${y-17}, ${x+30},${y} Z`); // Odontogram-style Root
-          } else if (isCanine) {
-              paths.push(`M ${x+12},${y} C ${x+10},${y+7}, ${x+9},${y+23}, ${x+20},${y+36} C ${x+31},${y+23}, ${x+30},${y+7}, ${x+28},${y} Z`); // Odontogram-style Crown
-              paths.push(`M ${x+12},${y} C ${x+10},${y-13}, ${x+14},${y-39}, ${x+20},${y-42} C ${x+26},${y-39}, ${x+30},${y-13}, ${x+28},${y} Z`); // Odontogram-style Root
-          } else { // Incisor
-              const isCentral = [11, 21, 31, 41, 51, 61, 71, 81].includes(toothId);
-              if (isCentral) {
-                  paths.push(`M ${x+14},${y} C ${x+11},${y+5}, ${x+9},${y+30}, ${x+10},${y+34} Q ${x+20},${y+37} ${x+30},${y+34} C ${x+31},${y+30}, ${x+29},${y+5}, ${x+26},${y} Z`); // Odontogram-style Crown
-                  paths.push(`M ${x+14},${y} C ${x+12},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+28},${y-15}, ${x+26},${y} Z`); // Odontogram-style Root
-              } else { // Lateral
-                  paths.push(`M ${x+13},${y} C ${x+11},${y+5}, ${x+10},${y+30}, ${x+11},${y+34} Q ${x+20},${y+37} ${x+29},${y+34} C ${x+30},${y+30}, ${x+29},${y+5}, ${x+27},${y} Z`); // Odontogram-style Crown
-                  paths.push(`M ${x+13},${y} C ${x+11},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+29},${y-15}, ${x+27},${y} Z`); // Odontogram-style Root
-              }
+        if (isMolar) {
+          paths.push(`M ${x+8},${y} C ${x+6},${y+3}, ${x+4},${y+20}, ${x+8},${y+27} C ${x+10},${y+30}, ${x+13},${y+33}, ${x+14},${y+33} C ${x+16},${y+33}, ${x+18},${y+28}, ${x+20},${y+28} C ${x+22},${y+28}, ${x+24},${y+33}, ${x+26},${y+33} C ${x+27},${y+33}, ${x+30},${y+30}, ${x+32},${y+27} C ${x+36},${y+20}, ${x+34},${y+3}, ${x+32},${y} Z`);
+          paths.push(`M ${x+8},${y} C ${x+5},${y-17}, ${x+2},${y-33}, ${x+10},${y-37} C ${x+12},${y-33}, ${x+15},${y-17}, ${x+17},${y-7} C ${x+17},${y-17}, ${x+18},${y-33}, ${x+20},${y-35} C ${x+22},${y-35}, ${x+23},${y-17}, ${x+24},${y-7} C ${x+25},${y-17}, ${x+28},${y-33}, ${x+30},${y-37} C ${x+38},${y-33}, ${x+35},${y-17}, ${x+32},${y} Z`);
+        } else if (isPremolar) {
+          paths.push(`M ${x+10},${y} C ${x+8},${y+3}, ${x+7},${y+18}, ${x+11},${y+22} C ${x+14},${y+26}, ${x+18},${y+30}, ${x+20},${y+30} C ${x+22},${y+30}, ${x+26},${y+26}, ${x+29},${y+22} C ${x+33},${y+18}, ${x+32},${y+3}, ${x+30},${y} Z`);
+          paths.push(`M ${x+10},${y} C ${x+8},${y-17}, ${x+5},${y-30}, ${x+14},${y-33} C ${x+16},${y-29}, ${x+18},${y-17}, ${x+20},${y-7} C ${x+22},${y-17}, ${x+24},${y-29}, ${x+26},${y-33} C ${x+35},${y-30}, ${x+32},${y-17}, ${x+30},${y} Z`);
+        } else if (isCanine) {
+          paths.push(`M ${x+12},${y} C ${x+10},${y+7}, ${x+9},${y+23}, ${x+20},${y+36} C ${x+31},${y+23}, ${x+30},${y+7}, ${x+28},${y} Z`);
+          paths.push(`M ${x+12},${y} C ${x+10},${y-13}, ${x+14},${y-39}, ${x+20},${y-42} C ${x+26},${y-39}, ${x+30},${y-13}, ${x+28},${y} Z`);
+        } else {
+          const isCentral = [11, 21].includes(toothId);
+          if (isCentral) {
+            paths.push(`M ${x+14},${y} C ${x+11},${y+5}, ${x+9},${y+30}, ${x+10},${y+34} Q ${x+20},${y+37} ${x+30},${y+34} C ${x+31},${y+30}, ${x+29},${y+5}, ${x+26},${y} Z`);
+            paths.push(`M ${x+14},${y} C ${x+12},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+28},${y-15}, ${x+26},${y} Z`);
+          } else {
+            paths.push(`M ${x+13},${y} C ${x+11},${y+5}, ${x+10},${y+30}, ${x+11},${y+34} Q ${x+20},${y+37} ${x+29},${y+34} C ${x+30},${y+30}, ${x+29},${y+5}, ${x+27},${y} Z`);
+            paths.push(`M ${x+13},${y} C ${x+11},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+29},${y-15}, ${x+27},${y} Z`);
           }
+        }
       } else {
-          // Lower
-          if (isMolar) {
-              paths.push(`M ${x+8},${y-3} C ${x+6},${y-6}, ${x+4},${y-20}, ${x+8},${y-27} C ${x+10},${y-30}, ${x+13},${y-33}, ${x+14},${y-33} C ${x+16},${y-33}, ${x+18},${y-28}, ${x+20},${y-28} C ${x+22},${y-28}, ${x+24},${y-33}, ${x+26},${y-33} C ${x+27},${y-33}, ${x+30},${y-30}, ${x+32},${y-27} C ${x+36},${y-20}, ${x+34},${y-6}, ${x+32},${y-3} Z`); // Odontogram-style Crown
-              paths.push(`M ${x+8},${y-3} C ${x+8},${y+9}, ${x+4},${y+31}, ${x+11},${y+39} C ${x+14},${y+39}, ${x+16},${y+23}, ${x+18},${y+10} C ${x+19},${y+10}, ${x+20},${y+23}, ${x+22},${y+39} C ${x+29},${y+39}, ${x+25},${y+9}, ${x+32},${y-3} Z`); // Odontogram-style Root
-          } else if (isPremolar) {
-              paths.push(`M ${x+10},${y-3} C ${x+8},${y-6}, ${x+7},${y-18}, ${x+11},${y-25} C ${x+14},${y-29}, ${x+18},${y-33}, ${x+20},${y-33} C ${x+22},${y-33}, ${x+26},${y-29}, ${x+29},${y-25} C ${x+33},${y-18}, ${x+32},${y-6}, ${x+30},${y-3} Z`); // Odontogram-style Crown
-              paths.push(`M ${x+10},${y-3} C ${x+10},${y+11}, ${x+14},${y+33}, ${x+20},${y+37} C ${x+26},${y+33}, ${x+30},${y+11}, ${x+30},${y-3} Z`); // Odontogram-style Root
-          } else if (isCanine) {
-              paths.push(`M ${x+12},${y-3} C ${x+10},${y-10}, ${x+9},${y-26}, ${x+20},${y-38} C ${x+31},${y-26}, ${x+30},${y-10}, ${x+28},${y-3} Z`); // Odontogram-style Crown
-              paths.push(`M ${x+12},${y-3} C ${x+10},${y+10}, ${x+14},${y+34}, ${x+20},${y+39} C ${x+26},${y+34}, ${x+30},${y+10}, ${x+28},${y-3} Z`); // Odontogram-style Root
-          } else { // Incisor
-              const isCentral = [11, 21, 31, 41, 51, 61, 71, 81].includes(toothId);
-              if (isCentral) {
-                  paths.push(`M ${x+14.5},${y-3} C ${x+13},${y-8}, ${x+10},${y-30}, ${x+12},${y-34} Q ${x+20},${y-36} ${x+28},${y-34} C ${x+30},${y-30}, ${x+27},${y-8}, ${x+25.5},${y-3} Z`); // Odontogram-style Crown
-                  paths.push(`M ${x+14.5},${y-3} C ${x+13.5},${y+9}, ${x+15.5},${y+30}, ${x+20},${y+35} C ${x+24.5},${y+30}, ${x+26.5},${y+9}, ${x+25.5},${y-3} Z`); // Odontogram-style Root
-              } else { // Lateral
-                  paths.push(`M ${x+13.5},${y-3} C ${x+12},${y-8}, ${x+11},${y-30}, ${x+12.5},${y-34} Q ${x+20},${y-36} ${x+27.5},${y-34} C ${x+29},${y-30}, ${x+28},${y-8}, ${x+26.5},${y-3} Z`); // Odontogram-style Crown
-                  paths.push(`M ${x+13.5},${y-3} C ${x+12.5},${y+9}, ${x+15},${y+30}, ${x+20},${y+35} C ${x+25},${y+30}, ${x+27.5},${y+9}, ${x+26.5},${y-3} Z`); // Odontogram-style Root
-              }
+        if (isMolar) {
+          paths.push(`M ${x+8},${y-3} C ${x+6},${y-6}, ${x+4},${y-20}, ${x+8},${y-27} C ${x+10},${y-30}, ${x+13},${y-33}, ${x+14},${y-33} C ${x+16},${y-33}, ${x+18},${y-28}, ${x+20},${y-28} C ${x+22},${y-28}, ${x+24},${y-33}, ${x+26},${y-33} C ${x+27},${y-33}, ${x+30},${y-30}, ${x+32},${y-27} C ${x+36},${y-20}, ${x+34},${y-6}, ${x+32},${y-3} Z`);
+          paths.push(`M ${x+8},${y-3} C ${x+8},${y+9}, ${x+4},${y+31}, ${x+11},${y+39} C ${x+14},${y+39}, ${x+16},${y+23}, ${x+18},${y+10} C ${x+19},${y+10}, ${x+20},${y+23}, ${x+22},${y+39} C ${x+29},${y+39}, ${x+25},${y+9}, ${x+32},${y-3} Z`);
+        } else if (isPremolar) {
+          paths.push(`M ${x+10},${y-3} C ${x+8},${y-6}, ${x+7},${y-18}, ${x+11},${y-25} C ${x+14},${y-29}, ${x+18},${y-33}, ${x+20},${y-33} C ${x+22},${y-33}, ${x+26},${y-29}, ${x+29},${y-25} C ${x+33},${y-18}, ${x+32},${y-6}, ${x+30},${y-3} Z`);
+          paths.push(`M ${x+10},${y-3} C ${x+10},${y+11}, ${x+14},${y+33}, ${x+20},${y+37} C ${x+26},${y+33}, ${x+30},${y+11}, ${x+30},${y-3} Z`);
+        } else if (isCanine) {
+          paths.push(`M ${x+12},${y-3} C ${x+10},${y-10}, ${x+9},${y-26}, ${x+20},${y-38} C ${x+31},${y-26}, ${x+30},${y-10}, ${x+28},${y-3} Z`);
+          paths.push(`M ${x+12},${y-3} C ${x+10},${y+10}, ${x+14},${y+34}, ${x+20},${y+39} C ${x+26},${y+34}, ${x+30},${y+10}, ${x+28},${y-3} Z`);
+        } else {
+          const isCentral = [31, 41].includes(toothId);
+          if (isCentral) {
+            paths.push(`M ${x+14.5},${y-3} C ${x+13},${y-8}, ${x+10},${y-30}, ${x+12},${y-34} Q ${x+20},${y-36} ${x+28},${y-34} C ${x+30},${y-30}, ${x+27},${y-8}, ${x+25.5},${y-3} Z`);
+            paths.push(`M ${x+14.5},${y-3} C ${x+13.5},${y+9}, ${x+15.5},${y+30}, ${x+20},${y+35} C ${x+24.5},${y+30}, ${x+26.5},${y+9}, ${x+25.5},${y-3} Z`);
+          } else {
+            paths.push(`M ${x+13.5},${y-3} C ${x+12},${y-8}, ${x+11},${y-30}, ${x+12.5},${y-34} Q ${x+20},${y-36} ${x+27.5},${y-34} C ${x+29},${y-30}, ${x+28},${y-8}, ${x+26.5},${y-3} Z`);
+            paths.push(`M ${x+13.5},${y-3} C ${x+12.5},${y+9}, ${x+15},${y+30}, ${x+20},${y+35} C ${x+25},${y+30}, ${x+27.5},${y+9}, ${x+26.5},${y-3} Z`);
           }
+        }
       }
+
       const isMissing = missingTeeth.has(toothId);
+      const isFocused = focusedTooth === toothId;
 
       return (
         <g key={`tooth-${toothId}`} className={isMissing ? 'opacity-20 grayscale' : ''}>
+          {isFocused && (
+            <rect 
+              x={x + 2} 
+              y={cejY - 45} 
+              width={toothWidth - 4} 
+              height={90} 
+              rx={6} 
+              fill="#6366F1" 
+              fillOpacity="0.12" 
+              stroke="#6366F1" 
+              strokeWidth="1.5" 
+              strokeDasharray="2 2"
+            />
+          )}
           {paths.map((d, i) => (
-            <path key={i} d={d} fill={isMissing ? "#F4F4F5" : "#FFFFFF"} stroke={isMissing ? "#D4D4D8" : "#94A3B8"} strokeWidth="1" />
+            <path key={i} d={d} fill={isMissing ? "#F4F4F5" : isFocused ? "#EEF2FF" : "#FFFFFF"} stroke={isFocused ? "#6366F1" : isMissing ? "#D4D4D8" : "#94A3B8"} strokeWidth="1" />
           ))}
           {isMissing && (
             <g>
@@ -581,8 +807,7 @@ Apenas responda JSON:`;
 
     return (
       <div className="w-full my-4 border border-zinc-200 dark:border-zinc-800 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-4 relative">
-        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMinYMin meet" className="drop-shadow-sm">
-          {/* Horizontal Grid lines 2mm spacing */}
+        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMinYMin meet" className="drop-shadow-xs">
           {Array.from({ length: 21 }).map((_, i) => {
             const y = cejY - 30 + (i * mmToPixel * 2);
             return (
@@ -600,7 +825,6 @@ Apenas responda JSON:`;
             );
           })}
           
-          {/* Teeth Base Shapes */}
           <g>
             {arch.map((id, tIdx) => drawTooth(tIdx * toothWidth, cejY, id, isUpper))}
           </g>
@@ -611,84 +835,99 @@ Apenas responda JSON:`;
           {/* PS Line (Blue/Teal) */}
           <path d={getPathData(psPoints)} fill="none" stroke="#0EA5E9" strokeWidth="2.5" strokeDasharray="3 3" strokeLinejoin="round" />
 
-          {/* Fill between MG and PS lines if we wanted to show area, but a simple line graph is standard */}
+          {/* Fill between MG and PS lines */}
           {mgPoints.map((p, i) => (
-             <line key={`fill-${i}`} x1={p[0]} y1={p[1]} x2={psPoints[i][0]} y2={psPoints[i][1]} stroke="#0EA5E9" strokeWidth="1.5" opacity="0.4" />
+            <line key={`fill-${i}`} x1={p[0]} y1={p[1]} x2={psPoints[i][0]} y2={psPoints[i][1]} stroke="#0EA5E9" strokeWidth="1.5" opacity="0.4" />
           ))}
 
-          {/* Nodes for PS */}
+          {/* Nodes */}
           {psPoints.map((p, i) => (
             <circle key={`node-ps-${i}`} cx={p[0]} cy={p[1]} r="2" fill="#0EA5E9" />
           ))}
-          {/* Nodes for MG */}
           {mgPoints.map((p, i) => (
             <circle key={`node-mg-${i}`} cx={p[0]} cy={p[1]} r="2" fill="#EF4444" />
           ))}
         </svg>
 
-        {/* Legend */}
         <div className="absolute top-2 right-4 flex gap-4 text-xs font-medium bg-white/80 dark:bg-zinc-800/80 px-2 py-1 rounded backdrop-blur-sm border border-zinc-200 dark:border-zinc-700">
-           <div className="flex items-center gap-1">
-             <div className="w-3 h-0.5 bg-red-500"></div>
-             <span className="text-zinc-600 dark:text-zinc-300">Margem Gengival</span>
-           </div>
-           <div className="flex items-center gap-1">
-             <div className="w-3 h-0.5 bg-sky-500 border-t-2 border-dashed border-sky-500 box-border"></div>
-             <span className="text-zinc-600 dark:text-zinc-300">Profund. Sondagem</span>
-           </div>
+          <div className="flex items-center gap-1">
+            <div className="w-3 h-0.5 bg-red-500"></div>
+            <span className="text-zinc-600 dark:text-zinc-300">Margem Gengival</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <div className="w-3 h-0.5 bg-sky-500 border-t-2 border-dashed border-sky-500 box-border"></div>
+            <span className="text-zinc-600 dark:text-zinc-300">Profund. Sondagem</span>
+          </div>
         </div>
       </div>
     );
   };
 
+  // --------------------------------------------------------------------------
+  // Table Section Render
+  // --------------------------------------------------------------------------
   const renderSection = (arch: number[], surface: 'v' | 'p', title: string, isUpper: boolean) => (
     <div className="mb-8 overflow-hidden">
-      <h3 className="font-semibold text-lg mb-2 text-zinc-800 dark:text-zinc-200">{title}</h3>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="font-semibold text-lg text-zinc-800 dark:text-zinc-200">{title}</h3>
+        {activeSurface === surface && (
+          <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+            Face Ativa na Voz
+          </span>
+        )}
+      </div>
       <div className="overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700">
         <div className="min-w-[850px]">
           {renderGraphic(arch, surface, isUpper)}
           <table className="min-w-full text-xs border-collapse">
             <tbody>
-              {/* Numbers */}
+              {/* Tooth Header Row */}
               <tr>
-                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left w-24">Dente</th>
-                {arch.map(id => (
-                  <td 
-                    key={`d-${id}`} 
-                    colSpan={3} 
-                    onClick={() => {
-                      if (!missingTeeth.has(id)) {
-                        lastToothRef.current = id;
-                        lastSurfaceRef.current = surface;
-                        setHighlightedTooth(id);
-                      }
-                    }}
-                    className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-all duration-200 ${
-                      highlightedTooth === id 
-                        ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 ring-2 ring-emerald-500 scale-105 z-10 shadow-sm animate-pulse' 
-                        : missingTeeth.has(id) 
-                        ? 'bg-zinc-200 text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-600' 
-                        : 'bg-zinc-50 dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-750'
-                    }`}
-                  >
-                    <div className="flex items-center justify-center gap-1">
-                      {missingTeeth.has(id) && <span className="text-rose-500 text-[10px]">✕</span>}
-                      {id}
-                      {highlightedTooth === id && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping absolute top-0.5 right-0.5" />
-                      )}
-                    </div>
-                  </td>
-                ))}
+                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left w-24 bg-zinc-100 dark:bg-zinc-800 font-semibold">Dente</th>
+                {arch.map(id => {
+                  const isFocused = focusedTooth === id;
+                  const isMissing = missingTeeth.has(id);
+                  return (
+                    <td 
+                      key={`d-${id}`} 
+                      colSpan={3} 
+                      onClick={() => {
+                        if (!isMissing) {
+                          lastToothRef.current = id;
+                          lastSurfaceRef.current = surface;
+                          setFocusedTooth(id);
+                          setActiveSurface(surface);
+                          setRecentVoiceFeedback(`Dente ${id} (${surface === 'v' ? 'Vestibular' : 'Palatina/Lingual'}) selecionado`);
+                          triggerAudioFeedback(playVoiceNavChime, `Dente ${id}`);
+                        }
+                      }}
+                      className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-all duration-200 ${
+                        isFocused 
+                          ? 'bg-indigo-600 text-white ring-2 ring-indigo-500 scale-102 z-10 shadow-sm' 
+                          : isMissing 
+                          ? 'bg-zinc-200 text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-600' 
+                          : 'bg-zinc-50 dark:bg-zinc-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-center gap-1">
+                        {isMissing && <span className="text-rose-500 text-[10px]">✕</span>}
+                        {id}
+                        {isFocused && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping absolute top-0.5 right-0.5" />
+                        )}
+                      </div>
+                    </td>
+                  );
+                })}
               </tr>
 
-              {/* Mob / Imp / Furc ONLY ON VESTIBULAR (or specified logic) */}
+              {/* Mobility, Furcation & Implant (Rendered on Vestibular) */}
               {surface === 'v' && (
-                 <>
-                   <tr>
+                <>
+                  <tr>
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Mobilidade</th>
                     {arch.map(id => (
-                      <td key={`m-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/40 ring-1 ring-emerald-400/50' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                      <td key={`m-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
                         <input type="text" className="w-full text-center bg-transparent outline-none font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.mob || ''} onChange={e => updateTooth(id, 'mob', e.target.value)} />
                       </td>
                     ))}
@@ -696,7 +935,7 @@ Apenas responda JSON:`;
                   <tr>
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Implante</th>
                     {arch.map(id => (
-                      <td key={`i-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/40 ring-1 ring-emerald-400/50' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                      <td key={`i-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
                         <input type="checkbox" disabled={missingTeeth.has(id)} checked={data[id]?.imp || false} onChange={e => updateTooth(id, 'imp', e.target.checked)} />
                       </td>
                     ))}
@@ -704,19 +943,19 @@ Apenas responda JSON:`;
                   <tr>
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Furca</th>
                     {arch.map(id => (
-                      <td key={`f-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/40 ring-1 ring-emerald-400/50' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                      <td key={`f-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
                         <input type="text" className="w-full text-center bg-transparent outline-none font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.furc || ''} onChange={e => updateTooth(id, 'furc', e.target.value)} />
                       </td>
                     ))}
                   </tr>
-                 </>
+                </>
               )}
 
-              {/* SS */}
+              {/* Bleeding (SS) */}
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">SS</th>
                 {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`ss-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${highlightedTooth === id ? 'ring-1 ring-emerald-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.ss ? 'bg-red-500' : highlightedTooth === id ? 'bg-emerald-50/40 dark:bg-emerald-950/30' : '')}`}>
+                  <td key={`ss-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${focusedTooth === id ? 'ring-1 ring-indigo-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.ss ? 'bg-red-500' : focusedTooth === id ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : '')}`}>
                     {!missingTeeth.has(id) && (
                       <div className="flex items-center justify-center w-full h-full cursor-pointer" onClick={() => updateSite(id, surface, idx, 'ss', !data[id][surface][idx].ss)}>
                         {data[id]?.[surface]?.[idx]?.ss && <span className="w-2 h-2 rounded-full bg-white block"></span>}
@@ -726,11 +965,11 @@ Apenas responda JSON:`;
                 )))}
               </tr>
 
-              {/* Placa */}
+              {/* Plaque (PL) */}
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Placa</th>
-                 {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`pl-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${highlightedTooth === id ? 'ring-1 ring-emerald-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.pl ? 'bg-blue-500' : highlightedTooth === id ? 'bg-emerald-50/40 dark:bg-emerald-950/30' : '')}`}>
+                {arch.map(id => [0, 1, 2].map(idx => (
+                  <td key={`pl-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${focusedTooth === id ? 'ring-1 ring-indigo-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.pl ? 'bg-blue-500' : focusedTooth === id ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : '')}`}>
                     {!missingTeeth.has(id) && (
                       <div className="flex items-center justify-center w-full h-full cursor-pointer" onClick={() => updateSite(id, surface, idx, 'pl', !data[id][surface][idx].pl)}>
                         {data[id]?.[surface]?.[idx]?.pl && <span className="w-2 h-2 rounded-full bg-white block"></span>}
@@ -740,21 +979,21 @@ Apenas responda JSON:`;
                 )))}
               </tr>
 
-              {/* MG */}
+              {/* Gingival Margin (MG) */}
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">MG</th>
                 {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`mg-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-emerald-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                  <td key={`mg-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
                     <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.mg || ''} onChange={e => updateSite(id, surface, idx, 'mg', e.target.value)} />
                   </td>
                 )))}
               </tr>
 
-              {/* PS */}
+              {/* Probing Depth (PS) */}
               <tr>
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">PS</th>
-                 {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`ps-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${highlightedTooth === id ? 'bg-emerald-50/60 dark:bg-emerald-950/30 ring-1 ring-emerald-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
+                {arch.map(id => [0, 1, 2].map(idx => (
+                  <td key={`ps-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
                     <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono font-semibold" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.ps || ''} onChange={e => updateSite(id, surface, idx, 'ps', e.target.value)} />
                   </td>
                 )))}
@@ -769,32 +1008,34 @@ Apenas responda JSON:`;
 
   return (
     <div className="space-y-6">
+      {/* Top Action Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
           <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 whitespace-nowrap">Periograma</h2>
           <div className="flex items-center gap-2 w-full sm:w-64">
-             <select
-               value={selectedRecordId === null ? 'new' : selectedRecordId}
-               onChange={e => switchRecord(e.target.value)}
-               className="bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2"
-             >
-               {history.map(r => (
-                 <option key={r.id} value={r.id}>
-                   {new Date(r.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                 </option>
-               ))}
-               <option disabled>──────────</option>
-               <option value="new">+ Novo Periograma</option>
-             </select>
+            <select
+              value={selectedRecordId === null ? 'new' : selectedRecordId}
+              onChange={e => switchRecord(e.target.value)}
+              className="bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 text-sm rounded-lg focus:ring-indigo-500 focus:border-indigo-500 block w-full p-2"
+            >
+              {history.map(r => (
+                <option key={r.id} value={r.id}>
+                  {new Date(r.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                </option>
+              ))}
+              <option disabled>──────────</option>
+              <option value="new">+ Novo Periograma</option>
+            </select>
           </div>
         </div>
+
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <button
             onClick={toggleListen}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-xs cursor-pointer ${
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-sm cursor-pointer ${
               isListening 
-                ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-200 dark:shadow-none animate-pulse' 
-                : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/50'
+                ? 'bg-rose-600 hover:bg-rose-700 text-white ring-4 ring-rose-200 dark:ring-rose-950 animate-pulse' 
+                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-100 dark:shadow-none'
             }`}
           >
             {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -807,7 +1048,7 @@ Apenas responda JSON:`;
               content: '',
               type: 'periogram'
             })}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>Imprimir</span>
@@ -816,7 +1057,7 @@ Apenas responda JSON:`;
           <button
             onClick={() => savePeriogram()}
             disabled={isSaving}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold transition-all shadow-sm shadow-indigo-200 dark:shadow-none disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold transition-all shadow-sm shadow-emerald-200 dark:shadow-none disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Salvando...' : 'Salvar'}</span>
@@ -824,70 +1065,266 @@ Apenas responda JSON:`;
         </div>
       </div>
 
-      {/* Floating / Banner de Telemetria de Voz Hands-Free */}
+      {/* Clinical Voice Control Console (Visible when listening is active) */}
       {isListening && (
-        <div className="bg-gradient-to-r from-rose-50 via-red-50 to-amber-50 dark:from-rose-950/30 dark:via-red-950/20 dark:to-zinc-900/60 border border-rose-200 dark:border-rose-900/50 p-4 rounded-2xl flex flex-col gap-3 shadow-md">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/60 dark:border-rose-900/40 pb-2.5">
-            <div className="flex items-center gap-2.5">
-              <span className="relative flex h-3 w-3">
+        <div className="bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 dark:from-indigo-950/40 dark:via-sky-950/30 dark:to-emerald-950/20 border-2 border-indigo-300 dark:border-indigo-800 p-4 sm:p-5 rounded-2xl flex flex-col gap-4 shadow-md transition-all">
+          {/* Header Row: Status, Current Tooth & Surface, Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-200/80 dark:border-indigo-900/60 pb-3">
+            <div className="flex items-center gap-3">
+              <span className="relative flex h-3.5 w-3.5">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-rose-500"></span>
               </span>
-              <span className="font-bold text-sm text-rose-800 dark:text-rose-300">
-                Escuta Clínica Ativa (Hands-Free)
-              </span>
-              <span className="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300">
-                0ms Local + Fallback IA
-              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-sm sm:text-base text-zinc-900 dark:text-zinc-100">
+                    Escuta Clínica Hands-Free
+                  </span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
+                    Ao Vivo
+                  </span>
+                </div>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 hidden sm:inline">
+                  Fale as medidas diretamente (ex: "3 2 3", "Sangramento", "Próximo")
+                </span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-zinc-600 dark:text-zinc-400">Dente em foco:</span>
-              <span className="font-mono font-bold px-2.5 py-0.5 rounded-lg bg-white dark:bg-zinc-800 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300">
-                {lastToothRef.current ? `Dente ${lastToothRef.current}` : 'Fale o dente (ex: Dente 16)'}
-              </span>
-              <span className="flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 font-mono" title="Feedback sonoro ativo via Web Audio API">
-                <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Bip ON</span>
-              </span>
+            {/* Focused Tooth & Quick Navigation */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center bg-white dark:bg-zinc-800 border border-indigo-200 dark:border-indigo-700 rounded-xl px-3 py-1.5 shadow-xs">
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 mr-2">Dente atual:</span>
+                <span className="font-bold text-base font-mono text-indigo-700 dark:text-indigo-300">
+                  {focusedTooth}
+                </span>
+                <span className="mx-2 text-zinc-300 dark:text-zinc-600">|</span>
+                <button
+                  onClick={toggleCurrentSurface}
+                  className="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 cursor-pointer transition-colors"
+                  title="Clique para alternar face"
+                >
+                  {activeSurface === 'v' ? 'Vestibular' : 'Palatina/Lingual'} ⇄
+                </button>
+              </div>
+
+              {/* Prev / Next Buttons */}
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={navigatePrevTooth}
+                  className="p-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 cursor-pointer"
+                  title="Dente anterior"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => navigateNextTooth(false)}
+                  className="p-1.5 rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 cursor-pointer"
+                  title="Próximo dente"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-            <div className="flex-1 min-w-0">
-              <span className="text-zinc-500 dark:text-zinc-400 block font-medium mb-1">
-                Transcrição em tempo real:
+          {/* Real-time Transcription & Last Feedback */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="bg-white/90 dark:bg-zinc-800/90 rounded-xl p-3 border border-indigo-100 dark:border-zinc-700">
+              <span className="text-zinc-500 dark:text-zinc-400 block font-semibold mb-1">
+                Transcrição em Tempo Real:
               </span>
-              <p className="font-mono text-zinc-800 dark:text-zinc-200 bg-white/70 dark:bg-zinc-800/70 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700/60 truncate max-w-full">
-                {transcript || 'Aguardando ditado... (ex: "Dente 16 vestibular quatro três quatro sangramento")'}
+              <p className="font-mono text-sm text-zinc-800 dark:text-zinc-200 min-h-[22px] flex items-center">
+                {transcript ? (
+                  <span className="text-indigo-600 dark:text-indigo-400 font-bold">"{transcript}"</span>
+                ) : (
+                  <span className="text-zinc-400 italic">Aguardando comando de voz...</span>
+                )}
               </p>
             </div>
 
-            {recentVoiceFeedback && (
-              <div className="flex-shrink-0 bg-emerald-100/80 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-800/80 flex items-center gap-1.5 font-medium">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>{recentVoiceFeedback}</span>
+            <div className="bg-white/90 dark:bg-zinc-800/90 rounded-xl p-3 border border-indigo-100 dark:border-zinc-700 flex flex-col justify-between">
+              <span className="text-zinc-500 dark:text-zinc-400 block font-semibold mb-1">
+                Última Ação Confirmada:
+              </span>
+              <div className="flex items-center gap-2 min-h-[22px]">
+                {recentVoiceFeedback ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                    <span className="font-semibold text-emerald-800 dark:text-emerald-300 truncate">
+                      {recentVoiceFeedback}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-zinc-400 italic">Nenhuma ação recente</span>
+                )}
               </div>
-            )}
+            </div>
           </div>
 
-          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 flex flex-wrap gap-2 pt-1 border-t border-rose-100 dark:border-rose-950/40">
-            <span className="font-semibold text-zinc-600 dark:text-zinc-300">Dica rápida:</span>
-            <span>"Dente 16 vestibular 4 3 4"</span>
-            <span>•</span>
-            <span>"Palatina margem 1 profundidade 3"</span>
-            <span>•</span>
-            <span>"Sangramento"</span>
-            <span>•</span>
-            <span>"Placa"</span>
-            <span>•</span>
-            <span>"Mobilidade grau 1"</span>
+          {/* Clinical Options Bar (Auto-Advance, Audio Feedback, Voice Help) */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-indigo-200/60 dark:border-indigo-950/40 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              {/* Auto Advance Toggle */}
+              <label className="flex items-center gap-2 cursor-pointer select-none font-medium text-zinc-700 dark:text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={autoAdvance}
+                  onChange={e => setAutoAdvance(e.target.checked)}
+                  className="rounded text-indigo-600 focus:ring-indigo-500 h-4 w-4"
+                />
+                <span className="flex items-center gap-1">
+                  <Zap className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Avanço automático (ao falar 3 medidas)</span>
+                </span>
+              </label>
+
+              {/* Audio Feedback Mode */}
+              <div className="flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+                <span>Feedback Sonoro:</span>
+                <select
+                  value={audioFeedbackMode}
+                  onChange={e => setAudioFeedbackMode(e.target.value as any)}
+                  className="bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs rounded-lg px-2 py-1 outline-none"
+                >
+                  <option value="chime">Bip sonoro</option>
+                  <option value="speech">Voz sintetizada</option>
+                  <option value="both">Bip + Voz</option>
+                  <option value="muted">Silencioso</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Help Button */}
+            <button
+              onClick={() => setShowVoiceHelp(true)}
+              className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-semibold cursor-pointer"
+            >
+              <HelpCircle className="w-4 h-4" />
+              <span>Ver Comandos de Voz</span>
+            </button>
           </div>
         </div>
       )}
 
+      {/* Voice Commands Cheat Sheet Modal */}
+      {showVoiceHelp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-2">
+                <Mic className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                  Guia Rápido de Comandos de Voz do Periograma
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowVoiceHelp(false)}
+                className="p-1 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs sm:text-sm text-zinc-700 dark:text-zinc-300">
+              <div className="bg-indigo-50 dark:bg-indigo-950/40 p-3 rounded-xl border border-indigo-200 dark:border-indigo-900/50">
+                <span className="font-bold text-indigo-900 dark:text-indigo-200 block mb-1">
+                  💡 Como funciona o fluxo clínico hands-free:
+                </span>
+                <p>
+                  O assistente reconhece o padrão dental com zero latência. Você pode falar o número do dente, a face ou apenas a sequência de medidas (ex: <strong>"3 2 3"</strong>). Com o <em>Avanço Automático</em> ativado, ao ditar as 3 medidas o foco pula imediatamente para o próximo dente da arcada!
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
+                    📍 Seleção de Dente & Face
+                  </span>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li><code>"Dente 16"</code> ou <code>"Dezesseis"</code></li>
+                    <li><code>"Dente 21"</code> ou <code>"Vinte e um"</code></li>
+                    <li><code>"Vestibular"</code> ou <code>"Palatina"</code></li>
+                    <li><code>"Trocar face"</code> (alterna V/P)</li>
+                  </ul>
+                </div>
+
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
+                    📏 Medidas de Sondagem (PS)
+                  </span>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li><code>"3 2 3"</code> (preenche os 3 sítios)</li>
+                    <li><code>"4 3 4"</code> ou <code>"quatro três quatro"</code></li>
+                    <li><code>"Vestibular 3 2 3"</code></li>
+                    <li><code>"Mesial 4"</code> ou <code>"Distal 3"</code></li>
+                  </ul>
+                </div>
+
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
+                    🔴 Sangramento & Placa
+                  </span>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li><code>"Sangramento"</code> ou <code>"Sangrou"</code></li>
+                    <li><code>"Sangramento na mesial"</code></li>
+                    <li><code>"Sangramento em todos"</code></li>
+                    <li><code>"Sem sangramento"</code></li>
+                    <li><code>"Placa"</code> / <code>"Sem placa"</code></li>
+                  </ul>
+                </div>
+
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
+                    🔻 Margem Gengival / Recessão
+                  </span>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li><code>"Margem 1 0 1"</code></li>
+                    <li><code>"Recessão 2 1 2"</code></li>
+                    <li><code>"Margem 1 0 1 profundidade 3 2 3"</code> (ambos juntos)</li>
+                  </ul>
+                </div>
+
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
+                    🦷 Mobilidade, Furca & Implante
+                  </span>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li><code>"Mobilidade 1"</code> ou <code>"grau 2"</code></li>
+                    <li><code>"Sem mobilidade"</code></li>
+                    <li><code>"Furca 1"</code> ou <code>"Furca grau 2"</code></li>
+                    <li><code>"Implante"</code> / <code>"Sem implante"</code></li>
+                  </ul>
+                </div>
+
+                <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
+                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
+                    ⚡ Navegação & Controle
+                  </span>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
+                    <li><code>"Próximo"</code> ou <code>"Avançar"</code></li>
+                    <li><code>"Anterior"</code> ou <code>"Voltar"</code></li>
+                    <li><code>"Limpar dente"</code> (apaga medidas do dente)</li>
+                    <li><code>"Salvar"</code> (salva o periograma)</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => setShowVoiceHelp(false)}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold cursor-pointer"
+              >
+                Entendi, voltar ao periograma
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Odontological Periogram Content */}
       {Object.keys(data).length > 0 && (
-        <div className="bg-white dark:bg-zinc-900 rounded-xl p-6 shadow-sm border border-zinc-200 dark:border-zinc-800">
+        <div className="bg-white dark:bg-zinc-900 rounded-xl p-6 shadow-xs border border-zinc-200 dark:border-zinc-800">
           {renderSection(upperTeeth, 'v', 'Arcada Superior - Vestibular', true)}
           {renderSection(upperTeeth, 'p', 'Arcada Superior - Palatina', true)}
           {renderSection(lowerTeeth, 'p', 'Arcada Inferior - Lingual', false)}
