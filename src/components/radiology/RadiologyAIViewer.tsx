@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
+  DENTAL_ELEMENTS,
   INITIAL_RADIOLOGY_EXAMS,
   RadiographicExam,
   RadiographicFinding,
@@ -9,6 +10,8 @@ import { RadiographyCanvasStage } from './RadiographyCanvasStage';
 import {
   analyzeVisualExamWithAI,
   askAboutVisualExam,
+  getFindingVisualStyle,
+  updateFindingOverlayFromBox2d,
 } from '../../services/visualDiagnosticService';
 import {
   analyzeStlBuffer,
@@ -34,6 +37,9 @@ import {
   Check,
   Stethoscope,
   MessageSquare,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -45,6 +51,7 @@ interface RadiologyAIViewerProps {
   selectedExamId?: string | null;
   onSelectExamId?: (id: string | null) => void;
   initialPatientId?: string | null;
+  selectedModel?: string;
   onOpenReportModal?: (content: string, modeLabel: string) => void;
   onNavigateToPatient?: (patientId: string) => void;
 }
@@ -55,6 +62,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   selectedExamId: controlledSelectedExamId,
   onSelectExamId,
   initialPatientId,
+  selectedModel,
   onOpenReportModal,
 }) => {
   const [internalExams, setInternalExams] = useState<RadiographicExam[]>(INITIAL_RADIOLOGY_EXAMS);
@@ -81,6 +89,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   const [addingTreatmentId, setAddingTreatmentId] = useState<string | null>(null);
   const [qaInput, setQaInput] = useState('');
   const [isAskingQa, setIsAskingQa] = useState(false);
+  const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<{
     text: string;
@@ -97,6 +106,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   const [selectedPatientId, setSelectedPatientId] = useState<string>(initialPatientId || '');
 
   useEffect(() => {
+    setEditingFindingId(null);
     if (activeExam) {
       setSelectedFinding(activeExam.findings?.[0] || null);
       setSelectedTooth(activeExam.findings?.[0]?.toothNumber || null);
@@ -189,7 +199,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         dataUrl = jpeg.dataUrl;
         base64 = jpeg.base64;
       } else {
-        const compressed = await compressImageForAI(file, 1600, 0.85);
+        const compressed = await compressImageForAI(file, 2048, 0.9);
         dataUrl = compressed.dataUrl;
         base64 = compressed.base64;
       }
@@ -204,6 +214,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           stlSummary,
           patientId: selectedPatientId,
           patientName,
+          model: selectedModel,
         });
         newExam = exam;
       } catch (aiErr: any) {
@@ -261,15 +272,21 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     }
   };
 
-  const handleRetryAnalysis = async (exam: RadiographicExam) => {
+  const handleRetryAnalysis = async (exam: RadiographicExam, overrideModel?: string) => {
     const base64 =
       exam.stlBase64 ||
       exam.imageBase64 ||
       (exam.imageUrl?.startsWith('data:image/') ? exam.imageUrl.split(',')[1] : '');
     if (!base64) return;
 
+    const targetModel = overrideModel || selectedModel;
     setIsUploading(true);
-    showToast('Reanalisando exame com IA...', 'info');
+    showToast(
+      overrideModel === 'gemini-2.5-pro'
+        ? 'Reanalisando com Gemini 2.5 Pro (alta precisão)...'
+        : 'Reanalisando exame com IA...',
+      'info'
+    );
     try {
       const { exam: analyzed } = await analyzeVisualExamWithAI({
         fileType: exam.isStl ? 'stl' : 'image',
@@ -279,6 +296,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         stlSummary: exam.stlSummary,
         patientId: exam.patientId,
         patientName: exam.patientName,
+        model: targetModel,
       });
 
       const updated: RadiographicExam = {
@@ -290,6 +308,9 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       if (updated.findings.length > 0) {
         setSelectedFinding(updated.findings[0]);
         setSelectedTooth(updated.findings[0].toothNumber || null);
+      } else {
+        setSelectedFinding(null);
+        setSelectedTooth(null);
       }
       showToast('Análise concluída!', 'success');
     } catch (err: any) {
@@ -298,6 +319,89 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       showToast(msg, 'error');
     } finally {
       setIsUploading(false);
+    }
+  };
+
+  const handleUpdateFindingBox = (
+    findingId: string,
+    newBox2d: [number, number, number, number]
+  ) => {
+    if (!activeExam) return;
+    const examId = activeExam.id;
+    let updatedSelected: RadiographicFinding | null = null;
+
+    setExams((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== examId) return ex;
+        const nextFindings = ex.findings.map((f) => {
+          if (f.id !== findingId) return f;
+          const next = updateFindingOverlayFromBox2d(f, newBox2d);
+          updatedSelected = next;
+          return next;
+        });
+        return { ...ex, findings: nextFindings };
+      })
+    );
+
+    if (updatedSelected && selectedFinding?.id === findingId) {
+      setSelectedFinding(updatedSelected);
+    }
+  };
+
+  const handleUpdateFindingMeta = (
+    findingId: string,
+    patch: { toothNumber?: number; type?: RadiographicFinding['type'] }
+  ) => {
+    if (!activeExam) return;
+    const examId = activeExam.id;
+    let updatedSelected: RadiographicFinding | null = null;
+
+    setExams((prev) =>
+      prev.map((ex) => {
+        if (ex.id !== examId) return ex;
+        const nextFindings = ex.findings.map((f) => {
+          if (f.id !== findingId) return f;
+          const nextTooth = patch.toothNumber !== undefined ? patch.toothNumber : f.toothNumber;
+          const nextType = patch.type ?? f.type;
+          const style = getFindingVisualStyle(nextType, f.severity);
+          const next: RadiographicFinding = {
+            ...f,
+            toothNumber: nextTooth,
+            structureName: nextTooth ? `Dente ${nextTooth}` : f.structureName,
+            type: nextType,
+            overlay: {
+              ...f.overlay,
+              strokeColor: style.strokeColor,
+              fillColor: style.fillColor,
+            },
+            suggestedTreatments: f.suggestedTreatments.map((t) => ({
+              ...t,
+              tooth: nextTooth,
+            })),
+          };
+          updatedSelected = next;
+          return next;
+        });
+
+        // Keep detectedTeeth status in sync when edited
+        const nextDetectedTeeth = (ex.detectedTeeth || []).map((dt) => {
+          const matching = nextFindings.find((f) => f.toothNumber === dt.toothNumber);
+          return matching ? { ...dt, status: matching.type } : { ...dt, status: 'healthy' as const };
+        });
+
+        return {
+          ...ex,
+          findings: nextFindings,
+          detectedTeeth: nextDetectedTeeth,
+        };
+      })
+    );
+
+    if (updatedSelected && selectedFinding?.id === findingId) {
+      setSelectedFinding(updatedSelected);
+      if (patch.toothNumber) {
+        setSelectedTooth(patch.toothNumber);
+      }
     }
   };
 
@@ -321,7 +425,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     setTimeout(() => qaEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
 
     try {
-      const answer = await askAboutVisualExam(activeExam, question);
+      const answer = await askAboutVisualExam(activeExam, question, selectedModel);
       setExams((prev) =>
         prev.map((ex) =>
           ex.id === examId
@@ -454,14 +558,26 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           {activeExam && (
             <div className="flex items-center gap-1.5 shrink-0">
               {!activeExam.isStl && (
-                <button
-                  type="button"
-                  onClick={handleExportExam}
-                  className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                  title="Baixar imagem"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleRetryAnalysis(activeExam, 'gemini-2.5-pro')}
+                    disabled={isUploading}
+                    className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Reanalisar com Gemini 2.5 Pro (máxima precisão)"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isUploading ? 'animate-spin' : ''}`} />
+                    <span>Pro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportExam}
+                    className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    title="Baixar imagem"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                </>
               )}
               <button
                 type="button"
@@ -509,11 +625,27 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           <>
             {/* Technical Summary */}
             <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                   Síntese do Exame
                 </span>
-                <span className="text-[10px] font-mono text-zinc-400">{activeExam.date}</span>
+                <div className="flex items-center gap-1.5">
+                  {activeExam.modelUsed && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                      {activeExam.modelUsed.includes('pro') ? '2.5 Pro' : '2.5 Flash'}
+                    </span>
+                  )}
+                  {activeExam.wasRefined && (
+                    <span
+                      className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5"
+                      title="Numeração FDI e coordenadas validadas geometricamente"
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      Geometria validada
+                    </span>
+                  )}
+                  <span className="text-[10px] font-mono text-zinc-400">{activeExam.date}</span>
+                </div>
               </div>
               <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
                 {activeExam.clinicalSummary}
@@ -538,8 +670,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 <div className="space-y-2">
                   {activeExam.findings.map((finding) => {
                     const isSel = selectedFinding?.id === finding.id;
-                    const isCritical =
-                      finding.severity === 'critical' || finding.severity === 'high';
+                    const isEditingThis = editingFindingId === finding.id;
+                    const visualStyle = getFindingVisualStyle(finding.type, finding.severity);
                     return (
                       <div
                         key={finding.id}
@@ -552,23 +684,96 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                              {finding.structureName}
-                            </span>
-                            <h4 className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 leading-snug">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                {finding.structureName}
+                              </span>
+                              <span
+                                className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full ${visualStyle.badgeClass}`}
+                              >
+                                {visualStyle.labelPt}
+                              </span>
+                            </div>
+                            <h4 className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 leading-snug mt-0.5">
                               {finding.label}
                             </h4>
                           </div>
-                          <span
-                            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full shrink-0 ${
-                              isCritical
-                                ? 'bg-pink-100 text-pink-700 dark:bg-pink-950/60 dark:text-pink-300'
-                                : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-                            }`}
-                          >
-                            {Math.round(finding.probability)}%
-                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSelectFinding(finding);
+                                setEditingFindingId(isEditingThis ? null : finding.id);
+                              }}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                isEditingThis
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                              }`}
+                              title="Editar dente FDI e categoria"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <span
+                              className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full shrink-0 ${visualStyle.badgeClass}`}
+                            >
+                              {Math.round(finding.probability)}%
+                            </span>
+                          </div>
                         </div>
+
+                        {isEditingThis && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="p-2 rounded-xl bg-white dark:bg-zinc-900 border border-indigo-300 dark:border-indigo-700 grid grid-cols-2 gap-2 text-[11px]"
+                          >
+                            <div>
+                              <label className="block text-[9px] font-bold uppercase text-zinc-400 mb-0.5">
+                                Dente FDI
+                              </label>
+                              <select
+                                value={finding.toothNumber ?? ''}
+                                onChange={(e) => {
+                                  const val = e.target.value ? Number(e.target.value) : undefined;
+                                  handleUpdateFindingMeta(finding.id, { toothNumber: val });
+                                }}
+                                className="w-full px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 font-mono"
+                              >
+                                <option value="">Estrutura</option>
+                                {DENTAL_ELEMENTS.map((num) => (
+                                  <option key={num} value={num}>
+                                    Dente {num}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[9px] font-bold uppercase text-zinc-400 mb-0.5">
+                                Categoria
+                              </label>
+                              <select
+                                value={finding.type}
+                                onChange={(e) =>
+                                  handleUpdateFindingMeta(finding.id, {
+                                    type: e.target.value as RadiographicFinding['type'],
+                                  })
+                                }
+                                className="w-full px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100"
+                              >
+                                <option value="caries">Cárie</option>
+                                <option value="endodontic">Endodontia</option>
+                                <option value="periapical">Periapical</option>
+                                <option value="impacted">Incluso</option>
+                                <option value="restoration">Restauração</option>
+                                <option value="bone_loss">Perda Óssea</option>
+                                <option value="missing">Ausente</option>
+                                <option value="anatomical">Anatômico</option>
+                                <option value="healthy">Hígido</option>
+                              </select>
+                            </div>
+                          </div>
+                        )}
 
                         {finding.locationDesc && (
                           <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
@@ -769,6 +974,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             onQuickUpload={() => uploadInputRef.current?.click()}
             onDropFile={handleUploadNewFile}
             onRetryAnalysis={handleRetryAnalysis}
+            onUpdateFindingBox={handleUpdateFindingBox}
             isUploading={isUploading}
           />
           {inspectorPanel}
@@ -788,6 +994,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 onQuickUpload={() => uploadInputRef.current?.click()}
                 onDropFile={handleUploadNewFile}
                 onRetryAnalysis={handleRetryAnalysis}
+                onUpdateFindingBox={handleUpdateFindingBox}
                 isUploading={isUploading}
               />
             ) : (

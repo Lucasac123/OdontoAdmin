@@ -18,6 +18,8 @@ import {
   Loader2,
   Cuboid,
   Stethoscope,
+  Hash,
+  Crosshair,
 } from 'lucide-react';
 
 interface RadiographyCanvasStageProps {
@@ -31,7 +33,14 @@ interface RadiographyCanvasStageProps {
   onQuickUpload?: () => void;
   onDropFile?: (file: File) => void;
   onRetryAnalysis?: (exam: RadiographicExam) => void;
+  onUpdateFindingBox?: (findingId: string, newBox2d: [number, number, number, number]) => void;
   isUploading?: boolean;
+}
+
+function getCentroid(points?: { x: number; y: number }[]): { x: number; y: number } | null {
+  if (!points || points.length === 0) return null;
+  const sum = points.reduce((acc, p) => ({ x: acc.x + p.x, y: acc.y + p.y }), { x: 0, y: 0 });
+  return { x: sum.x / points.length, y: sum.y / points.length };
 }
 
 export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
@@ -45,9 +54,15 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   onQuickUpload,
   onDropFile,
   onRetryAnalysis,
+  onUpdateFindingBox,
   isUploading = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [imageSize, setImageSize] = useState<{ width: number; height: number }>({
+    width: 1000,
+    height: 500,
+  });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -58,9 +73,11 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const [isInverted, setIsInverted] = useState(false);
   const [brightness, setBrightness] = useState(100);
   const [contrast, setContrast] = useState(112);
-  const [overlayOpacity, setOverlayOpacity] = useState(0.85);
+  const [overlayOpacity, setOverlayOpacity] = useState(0.9);
   const [showFilterControls, setShowFilterControls] = useState(false);
   const [showOdontogramBar, setShowOdontogramBar] = useState(false);
+  const [showToothMap, setShowToothMap] = useState(true);
+  const [isEditMode, setIsEditMode] = useState(false);
 
   const [visibleLayers, setVisibleLayers] = useState({
     caries: true,
@@ -74,23 +91,47 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setIsEditMode(false);
+    setImageSize({ width: 1000, height: 500 });
     const hasToothFindings = Boolean(exam?.findings?.some((f) => typeof f.toothNumber === 'number'));
-    setShowOdontogramBar(Boolean(exam && !exam.isStl && hasToothFindings));
+    const hasDetectedTeeth = Boolean(exam?.detectedTeeth && exam.detectedTeeth.length > 0);
+    setShowOdontogramBar(Boolean(exam && !exam.isStl && (hasToothFindings || hasDetectedTeeth)));
+    setShowToothMap(hasDetectedTeeth);
   }, [exam?.id]);
 
+  const focusOnNormPoint = (cx: number, cy: number) => {
+    const targetZoom = 1.6;
+    const imgW = imgRef.current?.clientWidth || 700;
+    const imgH = imgRef.current?.clientHeight || 360;
+    setZoom(targetZoom);
+    setPan({
+      x: (0.5 - cx / 1000) * imgW * targetZoom,
+      y: (0.5 - cy / 1000) * imgH * targetZoom,
+    });
+  };
+
   useEffect(() => {
-    if (selectedTooth && exam?.findings) {
-      const toothFinding = exam.findings.find((f) => f.toothNumber === selectedTooth);
-      if (toothFinding && toothFinding.overlay.points && toothFinding.overlay.points[0]) {
-        const pt = toothFinding.overlay.points[0];
-        setZoom(1.35);
-        setPan({
-          x: (500 - pt.x) * 0.65,
-          y: (500 - pt.y) * 0.65,
-        });
-      }
+    if (isEditMode || !selectedTooth || !exam) return;
+    const toothFinding = exam.findings?.find((f) => f.toothNumber === selectedTooth);
+    const centroid = getCentroid(toothFinding?.overlay?.points);
+    if (centroid) {
+      focusOnNormPoint(centroid.x, centroid.y);
+      return;
     }
-  }, [selectedTooth, exam?.findings]);
+    const mappedTooth = exam.detectedTeeth?.find((t) => t.toothNumber === selectedTooth);
+    if (mappedTooth?.box2d) {
+      const [y1, x1, y2, x2] = mappedTooth.box2d;
+      focusOnNormPoint((x1 + x2) / 2, (y1 + y2) / 2);
+    }
+  }, [selectedTooth, exam?.id, isEditMode]);
+
+  useEffect(() => {
+    if (isEditMode || !selectedFinding) return;
+    const centroid = getCentroid(selectedFinding.overlay?.points);
+    if (centroid) {
+      focusOnNormPoint(centroid.x, centroid.y);
+    }
+  }, [selectedFinding?.id, isEditMode]);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (!onDropFile) return;
@@ -334,6 +375,37 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               >
                 <Stethoscope className="w-4 h-4" />
               </button>
+
+              {exam.detectedTeeth && exam.detectedTeeth.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowToothMap((v) => !v)}
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    showToothMap
+                      ? 'bg-zinc-800 text-indigo-400'
+                      : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                  }`}
+                  title="Alternar mapa de numeração FDI sobre os dentes"
+                >
+                  <Hash className="w-4 h-4" />
+                </button>
+              )}
+
+              {exam.findings.length > 0 && onUpdateFindingBox && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditMode((v) => !v)}
+                  className={`px-2 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                    isEditMode
+                      ? 'bg-amber-500 text-zinc-950 font-bold'
+                      : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                  }`}
+                  title="Ajustar manualmente a delimitação do achado selecionado"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Ajustar</span>
+                </button>
+              )}
             </>
           )}
 
@@ -519,18 +591,25 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               transformOrigin: 'center center',
               transition: isDragging ? 'none' : 'transform 0.15s ease-out',
             }}
-            className="relative max-w-full max-h-full flex items-center justify-center"
+            className="inline-block relative leading-none"
           >
             <img
+              ref={imgRef}
               src={exam.imageUrl}
               alt={exam.title}
               draggable={false}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth && img.naturalHeight) {
+                  setImageSize({ width: img.naturalWidth, height: img.naturalHeight });
+                }
+              }}
               style={{
                 filter: `brightness(${brightness}%) contrast(${contrast}%) ${
                   isInverted ? 'invert(1)' : ''
                 }`,
               }}
-              className="max-h-[calc(100vh-220px)] max-w-full object-contain rounded-lg shadow-2xl pointer-events-none"
+              className="block w-auto h-auto max-h-[calc(100vh-220px)] max-w-[calc(100vw-460px)] lg:max-w-full rounded-lg shadow-2xl pointer-events-none select-none"
             />
 
             <SVGSegmentationLayer
@@ -541,8 +620,21 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               onHoverFinding={setHoveredFindingId}
               visibleLayers={visibleLayers}
               overlayOpacity={overlayOpacity}
+              imageSize={imageSize}
+              detectedTeeth={exam.detectedTeeth}
+              showToothMap={showToothMap}
+              selectedTooth={selectedTooth}
+              onSelectTooth={onSelectTooth}
+              isEditMode={isEditMode}
+              onUpdateFindingBox={onUpdateFindingBox}
             />
           </div>
+
+          {isEditMode && (
+            <div className="absolute bottom-2 right-3 bg-amber-500/95 text-zinc-950 px-3 py-1 rounded-full text-[11px] font-bold shadow-lg pointer-events-none">
+              Modo ajuste: arraste a marcação selecionada ou os cantos para reposicionar
+            </div>
+          )}
 
           <div className="absolute bottom-2 left-3 text-[10px] font-mono text-zinc-500/80 pointer-events-none flex items-center gap-1.5">
             <Move className="w-3 h-3" />
@@ -555,6 +647,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       {showOdontogramBar && !exam.isStl && (
         <DentalArchBottomBar
           findings={exam.findings}
+          detectedTeeth={exam.detectedTeeth}
           selectedTooth={selectedTooth}
           onSelectTooth={onSelectTooth}
         />

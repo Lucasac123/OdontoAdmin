@@ -48,9 +48,7 @@ function getAudioContext(): AudioContext | null {
     if (audioCtx && audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
-  } catch (e) {
-    // AudioContext blocked or unsupported
-  }
+  } catch (e) {}
   return audioCtx;
 }
 
@@ -189,14 +187,9 @@ export const LOWER_TEETH = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 
 
 export const VALID_TEETH = new Set([...UPPER_TEETH, ...LOWER_TEETH]);
 
-// Standard clinical probing paths:
-// 1. Arcada Superior Vestibular: 18 -> 28
 export const PERIO_SEQUENCE_UPPER_V = UPPER_TEETH;
-// 2. Arcada Superior Palatina: 28 -> 18
 export const PERIO_SEQUENCE_UPPER_P = [...UPPER_TEETH].reverse();
-// 3. Arcada Inferior Vestibular: 48 -> 38
 export const PERIO_SEQUENCE_LOWER_V = LOWER_TEETH;
-// 4. Arcada Inferior Lingual: 38 -> 48
 export const PERIO_SEQUENCE_LOWER_P = [...LOWER_TEETH].reverse();
 
 /**
@@ -316,7 +309,8 @@ const WORD_TO_NUMBER: Record<string, number> = {
 };
 
 /**
- * Normalizes speech recognition output in Brazilian Portuguese
+ * Normalizes speech recognition output in Brazilian Portuguese.
+ * Handles joined numbers after "dente" (e.g. "dente 14333" -> "dente 14 3 3 3").
  */
 export function normalizePhonetics(text: string): string {
   let cleaned = text.toLowerCase()
@@ -324,21 +318,53 @@ export function normalizePhonetics(text: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Normalize hundred spoken sequences that speech-to-text might output:
-  cleaned = cleaned
-    .replace(/\bcento e vinte e tr[êe]s\b/g, '1 2 3')
-    .replace(/\bcento e vinte e dois\b/g, '1 2 2')
-    .replace(/\bcento e vinte e um\b/g, '1 2 1')
-    .replace(/\bcento e doze\b/g, '1 1 2')
-    .replace(/\bcento e onze\b/g, '1 1 1')
-    .replace(/\bcento e um\b/g, '1 0 1')
-    .replace(/\bduzentos e vinte e tr[êe]s\b/g, '2 2 3')
-    .replace(/\bduzentos e doze\b/g, '2 1 2')
-    .replace(/\btrezentos e vinte e tr[êe]s\b/g, '3 2 3')
-    .replace(/\btrezentos e trinta e tr[êe]s\b/g, '3 3 3')
-    .replace(/\bquatrocentos e trinta e quatro\b/g, '4 3 4');
+  // 1. Separate "dente" followed by attached digits:
+  // e.g. "dente 14333" -> "dente 14 333"
+  // e.g. "dente 143 3 3" -> "dente 14 3 3 3"
+  // e.g. "dente 143" -> "dente 14 3"
+  // e.g. "dente 22222" -> "dente 22 222"
+  cleaned = cleaned.replace(/\bdente\s*([1-4][1-8])(\d+)\b/gi, 'dente $1 $2');
 
-  // Tooth number verbalizations:
+  // 2. Separate "dente" followed by spaced single digits:
+  // e.g. "dente 1 4" -> "dente 14", "dente 2 2" -> "dente 22"
+  cleaned = cleaned.replace(/\bdente\s+([1-4])\s+([1-8])\b/gi, 'dente $1$2');
+
+  // 3. Spoken digit-pairs after "dente":
+  cleaned = cleaned
+    .replace(/\bdente\s+um\s+oito\b/g, 'dente 18')
+    .replace(/\bdente\s+um\s+sete\b/g, 'dente 17')
+    .replace(/\bdente\s+um\s+seis\b/g, 'dente 16')
+    .replace(/\bdente\s+um\s+cinco\b/g, 'dente 15')
+    .replace(/\bdente\s+um\s+quatro\b/g, 'dente 14')
+    .replace(/\bdente\s+um\s+tr[êe]s\b/g, 'dente 13')
+    .replace(/\bdente\s+um\s+dois\b/g, 'dente 12')
+    .replace(/\bdente\s+um\s+um\b/g, 'dente 11')
+    .replace(/\bdente\s+dois\s+um\b/g, 'dente 21')
+    .replace(/\bdente\s+dois\s+dois\b/g, 'dente 22')
+    .replace(/\bdente\s+dois\s+tr[êe]s\b/g, 'dente 23')
+    .replace(/\bdente\s+dois\s+quatro\b/g, 'dente 24')
+    .replace(/\bdente\s+dois\s+cinco\b/g, 'dente 25')
+    .replace(/\bdente\s+dois\s+seis\b/g, 'dente 26')
+    .replace(/\bdente\s+dois\s+sete\b/g, 'dente 27')
+    .replace(/\bdente\s+dois\s+oito\b/g, 'dente 28')
+    .replace(/\bdente\s+tr[êe]s\s+um\b/g, 'dente 31')
+    .replace(/\bdente\s+tr[êe]s\s+dois\b/g, 'dente 32')
+    .replace(/\bdente\s+tr[êe]s\s+tr[êe]s\b/g, 'dente 33')
+    .replace(/\bdente\s+tr[êe]s\s+quatro\b/g, 'dente 34')
+    .replace(/\bdente\s+tr[êe]s\s+cinco\b/g, 'dente 35')
+    .replace(/\bdente\s+tr[êe]s\s+seis\b/g, 'dente 36')
+    .replace(/\bdente\s+tr[êe]s\s+sete\b/g, 'dente 37')
+    .replace(/\bdente\s+tr[êe]s\s+oito\b/g, 'dente 38')
+    .replace(/\bdente\s+quatro\s+um\b/g, 'dente 41')
+    .replace(/\bdente\s+quatro\s+dois\b/g, 'dente 42')
+    .replace(/\bdente\s+quatro\s+tr[êe]s\b/g, 'dente 43')
+    .replace(/\bdente\s+quatro\s+quatro\b/g, 'dente 44')
+    .replace(/\bdente\s+quatro\s+cinco\b/g, 'dente 45')
+    .replace(/\bdente\s+quatro\s+seis\b/g, 'dente 46')
+    .replace(/\bdente\s+quatro\s+sete\b/g, 'dente 47')
+    .replace(/\bdente\s+quatro\s+oito\b/g, 'dente 48');
+
+  // 4. Tooth numbers by words:
   cleaned = cleaned
     .replace(/\b(dente\s+)?onze\b/g, 'dente 11')
     .replace(/\b(dente\s+)?doze\b/g, 'dente 12')
@@ -374,45 +400,30 @@ export function normalizePhonetics(text: string): string {
     .replace(/\b(dente\s+)?quarenta\s+e\s+sete\b/g, 'dente 47')
     .replace(/\b(dente\s+)?quarenta\s+e\s+oito\b/g, 'dente 48');
 
-  // Spoken digit-pairs (e.g. "dente um seis", "dente dois um", "um oito"):
+  // 5. Expand standalone 5-digit number starting with valid tooth:
+  // e.g. "14333" -> "dente 14 3 3 3"
+  cleaned = cleaned.replace(/\b([1-4][1-8])(\d{3})\b/g, 'dente $1 $2');
+
+  // 6. Convert probing word numbers to digits:
   cleaned = cleaned
-    .replace(/\bdente\s+um\s+oito\b/g, 'dente 18')
-    .replace(/\bdente\s+um\s+sete\b/g, 'dente 17')
-    .replace(/\bdente\s+um\s+seis\b/g, 'dente 16')
-    .replace(/\bdente\s+um\s+cinco\b/g, 'dente 15')
-    .replace(/\bdente\s+um\s+quatro\b/g, 'dente 14')
-    .replace(/\bdente\s+um\s+tr[êe]s\b/g, 'dente 13')
-    .replace(/\bdente\s+um\s+dois\b/g, 'dente 12')
-    .replace(/\bdente\s+um\s+um\b/g, 'dente 11')
-    .replace(/\bdente\s+dois\s+um\b/g, 'dente 21')
-    .replace(/\bdente\s+dois\s+dois\b/g, 'dente 22')
-    .replace(/\bdente\s+dois\s+tr[êe]s\b/g, 'dente 23')
-    .replace(/\bdente\s+dois\s+quatro\b/g, 'dente 24')
-    .replace(/\bdente\s+dois\s+cinco\b/g, 'dente 25')
-    .replace(/\bdente\s+dois\s+seis\b/g, 'dente 26')
-    .replace(/\bdente\s+dois\s+sete\b/g, 'dente 27')
-    .replace(/\bdente\s+dois\s+oito\b/g, 'dente 28')
-    .replace(/\bdente\s+tr[êe]s\s+um\b/g, 'dente 31')
-    .replace(/\bdente\s+tr[êe]s\s+dois\b/g, 'dente 32')
-    .replace(/\bdente\s+tr[êe]s\s+tr[êe]s\b/g, 'dente 33')
-    .replace(/\bdente\s+tr[êe]s\s+quatro\b/g, 'dente 34')
-    .replace(/\bdente\s+tr[êe]s\s+cinco\b/g, 'dente 35')
-    .replace(/\bdente\s+tr[êe]s\s+seis\b/g, 'dente 36')
-    .replace(/\bdente\s+tr[êe]s\s+sete\b/g, 'dente 37')
-    .replace(/\bdente\s+tr[êe]s\s+oito\b/g, 'dente 38')
-    .replace(/\bdente\s+quatro\s+um\b/g, 'dente 41')
-    .replace(/\bdente\s+quatro\s+dois\b/g, 'dente 42')
-    .replace(/\bdente\s+quatro\s+tr[êe]s\b/g, 'dente 43')
-    .replace(/\bdente\s+quatro\s+quatro\b/g, 'dente 44')
-    .replace(/\bdente\s+quatro\s+cinco\b/g, 'dente 45')
-    .replace(/\bdente\s+quatro\s+seis\b/g, 'dente 46')
-    .replace(/\bdente\s+quatro\s+sete\b/g, 'dente 47')
-    .replace(/\bdente\s+quatro\s+oito\b/g, 'dente 48');
+    .replace(/\btr[êe]s\b/g, '3')
+    .replace(/\bdois\b/g, '2')
+    .replace(/\bduas\b/g, '2')
+    .replace(/\bum\b/g, '1')
+    .replace(/\buma\b/g, '1')
+    .replace(/\bquatro\b/g, '4')
+    .replace(/\bcinco\b/g, '5')
+    .replace(/\bseis\b/g, '6')
+    .replace(/\bmeia\b/g, '6')
+    .replace(/\bsete\b/g, '7')
+    .replace(/\boito\b/g, '8')
+    .replace(/\bnove\b/g, '9')
+    .replace(/\bzero\b/g, '0');
 
-  // Separated digits when preceded by "dente" (e.g. "dente 1 6" -> "dente 16"):
-  cleaned = cleaned.replace(/\bdente\s+([1-4])\s+([1-8])\b/g, 'dente $1$2');
+  // 7. Expand joined 3-digit probing numbers (e.g. "333" -> "3 3 3", "222" -> "2 2 2", "323" -> "3 2 3"):
+  cleaned = cleaned.replace(/\b([0-9])([0-9])([0-9])\b/g, '$1 $2 $3');
 
-  // Dental acoustic transcript corrections:
+  // Acoustic corrections:
   cleaned = cleaned
     .replace(/\bdigito vestibular\b/g, 'disto vestibular')
     .replace(/\bdisco vestibular\b/g, 'disto vestibular')
@@ -438,20 +449,21 @@ export function normalizePhonetics(text: string): string {
  */
 export function extractToothNumber(text: string): number | null {
   // 1. Explicit "dente XX"
-  const denteMatch = text.match(/\bdente\s+(\d{2})\b/);
+  const denteMatch = text.match(/\bdente\s+(\d{2})\b/i);
   if (denteMatch) {
     const num = parseInt(denteMatch[1], 10);
     if (VALID_TEETH.has(num)) return num;
   }
 
   // 2. Explicit "dente X X"
-  const denteSplitMatch = text.match(/\bdente\s+([1-4])\s*([1-8])\b/);
+  const denteSplitMatch = text.match(/\bdente\s+([1-4])\s*([1-8])\b/i);
   if (denteSplitMatch) {
     const num = parseInt(`${denteSplitMatch[1]}${denteSplitMatch[2]}`, 10);
     if (VALID_TEETH.has(num)) return num;
   }
 
-  // 3. Standalone two-digit number at the beginning or end of text (e.g. "16 vestibular", "dente 16")
+  // 3. Standalone two-digit tooth number at start of text:
+  // e.g. "14 3 3 3", "22 margem 2 2 2"
   const startMatch = text.match(/^([1-4][1-8])\b/);
   if (startMatch) {
     const num = parseInt(startMatch[1], 10);
@@ -469,12 +481,10 @@ export function extractToothNumber(text: string): number | null {
 
 /**
  * Extracts probing / margin numbers from a text segment.
- * Handles joined 3-digit sequences ("323" -> [3, 2, 3]), words ("três dois três"), and decimals ("0.5").
  */
 export function extractNumbersFromSegment(text: string): number[] {
   if (!text || !text.trim()) return [];
 
-  // Expand joined 3-digit numbers (e.g. "323" -> "3 2 3", "434" -> "4 3 4", "000" -> "0 0 0")
   let expanded = text.replace(/\b([0-9])([0-9])([0-9])\b/g, '$1 $2 $3');
 
   const tokens = expanded.split(/\s+/);
@@ -483,7 +493,6 @@ export function extractNumbersFromSegment(text: string): number[] {
   for (const token of tokens) {
     if (!token) continue;
 
-    // Check direct numeric value (including decimals like 0.5)
     if (/^\d+(\.\d+)?$/.test(token)) {
       const val = parseFloat(token);
       if (val >= 0 && val <= 15) {
@@ -633,7 +642,6 @@ export function parseVoiceCommandLocally(
   }
 
   if (!targetTooth) {
-    // Cannot apply measurements without a target tooth
     return null;
   }
 
@@ -643,7 +651,7 @@ export function parseVoiceCommandLocally(
 
   // Strip tooth tokens from text so they don't get confused with probing numbers!
   let remainingText = normalized
-    .replace(new RegExp(`\\bdente\\s+${targetTooth}\\b`, 'g'), ' ')
+    .replace(new RegExp(`\\bdente\\s+${targetTooth}\\b`, 'gi'), ' ')
     .replace(new RegExp(`\\b${targetTooth}\\b`, 'g'), ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -714,7 +722,6 @@ export function parseVoiceCommandLocally(
   }
 
   // 6. Probing Depth (PS) & Gingival Margin (MG)
-  // Check if both margin and probing depth are explicitly mentioned
   const marginKeywordRegex = /\b(margem|mg|recess[aã]o)\b/i;
   const depthKeywordRegex = /\b(profundidade|ps|sondagem|bolsa)\b/i;
 
@@ -724,7 +731,7 @@ export function parseVoiceCommandLocally(
   let autoAdvanceCandidate = false;
 
   if (hasMarginKeyword && hasDepthKeyword) {
-    // Both are present in one phrase: e.g. "margem 1 0 1 profundidade 3 2 3"
+    // Both margin and depth are in the command: e.g. "margem 1 0 1 profundidade 3 2 3"
     const marginIndex = remainingText.search(marginKeywordRegex);
     const depthIndex = remainingText.search(depthKeywordRegex);
 
@@ -762,7 +769,7 @@ export function parseVoiceCommandLocally(
     }
 
   } else if (hasMarginKeyword) {
-    // Only margin specified
+    // Only margin specified: NEVER auto-advance!
     const marginNums = extractNumbersFromSegment(remainingText);
     if (marginNums.length >= 3) {
       operations.push({ tooth: targetTooth, surface: activeSurface, index: 0, field: 'mg', value: String(marginNums[0]) });
@@ -772,9 +779,10 @@ export function parseVoiceCommandLocally(
       const idx = pos ? getVisualIndexForPosition(targetTooth, pos) : 1;
       operations.push({ tooth: targetTooth, surface: activeSurface, index: idx, field: 'mg', value: String(marginNums[0]) });
     }
+    autoAdvanceCandidate = false;
 
   } else {
-    // Probing depth (PS) - Default when numbers are provided
+    // Probing depth (PS)
     const depthNums = extractNumbersFromSegment(remainingText);
     if (depthNums.length >= 3) {
       operations.push({ tooth: targetTooth, surface: activeSurface, index: 0, field: 'ps', value: String(depthNums[0]) });
@@ -784,6 +792,7 @@ export function parseVoiceCommandLocally(
     } else if (depthNums.length === 1) {
       const idx = pos ? getVisualIndexForPosition(targetTooth, pos) : 1;
       operations.push({ tooth: targetTooth, surface: activeSurface, index: idx, field: 'ps', value: String(depthNums[0]) });
+      autoAdvanceCandidate = false;
     }
   }
 

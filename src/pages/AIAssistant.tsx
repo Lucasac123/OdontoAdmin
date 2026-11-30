@@ -992,6 +992,7 @@ export const AIAssistant: React.FC = () => {
             patientName: selectedPatient?.name || 'Sem paciente vinculado',
             patientContext: patientCtx,
             userQuestion: userMsgObj.text,
+            model: selectedModel,
           });
 
           setVisualExams((prev) => [exam, ...prev]);
@@ -1944,6 +1945,7 @@ export const AIAssistant: React.FC = () => {
             selectedExamId={activeVisualExamId}
             onSelectExamId={setActiveVisualExamId}
             initialPatientId={selectedPatientId}
+            selectedModel={selectedModel}
             onOpenReportModal={(content, modeLabel) => {
               setSelectedReportContent(content);
               setReportModeLabel(modeLabel);

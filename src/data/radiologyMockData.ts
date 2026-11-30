@@ -9,6 +9,18 @@ export interface SuggestedTreatment {
   urgency: 'preventivo' | 'urgente' | 'eletivo';
 }
 
+export interface DetectedTooth {
+  toothNumber: number; // 11..48 (FDI)
+  box2d: [number, number, number, number]; // [ymin, xmin, ymax, xmax] normalizado 0..1000
+  polygon?: { x: number; y: number }[];
+  status?: RadiographicFinding['type'];
+}
+
+export interface ArchGeometry {
+  midlineX: number; // 0..1000
+  occlusalPlaneY: number; // 0..1000
+}
+
 export interface RadiographicFinding {
   id: string;
   toothNumber?: number; // 18 a 48 (FDI)
@@ -21,6 +33,8 @@ export interface RadiographicFinding {
   locationDesc: string; // 'Ocluso-distal profunda com aproximação pulpar'
   anatomicalProximityAlert?: string; // 'Aviso: Proximidade íntima ao canal do nervo alveolar inferior (1.2mm) e invasão da câmara pulpar'
   suggestedTreatments: SuggestedTreatment[];
+  box2d?: [number, number, number, number]; // [ymin, xmin, ymax, xmax] normalizado 0..1000
+  lesionOverlay?: RadiographicFinding['overlay'];
   // Coordenadas normalizadas (base 0 a 1000) para responsividade perfeita
   overlay: {
     type: 'polygon' | 'path' | 'rect' | 'circle';
@@ -55,6 +69,10 @@ export interface RadiographicExam {
   findings: RadiographicFinding[];
   clinicalSummary: string;
   qaHistory?: { role: 'user' | 'model'; text: string }[];
+  archGeometry?: ArchGeometry;
+  detectedTeeth?: DetectedTooth[];
+  modelUsed?: string;
+  wasRefined?: boolean;
 }
 
 // Dentes no padrão FDI

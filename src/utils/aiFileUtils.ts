@@ -61,8 +61,8 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
  */
 export async function compressImageForAI(
   file: File | Blob,
-  maxDim = 1600,
-  quality = 0.84
+  maxDim = 2048,
+  quality = 0.9
 ): Promise<CompressedImageResult> {
   const rawDataUrl = await readFileAsDataUrl(file);
   const img = await loadImageElement(rawDataUrl);
@@ -197,7 +197,7 @@ export async function parseDicomToJpeg(
     );
   });
 
-  return compressImageForAI(blob, 1600, 0.86);
+  return compressImageForAI(blob, 2048, 0.9);
 }
 
 /**

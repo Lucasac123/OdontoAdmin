@@ -80,7 +80,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const [recentVoiceFeedback, setRecentVoiceFeedback] = useState<string | null>(null);
   const [focusedTooth, setFocusedTooth] = useState<number>(18);
   const [activeSurface, setActiveSurface] = useState<'v' | 'p'>('v');
-  const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(false);
   const [audioFeedbackMode, setAudioFeedbackMode] = useState<'both' | 'chime' | 'speech' | 'muted'>('chime');
   const [showVoiceHelp, setShowVoiceHelp] = useState<boolean>(false);
 
@@ -119,12 +119,12 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const recognitionRef = useRef<any>(null);
   const isListeningRef = useRef(false);
   const restartTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const autoAdvanceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const processedIndicesRef = useRef<Set<number>>(new Set());
   const lastToothRef = useRef<number>(18);
   const lastSurfaceRef = useRef<'v' | 'p'>('v');
   const autoAdvanceRef = useRef(autoAdvance);
   const audioFeedbackModeRef = useRef(audioFeedbackMode);
-  const lastSignatureRef = useRef<string>('');
-  const lastSignatureTimeRef = useRef<number>(0);
 
   useEffect(() => {
     autoAdvanceRef.current = autoAdvance;
@@ -446,6 +446,8 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
         recognitionRef.current = null;
       }
 
+      processedIndicesRef.current.clear();
+
       const rec = new SpeechRecognition();
       rec.lang = 'pt-BR';
       rec.continuous = true;
@@ -454,27 +456,26 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
 
       rec.onresult = (event: any) => {
         let interimText = '';
-        let finalText = '';
 
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           if (res.isFinal) {
-            finalText += res[0].transcript + ' ';
+            // Process finalized phrases once and only once
+            if (!processedIndicesRef.current.has(i)) {
+              processedIndicesRef.current.add(i);
+              const chunk = res[0].transcript.trim();
+              if (chunk) {
+                handleIncomingVoiceCommand(chunk);
+              }
+            }
           } else {
-            interimText += res[0].transcript;
+            interimText += res[0].transcript + ' ';
           }
         }
 
-        const currentSpoken = (finalText || interimText).trim();
+        const currentSpoken = interimText.trim();
         if (currentSpoken) {
           setTranscript(currentSpoken);
-        }
-
-        if (finalText.trim()) {
-          handleIncomingVoiceCommand(finalText.trim(), false);
-        } else if (interimText.trim()) {
-          // Instant interim match for immediate responsiveness with signature deduplication
-          handleIncomingVoiceCommand(interimText.trim(), true);
         }
       };
 
@@ -485,12 +486,10 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
           setIsListening(false);
           alert('Permissão de microfone negada ou indisponível.');
         }
-        // 'no-speech' is expected during silent examination pauses
       };
 
       rec.onend = () => {
         if (isListeningRef.current) {
-          // Clean auto-restart on pause/silence timeout
           if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
           restartTimeoutRef.current = setTimeout(() => {
             if (isListeningRef.current) {
@@ -518,6 +517,11 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     isListeningRef.current = false;
     setIsListening(false);
     if (restartTimeoutRef.current) clearTimeout(restartTimeoutRef.current);
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+    processedIndicesRef.current.clear();
     if (recognitionRef.current) {
       try {
         recognitionRef.current.onstart = null;
@@ -540,34 +544,28 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   };
 
   // --------------------------------------------------------------------------
-  // Incoming Voice Command Dispatcher & Signature Deduplication
+  // Incoming Voice Command Dispatcher (Runs strictly on finalized speech)
   // --------------------------------------------------------------------------
-  const handleIncomingVoiceCommand = (text: string, isInterim: boolean) => {
+  const handleIncomingVoiceCommand = (text: string) => {
     if (!text || !text.trim()) return;
+
+    // Clear interim transcript on confirmed command
+    setTranscript('');
+
+    // Cancel any pending auto-advance timer if a new command arrives
+    if (autoAdvanceTimerRef.current) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
 
     const currentTooth = lastToothRef.current;
     const currentSurface = lastSurfaceRef.current;
 
     const result = parseVoiceCommandLocally(text, currentTooth, currentSurface);
     if (!result) {
-      if (!isInterim) {
-        // Fallback or subtle error chime on final unrecognized speech
-        playVoiceErrorChime();
-      }
+      playVoiceErrorChime();
       return;
     }
-
-    // Deduplication key: prevents same utterance from firing repeatedly in interim and final
-    const opSignature = result.operations.map(o => `${o.field}:${o.index}:${o.value}`).join(';');
-    const signature = `${result.actionType}-${result.recognizedTooth || currentTooth}-${result.targetSurface || currentSurface}-${opSignature}`;
-    const now = Date.now();
-
-    if (signature === lastSignatureRef.current && (now - lastSignatureTimeRef.current) < 2500) {
-      return;
-    }
-
-    lastSignatureRef.current = signature;
-    lastSignatureTimeRef.current = now;
 
     executeVoiceAction(result);
   };
@@ -656,7 +654,6 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
             setActiveSurface(result.targetSurface);
           }
 
-          // Spoken short phrase (e.g. "3, 2, 3")
           const psOps = result.operations.filter(o => o.field === 'ps');
           let spoken = '';
           if (psOps.length === 3) {
@@ -670,11 +667,11 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
             spoken
           );
 
-          // Auto-advance if 3 points were probed and autoAdvance is active
+          // Auto-advance ONLY if enabled AND 3 probing points were dictated
           if (autoAdvanceRef.current && result.autoAdvance) {
-            setTimeout(() => {
+            autoAdvanceTimerRef.current = setTimeout(() => {
               navigateNextTooth(true);
-            }, 600);
+            }, 700);
           }
         }
         break;
