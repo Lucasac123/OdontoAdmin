@@ -39,21 +39,15 @@ export const PROVIDERS: Record<string, AIProviderConfig> = {
     name: 'Anthropic',
     apiKey: '',
     baseUrl: 'https://api.anthropic.com/v1/messages',
-    defaultModel: 'claude-3-haiku-20240307',
-  }
+    defaultModel: 'claude-3-5-haiku-latest',
+  },
 };
 
-/**
- * Estimates token count based on character ratio (approx. 4 characters per token).
- */
 export function estimateTokens(text: string): number {
   if (!text) return 0;
   return Math.max(1, Math.ceil(text.length / 4));
 }
 
-/**
- * Calculates estimated tokens for a list of conversation turns.
- */
 export function estimateMessagesTokens(messages: any[]): number {
   if (!Array.isArray(messages)) return 0;
   let totalChars = 0;
@@ -63,38 +57,35 @@ export function estimateMessagesTokens(messages: any[]): number {
     } else if (Array.isArray(msg.parts)) {
       for (const part of msg.parts) {
         if (part?.text) totalChars += part.text.length;
-        if (part?.inlineData) totalChars += 1000; // Visual token approximation
+        if (part?.inlineData) totalChars += 1000;
       }
+    } else if (typeof msg.text === 'string') {
+      totalChars += msg.text.length;
     }
   }
   return Math.ceil(totalChars / 4);
 }
 
 /**
- * Prunes message history using a sliding window strategy:
- * 1. Keeps only the last `maxTurns` messages to avoid unbounded token inflation.
- * 2. Strips heavy base64 inlineData from historical turns prior to the latest message,
- *    substituting with a lightweight diagnostic text marker so past visual context is preserved
- *    without sending multi-megabyte payloads repeatedly.
+ * Sliding window pruning:
+ * Keeps only the last `maxTurns` messages and strips inlineData from older turns.
  */
-export function pruneMessagesForTokenEfficiency(messages: any[], maxTurns: number = 6): any[] {
+export function pruneMessagesForTokenEfficiency(messages: any[], maxTurns = 8): any[] {
   if (!Array.isArray(messages) || messages.length === 0) return [];
-  
+
   const sliced = messages.length > maxTurns ? messages.slice(-maxTurns) : [...messages];
   const lastIndex = sliced.length - 1;
 
   return sliced.map((msg, idx) => {
-    // Keep latest turn inlineData intact
     if (idx === lastIndex) {
       return msg;
     }
 
-    // Strip heavy base64 fields from historical messages
     if (Array.isArray(msg.parts)) {
       const sanitizedParts = msg.parts.map((p: any) => {
         if (p?.inlineData) {
           const mime = p.inlineData.mimeType || 'exame';
-          return { text: `[Anexo de ${mime} odontológico enviado na mensagem anterior]` };
+          return { text: `[Anexo de ${mime} enviado na mensagem anterior]` };
         }
         return p;
       });
@@ -102,6 +93,160 @@ export function pruneMessagesForTokenEfficiency(messages: any[], maxTurns: numbe
     }
     return msg;
   });
+}
+
+class ProviderRequestError extends Error {
+  status?: number;
+  code?: string;
+
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.name = 'ProviderRequestError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function buildOpenAIMessages(optimizedMessages: any[], systemInstruction?: string, supportImages = false) {
+  const formattedMessages: any[] = [];
+  if (systemInstruction) {
+    formattedMessages.push({ role: 'system', content: systemInstruction });
+  }
+
+  for (const msg of optimizedMessages) {
+    if (msg.role === 'model') {
+      const text = Array.isArray(msg.parts)
+        ? msg.parts.map((p: any) => p?.text || '').join('')
+        : '';
+      if (text.trim()) {
+        formattedMessages.push({ role: 'assistant', content: text });
+      }
+    } else {
+      const content: any[] = [];
+      for (const part of msg.parts || []) {
+        if (part?.text) {
+          content.push({ type: 'text', text: part.text });
+        } else if (part?.inlineData && supportImages && part.inlineData.mimeType?.startsWith('image/')) {
+          content.push({
+            type: 'image_url',
+            image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` },
+          });
+        }
+      }
+      if (content.length === 1 && content[0].type === 'text') {
+        formattedMessages.push({ role: 'user', content: content[0].text });
+      } else if (content.length > 0) {
+        formattedMessages.push({
+          role: 'user',
+          content: supportImages ? content : content.filter((c) => c.type === 'text').map((c) => c.text).join('\n'),
+        });
+      }
+    }
+  }
+  return formattedMessages;
+}
+
+function buildAnthropicMessages(optimizedMessages: any[]) {
+  const formattedMessages: any[] = [];
+  for (const msg of optimizedMessages) {
+    const role = msg.role === 'model' ? 'assistant' : 'user';
+    const blocks: any[] = [];
+    for (const part of msg.parts || []) {
+      if (part?.text) {
+        blocks.push({ type: 'text', text: part.text });
+      } else if (
+        part?.inlineData &&
+        role === 'user' &&
+        part.inlineData.mimeType?.startsWith('image/')
+      ) {
+        blocks.push({
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: part.inlineData.mimeType,
+            data: part.inlineData.data,
+          },
+        });
+      }
+    }
+    if (blocks.length > 0) {
+      formattedMessages.push({ role, content: blocks });
+    }
+  }
+  return formattedMessages;
+}
+
+async function* streamAnthropicMessages(
+  apiKey: string,
+  model: string,
+  optimizedMessages: any[],
+  systemInstruction: string | undefined,
+  signal: AbortSignal,
+  resetChunkTimeout: () => void
+): AsyncGenerator<{ text: string; [key: string]: any }, void, unknown> {
+  const anthropicMessages = buildAnthropicMessages(optimizedMessages);
+  const res = await fetch(PROVIDERS.anthropic.baseUrl!, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    signal,
+    body: JSON.stringify({
+      model,
+      max_tokens: 4096,
+      stream: true,
+      ...(systemInstruction ? { system: systemInstruction } : {}),
+      messages: anthropicMessages,
+    }),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    const msg = errBody?.error?.message || `Erro da API Anthropic (HTTP ${res.status})`;
+    throw new ProviderRequestError(msg, res.status, errBody?.error?.type);
+  }
+
+  const reader = res.body?.getReader();
+  if (!reader) {
+    throw new ProviderRequestError('Stream vazio da API Anthropic.', 502);
+  }
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      resetChunkTimeout();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data: ')) continue;
+        const jsonStr = trimmed.slice(6);
+        if (jsonStr === '[DONE]') continue;
+        try {
+          const evt = JSON.parse(jsonStr);
+          if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta' && evt.delta?.text) {
+            yield { text: evt.delta.text };
+          }
+        } catch {
+          // Ignore partial chunks
+        }
+      }
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {}
+  }
 }
 
 export async function* generateContentRouterStream(
@@ -112,24 +257,23 @@ export async function* generateContentRouterStream(
   signal?: AbortSignal,
   extraConfig?: any
 ): AsyncGenerator<{ text: string; [key: string]: any }, void, unknown> {
-  // Apply token optimization and sliding window pruning to input messages
-  const optimizedMessages = pruneMessagesForTokenEfficiency(messages, 6);
+  const optimizedMessages = pruneMessagesForTokenEfficiency(messages, 8);
 
-  // Track last provider error for actionable reporting
-  let lastProviderError: string | null = null;
+  let lastError: any = null;
 
-  // Try each provider in order
-  for (const providerId of providersPriority) {
-    // 1. Google Gemini via server-side proxy
+  for (let providerIndex = 0; providerIndex < providersPriority.length; providerIndex++) {
+    const providerId = providersPriority[providerIndex];
+    const isFallbackProvider = providerIndex > 0;
+
     if (providerId === 'gemini') {
       const providerController = new AbortController();
       const abortListener = () => providerController.abort();
       if (signal) signal.addEventListener('abort', abortListener);
 
-      let chunkTimeoutId: NodeJS.Timeout | undefined;
+      let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
       const resetChunkTimeout = () => {
         if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
-        chunkTimeoutId = setTimeout(() => providerController.abort(), 45000);
+        chunkTimeoutId = setTimeout(() => providerController.abort(), 50000);
       };
 
       try {
@@ -139,6 +283,8 @@ export async function* generateContentRouterStream(
         const geminiConfig: any = {};
         if (systemInstruction) geminiConfig.systemInstruction = systemInstruction;
         if (extraConfig?.tools) geminiConfig.tools = extraConfig.tools;
+        if (extraConfig?.maxOutputTokens) geminiConfig.maxOutputTokens = extraConfig.maxOutputTokens;
+        if (extraConfig?.temperature !== undefined) geminiConfig.temperature = extraConfig.temperature;
 
         const geminiStream = generateContentStream(
           geminiModel,
@@ -155,11 +301,11 @@ export async function* generateContentRouterStream(
           yield chunk;
         }
         if (yieldedAny) {
-          return; // Success, exit generator
+          return;
         }
       } catch (geminiError: any) {
         if (signal?.aborted) throw geminiError;
-        lastProviderError = geminiError?.message || String(geminiError);
+        lastError = geminiError;
         console.warn('Gemini provider error in router:', geminiError);
       } finally {
         if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
@@ -168,118 +314,135 @@ export async function* generateContentRouterStream(
       continue;
     }
 
-    // 2. Third-party OpenAI-compatible providers (Groq, OpenAI, DeepSeek, etc.)
     const config = PROVIDERS[providerId];
     if (!config) continue;
-    
-    const apiKey = apiKeys[providerId];
+
+    const apiKey = (apiKeys[providerId] || '').trim();
     if (!apiKey) continue;
 
     const providerController = new AbortController();
     const abortListener = () => providerController.abort();
     if (signal) signal.addEventListener('abort', abortListener);
 
-    let chunkTimeoutId: NodeJS.Timeout | undefined;
+    let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
     const resetChunkTimeout = () => {
       if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
-      chunkTimeoutId = setTimeout(() => providerController.abort(), 15000);
+      chunkTimeoutId = setTimeout(() => providerController.abort(), 30000);
     };
 
     try {
-      if (providerId === 'anthropic') {
-        throw new Error('Anthropic direct API not fully implemented yet in router');
-      }
-
-      // Format messages for OpenAI compatibility
-      const formattedMessages = [];
-      if (systemInstruction) {
-        formattedMessages.push({ role: 'system', content: systemInstruction });
-      }
-      
-      for (const msg of optimizedMessages) {
-        if (msg.role === 'model') {
-          formattedMessages.push({ role: 'assistant', content: msg.parts?.[0]?.text || '' });
-        } else {
-          const content: any[] = [];
-          for (const part of (msg.parts || [])) {
-            if (part.text) {
-              content.push({ type: 'text', text: part.text });
-            } else if (part.inlineData && (providerId === 'openai' || providerId === 'anthropic')) { 
-              content.push({
-                type: 'image_url',
-                image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` }
-              });
-            }
-          }
-          if (content.length === 1 && content[0].type === 'text') {
-            formattedMessages.push({ role: 'user', content: content[0].text });
-          } else if (content.length > 0) {
-            formattedMessages.push({ role: 'user', content: providerId === 'openai' ? content : content[0].text });
-          }
-        }
-      }
-
       resetChunkTimeout();
+
+      if (providerId === 'anthropic') {
+        yield {
+          text: '',
+          meta: {
+            provider: 'anthropic',
+            modelUsed: config.defaultModel,
+            isFallback: isFallbackProvider,
+          },
+        };
+        let yieldedAnthropic = false;
+        for await (const chunk of streamAnthropicMessages(
+          apiKey,
+          config.defaultModel,
+          optimizedMessages,
+          systemInstruction,
+          providerController.signal,
+          resetChunkTimeout
+        )) {
+          yieldedAnthropic = true;
+          yield chunk;
+        }
+        if (yieldedAnthropic) return;
+        continue;
+      }
+
+      const formattedMessages = buildOpenAIMessages(
+        optimizedMessages,
+        systemInstruction,
+        providerId === 'openai'
+      );
+
       const response = await fetch(config.baseUrl!, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
+          Authorization: `Bearer ${apiKey}`,
         },
         signal: providerController.signal,
         body: JSON.stringify({
           model: config.defaultModel,
           messages: formattedMessages,
           stream: true,
-          temperature: 0.3
-        })
+          temperature: extraConfig?.temperature ?? 0.3,
+          ...(extraConfig?.maxOutputTokens ? { max_tokens: extraConfig.maxOutputTokens } : {}),
+        }),
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        console.warn(`Provider ${providerId} failed: ${response.status} ${errorText}`);
-        continue;
+        const errBody = await response.json().catch(() => null);
+        const errMsg =
+          errBody?.error?.message ||
+          errBody?.message ||
+          `Erro no provedor ${config.name} (HTTP ${response.status})`;
+        throw new ProviderRequestError(errMsg, response.status, errBody?.error?.code);
       }
 
       const reader = response.body?.getReader();
-      if (!reader) throw new Error('No reader available');
+      if (!reader) {
+        throw new ProviderRequestError('Stream vazio do provedor.', 502);
+      }
+
+      yield {
+        text: '',
+        meta: {
+          provider: providerId,
+          modelUsed: config.defaultModel,
+          isFallback: isFallbackProvider,
+        },
+      };
 
       const decoder = new TextDecoder();
       let buffer = '';
 
-      while (true) {
-        const { done, value } = await reader.read();
-        resetChunkTimeout();
-        
-        if (done) break;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          resetChunkTimeout();
+          if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed === 'data: [DONE]') continue;
-          
-          if (trimmed.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(trimmed.slice(6));
-              const chunk = data.choices?.[0]?.delta?.content;
-              if (chunk) {
-                yield { text: chunk };
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed === 'data: [DONE]') continue;
+
+            if (trimmed.startsWith('data: ')) {
+              try {
+                const data = JSON.parse(trimmed.slice(6));
+                const chunk = data.choices?.[0]?.delta?.content;
+                if (chunk) {
+                  yield { text: chunk };
+                }
+              } catch {
+                // Ignore incomplete chunks
               }
-            } catch (e) {
-              // Ignore incomplete chunks
             }
           }
         }
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {}
       }
-      
-      return; // Success, exit generator
 
+      return;
     } catch (error: any) {
       if (signal?.aborted) throw error;
-      lastProviderError = error?.message || String(error);
+      lastError = error;
       console.warn(`Provider ${providerId} error:`, error);
     } finally {
       if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
@@ -287,5 +450,10 @@ export async function* generateContentRouterStream(
     }
   }
 
-  throw new Error(lastProviderError || 'Todos os provedores de IA falharam ou nenhuma chave de API válida está disponível.');
+  if (lastError instanceof Error) {
+    throw lastError;
+  }
+  throw new Error(
+    'Todos os provedores de IA falharam ou nenhuma chave de API válida está disponível.'
+  );
 }

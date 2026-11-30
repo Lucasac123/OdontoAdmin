@@ -31,6 +31,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
   onToggleCollapse
 }) => {
   const [filterModality, setFilterModality] = useState<string>('all');
+  const [uploadModality, setUploadModality] = useState<'panoramica' | 'periapical' | 'tomografia'>('panoramica');
   const [searchTerm, setSearchTerm] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -42,10 +43,10 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
   });
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      // Default to panoramic or prompt
-      onUploadNewExam(file, 'panoramica');
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) {
+      onUploadNewExam(file, uploadModality);
     }
   };
 
@@ -103,25 +104,50 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
           )}
         </div>
 
-        {/* Upload Button (+ Adicionar nova imagem) */}
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isUploading}
-          className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-medium text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-50"
-        >
-          {isUploading ? (
-            <>
-              <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              <span>Analisando com IA...</span>
-            </>
-          ) : (
-            <>
-              <Plus className="w-4 h-4" />
-              <span>Adicionar Nova Imagem</span>
-            </>
-          )}
-        </button>
+        {/* Upload Modality Selector & Upload Button */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-3 gap-1 p-0.5 bg-zinc-950 rounded-lg border border-zinc-800 text-[10px] font-semibold">
+            {(
+              [
+                { id: 'panoramica', label: 'Panorâmica' },
+                { id: 'periapical', label: 'Periapical' },
+                { id: 'tomografia', label: 'CBCT' },
+              ] as const
+            ).map((mod) => (
+              <button
+                key={mod.id}
+                type="button"
+                onClick={() => setUploadModality(mod.id)}
+                className={`py-1 rounded-md transition-colors cursor-pointer ${
+                  uploadModality === mod.id
+                    ? 'bg-indigo-600 text-white font-bold'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {mod.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isUploading}
+            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+          >
+            {isUploading ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>Analisando com IA...</span>
+              </>
+            ) : (
+              <>
+                <Plus className="w-4 h-4" />
+                <span>Adicionar Nova Imagem</span>
+              </>
+            )}
+          </button>
+        </div>
         <input 
           ref={fileInputRef} 
           type="file" 

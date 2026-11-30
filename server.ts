@@ -4,6 +4,7 @@ import path from "path";
 import fs from "fs";
 import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai";
+import { buildGeminiRequestBody, normalizeModelName } from "./api/gemini";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');
@@ -31,7 +32,7 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '10mb' }));
 
 // Graceful error handling for unhandled promise rejections
 process.on('unhandledRejection', (reason, promise) => {
@@ -40,20 +41,36 @@ process.on('unhandledRejection', (reason, promise) => {
 
   // API routes FIRST
   app.get("/api/health", (req, res) => {
-    res.json({ status: "ok" });
+    const geminiConfigured = Boolean(
+      (
+        process.env.GEMINI_API_KEY ||
+        process.env.CUSTOM_GEMINI_API_KEY ||
+        process.env.VITE_GEMINI_API_KEY ||
+        ''
+      ).trim()
+    );
+    res.json({
+      status: "ok",
+      service: "OdontoAdmin API",
+      geminiConfigured,
+      timestamp: new Date().toISOString()
+    });
   });
 
   app.post("/api/gemini", async (req, res) => {
-    const { model, contents, config: genConfig } = req.body;
+    const { model, contents, config: genConfig, systemInstruction, tools } = req.body || {};
 
     if (!model || !contents) {
-      return res.status(400).json({ error: { message: 'Parâmetros obrigatórios ausentes: model e contents.' } });
+      return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Parâmetros obrigatórios ausentes: model e contents.' } });
     }
 
-    // Resolve API keys in order of preference: custom key (if provided) followed by server key
-    const customKey = req.headers['x-gemini-api-key'] as string || '';
-    const serverKey = process.env.GEMINI_API_KEY || '';
-    const candidateKeys = Array.from(new Set([customKey, serverKey])).filter(Boolean);
+    const customKey = ((req.headers['x-gemini-api-key'] as string) || '').trim();
+    const serverKeys = [
+      process.env.GEMINI_API_KEY,
+      process.env.CUSTOM_GEMINI_API_KEY,
+      process.env.VITE_GEMINI_API_KEY
+    ].map(k => (k || '').trim()).filter(Boolean);
+    const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
 
     if (candidateKeys.length === 0) {
       return res.status(401).json({
@@ -64,58 +81,31 @@ process.on('unhandledRejection', (reason, promise) => {
       });
     }
 
-    // Normalize model ID — remap preview names
-    let normalizedModel = model;
-    if (model === 'gemini-3-flash-preview') {
-      normalizedModel = 'gemini-2.5-flash';
-    } else if (model === 'gemini-3.1-pro-preview') {
-      normalizedModel = 'gemini-2.5-pro';
-    }
-
-    // Cascade models for silent fallback in case of rate limits or temporary service load
+    const normalizedModel = normalizeModelName(String(model));
     const candidateModels = Array.from(new Set([
       normalizedModel,
-      'gemini-2.5-flash-lite',
-      'gemini-2.5-flash'
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite'
     ]));
 
-    // Build the request body properly conforming to Gemini v1beta REST specification:
-    // Top-level systemInstruction MUST be { parts: [{ text: "..." }] }
-    const requestBody: any = { contents };
-    if (genConfig) {
-      let sysInstruction = genConfig.systemInstruction || req.body.systemInstruction;
-      if (sysInstruction) {
-        requestBody.systemInstruction = typeof sysInstruction === 'string'
-          ? { parts: [{ text: sysInstruction }] }
-          : sysInstruction;
-      }
-      const { systemInstruction: _ignore, tools: configTools, ...cleanGenConfig } = genConfig;
-      if (Object.keys(cleanGenConfig).length > 0) {
-        requestBody.generationConfig = cleanGenConfig;
-      }
-      if (configTools) {
-        requestBody.tools = configTools;
-      }
-    } else if (req.body.systemInstruction) {
-      requestBody.systemInstruction = typeof req.body.systemInstruction === 'string'
-        ? { parts: [{ text: req.body.systemInstruction }] }
-        : req.body.systemInstruction;
-    }
-
-    if (req.body.tools) {
-      requestBody.tools = req.body.tools;
+    const requestBody = buildGeminiRequestBody(contents, genConfig, systemInstruction, tools);
+    if (!Array.isArray(requestBody.contents) || requestBody.contents.length === 0) {
+      return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Conteúdo da mensagem vazio ou inválido.' } });
     }
 
     let lastError: any = null;
     let streamEstablished = false;
 
-    // Outer loop: candidate keys (if custom key fails with 400/401/403, try serverKey)
     keyLoop: for (const apiKey of candidateKeys) {
+      const isCustomKeyAttempt = Boolean(customKey) && apiKey === customKey;
+      const hasServerFallback = serverKeys.length > 0 && isCustomKeyAttempt;
+      const usedServerFallback = Boolean(customKey) && !isCustomKeyAttempt;
+
       for (const currentModel of candidateModels) {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
 
         const proxyAbort = new AbortController();
-        const proxyTimeout = setTimeout(() => proxyAbort.abort(), 45000);
+        const proxyTimeout = setTimeout(() => proxyAbort.abort(), 55000);
 
         try {
           const geminiResponse = await fetch(geminiUrl, {
@@ -129,53 +119,83 @@ process.on('unhandledRejection', (reason, promise) => {
           if (!geminiResponse.ok) {
             let errBody: any = {};
             try { errBody = await geminiResponse.json(); } catch {}
+            const upstreamMsg: string = errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`;
+            const lowerMsg = upstreamMsg.toLowerCase();
+            const isKeyError =
+              geminiResponse.status === 401 ||
+              geminiResponse.status === 403 ||
+              (geminiResponse.status === 400 && (lowerMsg.includes('api key') || lowerMsg.includes('api_key_invalid')));
+
             lastError = {
               status: geminiResponse.status,
-              code: errBody?.error?.code || 'GEMINI_ERROR',
-              message: errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`
+              code: isKeyError
+                ? 'INVALID_API_KEY'
+                : geminiResponse.status === 429
+                  ? 'RATE_LIMIT'
+                  : geminiResponse.status === 400
+                    ? 'INVALID_REQUEST'
+                    : (errBody?.error?.code || 'GEMINI_ERROR'),
+              message: upstreamMsg
             };
 
-            // If API key invalid (400 with key error, 401, 403), break out to next key!
-            if ([400, 401, 403].includes(geminiResponse.status) && apiKey !== serverKey && serverKey) {
+            if (isKeyError && hasServerFallback) {
               console.warn(`[Gemini Proxy] Custom key failed (${geminiResponse.status}), falling back to server GEMINI_API_KEY...`);
               continue keyLoop;
             }
 
-            // If rate limit (429) or temporary server error (500, 502, 503), attempt next model silently
-            if ([429, 500, 502, 503].includes(geminiResponse.status)) {
+            if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
               console.warn(`[Gemini Proxy] Model ${currentModel} returned ${geminiResponse.status}, trying fallback model...`);
               continue;
             }
 
-            // Other errors return immediately if on server key or no alternative
-            if (apiKey === serverKey) {
-              return res.status(geminiResponse.status).json({ error: lastError });
-            }
-            continue;
+            return res.status(geminiResponse.status).json({ error: lastError });
           }
 
           const reader = geminiResponse.body?.getReader();
           if (!reader) {
-            lastError = { status: 502, message: 'Stream vazio retornado pela API Gemini.' };
+            lastError = { status: 502, code: 'EMPTY_STREAM', message: 'Stream vazio retornado pela API Gemini.' };
             continue;
           }
 
           res.setHeader('Content-Type', 'application/x-ndjson');
-          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
           res.setHeader('X-Accel-Buffering', 'no');
           streamEstablished = true;
 
-          // Send metadata chunk first to let client know active model and fallback status
           res.write(JSON.stringify({
             meta: {
               modelUsed: currentModel,
               isFallback: currentModel !== normalizedModel,
+              usedServerFallback,
               provider: 'gemini'
             }
           }) + '\n');
 
           const decoder = new TextDecoder();
           let sseBuffer = '';
+
+          const emitSseLine = (line: string) => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed === 'data: [DONE]') return;
+            const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+            try {
+              const parsed = JSON.parse(data);
+              const candidate = parsed?.candidates?.[0];
+              const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+              let text = '';
+              for (const part of parts) {
+                if (part && part.thought !== true && typeof part.text === 'string') {
+                  text += part.text;
+                }
+              }
+              const groundingMetadata = candidate?.groundingMetadata || parsed?.groundingMetadata;
+              if (text || groundingMetadata) {
+                res.write(JSON.stringify({ text, groundingMetadata }) + '\n');
+              }
+            } catch {
+              // Ignore malformed SSE chunks
+            }
+          };
 
           while (true) {
             const { done, value } = await reader.read();
@@ -184,28 +204,16 @@ process.on('unhandledRejection', (reason, promise) => {
             sseBuffer += decoder.decode(value, { stream: true });
             const lines = sseBuffer.split('\n');
             sseBuffer = lines.pop() || '';
+            for (const line of lines) emitSseLine(line);
+          }
 
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed === 'data: [DONE]') continue;
-              const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
-              try {
-                const parsed = JSON.parse(data);
-                const candidate = parsed?.candidates?.[0];
-                const text = candidate?.content?.parts?.[0]?.text || '';
-                const groundingMetadata = candidate?.groundingMetadata || parsed?.groundingMetadata;
-                if (text || groundingMetadata) {
-                  res.write(JSON.stringify({ text, groundingMetadata }) + '\n');
-                }
-              } catch {
-                // Ignore malformed SSE chunks
-              }
-            }
+          if (sseBuffer.trim()) {
+            emitSseLine(sseBuffer);
           }
 
           reader.releaseLock();
           res.end();
-          return; // Stream completed successfully
+          return;
         } catch (err: any) {
           clearTimeout(proxyTimeout);
           if (err.name === 'AbortError') {

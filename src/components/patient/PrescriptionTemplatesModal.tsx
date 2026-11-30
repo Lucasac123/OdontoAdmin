@@ -110,7 +110,7 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
             'Authorization': `Bearer ${groqApiKey}`,
           },
           body: JSON.stringify({
-            model: 'llama3-8b-8192',
+            model: 'llama-3.3-70b-versatile',
             messages: [{ role: 'user', content: prompt }],
             temperature: 0.2
           }),
@@ -120,7 +120,7 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
         text = data.choices[0].message.content;
       } else {
         // Fallback Gemini
-        const response = await generateContent('gemini-2.5-flash', [{ text: prompt }]);
+        const response = await generateContent('gemini-2.5-flash', [{ role: 'user', parts: [{ text: prompt }] }]);
         text = response.text;
       }
       

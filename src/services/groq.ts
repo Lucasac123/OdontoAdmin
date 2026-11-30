@@ -58,8 +58,8 @@ export async function* generateContentStream(
     throw new GroqError("Chave de API do Groq não configurada.");
   }
 
-  // Use llama3-8b-8192 as default fast model if not specified
-  const groqModel = model.includes('groq') ? model.replace('groq-', '') : 'llama3-8b-8192';
+  // Use llama-3.3-70b-versatile as default fast model if not specified
+  const groqModel = model.includes('groq') ? model.replace('groq-', '') : 'llama-3.3-70b-versatile';
 
   const messages = parseGroqContents(contents, config?.systemInstruction);
 

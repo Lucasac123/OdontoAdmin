@@ -1,21 +1,33 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Settings, Sparkles, Folder, Globe, AlignLeft } from 'lucide-react';
-
-interface AIModel {
-  id: string;
-  name: string;
-  fullName: string;
-  description: string;
-}
+import {
+  X,
+  Settings,
+  Sparkles,
+  Globe,
+  AlignLeft,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Cpu,
+  Zap,
+} from 'lucide-react';
+import { AIModelOption } from '../data/aiPresets';
+import { generateContentRouterStream } from '../services/aiRouter';
 
 export type ResponseLength = 'curta' | 'media' | 'longa';
+export type PreferredProvider = 'gemini' | 'groq' | 'openai' | 'deepseek' | 'anthropic';
 
 interface AIAssistantSettingsProps {
   isOpen: boolean;
   onClose: () => void;
   selectedModel: string;
   setSelectedModel: (model: string) => void;
+  preferredProvider: PreferredProvider;
+  setPreferredProvider: (provider: PreferredProvider) => void;
+  serverGeminiConfigured: boolean | null;
   responseLength?: ResponseLength;
   setResponseLength?: (len: ResponseLength) => void;
   customApiKey?: string;
@@ -28,167 +40,361 @@ interface AIAssistantSettingsProps {
   setAnthropicApiKey?: (key: string) => void;
   deepseekApiKey?: string;
   setDeepseekApiKey?: (key: string) => void;
-  useGroqForText?: boolean;
-  setUseGroqForText?: (enabled: boolean) => void;
-  isHybridMode?: boolean;
-  setIsHybridMode?: (enabled: boolean) => void;
-  isDriveConnected?: boolean;
-  setIsDriveConnected?: (connected: boolean) => void;
-  driveLink?: string;
-  setDriveLink?: (link: string) => void;
-  driveMode?: 'both' | 'custom_only';
-  setDriveMode?: (mode: 'both' | 'custom_only') => void;
   actionPermission: 'ask' | 'direct';
   setActionPermission: (perm: 'ask' | 'direct') => void;
-  models: AIModel[];
+  models: AIModelOption[];
 }
 
 export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
   isOpen,
   onClose,
+  selectedModel,
+  setSelectedModel,
+  preferredProvider,
+  setPreferredProvider,
+  serverGeminiConfigured,
   responseLength = 'media',
   setResponseLength,
-  isDriveConnected,
-  setIsDriveConnected,
-  driveLink,
-  setDriveLink,
-  driveMode,
-  setDriveMode,
   actionPermission,
   setActionPermission,
-  customApiKey,
+  customApiKey = '',
   setCustomApiKey,
-  groqApiKey,
+  groqApiKey = '',
   setGroqApiKey,
-  openaiApiKey,
+  openaiApiKey = '',
   setOpenaiApiKey,
-  anthropicApiKey,
+  anthropicApiKey = '',
   setAnthropicApiKey,
-  deepseekApiKey,
-  setDeepseekApiKey
+  deepseekApiKey = '',
+  setDeepseekApiKey,
+  models,
 }) => {
-  const [selectedProvider, setSelectedProvider] = useState<'gemini' | 'groq' | 'openai' | 'deepseek' | 'anthropic'>('gemini');
+  const [editingProvider, setEditingProvider] = useState<PreferredProvider>('gemini');
+  const [showKey, setShowKey] = useState(false);
+  const [testStatus, setTestStatus] = useState<{
+    state: 'idle' | 'testing' | 'success' | 'error';
+    message?: string;
+    latencyMs?: number;
+  }>({ state: 'idle' });
 
   const providers = [
     {
       id: 'gemini' as const,
       name: 'Google Gemini',
-      tag: 'Integrado',
-      placeholder: 'AIzaSy... (Opcional - servidor já ativo)',
-      value: customApiKey || '',
+      tag: 'Multimodal + Web',
+      placeholder: 'AIzaSy... (Opcional se configurado no servidor)',
+      value: customApiKey,
       setValue: setCustomApiKey,
-      note: 'O Gemini já funciona diretamente pelo servidor. Chave opcional apenas para cotas próprias.'
+      note: 'Suporta texto, radiografias, fotos, PDFs e Pesquisa Google em tempo real.',
     },
     {
       id: 'groq' as const,
-      name: 'Groq Cloud',
+      name: 'Groq Cloud (Llama 3.3)',
       tag: 'Ultra-rápido',
       placeholder: 'gsk_...',
-      value: groqApiKey || '',
+      value: groqApiKey,
       setValue: setGroqApiKey,
-      note: 'Acelera fluxos de texto com Llama 3 e Mixtral em altíssima velocidade.'
+      note: 'Consultas de texto em altíssima velocidade com Llama 3.3 70B.',
     },
     {
       id: 'openai' as const,
-      name: 'OpenAI (ChatGPT)',
-      tag: 'GPT-4o',
+      name: 'OpenAI (GPT-4o mini)',
+      tag: 'Texto + Visão',
       placeholder: 'sk-...',
-      value: openaiApiKey || '',
+      value: openaiApiKey,
       setValue: setOpenaiApiKey,
-      note: 'Roteia consultas de texto pelos modelos GPT da OpenAI.'
+      note: 'Roteia consultas de texto e imagens via API da OpenAI.',
     },
     {
       id: 'deepseek' as const,
       name: 'DeepSeek',
       tag: 'Raciocínio',
       placeholder: 'sk-...',
-      value: deepseekApiKey || '',
+      value: deepseekApiKey,
       setValue: setDeepseekApiKey,
-      note: 'Roteamento via modelos DeepSeek Chat e Raciocínio.'
+      note: 'Modelos DeepSeek Chat para consultas clínicas em texto.',
     },
     {
       id: 'anthropic' as const,
-      name: 'Anthropic (Claude)',
-      tag: 'Claude 3.5',
+      name: 'Anthropic (Claude 3.5)',
+      tag: 'Claude',
       placeholder: 'sk-ant-...',
-      value: anthropicApiKey || '',
+      value: anthropicApiKey,
       setValue: setAnthropicApiKey,
-      note: 'Roteamento de mensagens via Claude 3.5 Sonnet / Haiku.'
-    }
+      note: 'Streaming nativo via Claude 3.5 Haiku para texto e imagens.',
+    },
   ];
 
-  const currentProvider = providers.find(p => p.id === selectedProvider) || providers[0];
+  const currentProvider = providers.find((p) => p.id === editingProvider) || providers[0];
+
+  const hasAnyReadyProvider =
+    Boolean(serverGeminiConfigured) ||
+    Boolean(customApiKey.trim()) ||
+    Boolean(groqApiKey.trim()) ||
+    Boolean(openaiApiKey.trim()) ||
+    Boolean(deepseekApiKey.trim()) ||
+    Boolean(anthropicApiKey.trim());
+
+  const handleTestConnection = async () => {
+    setTestStatus({ state: 'testing' });
+    const start = performance.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const apiKeys: Record<string, string> = {
+        gemini: customApiKey || 'default',
+        geminiModel: selectedModel || 'gemini-2.5-flash',
+        groq: groqApiKey,
+        openai: openaiApiKey,
+        deepseek: deepseekApiKey,
+        anthropic: anthropicApiKey,
+      };
+
+      const priority: string[] = [];
+      if (preferredProvider !== 'gemini' && apiKeys[preferredProvider]?.trim()) {
+        priority.push(preferredProvider);
+      }
+      priority.push('gemini');
+
+      const stream = generateContentRouterStream(
+        priority,
+        apiKeys,
+        [{ role: 'user', parts: [{ text: 'Responda apenas: OK' }] }],
+        'Você é um teste de conectividade. Responda apenas OK.',
+        controller.signal,
+        { maxOutputTokens: 16, temperature: 0 }
+      );
+
+      let received = '';
+      let activeModel = selectedModel;
+      for await (const chunk of stream) {
+        if (chunk.meta?.modelUsed) activeModel = chunk.meta.modelUsed;
+        if (chunk.text) received += chunk.text;
+      }
+
+      const latencyMs = Math.round(performance.now() - start);
+      if (received.trim()) {
+        setTestStatus({
+          state: 'success',
+          message: `Conectado com sucesso (${activeModel})`,
+          latencyMs,
+        });
+      } else {
+        setTestStatus({
+          state: 'error',
+          message: 'Resposta vazia recebida do servidor.',
+        });
+      }
+    } catch (err: any) {
+      setTestStatus({
+        state: 'error',
+        message: err?.message || 'Falha ao testar conexão com a IA.',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
-            animate={{ opacity: 0.4 }}
+            animate={{ opacity: 0.45 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 bg-black/60 z-50 pointer-events-auto backdrop-blur-sm"
             onClick={onClose}
           />
 
-          {/* Centered Minimalist Dialog */}
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 pointer-events-none">
             <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-              className="w-full max-w-sm bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl rounded-2xl flex flex-col overflow-hidden pointer-events-auto"
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+              className="w-full max-w-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl rounded-2xl flex flex-col overflow-hidden pointer-events-auto"
             >
               {/* Header */}
               <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
                 <div className="flex items-center gap-2">
-                  <Settings className="w-4 h-4 text-indigo-500 animate-[spin_10s_linear_infinite]" />
-                  <span className="text-sm font-extrabold text-zinc-900 dark:text-zinc-150">Ajustes da IA</span>
+                  <Settings className="w-4 h-4 text-indigo-500" />
+                  <span className="text-sm font-extrabold text-zinc-900 dark:text-zinc-100">
+                    Ajustes da IA Assistente
+                  </span>
                 </div>
                 <button
+                  type="button"
                   onClick={onClose}
-                  className="p-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-zinc-600 transition-colors cursor-pointer"
+                  className="p-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+                  aria-label="Fechar configurações"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-5 space-y-5 overflow-y-auto max-h-[70vh] hide-scrollbar">
+              <div className="p-5 space-y-5 overflow-y-auto max-h-[75vh] hide-scrollbar">
+                {/* Real Server Status & Connectivity Tester */}
+                <div
+                  className={`p-3.5 rounded-xl border flex flex-col gap-2.5 ${
+                    hasAnyReadyProvider
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/80 dark:border-emerald-800/60'
+                      : 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-800/60'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5">
+                      <div
+                        className={`w-2.5 h-2.5 rounded-full mt-1 shrink-0 ${
+                          hasAnyReadyProvider ? 'bg-emerald-500' : 'bg-amber-500'
+                        }`}
+                      />
+                      <div className="space-y-0.5 text-left">
+                        <p
+                          className={`text-xs font-bold ${
+                            hasAnyReadyProvider
+                              ? 'text-emerald-950 dark:text-emerald-200'
+                              : 'text-amber-950 dark:text-amber-200'
+                          }`}
+                        >
+                          {serverGeminiConfigured === true
+                            ? 'Servidor Vercel + Gemini Ativo'
+                            : serverGeminiConfigured === false && !hasAnyReadyProvider
+                              ? 'Chave de API Necessária'
+                              : hasAnyReadyProvider
+                                ? 'Chave Própria Configurada'
+                                : 'Verificando Servidor...'}
+                        </p>
+                        <p
+                          className={`text-[11px] leading-relaxed ${
+                            hasAnyReadyProvider
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-amber-800 dark:text-amber-300'
+                          }`}
+                        >
+                          {serverGeminiConfigured === true
+                            ? 'A variável GEMINI_API_KEY está ativa no servidor. Chaves pessoais são opcionais.'
+                            : serverGeminiConfigured === false
+                              ? 'O servidor não possui GEMINI_API_KEY configurada. Insira uma chave abaixo ou configure no Vercel.'
+                              : 'Pronto para testar a conexão com a IA.'}
+                        </p>
+                      </div>
+                    </div>
 
-                {/* Status Notice: Plug-and-play autonomous IA */}
-                <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-800/60 rounded-xl flex items-start gap-2.5">
-                  <div className="w-2 h-2 rounded-full bg-emerald-500 mt-1 shrink-0" />
-                  <div className="space-y-0.5 text-left">
-                    <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-200">
-                      Assistente Pronto & Autônomo
-                    </p>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                      O OdontoAdmin conecta o Gemini diretamente pelo servidor com alternância de modelo inteligente. Nenhuma chave é obrigatória para usar.
-                    </p>
+                    <button
+                      type="button"
+                      onClick={handleTestConnection}
+                      disabled={testStatus.state === 'testing'}
+                      className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-indigo-400 transition-colors shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+                    >
+                      {testStatus.state === 'testing' ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin text-indigo-500" />
+                          <span>Testando...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Zap className="w-3 h-3 text-indigo-500" />
+                          <span>Testar</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {testStatus.state === 'success' && (
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 pt-2 border-t border-emerald-200/60 dark:border-emerald-800/50">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        {testStatus.message}
+                      </span>
+                      <span className="font-mono text-[10px] opacity-80">{testStatus.latencyMs}ms</span>
+                    </div>
+                  )}
+
+                  {testStatus.state === 'error' && (
+                    <div className="flex items-start gap-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 pt-2 border-t border-rose-200/60 dark:border-rose-800/50">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{testStatus.message}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Section: Preferred Provider & Gemini Model */}
+                <div className="space-y-2.5">
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
+                    <Cpu className="w-3.5 h-3.5 text-indigo-500" />
+                    Provedor & Modelo Gemini
+                  </span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 block">
+                        Provedor Preferido
+                      </label>
+                      <select
+                        value={preferredProvider}
+                        onChange={(e) => setPreferredProvider(e.target.value as PreferredProvider)}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 cursor-pointer font-medium"
+                      >
+                        <option value="gemini">Google Gemini (Padrão)</option>
+                        <option value="groq" disabled={!groqApiKey.trim()}>
+                          Groq {groqApiKey.trim() ? '✓' : '(sem chave)'}
+                        </option>
+                        <option value="openai" disabled={!openaiApiKey.trim()}>
+                          OpenAI {openaiApiKey.trim() ? '✓' : '(sem chave)'}
+                        </option>
+                        <option value="deepseek" disabled={!deepseekApiKey.trim()}>
+                          DeepSeek {deepseekApiKey.trim() ? '✓' : '(sem chave)'}
+                        </option>
+                        <option value="anthropic" disabled={!anthropicApiKey.trim()}>
+                          Anthropic {anthropicApiKey.trim() ? '✓' : '(sem chave)'}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-400 block">
+                        Modelo Gemini
+                      </label>
+                      <select
+                        value={selectedModel}
+                        onChange={(e) => setSelectedModel(e.target.value)}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 cursor-pointer font-medium"
+                      >
+                        {models.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.badge})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
 
-                {/* Section: Response Length (Curta, Média, Longa) */}
+                {/* Section: Response Length */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                      <AlignLeft className="w-3.5 h-3.5 text-indigo-400" />
+                      <AlignLeft className="w-3.5 h-3.5 text-indigo-500" />
                       Extensão das Respostas
                     </span>
                     <span className="text-[10px] font-mono text-zinc-400">
-                      {responseLength === 'curta' ? 'Objetiva' : responseLength === 'longa' ? 'Detalhada' : 'Padrão'}
+                      {responseLength === 'curta'
+                        ? 'Objetiva'
+                        : responseLength === 'longa'
+                          ? 'Detalhada'
+                          : 'Equilibrada'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5 p-1 bg-zinc-100 dark:bg-zinc-950/60 rounded-xl border border-zinc-200/60 dark:border-zinc-800">
+                  <div className="grid grid-cols-3 gap-1.5 p-1 bg-zinc-100 dark:bg-zinc-950 rounded-xl border border-zinc-200/80 dark:border-zinc-800">
                     {(['curta', 'media', 'longa'] as const).map((len) => {
                       const isSelected = (responseLength || 'media') === len;
                       const labels: Record<string, { title: string; desc: string }> = {
-                        curta: { title: 'Curta', desc: 'Direta e sucinta' },
+                        curta: { title: 'Curta', desc: 'Direta' },
                         media: { title: 'Média', desc: 'Equilibrada' },
-                        longa: { title: 'Longa', desc: 'Aprofundada' }
+                        longa: { title: 'Longa', desc: 'Aprofundada' },
                       };
                       return (
                         <button
@@ -202,162 +408,103 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           }`}
                         >
                           <span className="text-xs block leading-tight">{labels[len].title}</span>
-                          <span className="text-[9px] opacity-75 block mt-0.5 truncate">{labels[len].desc}</span>
+                          <span className="text-[10px] opacity-75 block mt-0.5">{labels[len].desc}</span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Section: Cloud AI Routing with Single Input & Dropdown */}
+                {/* Section: API Keys */}
                 <div className="space-y-2.5">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-indigo-400" />
-                    Chave de API (Opcional)
+                    <Globe className="w-3.5 h-3.5 text-indigo-500" />
+                    Chaves de API
                   </span>
-                  
-                  <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
-                    {/* Provider Selector Dropdown */}
+
+                  <div className="bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800 rounded-xl p-3.5 space-y-3">
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">
-                        Selecionar Provedor:
+                      <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400 block">
+                        Configurar Chave para:
                       </label>
                       <select
-                        value={selectedProvider}
-                        onChange={(e) => setSelectedProvider(e.target.value as any)}
-                        className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200 cursor-pointer font-medium"
+                        value={editingProvider}
+                        onChange={(e) => setEditingProvider(e.target.value as PreferredProvider)}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 cursor-pointer font-medium"
                       >
-                        {providers.map(p => (
+                        {providers.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.name} {p.value ? '✓ (Chave configurada)' : ''}
+                            {p.name} ({p.tag}) {p.value.trim() ? '✓ Configurada' : ''}
                           </option>
                         ))}
                       </select>
                     </div>
 
-                    {/* Single Input Box for the Selected Provider */}
-                    <div className="space-y-1.5 pt-1 border-t border-zinc-100 dark:border-zinc-800/80">
+                    <div className="space-y-1.5 pt-2 border-t border-zinc-200/70 dark:border-zinc-800">
                       <div className="flex items-center justify-between">
-                        <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
-                          Chave do {currentProvider.name}:
+                        <label className="text-[11px] font-bold text-zinc-600 dark:text-zinc-400">
+                          Chave {currentProvider.name}:
                         </label>
                         {currentProvider.value && (
                           <button
                             type="button"
                             onClick={() => currentProvider.setValue?.('')}
-                            className="text-[9px] text-red-500 hover:underline cursor-pointer"
+                            className="text-[10px] text-rose-500 hover:underline font-semibold cursor-pointer"
                           >
-                            Limpar chave
+                            Limpar
                           </button>
                         )}
                       </div>
-                      <input
-                        type="password"
-                        value={currentProvider.value}
-                        onChange={(e) => currentProvider.setValue?.(e.target.value)}
-                        placeholder={currentProvider.placeholder}
-                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200 font-mono"
-                      />
-                      <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight">
+                      <div className="relative">
+                        <input
+                          type={showKey ? 'text' : 'password'}
+                          value={currentProvider.value}
+                          onChange={(e) => currentProvider.setValue?.(e.target.value)}
+                          placeholder={currentProvider.placeholder}
+                          className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowKey((prev) => !prev)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                          aria-label={showKey ? 'Ocultar chave' : 'Mostrar chave'}
+                        >
+                          {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
                         {currentProvider.note}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Section: Google Drive Virtual Library */}
-                <div className="space-y-2.5">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-                    <Folder className="w-3.5 h-3.5 text-indigo-400" />
-                    Biblioteca Virtual (Google Drive)
-                  </span>
-                  
-                  <div className="bg-zinc-50/50 dark:bg-zinc-950/20 border border-zinc-200/60 dark:border-zinc-800 rounded-xl p-3 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex-1 pr-3">
-                        <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Sincronizar Acervo</p>
-                        <p className="text-[10px] text-zinc-400 dark:text-zinc-500 leading-tight">Alimenta as respostas com os PDFs científicos, artigos e guidelines desta pasta.</p>
-                      </div>
-                      <button
-                        onClick={() => setIsDriveConnected?.(!isDriveConnected)}
-                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                          isDriveConnected ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-800'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                            isDriveConnected ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    {isDriveConnected && (
-                      <div className="border-t border-zinc-100 dark:border-zinc-800/80 pt-2.5 space-y-1.5">
-                        <label className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 block">Link da Pasta Compartilhada:</label>
-                        <input
-                          type="text"
-                          value={driveLink || ''}
-                          onChange={(e) => setDriveLink?.(e.target.value)}
-                          placeholder="Cole o link de compartilhamento da pasta..."
-                          className="w-full px-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-955 focus:outline-none focus:ring-1 focus:ring-indigo-500 text-zinc-800 dark:text-zinc-200"
-                        />
-                        {driveLink && driveLink !== 'https://drive.google.com/drive/folders/1lH29GkJ8SEX8MSE93KqektbeOAdyGRJK?usp=drive_link' && (
-                          <div className="space-y-1 pt-1.5">
-                            <span className="text-[9px] font-bold text-zinc-500 dark:text-zinc-400 block">Escopo de Referência da IA:</span>
-                            <div className="grid grid-cols-2 gap-1.5">
-                              <button
-                                onClick={() => setDriveMode?.('both')}
-                                className={`px-2 py-1 border rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
-                                  driveMode === 'both'
-                                    ? 'bg-indigo-50/50 border-indigo-500 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/40 dark:text-indigo-400'
-                                    : 'border-zinc-200 text-zinc-500 dark:border-zinc-850 hover:bg-zinc-50 dark:hover:bg-zinc-800 dark:text-zinc-400'
-                                }`}
-                              >
-                                Biblioteca + Meu Drive
-                              </button>
-                              <button
-                                onClick={() => setDriveMode?.('custom_only')}
-                                className={`px-2 py-1 border rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
-                                  driveMode === 'custom_only'
-                                    ? 'bg-indigo-50/50 border-indigo-500 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/40 dark:text-indigo-400'
-                                    : 'border-zinc-200 text-zinc-500 dark:border-zinc-850 hover:bg-zinc-50 dark:hover:bg-zinc-800 dark:text-zinc-400'
-                                }`}
-                              >
-                                Apenas Meu Drive
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Section 2: Clinical Auto-Generation */}
+                {/* Section: Clinical Automation */}
                 <div className="space-y-2">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500">
                     Automação de Prontuários
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     <button
+                      type="button"
                       onClick={() => setActionPermission('ask')}
                       className={`p-3 text-center border rounded-xl transition-all cursor-pointer ${
                         actionPermission === 'ask'
-                          ? 'bg-indigo-50/40 dark:bg-indigo-500/5 border-indigo-500 text-indigo-600 dark:text-indigo-400 shadow-sm font-bold'
-                          : 'bg-zinc-50/50 dark:bg-zinc-950/20 border-zinc-200/60 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-50'
+                          ? 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
+                          : 'bg-zinc-50 dark:bg-zinc-950/40 border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 mx-auto mb-1 text-indigo-400" />
+                      <Sparkles className="w-3.5 h-3.5 mx-auto mb-1 text-indigo-500" />
                       <span className="text-[11px] block font-bold">Confirmar ações</span>
                     </button>
 
                     <button
+                      type="button"
                       onClick={() => setActionPermission('direct')}
                       className={`p-3 text-center border rounded-xl transition-all cursor-pointer ${
                         actionPermission === 'direct'
-                          ? 'bg-indigo-50/40 dark:bg-indigo-500/5 border-indigo-500 text-indigo-600 dark:text-indigo-400 shadow-sm font-bold'
-                          : 'bg-zinc-50/50 dark:bg-zinc-950/20 border-zinc-200/60 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-50'
+                          ? 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
+                          : 'bg-zinc-50 dark:bg-zinc-950/40 border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
                       <Sparkles className="w-3.5 h-3.5 mx-auto mb-1 text-zinc-400" />
@@ -365,13 +512,12 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                     </button>
                   </div>
                 </div>
-
               </div>
 
-              {/* Minimalist Footnote */}
-              <div className="px-5 py-3 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-950/30 text-center">
-                <p className="text-[9px] text-zinc-400 dark:text-zinc-500 font-medium">
-                  Prontuários e fichas são atualizados com consentimento clínico.
+              {/* Footnote */}
+              <div className="px-5 py-3 border-t border-zinc-100 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 text-center">
+                <p className="text-[10px] text-zinc-400 dark:text-zinc-500 font-medium">
+                  As chaves pessoais ficam salvas apenas localmente neste dispositivo.
                 </p>
               </div>
             </motion.div>

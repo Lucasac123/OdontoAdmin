@@ -16,6 +16,7 @@ interface TreatmentToRecordModalProps {
   isOpen: boolean;
   onClose: () => void;
   proposedItems: ProposedProcedureItem[];
+  defaultPatientId?: string | null;
   onSuccess?: (patientName: string) => void;
 }
 
@@ -23,6 +24,7 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
   isOpen,
   onClose,
   proposedItems,
+  defaultPatientId,
   onSuccess
 }) => {
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -46,6 +48,12 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
       setProcedures([{ name: 'Restauração Estética', tooth: '', unitPrice: 180 }]);
     }
   }, [proposedItems]);
+
+  useEffect(() => {
+    if (isOpen && defaultPatientId) {
+      setSelectedPatientId(defaultPatientId);
+    }
+  }, [isOpen, defaultPatientId]);
 
   useEffect(() => {
     if (!auth.currentUser) return;

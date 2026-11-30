@@ -42,7 +42,9 @@ export interface RadiographicExam {
   modality: 'panoramica' | 'periapical' | 'tomografia' | 'teleradiografia';
   modalityLabel: string;
   imageUrl: string;
+  imageBase64?: string;
   isAiAnalyzed: boolean;
+  aiError?: string | null;
   analyzedAt?: string;
   overallHealthScore?: number;
   findingsCount: number;

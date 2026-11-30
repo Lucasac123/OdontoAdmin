@@ -1,333 +1,422 @@
 /**
- * Vercel Serverless Function — Proxy para a API do Google Gemini
+ * Vercel Serverless Function (Node.js Fluid Compute) — Proxy para a API do Google Gemini
  * Suporta streaming NDJSON (newline-delimited JSON) para respostas em tempo real.
- * Compatível com Edge Runtime e Node.js Serverless Runtime do Vercel.
  */
 
-export const runtime = 'edge';
-export const config = {
-  runtime: 'edge',
-};
+export const maxDuration = 60;
 
-export default async function handler(req: any, res?: any) {
-  const isNode = typeof res !== 'undefined' && typeof res.setHeader === 'function';
+const ALLOWED_GENERATION_CONFIG_KEYS = new Set([
+  'temperature',
+  'topP',
+  'topK',
+  'maxOutputTokens',
+  'responseMimeType',
+  'responseSchema',
+  'stopSequences',
+  'thinkingConfig',
+]);
 
-  const sendNodeJson = (status: number, data: any) => {
-    if (typeof res.status === 'function') {
-      res.status(status).json(data);
-    } else {
-      res.statusCode = status;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(data));
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+export function normalizeGeminiContents(contents: unknown): any[] {
+  if (typeof contents === 'string') {
+    return [{ role: 'user', parts: [{ text: contents }] }];
+  }
+  if (Array.isArray(contents)) {
+    if (contents.length === 0) return [];
+    const hasPartsProp = contents.some((item) => item && typeof item === 'object' && 'parts' in item);
+    if (!hasPartsProp) {
+      return [{ role: 'user', parts: contents }];
     }
+    return contents.map((item) => {
+      if (item && typeof item === 'object' && Array.isArray(item.parts)) {
+        return {
+          role: item.role === 'model' ? 'model' : 'user',
+          parts: item.parts,
+        };
+      }
+      if (typeof item === 'string') {
+        return { role: 'user', parts: [{ text: item }] };
+      }
+      return { role: 'user', parts: [item] };
+    });
+  }
+  if (contents && typeof contents === 'object') {
+    const obj = contents as any;
+    if (Array.isArray(obj.parts)) {
+      return [{ role: obj.role === 'model' ? 'model' : 'user', parts: obj.parts }];
+    }
+    return [{ role: 'user', parts: [obj] }];
+  }
+  return [];
+}
+
+export function buildGeminiRequestBody(
+  contents: unknown,
+  genConfig?: Record<string, any>,
+  topLevelSystemInstruction?: unknown,
+  topLevelTools?: unknown
+) {
+  const requestBody: Record<string, any> = {
+    contents: normalizeGeminiContents(contents),
   };
 
-  // 1. Validar Método (Apenas POST é permitido)
-  const method = isNode ? req.method : req.method;
-  if (method !== 'POST') {
-    const errObj = { error: 'Method not allowed' };
-    if (isNode) {
-      sendNodeJson(405, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: 405,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
+  const sysInstruction = genConfig?.systemInstruction ?? topLevelSystemInstruction;
+  if (sysInstruction) {
+    requestBody.systemInstruction =
+      typeof sysInstruction === 'string'
+        ? { parts: [{ text: sysInstruction }] }
+        : sysInstruction;
   }
 
-  // 2. Extrair Body
-  let body: any;
-  if (isNode) {
-    body = req.body;
-  } else {
-    try {
-      body = await req.json();
-    } catch {
-      return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
+  const tools = genConfig?.tools ?? topLevelTools;
+  if (tools) {
+    requestBody.tools = tools;
   }
 
-  if (!body) {
-    const errObj = { error: 'Corpo da requisição vazio.' };
-    if (isNode) {
-      sendNodeJson(400, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
-  const { model, contents, config: genConfig } = body || {};
-
-  if (!model || !contents) {
-    const errObj = { error: 'Parâmetros obrigatórios ausentes: model e contents.' };
-    if (isNode) {
-      sendNodeJson(400, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
-  // 3. Determinar a chave da API
-  let customKey = '';
-  if (isNode) {
-    customKey = (req.headers['x-gemini-api-key'] as string) || '';
-  } else {
-    customKey = req.headers.get('x-gemini-api-key') || '';
-  }
-
-  const apiKey = customKey || process.env.GEMINI_API_KEY || '';
-
-  if (!apiKey) {
-    const errObj = {
-      error: {
-        code: 'MISSING_API_KEY',
-        message:
-          'Chave da API do Gemini não configurada. Adicione sua chave nas configurações da IA ou configure a variável de ambiente GEMINI_API_KEY no Vercel.',
-      },
-    };
-    if (isNode) {
-      sendNodeJson(401, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
-  // 4. Normalizar Model ID
-  let normalizedModel = model;
-  if (model === 'gemini-3-flash-preview') {
-    normalizedModel = 'gemini-2.5-flash';
-  } else if (model === 'gemini-3.1-pro-preview') {
-    normalizedModel = 'gemini-2.5-pro';
-  }
-
-  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${normalizedModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
-
-  const requestBody: any = { contents };
-  if (genConfig) {
-    requestBody.generationConfig = genConfig;
-  }
-
-  const proxyAbort = new AbortController();
-  const proxyTimeout = setTimeout(() => proxyAbort.abort(), 15000);
-
-  let geminiResponse: Response;
-  try {
-    geminiResponse = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody),
-      signal: proxyAbort.signal,
-    });
-    clearTimeout(proxyTimeout);
-  } catch (networkErr: any) {
-    clearTimeout(proxyTimeout);
-    const isTimeout = networkErr.name === 'AbortError';
-    const errObj = {
-      error: {
-        code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
-        message: isTimeout
-          ? 'A conexão com a API do Gemini expirou (15s). Verifique sua rede.'
-          : `Falha ao conectar com a API do Gemini: ${networkErr.message || 'Erro de rede desconhecido'}`,
-      },
-    };
-
-    if (isNode) {
-      sendNodeJson(isTimeout ? 504 : 502, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: isTimeout ? 504 : 502,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
-  // 5. Tratar Erros da API do Gemini
-  if (!geminiResponse.ok) {
-    let errBody: any = {};
-    try {
-      errBody = await geminiResponse.json();
-    } catch {}
-
-    const message =
-      errBody?.error?.message ||
-      `Erro da API do Gemini (HTTP ${geminiResponse.status})`;
-
-    const errObj = {
-      error: {
-        code: errBody?.error?.code || 'GEMINI_ERROR',
-        message,
-      },
-    };
-
-    if (isNode) {
-      sendNodeJson(geminiResponse.status, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: geminiResponse.status,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
-  // 6. Preparar Leitor do Stream
-  let streamIterator: any = null;
-  const bodyStream = geminiResponse.body;
-  if (bodyStream) {
-    if (typeof (bodyStream as any).getReader === 'function') {
-      const reader = (bodyStream as any).getReader();
-      streamIterator = {
-        async next() {
-          return await reader.read();
-        },
-        release() {
-          try {
-            reader.releaseLock();
-          } catch {}
-        },
-      };
-    } else if ((bodyStream as any)[Symbol.asyncIterator]) {
-      const iterator = (bodyStream as any)[Symbol.asyncIterator]();
-      streamIterator = {
-        async next() {
-          const { done, value } = await iterator.next();
-          return { done, value };
-        },
-        release() {},
-      };
-    }
-  }
-
-  if (!streamIterator) {
-    const errObj = {
-      error: {
-        code: 'EMPTY_STREAM',
-        message: 'Resposta vazia ou formato de stream incompatível da API do Gemini.',
-      },
-    };
-    if (isNode) {
-      sendNodeJson(502, errObj);
-      return;
-    } else {
-      return new Response(JSON.stringify(errObj), {
-        status: 502,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
-  // 7. Processar o Stream
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-
-  if (isNode) {
-    // Processamento de Stream para Node.js
-    res.setHeader('Content-Type', 'application/x-ndjson');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('X-Accel-Buffering', 'no');
-
-    let sseBuffer = '';
-    try {
-      while (true) {
-        const { done, value } = await streamIterator.next();
-        if (done) break;
-
-        const chunkText = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
-        sseBuffer += chunkText;
-
-        const lines = sseBuffer.split('\n');
-        sseBuffer = lines.pop() || '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || trimmed === 'data: [DONE]') continue;
-
-          const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
-
-          try {
-            const parsed = JSON.parse(data);
-            const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            if (text) {
-              res.write(JSON.stringify({ text }) + '\n');
-            }
-          } catch {
-            // Ignorar chunks malformados
-          }
-        }
+  if (genConfig && typeof genConfig === 'object') {
+    const cleanGenConfig: Record<string, any> = {};
+    for (const [key, value] of Object.entries(genConfig)) {
+      if (ALLOWED_GENERATION_CONFIG_KEYS.has(key) && value !== undefined) {
+        cleanGenConfig[key] = value;
       }
-    } catch (streamErr) {
-      console.error('Streaming error in Node.js path:', streamErr);
-    } finally {
-      res.end();
-      streamIterator.release();
     }
-  } else {
-    // Processamento de Stream para Edge Runtime
-    const edgeStream = new ReadableStream({
-      async start(controller) {
-        let sseBuffer = '';
+    if (Object.keys(cleanGenConfig).length > 0) {
+      requestBody.generationConfig = cleanGenConfig;
+    }
+  }
+
+  return requestBody;
+}
+
+export function normalizeModelName(model: string): string {
+  if (model === 'gemini-3-flash-preview') return 'gemini-2.5-flash';
+  if (model === 'gemini-3.1-pro-preview') return 'gemini-2.5-pro';
+  return model;
+}
+
+function classifyGeminiError(status: number, errBody: any) {
+  const upstreamMsg: string =
+    errBody?.error?.message || `Erro da API do Gemini (HTTP ${status})`;
+  const lowerMsg = upstreamMsg.toLowerCase();
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    (status === 400 && (lowerMsg.includes('api key') || lowerMsg.includes('api_key_invalid')))
+  ) {
+    return {
+      code: 'INVALID_API_KEY',
+      message: upstreamMsg,
+    };
+  }
+  if (status === 429) {
+    return {
+      code: 'RATE_LIMIT',
+      message: upstreamMsg,
+    };
+  }
+  if (status === 400) {
+    return {
+      code: 'INVALID_REQUEST',
+      message: upstreamMsg,
+    };
+  }
+  return {
+    code: errBody?.error?.code ? String(errBody.error.code) : 'GEMINI_ERROR',
+    message: upstreamMsg,
+  };
+}
+
+function extractChunkPayload(parsed: any): { text: string; groundingMetadata?: any } | null {
+  const candidate = parsed?.candidates?.[0];
+  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+  let text = '';
+  for (const part of parts) {
+    if (part && part.thought !== true && typeof part.text === 'string') {
+      text += part.text;
+    }
+  }
+  const groundingMetadata = candidate?.groundingMetadata || parsed?.groundingMetadata;
+  if (!text && !groundingMetadata) return null;
+  const payload: { text: string; groundingMetadata?: any } = { text };
+  if (groundingMetadata) payload.groundingMetadata = groundingMetadata;
+  return payload;
+}
+
+export async function OPTIONS() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, x-gemini-api-key',
+    },
+  });
+}
+
+export async function POST(request: Request) {
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse(
+      { error: { code: 'INVALID_JSON', message: 'Corpo da requisição JSON inválido.' } },
+      400
+    );
+  }
+
+  if (!body || !body.model || !body.contents) {
+    return jsonResponse(
+      { error: { code: 'INVALID_REQUEST', message: 'Parâmetros obrigatórios ausentes: model e contents.' } },
+      400
+    );
+  }
+
+  const customKey = (request.headers.get('x-gemini-api-key') || '').trim();
+  const serverKeys = [
+    process.env.GEMINI_API_KEY,
+    process.env.CUSTOM_GEMINI_API_KEY,
+    process.env.VITE_GEMINI_API_KEY,
+  ]
+    .map((k) => (k || '').trim())
+    .filter(Boolean);
+
+  const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
+
+  if (candidateKeys.length === 0) {
+    return jsonResponse(
+      {
+        error: {
+          code: 'MISSING_API_KEY',
+          message:
+            'Chave da API do Gemini não configurada. Adicione sua chave nas Configurações da IA ou configure a variável de ambiente GEMINI_API_KEY no Vercel.',
+        },
+      },
+      401
+    );
+  }
+
+  const normalizedModel = normalizeModelName(String(body.model));
+  const candidateModels = Array.from(
+    new Set([normalizedModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])
+  );
+
+  const requestBody = buildGeminiRequestBody(
+    body.contents,
+    body.config,
+    body.systemInstruction,
+    body.tools
+  );
+
+  if (!Array.isArray(requestBody.contents) || requestBody.contents.length === 0) {
+    return jsonResponse(
+      { error: { code: 'INVALID_REQUEST', message: 'Conteúdo da mensagem vazio ou inválido.' } },
+      400
+    );
+  }
+
+  let lastError: { status: number; code: string; message: string } | null = null;
+
+  for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
+    const apiKey = candidateKeys[keyIdx];
+    const isCustomKeyAttempt = Boolean(customKey) && apiKey === customKey;
+    const hasServerFallback = serverKeys.length > 0 && isCustomKeyAttempt;
+    const usedServerFallback = Boolean(customKey) && !isCustomKeyAttempt;
+
+    for (const currentModel of candidateModels) {
+      if (request.signal.aborted) {
+        return jsonResponse(
+          { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
+          499
+        );
+      }
+
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
+      const upstreamAbort = new AbortController();
+      const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 55000);
+      const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
+      request.signal.addEventListener('abort', onClientAbort, { once: true });
+
+      let geminiResponse: Response;
+      try {
+        geminiResponse = await fetch(geminiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+          signal: upstreamAbort.signal,
+        });
+      } catch (networkErr: any) {
+        clearTimeout(timeoutId);
+        request.signal.removeEventListener('abort', onClientAbort);
+
+        if (request.signal.aborted) {
+          return jsonResponse(
+            { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
+            499
+          );
+        }
+
+        const isTimeout =
+          networkErr?.name === 'AbortError' || upstreamAbort.signal.reason === 'TIMEOUT';
+        lastError = {
+          status: isTimeout ? 504 : 502,
+          code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
+          message: isTimeout
+            ? `A conexão com o modelo ${currentModel} expirou (55s).`
+            : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
+        };
+        continue;
+      }
+
+      clearTimeout(timeoutId);
+
+      if (!geminiResponse.ok) {
+        request.signal.removeEventListener('abort', onClientAbort);
+        let errBody: any = {};
         try {
-          while (true) {
-            const { done, value } = await streamIterator.next();
-            if (done) break;
+          errBody = await geminiResponse.json();
+        } catch {}
 
-            const chunkText = typeof value === 'string' ? value : decoder.decode(value, { stream: true });
-            sseBuffer += chunkText;
+        const classified = classifyGeminiError(geminiResponse.status, errBody);
+        lastError = {
+          status: geminiResponse.status,
+          code: classified.code,
+          message: classified.message,
+        };
 
-            const lines = sseBuffer.split('\n');
-            sseBuffer = lines.pop() || '';
+        if (classified.code === 'INVALID_API_KEY' && hasServerFallback) {
+          console.warn(
+            `[api/gemini] Custom key failed (${geminiResponse.status}), falling back to server key.`
+          );
+          break; // break model loop to try next candidateKey
+        }
 
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed === 'data: [DONE]') continue;
+        if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
+          console.warn(
+            `[api/gemini] Model ${currentModel} returned ${geminiResponse.status}, trying fallback model.`
+          );
+          continue;
+        }
 
-              const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+        return jsonResponse({ error: classified }, geminiResponse.status);
+      }
 
-              try {
-                const parsed = JSON.parse(data);
-                const text = parsed?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-                if (text) {
-                  controller.enqueue(encoder.encode(JSON.stringify({ text }) + '\n'));
+      const reader = geminiResponse.body?.getReader();
+      if (!reader) {
+        request.signal.removeEventListener('abort', onClientAbort);
+        lastError = {
+          status: 502,
+          code: 'EMPTY_STREAM',
+          message: 'Resposta vazia ou formato de stream incompatível da API do Gemini.',
+        };
+        continue;
+      }
+
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+
+      const stream = new ReadableStream({
+        async start(controller) {
+          let sseBuffer = '';
+          try {
+            controller.enqueue(
+              encoder.encode(
+                JSON.stringify({
+                  meta: {
+                    modelUsed: currentModel,
+                    isFallback: currentModel !== normalizedModel,
+                    usedServerFallback,
+                    provider: 'gemini',
+                  },
+                }) + '\n'
+              )
+            );
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+
+              sseBuffer += decoder.decode(value, { stream: true });
+              const lines = sseBuffer.split('\n');
+              sseBuffer = lines.pop() || '';
+
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed === 'data: [DONE]') continue;
+                const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+                try {
+                  const parsed = JSON.parse(data);
+                  const payload = extractChunkPayload(parsed);
+                  if (payload) {
+                    controller.enqueue(encoder.encode(JSON.stringify(payload) + '\n'));
+                  }
+                } catch {
+                  // Ignore partial/malformed SSE chunk
                 }
-              } catch {
-                // Ignorar chunks malformados
               }
             }
-          }
-        } catch (streamErr) {
-          console.error('Streaming error in Edge path:', streamErr);
-        } finally {
-          controller.close();
-          streamIterator.release();
-        }
-      },
-    });
 
-    return new Response(edgeStream, {
-      status: 200,
-      headers: {
-        'Content-Type': 'application/x-ndjson',
-        'Cache-Control': 'no-cache',
-        'X-Accel-Buffering': 'no',
-      },
-    });
+            // Flush any trailing line left in sseBuffer
+            const trailing = sseBuffer.trim();
+            if (trailing && trailing !== 'data: [DONE]') {
+              const data = trailing.startsWith('data: ') ? trailing.slice(6) : trailing;
+              try {
+                const parsed = JSON.parse(data);
+                const payload = extractChunkPayload(parsed);
+                if (payload) {
+                  controller.enqueue(encoder.encode(JSON.stringify(payload) + '\n'));
+                }
+              } catch {
+                // Ignore incomplete trailing data
+              }
+            }
+          } catch (streamErr) {
+            if (!request.signal.aborted) {
+              console.error('[api/gemini] Streaming error:', streamErr);
+            }
+          } finally {
+            request.signal.removeEventListener('abort', onClientAbort);
+            try {
+              reader.releaseLock();
+            } catch {}
+            controller.close();
+          }
+        },
+        cancel() {
+          upstreamAbort.abort('CLIENT_CANCELLED');
+          request.signal.removeEventListener('abort', onClientAbort);
+        },
+      });
+
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/x-ndjson',
+          'Cache-Control': 'no-cache, no-transform',
+          'X-Accel-Buffering': 'no',
+        },
+      });
+    }
   }
+
+  return jsonResponse(
+    {
+      error: {
+        code: lastError?.code || 'CASCADE_EXHAUSTED',
+        message:
+          lastError?.message ||
+          'Todos os modelos de IA estão temporariamente indisponíveis. Tente novamente em instantes.',
+      },
+    },
+    lastError?.status || 502
+  );
 }

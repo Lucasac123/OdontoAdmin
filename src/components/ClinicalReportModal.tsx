@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Printer, Copy, Check, FileText, User, Calendar, Stethoscope } from 'lucide-react';
+import { X, Printer, Copy, Check, FileText, User, Stethoscope } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { db, auth } from '../firebase';
 import { doc, getDoc } from 'firebase/firestore';
 
@@ -24,6 +26,12 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
   const [cro, setCro] = useState('CRO-UF 00000');
   const [clinicName, setClinicName] = useState('Consultório Odontológico OdontoAdmin');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setPatientName(defaultPatientName || 'Paciente em Avaliação');
+    }
+  }, [isOpen, defaultPatientName]);
 
   useEffect(() => {
     if (!auth.currentUser) return;
@@ -165,8 +173,8 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
               <h4 className="text-xs uppercase font-extrabold tracking-wider text-indigo-700 dark:text-indigo-400 border-b border-zinc-200 dark:border-zinc-800 pb-1.5 print:text-black print:border-black">
                 Achados Clínicos, Diagnóstico & Conduta Recomendada
               </h4>
-              <div className="text-sm leading-relaxed whitespace-pre-wrap font-sans text-zinc-800 dark:text-zinc-200 print:text-black">
-                {reportContent}
+              <div className="text-sm leading-relaxed font-sans text-zinc-800 dark:text-zinc-200 print:text-black markdown-body">
+                <Markdown remarkPlugins={[remarkGfm]}>{reportContent}</Markdown>
               </div>
             </div>
 

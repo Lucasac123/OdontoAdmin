@@ -13,6 +13,9 @@ interface RadiographyCanvasStageProps {
   onSelectFinding: (finding: RadiographicFinding) => void;
   selectedTooth: number | null;
   onSelectTooth: (toothNumber: number) => void;
+  onQuickUpload?: () => void;
+  onRetryAnalysis?: (exam: RadiographicExam) => void;
+  isUploading?: boolean;
 }
 
 export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
@@ -20,7 +23,10 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   selectedFinding,
   onSelectFinding,
   selectedTooth,
-  onSelectTooth
+  onSelectTooth,
+  onQuickUpload,
+  onRetryAnalysis,
+  isUploading = false
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -78,8 +84,19 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           Nenhum Exame Radiográfico Selecionado
         </h3>
         <p className="text-xs text-zinc-400 max-w-sm mb-6 leading-relaxed">
-          Selecione uma radiografia na galeria lateral ou adicione um novo exame (Panorâmica, Periapical ou Tomografia CBCT) para carregar no negatoscópio e diagnóstico IA.
+          Envie uma radiografia (Panorâmica, Periapical, Tomografia ou arquivo DICOM .dcm) para carregar no negatoscópio e gerar o diagnóstico assistido por IA.
         </p>
+        {onQuickUpload && (
+          <button
+            type="button"
+            onClick={onQuickUpload}
+            disabled={isUploading}
+            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-50"
+          >
+            <Upload className="w-4 h-4" />
+            <span>{isUploading ? 'Analisando radiografia...' : '+ Enviar Radiografia'}</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -227,6 +244,25 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Honest AI Error Banner when exam analysis failed */}
+      {exam.aiError && (
+        <div className="absolute top-16 left-4 right-4 z-20 max-w-xl mx-auto bg-rose-950/90 border border-rose-500/50 backdrop-blur-md text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="flex-1 min-w-[180px] font-medium">
+            ⚠️ Análise IA indisponível: {exam.aiError}
+          </span>
+          {onRetryAnalysis && (
+            <button
+              type="button"
+              onClick={() => onRetryAnalysis(exam)}
+              disabled={isUploading}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {isUploading ? 'Analisando...' : 'Reanalisar com IA'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Floating Filter & Layer Customizer Dropdown */}
       {showFilterControls && (

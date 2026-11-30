@@ -179,5 +179,17 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
     }
+
+    match /ai_chat_sessions/{userId} {
+      allow get, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /ai_searches/{userId} {
+      allow get, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /ai_analyses/{userId} {
+      allow get, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+    }
   }
 }

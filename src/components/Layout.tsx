@@ -311,6 +311,7 @@ export const Layout: React.FC = () => {
   const calculatorButtonRef = React.useRef<HTMLButtonElement>(null);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [deferredPrompt, setDeferredPrompt] = React.useState<any>(null);
+  const isFullBleedPage = location.pathname.startsWith('/ai-assistant');
 
   React.useEffect(() => {
     const handleBeforeInstallPrompt = (e: any) => {
@@ -467,16 +468,18 @@ export const Layout: React.FC = () => {
           onMinimize={() => setIsCalculatorMinimized(true)}
           triggerRef={calculatorButtonRef}
         />
-        <main className="flex-1 overflow-y-scroll overflow-x-hidden relative bg-bg scroll-smooth">
-          <div className="absolute top-4 right-4 z-[45] flex items-start gap-2 flex-col items-end">
-            <SyncIndicator variant="floating" />
-          </div>
+        <main className={`flex-1 relative bg-bg ${isFullBleedPage ? 'overflow-hidden' : 'overflow-y-scroll overflow-x-hidden scroll-smooth'}`}>
+          {!isFullBleedPage && (
+            <div className="absolute top-4 right-4 z-[45] flex items-start gap-2 flex-col items-end">
+              <SyncIndicator variant="floating" />
+            </div>
+          )}
           {firestoreError && (
             <div className="sticky top-0 z-30 bg-red-500 text-white px-4 py-2 text-sm text-center font-medium shadow-md">
               {firestoreError}
             </div>
           )}
-          <div className="pt-6 p-4 md:pt-10 md:p-8 w-full min-h-full flex flex-col">
+          <div className={isFullBleedPage ? 'p-0 w-full h-full flex flex-col overflow-hidden' : 'pt-6 p-4 md:pt-10 md:p-8 w-full min-h-full flex flex-col'}>
             <motion.div 
               key={location.pathname}
               initial={{ opacity: 0, y: 15 }}
@@ -487,7 +490,7 @@ export const Layout: React.FC = () => {
                 damping: 30,
                 opacity: { duration: 0.2 }
               }}
-              className="flex-1 flex flex-col"
+              className={`flex-1 flex flex-col ${isFullBleedPage ? 'min-h-0 overflow-hidden' : ''}`}
             >
               <ErrorBoundary>
                 {outlet}

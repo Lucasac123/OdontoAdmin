@@ -814,7 +814,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
 
       const prompt = `Como assistente odontológico clínico de alta competência, analise os achados do Dente FDI ${toothId} para o paciente ${patient.name}:\n\n${toothContext}\nForneça uma análise de diagnóstico hipotético preliminar, considerações de prognóstico para a saúde bucal geral e sugestões de conduta clínica apropriada para o dentista. Seja direto, estruturado e use tom acadêmico profissional.`;
 
-      const text = await generateContent(
+      const { text } = await generateContent(
         'gemini-2.5-flash',
         [{ role: 'user', parts: [{ text: prompt }] }],
         {
