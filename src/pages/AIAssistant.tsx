@@ -2,15 +2,13 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Send,
-  Bot,
   Search,
   Sparkles,
   Loader2,
-  MessageSquare,
   ChevronRight,
+  ChevronDown,
   Settings,
   Plus,
-  History,
   Mic,
   User,
   X,
@@ -28,32 +26,32 @@ import {
   PanelLeft,
   Paperclip,
   Upload,
+  Telescope,
+  ArrowUpRight,
+  CheckCircle2,
 } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Stage } from '@react-three/drei';
-import { STLLoader } from 'three-stdlib';
-import * as THREE from 'three';
 import { collection, addDoc, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
 
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
-import { checkServerAIHealth } from '../services/gemini';
-import { generateContentRouterStream, estimateMessagesTokens, estimateTokens } from '../services/aiRouter';
+import { checkServerAIHealth, getApiUrl } from '../services/gemini';
+import { generateContentRouterStream } from '../services/aiRouter';
+import { analyzeVisualExamWithAI } from '../services/visualDiagnosticService';
 import { Patient } from '../types';
+import { RadiographicExam } from '../data/radiologyMockData';
 import {
   MODELS,
-  CLINICAL_PRESETS,
-  CHAT_MODES,
-  PRIMARY_CHAT_MODES,
-  IMAGE_SUB_MODES,
-  CLINICAL_SUGGESTIONS,
+  UNIFIED_ASSISTANT_SYSTEM_PROMPT,
+  DEEP_RESEARCH_SYSTEM_PROMPT,
+  GEMINI_QUICK_CHIPS,
   ChatMessage,
   ChatSession,
+  ResearchStepItem,
 } from '../data/aiPresets';
 import {
   compressImageForAI,
@@ -72,102 +70,63 @@ import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
 import { ClinicalReportModal } from '../components/ClinicalReportModal';
 import { TreatmentToRecordModal, ProposedProcedureItem } from '../components/TreatmentToRecordModal';
 import { RadiologyAIViewer } from '../components/radiology/RadiologyAIViewer';
+import { STLStageViewer } from '../components/radiology/STLStageViewer';
 
-const MAX_BINARY_FILE_BYTES = 4 * 1024 * 1024; // 4 MB limit for PDF/audio
+const MAX_BINARY_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_PERSISTED_SESSIONS = 25;
-
-// Inline 3D STL Viewer
-const STLViewer: React.FC<{ base64: string }> = ({ base64 }) => {
-  const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    if (!base64) return;
-    try {
-      const binaryString = window.atob(base64);
-      const len = binaryString.length;
-      const bytes = new Uint8Array(len);
-      for (let i = 0; i < len; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      const loader = new STLLoader();
-      const geom = loader.parse(bytes.buffer);
-      geom.computeVertexNormals();
-      geom.center();
-      setGeometry(geom);
-    } catch (e) {
-      console.error('Failed to parse inline STL:', e);
-      setError(true);
-    }
-  }, [base64]);
-
-  if (error) {
-    return (
-      <div className="p-3 text-xs bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-300 rounded-xl font-mono">
-        Erro ao processar malha STL. Verifique o formato do arquivo 3D.
-      </div>
-    );
-  }
-
-  if (!geometry) {
-    return (
-      <div className="w-full h-44 flex items-center justify-center bg-zinc-100 dark:bg-zinc-950 rounded-xl border border-zinc-200 dark:border-zinc-800">
-        <Loader2 className="w-5 h-5 text-indigo-500 animate-spin" />
-      </div>
-    );
-  }
-
-  return (
-    <div className="w-full h-48 sm:h-60 bg-zinc-950 rounded-xl overflow-hidden relative border border-zinc-800 shadow-inner">
-      <Canvas camera={{ position: [0, 0, 80], fov: 45 }} gl={{ preserveDrawingBuffer: true }}>
-        <ambientLight intensity={0.65} />
-        <directionalLight position={[10, 10, 10]} intensity={1.1} />
-        <Stage environment="city" intensity={0.4}>
-          <mesh geometry={geometry}>
-            <meshStandardMaterial color="#ededed" roughness={0.35} metalness={0.15} />
-          </mesh>
-        </Stage>
-        <OrbitControls enableZoom />
-      </Canvas>
-      <div className="absolute bottom-2.5 left-2.5 bg-black/70 backdrop-blur-md rounded px-2 py-0.5 text-[10px] text-zinc-100 font-bold tracking-wider uppercase">
-        Visualização 3D (STL)
-      </div>
-    </div>
-  );
-};
 
 export const AIAssistant: React.FC = () => {
   const { user } = useAuth();
   const { storageLocation } = useStorage();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [assistantViewMode, setAssistantViewMode] = useState<'chat' | 'image_analysis'>(() => {
+  const [assistantViewMode, setAssistantViewMode] = useState<'chat' | 'visual'>(() => {
     const modeParam = searchParams.get('mode');
-    if (modeParam === 'image_analysis' || modeParam === 'image' || modeParam === 'radiology') {
-      return 'image_analysis';
+    if (
+      modeParam === 'visual' ||
+      modeParam === 'image_analysis' ||
+      modeParam === 'image' ||
+      modeParam === 'radiology'
+    ) {
+      return 'visual';
     }
     return 'chat';
   });
 
   useEffect(() => {
     const modeParam = searchParams.get('mode');
-    if (modeParam === 'image_analysis' || modeParam === 'image' || modeParam === 'radiology') {
-      setAssistantViewMode('image_analysis');
+    if (
+      modeParam === 'visual' ||
+      modeParam === 'image_analysis' ||
+      modeParam === 'image' ||
+      modeParam === 'radiology'
+    ) {
+      setAssistantViewMode('visual');
     } else if (modeParam === 'chat') {
       setAssistantViewMode('chat');
     }
   }, [searchParams]);
 
+  // Shared Visual Exams State (lifted for Diagnóstico Visual + Chat Canvas Cards)
+  const [visualExams, setVisualExams] = useState<RadiographicExam[]>([]);
+  const [activeVisualExamId, setActiveVisualExamId] = useState<string | null>(null);
+
   // UI Toggles
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isPatientPopoverOpen, setIsPatientPopoverOpen] = useState(false);
+  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
+  const [showPatientPickerInPlus, setShowPatientPickerInPlus] = useState(false);
   const [patientSearchQuery, setPatientSearchQuery] = useState('');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState<number | null>(null);
+  const [expandedResearchIdx, setExpandedResearchIdx] = useState<Record<number, boolean>>({});
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'success' | 'error' } | null>(
     null
   );
+
+  // Deep Research Mode Toggle
+  const [isDeepResearchMode, setIsDeepResearchMode] = useState(false);
 
   // Network & Server Health
   const [isOnline, setIsOnline] = useState(() =>
@@ -202,7 +161,6 @@ export const AIAssistant: React.FC = () => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
-  const [activeMode, setActiveMode] = useState('clinic_general');
 
   const sessionsRef = useRef<ChatSession[]>([]);
   const activeSessionIdRef = useRef<string | null>(null);
@@ -267,7 +225,7 @@ export const AIAssistant: React.FC = () => {
     }
   }, [selectedPatientId, patientsList]);
 
-  const filteredPatientsForPopover = useMemo(() => {
+  const filteredPatients = useMemo(() => {
     const q = patientSearchQuery.trim().toLowerCase();
     if (!q) return patientsList;
     return patientsList.filter(
@@ -337,16 +295,6 @@ export const AIAssistant: React.FC = () => {
     Boolean(deepseekApiKey.trim()) ||
     Boolean(anthropicApiKey.trim());
 
-  const [connectionStatus, setConnectionStatus] = useState<{
-    provider: string;
-    model: string;
-    isFallback: boolean;
-  }>({
-    provider: 'gemini',
-    model: selectedModel,
-    isFallback: false,
-  });
-
   // Attached File State
   const [chatFilePreview, setChatFilePreview] = useState<string | null>(null);
   const [chatFileBase64, setChatFileBase64] = useState<string | null>(null);
@@ -354,12 +302,12 @@ export const AIAssistant: React.FC = () => {
   const [fileType, setFileType] = useState<'image' | 'dcm' | 'stl' | 'pdf' | 'audio' | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [stlSummary, setStlSummary] = useState<string | null>(null);
-  const [imageType, setImageType] = useState<string>('none');
   const [isProcessingFile, setIsProcessingFile] = useState(false);
 
   // Modals
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [selectedReportContent, setSelectedReportContent] = useState('');
+  const [reportModeLabel, setReportModeLabel] = useState('Odonto IA');
   const [isTreatmentModalOpen, setIsTreatmentModalOpen] = useState(false);
   const [selectedTreatmentItems, setSelectedTreatmentItems] = useState<ProposedProcedureItem[]>([]);
 
@@ -378,19 +326,15 @@ export const AIAssistant: React.FC = () => {
     }, 4000);
   }, []);
 
-  // Elapsed timer while awaiting first token
   useEffect(() => {
     if (!isChatLoading) {
       setElapsedSeconds(0);
       return;
     }
-    const timer = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
+    const timer = setInterval(() => setElapsedSeconds((s) => s + 1), 1000);
     return () => clearInterval(timer);
   }, [isChatLoading]);
 
-  // Smart Auto-Scroll
   const handleFeedScroll = useCallback(() => {
     const el = feedContainerRef.current;
     if (!el) return;
@@ -404,12 +348,6 @@ export const AIAssistant: React.FC = () => {
     }
   }, [chatMessages, isStreamingActive]);
 
-  const estimatedTokens = useMemo(
-    () => estimateMessagesTokens(chatMessages) + estimateTokens(chatInput),
-    [chatMessages, chatInput]
-  );
-
-  // Extract proposed procedures from AI text
   const extractProceduresFromText = useCallback((text: string): ProposedProcedureItem[] => {
     if (!text) return [];
     const match = text.match(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/);
@@ -441,7 +379,7 @@ export const AIAssistant: React.FC = () => {
     return items;
   }, []);
 
-  // Load Session History (merging localStorage + remote Firestore/Drive safely)
+  // Load Session History
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -489,7 +427,6 @@ export const AIAssistant: React.FC = () => {
         const latest = merged[0];
         setActiveSessionId(latest.id);
         setChatMessages(latest.messages || []);
-        if (latest.lastMode) setActiveMode(latest.lastMode);
       }
     };
 
@@ -499,22 +436,21 @@ export const AIAssistant: React.FC = () => {
     };
   }, [user, storageLocation]);
 
-  // Persist Sessions Safely (called outside React state updaters, never storing giant base64 strings)
+  // Persist Sessions Safely
   const persistSessions = useCallback(
-    async (updatedMessages: ChatMessage[], modeUsed: string) => {
+    async (updatedMessages: ChatMessage[], modeUsed = 'unified') => {
       if (!user) return;
 
       const firstUserMsg = updatedMessages.find((m) => m.role === 'user');
       const threadTitle = firstUserMsg
-        ? firstUserMsg.text.length > 42
-          ? `${firstUserMsg.text.substring(0, 42)}...`
+        ? firstUserMsg.text.length > 44
+          ? `${firstUserMsg.text.substring(0, 44)}...`
           : firstUserMsg.text
-        : 'Consulta Clínica';
+        : 'Nova conversa';
 
       const currentId = activeSessionIdRef.current;
       let nextSessions = [...sessionsRef.current];
 
-      // Strip heavy raw base64 and convert image previews to tiny thumbnails
       const sanitizedMessages: ChatMessage[] = await Promise.all(
         updatedMessages.map(async (m) => {
           let smallPreview = m.filePreview || null;
@@ -524,12 +460,25 @@ export const AIAssistant: React.FC = () => {
             smallPreview = null;
           }
 
+          let smallCard = m.visualExamCard;
+          if (
+            smallCard?.thumbnailUrl &&
+            smallCard.thumbnailUrl.startsWith('data:image/') &&
+            smallCard.thumbnailUrl.length > 40_000
+          ) {
+            const thumb = await createThumbnailDataUrl(smallCard.thumbnailUrl, 240, 0.65);
+            smallCard = { ...smallCard, thumbnailUrl: thumb };
+          }
+
           const cleanMsg: ChatMessage = {
             role: m.role,
             text: m.text || '',
             ...(m.mode ? { mode: m.mode } : {}),
             ...(m.isError ? { isError: true } : {}),
             ...(m.errorCode ? { errorCode: m.errorCode } : {}),
+            ...(m.isDeepResearch ? { isDeepResearch: true } : {}),
+            ...(m.researchSteps ? { researchSteps: m.researchSteps } : {}),
+            ...(smallCard ? { visualExamCard: smallCard } : {}),
             ...(smallPreview ? { filePreview: smallPreview } : {}),
             ...(m.fileType ? { fileType: m.fileType } : {}),
             ...(m.fileName ? { fileName: m.fileName } : {}),
@@ -546,14 +495,16 @@ export const AIAssistant: React.FC = () => {
         const generatedId = `session-${Date.now()}`;
         activeSessionIdRef.current = generatedId;
         setActiveSessionId(generatedId);
-        const newSession: ChatSession = {
-          id: generatedId,
-          title: threadTitle,
-          date: new Date().toISOString(),
-          messages: sanitizedMessages,
-          lastMode: modeUsed,
-        };
-        nextSessions = [newSession, ...nextSessions];
+        nextSessions = [
+          {
+            id: generatedId,
+            title: threadTitle,
+            date: new Date().toISOString(),
+            messages: sanitizedMessages,
+            lastMode: modeUsed,
+          },
+          ...nextSessions,
+        ];
       } else {
         const exists = nextSessions.some((s) => s.id === currentId);
         if (exists) {
@@ -561,7 +512,7 @@ export const AIAssistant: React.FC = () => {
             s.id === currentId
               ? {
                   ...s,
-                  title: s.title === 'Consulta Clínica' ? threadTitle : s.title,
+                  title: s.title === 'Nova conversa' ? threadTitle : s.title,
                   date: new Date().toISOString(),
                   messages: sanitizedMessages,
                   lastMode: modeUsed,
@@ -622,8 +573,6 @@ export const AIAssistant: React.FC = () => {
     setFileType(null);
     setFileName(null);
     setStlSummary(null);
-    setImageType('none');
-    setActiveMode('clinic_general');
   }, []);
 
   const handleSelectSession = useCallback((id: string) => {
@@ -638,7 +587,6 @@ export const AIAssistant: React.FC = () => {
       setActiveSessionId(id);
       activeSessionIdRef.current = id;
       setChatMessages(matched.messages || []);
-      if (matched.lastMode) setActiveMode(matched.lastMode);
     }
   }, []);
 
@@ -673,30 +621,7 @@ export const AIAssistant: React.FC = () => {
     [user, storageLocation, handleNewChat]
   );
 
-  // Mode helpers
-  const isImageMode = (mode: string) =>
-    [
-      'panoramica',
-      'periapical',
-      'intraoral',
-      'extraoral_photo',
-      'extraoral',
-      'tomografia',
-      'escaneamento',
-    ].includes(mode);
-
-  const getActiveParentModeId = (mode: string) =>
-    isImageMode(mode) ? 'image_analysis' : mode;
-
-  const handleParentModeChange = (parentModeId: string) => {
-    if (parentModeId === 'image_analysis') {
-      if (!isImageMode(activeMode)) setActiveMode('panoramica');
-    } else {
-      setActiveMode(parentModeId);
-    }
-  };
-
-  // Universal file handler (Upload, Drag-Drop, Clipboard Paste)
+  // Universal file handler (auto-detects images, DICOM, STL, PDF, Audio)
   const processAttachedFile = useCallback(
     async (file: File) => {
       setIsProcessingFile(true);
@@ -718,8 +643,10 @@ export const AIAssistant: React.FC = () => {
           setChatFileBase64(result.base64);
           setChatFilePreview('modelo_3d.stl');
           setStlSummary(result.metadataSummary);
-          setActiveMode('tomografia');
-          showToast(`Malha 3D carregada (${result.triangleCount.toLocaleString('pt-BR')} triângulos).`, 'success');
+          showToast(
+            `Malha 3D carregada (${result.triangleCount.toLocaleString('pt-BR')} triângulos).`,
+            'success'
+          );
         } else if (lowerName.endsWith('.dcm')) {
           const buf = await file.arrayBuffer();
           const jpeg = await parseDicomToJpeg(buf);
@@ -727,14 +654,10 @@ export const AIAssistant: React.FC = () => {
           setChatFileMimeType('image/jpeg');
           setChatFilePreview(jpeg.dataUrl);
           setChatFileBase64(jpeg.base64);
-          setActiveMode('tomografia');
-          showToast(`DICOM convertido para análise (${formatFileSize(jpeg.sizeBytes)}).`, 'success');
+          showToast(`DICOM pronto (${formatFileSize(jpeg.sizeBytes)}).`, 'success');
         } else if (file.type === 'application/pdf' || lowerName.endsWith('.pdf')) {
           if (file.size > MAX_BINARY_FILE_BYTES) {
-            showToast(
-              `O PDF (${formatFileSize(file.size)}) excede o limite de 4 MB do servidor.`,
-              'error'
-            );
+            showToast(`O PDF (${formatFileSize(file.size)}) excede o limite de 4 MB.`, 'error');
             setFileName(null);
             return;
           }
@@ -748,14 +671,10 @@ export const AIAssistant: React.FC = () => {
           setChatFileMimeType('application/pdf');
           setChatFileBase64(dataUrl.split(',')[1] || '');
           setChatFilePreview(file.name);
-          setActiveMode('doc_reader');
-          showToast(`PDF "${file.name}" anexado.`, 'success');
+          showToast(`PDF "${file.name}" anexado — a IA lerá automaticamente.`, 'success');
         } else if (file.type.startsWith('audio/')) {
           if (file.size > MAX_BINARY_FILE_BYTES) {
-            showToast(
-              `O áudio (${formatFileSize(file.size)}) excede o limite de 4 MB do servidor.`,
-              'error'
-            );
+            showToast(`O áudio (${formatFileSize(file.size)}) excede o limite de 4 MB.`, 'error');
             setFileName(null);
             return;
           }
@@ -769,25 +688,20 @@ export const AIAssistant: React.FC = () => {
           setChatFileMimeType(file.type);
           setChatFilePreview(dataUrl);
           setChatFileBase64(dataUrl.split(',')[1] || '');
-          showToast('Áudio anexado para transcrição e análise.', 'success');
-        } else if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(lowerName)) {
+          showToast('Áudio anexado — a IA transcreverá automaticamente.', 'success');
+        } else if (
+          file.type.startsWith('image/') ||
+          /\.(png|jpe?g|webp|bmp|gif)$/i.test(lowerName)
+        ) {
           const compressed = await compressImageForAI(file);
           setFileType('image');
           setChatFileMimeType(compressed.mimeType);
           setChatFilePreview(compressed.dataUrl);
           setChatFileBase64(compressed.base64);
-
-          if (lowerName.includes('panoramica') || lowerName.includes('pan')) {
-            setActiveMode('panoramica');
-          } else if (lowerName.includes('peri')) {
-            setActiveMode('periapical');
-          } else if (lowerName.includes('extra') || lowerName.includes('hof')) {
-            setActiveMode('extraoral');
-          } else if (!isImageMode(activeMode)) {
-            setActiveMode('intraoral');
-          }
           showToast(
-            `Imagem otimizada (${compressed.width}×${compressed.height}, ${formatFileSize(compressed.sizeBytes)}).`,
+            `Imagem pronta (${compressed.width}×${compressed.height}, ${formatFileSize(
+              compressed.sizeBytes
+            )}).`,
             'success'
           );
         } else {
@@ -802,15 +716,13 @@ export const AIAssistant: React.FC = () => {
         setIsProcessingFile(false);
       }
     },
-    [activeMode, showToast]
+    [showToast]
   );
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (file) {
-      processAttachedFile(file);
-    }
+    if (file) processAttachedFile(file);
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -836,10 +748,9 @@ export const AIAssistant: React.FC = () => {
     setFileType(null);
     setFileName(null);
     setStlSummary(null);
-    setImageType('none');
   };
 
-  // Voice Dictation (non-blocking toast instead of window.alert)
+  // Voice Dictation
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<any>(null);
 
@@ -847,19 +758,14 @@ export const AIAssistant: React.FC = () => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      showToast('Seu navegador não suporta ditado por voz (Web Speech API).', 'error');
+      showToast('Seu navegador não suporta ditado por voz.', 'error');
       return;
     }
 
     try {
       await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (e: any) {
-      showToast(
-        e?.name === 'NotAllowedError'
-          ? 'Permissão de microfone negada. Habilite nas configurações do navegador.'
-          : 'Não foi possível acessar o microfone.',
-        'error'
-      );
+    } catch {
+      showToast('Permissão de microfone negada.', 'error');
       return;
     }
 
@@ -878,17 +784,12 @@ export const AIAssistant: React.FC = () => {
         }
         if (finalTranscript) {
           setChatInput((prev) => {
-            const trimmedPrev = prev ? prev.trim() : '';
-            return trimmedPrev ? `${trimmedPrev} ${finalTranscript.trim()}` : finalTranscript.trim();
+            const t = prev ? prev.trim() : '';
+            return t ? `${t} ${finalTranscript.trim()}` : finalTranscript.trim();
           });
         }
       };
-      rec.onerror = (e: any) => {
-        if (e.error === 'not-allowed') {
-          showToast('Permissão de microfone negada.', 'error');
-        }
-        setIsListening(false);
-      };
+      rec.onerror = () => setIsListening(false);
       rec.onend = () => setIsListening(false);
       recognitionRef.current = rec;
       rec.start();
@@ -898,15 +799,64 @@ export const AIAssistant: React.FC = () => {
   };
 
   const stopListening = () => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {}
-    }
+    try {
+      recognitionRef.current?.stop();
+    } catch {}
     setIsListening(false);
   };
 
-  // Accurate, honest error formatter
+  const buildPatientContextString = useCallback((): string => {
+    if (!selectedPatient) return '';
+    const age = selectedPatient.dob
+      ? Math.floor(
+          (Date.now() - new Date(selectedPatient.dob).getTime()) / (365.25 * 24 * 3600 * 1000)
+        )
+      : 'não informada';
+    let anamnesisObj: any = {};
+    if (selectedPatient.anamnesis) {
+      try {
+        anamnesisObj = JSON.parse(selectedPatient.anamnesis);
+      } catch {}
+    }
+    const conditions: string[] = [];
+    if (anamnesisObj.hypertension) conditions.push('Hipertensão arterial');
+    if (anamnesisObj.diabetes) conditions.push('Diabetes');
+    if (anamnesisObj.cardiacIssues) conditions.push('Cardiopatia / Risco de Endocardite');
+    if (anamnesisObj.bleedingDisorders) conditions.push('Distúrbio de coagulação');
+    if (anamnesisObj.pregnancy) conditions.push('Gestante');
+    if (anamnesisObj.asthma) conditions.push('Asma');
+    if (anamnesisObj.anesthesiaReaction) conditions.push('Reação prévia a anestésicos');
+    if (anamnesisObj.medications) conditions.push(`Medicamentos: ${anamnesisObj.medications}`);
+
+    let ctx =
+      `[PACIENTE VINCULADO]:\n` +
+      `• Nome: ${selectedPatient.name}\n` +
+      `• Idade: ${age} anos | Sexo: ${selectedPatient.sex || 'Não informado'}\n` +
+      `• Alergias: ${selectedPatient.allergies || anamnesisObj.allergies || 'Nenhuma conhecida'}\n` +
+      `• Condições Sistêmicas: ${conditions.length > 0 ? conditions.join(', ') : 'Nenhuma relatada'}\n` +
+      `• Risco ASA: ${selectedPatient.asaScore || 'ASA I'}\n`;
+
+    if (selectedPatient.treatmentProposals) {
+      try {
+        const proposals = JSON.parse(selectedPatient.treatmentProposals);
+        if (Array.isArray(proposals) && proposals.length > 0) {
+          ctx +=
+            `• Procedimentos Planejados:\n` +
+            proposals
+              .map(
+                (pr: any) =>
+                  `  - ${pr.title}: ${pr.procedures
+                    ?.map((proc: any) => `${proc.name}${proc.tooth ? ` (dente ${proc.tooth})` : ''}`)
+                    .join(', ')}`
+              )
+              .join('\n') +
+            '\n';
+        }
+      } catch {}
+    }
+    return ctx + 'Cruze condutas e prescrições com esse histórico e alerte sobre contraindicações.\n';
+  }, [selectedPatient]);
+
   const formatErrorInfo = (error: any): { text: string; code: string } => {
     const msg = error instanceof Error ? error.message : String(error);
     const status = (error as any)?.status;
@@ -915,76 +865,79 @@ export const AIAssistant: React.FC = () => {
     if (code === 'OFFLINE' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
       return {
         code: 'OFFLINE',
-        text: '📡 **Você está offline:** Conecte-se à internet para enviar consultas à inteligência artificial.',
+        text: '📡 **Sem conexão:** Conecte-se à internet para consultar a inteligência artificial.',
       };
     }
-
     if (code === 'MISSING_API_KEY' || status === 401 || code === 'INVALID_API_KEY') {
       return {
         code: code || 'MISSING_API_KEY',
         text: `🔑 **Chave de API inválida ou ausente:** ${msg}`,
       };
     }
-
     if (status === 413 || code === 'PAYLOAD_TOO_LARGE') {
       return {
         code: 'PAYLOAD_TOO_LARGE',
-        text: '📦 **Arquivo muito grande (413):** O anexo excede o limite de 4,5 MB do servidor Vercel. Reduza o tamanho do arquivo e tente novamente.',
+        text: '📦 **Arquivo muito grande (413):** O anexo excede o limite de 4,5 MB do servidor Vercel.',
       };
     }
-
     if (status === 504 || code === 'TIMEOUT_ERROR' || msg.toLowerCase().includes('timeout')) {
       return {
         code: 'TIMEOUT_ERROR',
-        text: '⏱️ **Tempo de resposta esgotado (504):** O servidor demorou para responder. Tente novamente ou use o modelo Gemini 2.5 Flash.',
+        text: '⏱️ **Tempo de resposta esgotado (504):** Tente novamente ou simplifique a solicitação.',
       };
     }
-
     if (status === 429 || code === 'RATE_LIMIT' || msg.toLowerCase().includes('quota')) {
       return {
         code: 'RATE_LIMIT',
-        text: '🚦 **Limite de requisições atingido (429):** Aguarde alguns instantes ou configure uma chave própria nas Configurações da IA.',
+        text: '🚦 **Limite de requisições atingido (429):** Aguarde alguns instantes ou configure sua chave nas Configurações.',
       };
     }
-
     if (status === 400 || code === 'INVALID_REQUEST') {
-      return {
-        code: 'INVALID_REQUEST',
-        text: `⚠️ **Requisição inválida (400):** ${msg}`,
-      };
+      return { code: 'INVALID_REQUEST', text: `⚠️ **Requisição inválida (400):** ${msg}` };
     }
-
-    if (status === 503 || msg.includes('503')) {
-      return {
-        code: 'SERVICE_UNAVAILABLE',
-        text: '🔌 **Serviço temporariamente indisponível (503):** Tente novamente em alguns instantes.',
-      };
-    }
-
-    if (
-      msg.includes('Failed to fetch') ||
-      msg.includes('NetworkError') ||
-      code === 'NETWORK_ERROR'
-    ) {
-      return {
-        code: 'NETWORK_ERROR',
-        text: '📡 **Erro de rede:** Não foi possível alcançar `/api/gemini`. Verifique sua conexão ou o deploy no Vercel.',
-      };
-    }
-
-    return {
-      code: code || 'AI_ERROR',
-      text: `❌ **Erro ao processar consulta:** ${msg}`,
-    };
+    return { code: code || 'AI_ERROR', text: `❌ **Erro ao processar consulta:** ${msg}` };
   };
 
-  // Core send/retry pipeline
+  // Open Visual Exam Bubble in Diagnóstico Visual
+  const handleOpenVisualExamBubble = useCallback(
+    (card: NonNullable<ChatMessage['visualExamCard']>) => {
+      const existsInMemory = visualExams.some((ex) => ex.id === card.examId);
+      if (!existsInMemory) {
+        const placeholderExam: RadiographicExam = {
+          id: card.examId,
+          patientId: selectedPatientId || '',
+          patientName: selectedPatient?.name || 'Sem paciente vinculado',
+          date: new Date().toLocaleDateString('pt-BR'),
+          title: card.title,
+          modality: 'panoramica',
+          modalityLabel: card.modalityLabel,
+          imageUrl: card.thumbnailUrl || '',
+          isStl: card.isStl,
+          isAiAnalyzed: true,
+          findingsCount: card.findingsCount,
+          criticalAlertsCount: card.criticalCount,
+          findings: [],
+          clinicalSummary:
+            'Exame restaurado do histórico da conversa. Caso deseje nova segmentação em alta resolução, reenvie a imagem no Diagnóstico Visual.',
+          qaHistory: [],
+        };
+        setVisualExams((prev) => [placeholderExam, ...prev]);
+      }
+
+      setActiveVisualExamId(card.examId);
+      setAssistantViewMode('visual');
+      setSearchParams((prev) => {
+        const n = new URLSearchParams(prev);
+        n.set('mode', 'visual');
+        return n;
+      });
+    },
+    [visualExams, selectedPatientId, selectedPatient, setSearchParams]
+  );
+
+  // Unified Execution Engine (Flow A: Visual Exam -> Canvas Bubble; Flow B: Deep Research; Flow C: Standard Chat/PDF/Audio)
   const executeInference = useCallback(
-    async (
-      baseHistory: ChatMessage[],
-      userMsgObj: ChatMessage,
-      modeToUse: string
-    ) => {
+    async (baseHistory: ChatMessage[], userMsgObj: ChatMessage, deepResearchFlag: boolean) => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
@@ -993,307 +946,377 @@ export const AIAssistant: React.FC = () => {
       const signal = controller.signal;
 
       isUserNearBottomRef.current = true;
-      const messagesWithPendingModel: ChatMessage[] = [
-        ...baseHistory,
-        userMsgObj,
-        { role: 'model', text: '', mode: modeToUse },
-      ];
-      setChatMessages(messagesWithPendingModel);
+      const isVisualAttachment =
+        userMsgObj.fileType === 'image' ||
+        userMsgObj.fileType === 'dcm' ||
+        userMsgObj.fileType === 'stl';
+
+      const initialSteps: ResearchStepItem[] | undefined = deepResearchFlag
+        ? [
+            { label: 'Estruturando tópicos de investigação clínica e regulatória...', status: 'running' },
+            { label: 'Consultando fontes web, CFO/CRO e evidências...', status: 'running' },
+            { label: 'Sintetizando relatório aprofundado...', status: 'running' },
+          ]
+        : undefined;
+
+      const pendingMsg: ChatMessage = {
+        role: 'model',
+        text: '',
+        isDeepResearch: deepResearchFlag,
+        ...(initialSteps ? { researchSteps: initialSteps } : {}),
+      };
+
+      const pendingIndex = baseHistory.length + 1;
+      if (deepResearchFlag) {
+        setExpandedResearchIdx((prev) => ({ ...prev, [pendingIndex]: true }));
+      }
+
+      setChatMessages([...baseHistory, userMsgObj, pendingMsg]);
       setIsChatLoading(true);
       setIsStreamingActive(false);
 
-      // Build clinical system context
-      const currentPresetPrompt =
-        CLINICAL_PRESETS[modeToUse] || CLINICAL_PRESETS.clinic_general;
-      let systemContext = `CONTEXTO CLÍNICO [${modeToUse}]:\n${currentPresetPrompt}\n`;
-
-      if (userMsgObj.fileType === 'image' && imageType !== 'none') {
-        systemContext += `\n[TIPO DE IMAGEM ANEXADA]: ${imageType}. Indique brevemente as normalidades, evidencie anormalidades e sugira condutas adequadas.\n`;
-      }
-
-      if (selectedPatient) {
-        const age = selectedPatient.dob
-          ? Math.floor(
-              (Date.now() - new Date(selectedPatient.dob).getTime()) / (365.25 * 24 * 3600 * 1000)
-            )
-          : 'não informada';
-        let anamnesisObj: any = {};
-        if (selectedPatient.anamnesis) {
-          try {
-            anamnesisObj = JSON.parse(selectedPatient.anamnesis);
-          } catch {}
-        }
-        const conditions: string[] = [];
-        if (anamnesisObj.hypertension) conditions.push('Hipertensão arterial');
-        if (anamnesisObj.diabetes) conditions.push('Diabetes');
-        if (anamnesisObj.cardiacIssues) conditions.push('Cardiopatia / Risco de Endocardite');
-        if (anamnesisObj.bleedingDisorders)
-          conditions.push('Distúrbio de coagulação / Risco hemorrágico');
-        if (anamnesisObj.pregnancy) conditions.push('Gestante');
-        if (anamnesisObj.asthma) conditions.push('Asma');
-        if (anamnesisObj.anesthesiaReaction)
-          conditions.push('Histórico de reação a anestésicos locais');
-        if (anamnesisObj.medications) conditions.push(`Medicamentos: ${anamnesisObj.medications}`);
-
-        systemContext +=
-          `\n[PACIENTE VINCULADO]:\n` +
-          `• Nome: ${selectedPatient.name}\n` +
-          `• Idade: ${age} anos | Sexo: ${selectedPatient.sex || 'Não informado'}\n` +
-          `• Alergias: ${selectedPatient.allergies || anamnesisObj.allergies || 'Nenhuma alergia conhecida'}\n` +
-          `• Condições Sistêmicas: ${conditions.length > 0 ? conditions.join(', ') : 'Nenhuma alteração relatada'}\n` +
-          `• Risco ASA: ${selectedPatient.asaScore || 'ASA I'}\n`;
-
-        if (selectedPatient.treatmentProposals) {
-          try {
-            const proposals = JSON.parse(selectedPatient.treatmentProposals);
-            if (Array.isArray(proposals) && proposals.length > 0) {
-              systemContext +=
-                `• Procedimentos Planejados:\n` +
-                proposals
-                  .map(
-                    (pr: any) =>
-                      `  - ${pr.title}: ${pr.procedures
-                        ?.map((proc: any) => `${proc.name}${proc.tooth ? ` (dente ${proc.tooth})` : ''}`)
-                        .join(', ')}`
-                  )
-                  .join('\n') +
-                '\n';
-            }
-          } catch {}
-        }
-
-        systemContext +=
-          `Cruze as recomendações clínicas e farmacológicas com os dados acima e alerte explicitamente sobre qualquer contraindicação.\n`;
-      }
-
-      if (actionPermission === 'direct') {
-        systemContext += `\n[PERMISSÃO]: Pode sugerir automações imediatas de cadastro de pacientes.`;
-      }
-      systemContext += `\n[AUTO-CADASTRO]: Se solicitado cadastrar paciente, inclua ao final: [ADD_PATIENT: {"name": "...", "phone": "...", "observations": "..."}]`;
-      systemContext += `\n[PLANO-TRATAMENTO]: Se sugerir procedimentos específicos, inclua ao final: [PROPOSE_TREATMENT: [{"procedure": "Nome", "tooth": "16", "estimatedCost": 250, "description": "Motivo"}]]`;
-
-      if (responseLength === 'curta') {
-        systemContext += `\n[EXTENSÃO]: CURTA e OBJETIVA. Resposta enxuta, direta ao ponto clínico.`;
-      } else if (responseLength === 'longa') {
-        systemContext += `\n[EXTENSÃO]: LONGA e DETALHADA. Análise minuciosa com diagnósticos diferenciais, passo a passo e considerações anatômicas.`;
-      } else {
-        systemContext += `\n[EXTENSÃO]: MÉDIA (Equilibrada). Clara, prática e estruturada em tópicos.`;
-      }
-
-      const searchLinks: { title: string; url: string }[] = [];
-
-      // Prepare current turn parts (STL sends metadata summary instead of invalid application/sla inlineData)
-      const userPromptText =
-        userMsgObj.stlSummary
-          ? `${userMsgObj.text}\n\n[METADADOS DO MODELO 3D STL]: ${userMsgObj.stlSummary}`
-          : userMsgObj.text || 'Analise o anexo conforme sua competência odontológica.';
-
-      const currentTurnParts: any[] = [{ text: userPromptText }];
-      if (
-        userMsgObj.fileBase64 &&
-        userMsgObj.fileMimeType &&
-        userMsgObj.fileType !== 'stl'
-      ) {
-        currentTurnParts.push({
-          inlineData: {
-            data: userMsgObj.fileBase64,
-            mimeType: userMsgObj.fileMimeType,
-          },
-        });
-      }
-
-      const mappedMessages = [
-        ...baseHistory
-          .filter((m) => !m.isError && m.text.trim() !== '')
-          .map((m) => ({
-            role: m.role === 'model' ? 'model' : 'user',
-            parts: [{ text: m.text }],
-          })),
-        { role: 'user', parts: currentTurnParts },
-      ];
-
-      const apiKeys: Record<string, string> = {
-        groq: groqApiKey,
-        openai: openaiApiKey,
-        deepseek: deepseekApiKey,
-        anthropic: anthropicApiKey,
-        gemini: customApiKey || 'default',
-        geminiModel: selectedModel || 'gemini-2.5-flash',
-      };
-
-      // Respect preferredProvider (except Web Search / PDF / Audio which require Gemini)
-      const requiresGemini =
-        modeToUse === 'web_search' ||
-        userMsgObj.fileType === 'pdf' ||
-        userMsgObj.fileType === 'audio';
-
-      const providersPriority: string[] = [];
-      if (!requiresGemini && preferredProvider !== 'gemini' && apiKeys[preferredProvider]?.trim()) {
-        providersPriority.push(preferredProvider);
-      }
-      providersPriority.push('gemini');
-
-      const extraConfig: any = {};
-      if (modeToUse === 'web_search') {
-        extraConfig.tools = [{ googleSearch: {} }];
-      }
-
-      let fullRepliedText = '';
-      let isFirstTextChunk = true;
+      const patientCtx = buildPatientContextString();
 
       try {
-        const stream = generateContentRouterStream(
-          providersPriority,
-          apiKeys,
-          mappedMessages,
-          systemContext,
-          signal,
-          extraConfig
-        );
+        // ──────────────────────────────────────────────────────────────────────────
+        // FLOW A: Visual Exam attached in Chat -> Brief reply + Canvas-style Bubble
+        // ──────────────────────────────────────────────────────────────────────────
+        if (isVisualAttachment && userMsgObj.fileBase64) {
+          const { exam, briefChatReply } = await analyzeVisualExamWithAI({
+            fileType: userMsgObj.fileType as 'image' | 'dcm' | 'stl',
+            dataUrl: userMsgObj.filePreview || '',
+            base64: userMsgObj.fileBase64,
+            fileName: userMsgObj.fileName || 'Exame Clínico',
+            stlSummary: userMsgObj.stlSummary || undefined,
+            patientId: selectedPatientId || '',
+            patientName: selectedPatient?.name || 'Sem paciente vinculado',
+            patientContext: patientCtx,
+            userQuestion: userMsgObj.text,
+          });
 
-        for await (const chunk of stream) {
-          if (signal.aborted) break;
+          setVisualExams((prev) => [exam, ...prev]);
+          setActiveVisualExamId(exam.id);
 
-          if (chunk.meta) {
-            setConnectionStatus({
-              model: chunk.meta.modelUsed || selectedModel,
-              isFallback: Boolean(chunk.meta.isFallback),
-              provider: chunk.meta.provider || 'gemini',
-            });
-          }
+          const modelMsg: ChatMessage = {
+            role: 'model',
+            text: briefChatReply,
+            visualExamCard: {
+              examId: exam.id,
+              title: exam.title,
+              modalityLabel: exam.modalityLabel,
+              findingsCount: exam.findingsCount,
+              criticalCount: exam.criticalAlertsCount,
+              thumbnailUrl: exam.isStl ? null : exam.imageUrl,
+              isStl: exam.isStl,
+            },
+          };
 
-          if (chunk.groundingMetadata?.groundingChunks) {
-            for (const c of chunk.groundingMetadata.groundingChunks) {
-              const uri = c?.web?.uri;
-              if (uri && !searchLinks.some((sl) => sl.url === uri)) {
-                searchLinks.push({
-                  title: c.web.title || 'Fonte Web',
-                  url: uri,
-                });
-              }
-            }
-          }
-
-          if (chunk.text) {
-            if (isFirstTextChunk) {
-              setIsChatLoading(false);
-              setIsStreamingActive(true);
-              isFirstTextChunk = false;
-            }
-            fullRepliedText += chunk.text;
-
-            setChatMessages((prev) => {
-              const updated = [...prev];
-              const lastIdx = updated.length - 1;
-              if (lastIdx >= 0 && updated[lastIdx].role === 'model') {
-                updated[lastIdx] = {
-                  ...updated[lastIdx],
-                  text: fullRepliedText,
-                  ...(searchLinks.length > 0 ? { links: [...searchLinks] } : {}),
-                };
-              }
-              return updated;
-            });
-          }
-        }
-      } catch (err: any) {
-        if (err?.name !== 'AbortError') {
+          const finalized = [...baseHistory, userMsgObj, modelMsg];
+          setChatMessages(finalized);
           setIsChatLoading(false);
           setIsStreamingActive(false);
           abortControllerRef.current = null;
-
-          const errInfo = formatErrorInfo(err);
-          const errorMessages: ChatMessage[] = [
-            ...baseHistory,
-            userMsgObj,
-            {
-              role: 'model',
-              text: errInfo.text,
-              isError: true,
-              errorCode: errInfo.code,
-              mode: modeToUse,
-            },
-          ];
-          setChatMessages(errorMessages);
-          await persistSessions(errorMessages, modeToUse);
+          await persistSessions(finalized, 'visual_card');
           return;
         }
-      } finally {
+
+        // ──────────────────────────────────────────────────────────────────────────
+        // FLOW B & C: Deep Research OR Standard Chat / PDF / Audio
+        // ──────────────────────────────────────────────────────────────────────────
+        let systemContext = deepResearchFlag
+          ? DEEP_RESEARCH_SYSTEM_PROMPT
+          : UNIFIED_ASSISTANT_SYSTEM_PROMPT;
+
+        if (patientCtx) {
+          systemContext += `\n\n${patientCtx}`;
+        }
+        if (actionPermission === 'direct') {
+          systemContext += `\n[PERMISSÃO]: Pode sugerir automações diretas de cadastro quando solicitado.`;
+        }
+        if (!deepResearchFlag) {
+          if (responseLength === 'curta') {
+            systemContext += `\n[EXTENSÃO]: CURTA e OBJETIVA. Vá direto ao ponto clínico.`;
+          } else if (responseLength === 'longa') {
+            systemContext += `\n[EXTENSÃO]: LONGA e DETALHADA. Aprofunde diagnósticos diferenciais e condutas.`;
+          } else {
+            systemContext += `\n[EXTENSÃO]: MÉDIA (Equilibrada e clara).`;
+          }
+        }
+
+        const searchLinks: { title: string; url: string }[] = [];
+        let gatheredResearchContext = '';
+        let currentSteps = initialSteps ? [...initialSteps] : undefined;
+
+        const updatePendingSteps = (nextSteps: ResearchStepItem[]) => {
+          currentSteps = nextSteps;
+          setChatMessages((prev) => {
+            const updated = [...prev];
+            if (updated[pendingIndex]?.role === 'model') {
+              updated[pendingIndex] = { ...updated[pendingIndex], researchSteps: nextSteps };
+            }
+            return updated;
+          });
+        };
+
+        // Step 1 & 2 of Deep Research: Run web search API to pre-populate sources
+        if (deepResearchFlag) {
+          const step1Done: ResearchStepItem[] = [
+            { label: 'Tópicos de investigação estruturados', status: 'done' },
+            { label: 'Consultando fontes web, CFO/CRO e literatura...', status: 'running' },
+            { label: 'Sintetizando relatório aprofundado...', status: 'running' },
+          ];
+          updatePendingSteps(step1Done);
+
+          try {
+            const headers: Record<string, string> = {};
+            if (customApiKey.trim()) headers['x-gemini-api-key'] = customApiKey.trim();
+            const searchRes = await fetch(
+              getApiUrl(`/api/search?q=${encodeURIComponent(userMsgObj.text)}`),
+              { signal, headers }
+            );
+            if (searchRes.ok) {
+              const sData = await searchRes.json();
+              const results = Array.isArray(sData?.results) ? sData.results : [];
+              if (results.length > 0) {
+                gatheredResearchContext = '\n\n[FONTES RECUPERADAS NA WEB]:\n';
+                results.forEach((r: any, idx: number) => {
+                  gatheredResearchContext += `${idx + 1}. ${r.title}: ${r.snippet} (${r.url})\n`;
+                  if (r.url && r.url.startsWith('http') && !searchLinks.some((l) => l.url === r.url)) {
+                    searchLinks.push({ title: r.title || 'Fonte Web', url: r.url });
+                  }
+                });
+              }
+            }
+          } catch (searchErr: any) {
+            if (searchErr?.name === 'AbortError') throw searchErr;
+          }
+
+          updatePendingSteps([
+            { label: 'Tópicos de investigação estruturados', status: 'done' },
+            {
+              label: 'Fontes web e diretrizes consultadas',
+              status: 'done',
+              detail:
+                searchLinks.length > 0
+                  ? `${searchLinks.length} fonte(s) localizada(s)`
+                  : 'Busca via Google Search Grounding',
+            },
+            { label: 'Sintetizando relatório aprofundado...', status: 'running' },
+          ]);
+        }
+
+        if (gatheredResearchContext) {
+          systemContext += gatheredResearchContext;
+        }
+
+        const currentTurnParts: any[] = [
+          {
+            text:
+              userMsgObj.text ||
+              (userMsgObj.fileType === 'pdf'
+                ? 'Analise o documento PDF anexo e apresente seus pontos principais.'
+                : 'Analise e responda ao áudio anexo.'),
+          },
+        ];
+
+        if (userMsgObj.fileBase64 && userMsgObj.fileMimeType) {
+          currentTurnParts.push({
+            inlineData: {
+              data: userMsgObj.fileBase64,
+              mimeType: userMsgObj.fileMimeType,
+            },
+          });
+        }
+
+        const mappedMessages = [
+          ...baseHistory
+            .filter((m) => !m.isError && m.text.trim() !== '')
+            .map((m) => ({
+              role: m.role === 'model' ? 'model' : 'user',
+              parts: [{ text: m.text }],
+            })),
+          { role: 'user', parts: currentTurnParts },
+        ];
+
+        const apiKeys: Record<string, string> = {
+          groq: groqApiKey,
+          openai: openaiApiKey,
+          deepseek: deepseekApiKey,
+          anthropic: anthropicApiKey,
+          gemini: customApiKey || 'default',
+          geminiModel: selectedModel || 'gemini-2.5-flash',
+        };
+
+        const requiresGemini =
+          deepResearchFlag ||
+          userMsgObj.fileType === 'pdf' ||
+          userMsgObj.fileType === 'audio';
+
+        const providersPriority: string[] = [];
+        if (!requiresGemini && preferredProvider !== 'gemini' && apiKeys[preferredProvider]?.trim()) {
+          providersPriority.push(preferredProvider);
+        }
+        providersPriority.push('gemini');
+
+        // Enable native Google Search grounding on Gemini seamlessly (like gemini.google.com)
+        const extraConfig: any = {
+          tools: [{ googleSearch: {} }],
+        };
+
+        let fullRepliedText = '';
+        let isFirstTextChunk = true;
+
+        try {
+          const stream = generateContentRouterStream(
+            providersPriority,
+            apiKeys,
+            mappedMessages,
+            systemContext,
+            signal,
+            extraConfig
+          );
+
+          for await (const chunk of stream) {
+            if (signal.aborted) break;
+
+            if (chunk.groundingMetadata?.groundingChunks) {
+              for (const c of chunk.groundingMetadata.groundingChunks) {
+                const uri = c?.web?.uri;
+                if (uri && !searchLinks.some((sl) => sl.url === uri)) {
+                  searchLinks.push({ title: c.web.title || 'Fonte Web', url: uri });
+                }
+              }
+            }
+
+            if (chunk.text) {
+              if (isFirstTextChunk) {
+                setIsChatLoading(false);
+                setIsStreamingActive(true);
+                isFirstTextChunk = false;
+              }
+              fullRepliedText += chunk.text;
+
+              setChatMessages((prev) => {
+                const updated = [...prev];
+                const lastIdx = updated.length - 1;
+                if (lastIdx >= 0 && updated[lastIdx].role === 'model') {
+                  updated[lastIdx] = {
+                    ...updated[lastIdx],
+                    text: fullRepliedText,
+                    ...(searchLinks.length > 0 ? { links: [...searchLinks] } : {}),
+                  };
+                }
+                return updated;
+              });
+            }
+          }
+        } catch (streamErr: any) {
+          if (streamErr?.name !== 'AbortError') throw streamErr;
+        } finally {
+          setIsChatLoading(false);
+          setIsStreamingActive(false);
+          abortControllerRef.current = null;
+        }
+
+        if (deepResearchFlag && currentSteps) {
+          currentSteps = currentSteps.map((st, idx) =>
+            idx === 2
+              ? { ...st, label: 'Relatório aprofundado concluído', status: 'done' }
+              : { ...st, status: 'done' }
+          );
+          setExpandedResearchIdx((prev) => ({ ...prev, [pendingIndex]: false }));
+        }
+
+        let finalBotMessage = fullRepliedText.trim();
+        if (!finalBotMessage) {
+          finalBotMessage = signal.aborted
+            ? '*(Geração interrompida pelo usuário antes de receber resposta.)*'
+            : 'Não foi possível gerar uma resposta. Tente novamente.';
+        }
+
+        let actionExecutedText = '';
+        const patientRegex = /\[ADD_PATIENT:\s*({[\s\S]*?})\]/;
+        const patientMatch = finalBotMessage.match(patientRegex);
+        if (patientMatch && auth.currentUser) {
+          try {
+            const patientData = JSON.parse(patientMatch[1]);
+            await addDoc(collection(db, 'patients'), {
+              dentistId: auth.currentUser.uid,
+              name: patientData.name || 'Paciente Sem Nome',
+              phone: patientData.phone || null,
+              observations:
+                patientData.observations || 'Cadastrado via Odonto IA.',
+              status: 'Controlado',
+              source: 'Odonto IA',
+              createdAt: new Date().toISOString(),
+            });
+            actionExecutedText = `\n\n*(Paciente **${patientData.name}** cadastrado no sistema com sucesso.)*`;
+            finalBotMessage = finalBotMessage.replace(patientRegex, '').trim();
+          } catch (e) {
+            console.error('Erro ao cadastrar paciente via IA:', e);
+          }
+        }
+
+        const proposedTreatments = extractProceduresFromText(finalBotMessage);
+        const treatmentRegex = /\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/;
+        if (treatmentRegex.test(finalBotMessage)) {
+          finalBotMessage = finalBotMessage.replace(treatmentRegex, '').trim();
+        }
+
+        const completedModelMsg: ChatMessage = {
+          role: 'model',
+          text: finalBotMessage + actionExecutedText,
+          isDeepResearch: deepResearchFlag,
+          ...(currentSteps ? { researchSteps: currentSteps } : {}),
+          ...(searchLinks.length > 0 ? { links: searchLinks } : {}),
+          ...(proposedTreatments.length > 0 ? { proposedTreatments } : {}),
+        };
+
+        const finalizedHistory = [...baseHistory, userMsgObj, completedModelMsg];
+        setChatMessages(finalizedHistory);
+        await persistSessions(finalizedHistory, deepResearchFlag ? 'deep_research' : 'unified');
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
         setIsChatLoading(false);
         setIsStreamingActive(false);
         abortControllerRef.current = null;
+
+        const errInfo = formatErrorInfo(err);
+        const errorMessages: ChatMessage[] = [
+          ...baseHistory,
+          userMsgObj,
+          {
+            role: 'model',
+            text: errInfo.text,
+            isError: true,
+            errorCode: errInfo.code,
+            isDeepResearch: deepResearchFlag,
+          },
+        ];
+        setChatMessages(errorMessages);
+        await persistSessions(errorMessages, 'unified');
       }
-
-      // Finalize response (whether completed or stopped early by user)
-      let finalBotMessage = fullRepliedText.trim();
-      if (!finalBotMessage) {
-        finalBotMessage = signal.aborted
-          ? '*(Geração interrompida pelo usuário antes de receber resposta.)*'
-          : 'Não foi possível gerar uma resposta. Tente novamente.';
-      }
-
-      let actionExecutedText = '';
-      const patientRegex = /\[ADD_PATIENT:\s*({[\s\S]*?})\]/;
-      const patientMatch = finalBotMessage.match(patientRegex);
-      if (patientMatch && auth.currentUser) {
-        try {
-          const patientData = JSON.parse(patientMatch[1]);
-          await addDoc(collection(db, 'patients'), {
-            dentistId: auth.currentUser.uid,
-            name: patientData.name || 'Paciente Sem Nome',
-            phone: patientData.phone || null,
-            observations:
-              patientData.observations || 'Cadastrado via IA Assistente OdontoAdmin.',
-            status: 'Controlado',
-            source: 'IA Copilot OdontoAdmin',
-            createdAt: new Date().toISOString(),
-          });
-          actionExecutedText = `\n\n*(Paciente **${patientData.name}** cadastrado no sistema com sucesso.)*`;
-          finalBotMessage = finalBotMessage.replace(patientRegex, '').trim();
-        } catch (e) {
-          console.error('Erro ao cadastrar paciente via tag da IA:', e);
-        }
-      }
-
-      const proposedTreatments = extractProceduresFromText(finalBotMessage);
-      const treatmentRegex = /\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/;
-      if (treatmentRegex.test(finalBotMessage)) {
-        finalBotMessage = finalBotMessage.replace(treatmentRegex, '').trim();
-      }
-
-      const completedModelMsg: ChatMessage = {
-        role: 'model',
-        text: finalBotMessage + actionExecutedText,
-        mode: modeToUse,
-        ...(searchLinks.length > 0 ? { links: searchLinks } : {}),
-        ...(proposedTreatments.length > 0 ? { proposedTreatments } : {}),
-      };
-
-      const finalizedHistory = [...baseHistory, userMsgObj, completedModelMsg];
-      setChatMessages(finalizedHistory);
-      await persistSessions(finalizedHistory, modeToUse);
     },
     [
       actionPermission,
       anthropicApiKey,
+      buildPatientContextString,
       customApiKey,
       deepseekApiKey,
       extractProceduresFromText,
       groqApiKey,
-      imageType,
       openaiApiKey,
       persistSessions,
       preferredProvider,
       responseLength,
       selectedModel,
       selectedPatient,
+      selectedPatientId,
     ]
   );
 
   const handleStopGeneration = useCallback(() => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-    }
+    abortControllerRef.current?.abort();
   }, []);
 
   const handleSubmitMessage = async (e?: React.FormEvent) => {
@@ -1316,38 +1339,33 @@ export const AIAssistant: React.FC = () => {
       fileType,
       fileName,
       stlSummary,
-      mode: activeMode,
     };
 
     const historySnapshot = [...chatMessages];
+    const deepFlag = isDeepResearchMode;
     removeAttachedFile();
 
-    await executeInference(historySnapshot, userMsgObj, activeMode);
+    await executeInference(historySnapshot, userMsgObj, deepFlag);
   };
 
-  const handleQuickSuggestion = async (text: string, mode: string) => {
+  const handleQuickChip = async (prompt: string, useDeep?: boolean) => {
     if (isChatLoading || isStreamingActive) return;
-    setActiveMode(mode);
-    const userMsgObj: ChatMessage = {
-      role: 'user',
-      text,
-      mode,
-    };
-    await executeInference([...chatMessages], userMsgObj, mode);
+    if (typeof useDeep === 'boolean') {
+      setIsDeepResearchMode(useDeep);
+    }
+    const userMsgObj: ChatMessage = { role: 'user', text: prompt };
+    await executeInference([...chatMessages], userMsgObj, Boolean(useDeep));
   };
 
   const handleRetryAt = async (errorIndex: number) => {
     if (isChatLoading || isStreamingActive) return;
-    // Find the preceding user message
     let userIdx = errorIndex - 1;
-    while (userIdx >= 0 && chatMessages[userIdx].role !== 'user') {
-      userIdx--;
-    }
+    while (userIdx >= 0 && chatMessages[userIdx].role !== 'user') userIdx--;
     if (userIdx < 0) return;
     const userMsg = chatMessages[userIdx];
     const baseHistory = chatMessages.slice(0, userIdx);
-    const modeToUse = userMsg.mode || activeMode;
-    await executeInference(baseHistory, userMsg, modeToUse);
+    const wasDeep = Boolean(chatMessages[errorIndex]?.isDeepResearch);
+    await executeInference(baseHistory, userMsg, wasDeep);
   };
 
   const handleCopyMessage = (text: string, idx: number) => {
@@ -1362,41 +1380,318 @@ export const AIAssistant: React.FC = () => {
     }, 2000);
   };
 
-  const currentActiveSession = sessions.find((s) => s.id === activeSessionId);
+  const activeModelObj = MODELS.find((m) => m.id === selectedModel) || MODELS[0];
+  const firstName = (user?.displayName || '').trim().split(/\s+/)[0];
 
-  // Header status label
-  const statusBadge = useMemo(() => {
-    if (!isOnline) {
-      return { dot: 'bg-rose-500', text: 'Offline' };
-    }
-    if (serverGeminiConfigured === false && !hasAnyProviderConfigured) {
-      return { dot: 'bg-rose-500', text: 'Chave não configurada' };
-    }
-    if (connectionStatus.isFallback) {
-      return { dot: 'bg-amber-500', text: `Contingência · ${connectionStatus.model}` };
-    }
-    if (preferredProvider !== 'gemini') {
-      return { dot: 'bg-emerald-500', text: `${preferredProvider.toUpperCase()} · ${connectionStatus.model}` };
-    }
-    return {
-      dot: 'bg-emerald-500',
-      text: customApiKey.trim()
-        ? `Chave Própria · ${selectedModel}`
-        : selectedModel,
-    };
-  }, [
-    isOnline,
-    serverGeminiConfigured,
-    hasAnyProviderConfigured,
-    connectionStatus,
-    preferredProvider,
-    customApiKey,
-    selectedModel,
-  ]);
+  // Shared Gemini Capsule Composer (rendered centered on empty screen or anchored at bottom)
+  const renderCapsuleComposer = (centered = false) => (
+    <div className={centered ? 'w-full max-w-2xl mx-auto' : 'w-full max-w-3xl mx-auto'}>
+      <form
+        onSubmit={handleSubmitMessage}
+        className="relative bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl px-3 sm:px-4 pt-2.5 pb-2.5 shadow-sm focus-within:shadow-md focus-within:border-indigo-400 dark:focus-within:border-indigo-600 focus-within:bg-white dark:focus-within:bg-zinc-900 transition-all"
+      >
+        {/* Inline Linked Patient / Attachment Pills inside Capsule */}
+        {(selectedPatient || chatFilePreview) && (
+          <div className="flex flex-wrap items-center gap-2 pb-2 mb-1.5 border-b border-zinc-200/70 dark:border-zinc-800">
+            {selectedPatient && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold text-indigo-800 dark:text-indigo-200">
+                <User className="w-3 h-3 text-indigo-500" />
+                <span className="truncate max-w-[160px]">{selectedPatient.name}</span>
+                {selectedPatient.allergies && (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 font-bold">
+                    Alergia
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPatientId(null);
+                    setSearchParams((prev) => {
+                      const n = new URLSearchParams(prev);
+                      n.delete('patientId');
+                      return n;
+                    });
+                  }}
+                  className="hover:text-rose-500 cursor-pointer"
+                  title="Desvincular paciente"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            {chatFilePreview && (
+              <div className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs">
+                {fileType === 'stl' ? (
+                  <Cuboid className="w-4 h-4 text-indigo-500 shrink-0" />
+                ) : fileType === 'pdf' ? (
+                  <FileText className="w-4 h-4 text-amber-500 shrink-0" />
+                ) : fileType === 'audio' ? (
+                  <Mic className="w-4 h-4 text-indigo-500 shrink-0" />
+                ) : (
+                  <img
+                    src={chatFilePreview}
+                    alt=""
+                    className="w-5 h-5 rounded-full object-cover bg-black shrink-0"
+                  />
+                )}
+                <span className="text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 truncate max-w-[170px]">
+                  {fileName || 'Anexo'}
+                </span>
+                <button
+                  type="button"
+                  onClick={removeAttachedFile}
+                  className="text-zinc-400 hover:text-rose-500 cursor-pointer"
+                  title="Remover anexo"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Textarea */}
+        <textarea
+          ref={textareaRef}
+          value={chatInput}
+          onChange={(e) => {
+            setChatInput(e.target.value);
+            e.target.style.height = 'auto';
+            const height = Math.min(e.target.scrollHeight, 150);
+            e.target.style.height = `${Math.max(40, height)}px`;
+          }}
+          onPaste={handlePaste}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              handleSubmitMessage();
+            }
+          }}
+          placeholder={
+            isDeepResearchMode
+              ? 'O que deseja investigar em profundidade (CFO, literatura, protocolos)?'
+              : 'Pergunte ao Odonto IA, envie um exame, PDF ou cole uma imagem...'
+          }
+          className="w-full bg-transparent border-none resize-none min-h-[40px] max-h-[150px] py-1.5 px-1 text-sm text-zinc-800 dark:text-zinc-100 focus:outline-none placeholder:text-zinc-400 leading-relaxed hide-scrollbar"
+          rows={1}
+          disabled={isChatLoading || isStreamingActive}
+        />
+
+        {/* Bottom Action Row inside Capsule (Gemini style) */}
+        <div className="flex items-center justify-between gap-2 pt-1.5">
+          <div className="flex items-center gap-1.5 relative">
+            {/* Hidden file input */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              className="hidden"
+              accept="image/*,audio/*,application/pdf,.dcm,.stl"
+              onChange={handleFileUpload}
+            />
+
+            {/* + Popover Menu Button */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlusMenuOpen((v) => !v);
+                setShowPatientPickerInPlus(false);
+              }}
+              disabled={isProcessingFile || isChatLoading || isStreamingActive}
+              className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-50"
+              title="Adicionar arquivo ou vincular paciente"
+              aria-label="Mais opções de entrada"
+            >
+              {isProcessingFile ? (
+                <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+            </button>
+
+            {/* + Popover Dropdown */}
+            <AnimatePresence>
+              {isPlusMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsPlusMenuOpen(false)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                    className={`absolute left-0 ${
+                      centered ? 'top-10' : 'bottom-10'
+                    } w-72 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl z-50 p-2 space-y-1`}
+                  >
+                    {!showPatientPickerInPlus ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPlusMenuOpen(false);
+                            fileInputRef.current?.click();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left text-xs font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer"
+                        >
+                          <Paperclip className="w-4 h-4 text-indigo-500 shrink-0" />
+                          <div>
+                            <p>Enviar arquivo ou exame</p>
+                            <p className="text-[10px] font-normal text-zinc-400">
+                              Fotos, Raios-X, DICOM, STL, PDF ou áudio
+                            </p>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowPatientPickerInPlus(true)}
+                          className="w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-left text-xs font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <User className="w-4 h-4 text-emerald-500 shrink-0" />
+                            <div>
+                              <p>Vincular paciente</p>
+                              <p className="text-[10px] font-normal text-zinc-400">
+                                {selectedPatient
+                                  ? `Atual: ${selectedPatient.name}`
+                                  : 'Cruzar anamnese, alergias e planos'}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                        </button>
+                      </>
+                    ) : (
+                      <div className="p-1.5 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100">
+                            Selecionar Paciente
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowPatientPickerInPlus(false)}
+                            className="text-[11px] text-indigo-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            Voltar
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={patientSearchQuery}
+                            onChange={(e) => setPatientSearchQuery(e.target.value)}
+                            placeholder="Buscar por nome..."
+                            autoFocus
+                            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:border-indigo-500 text-zinc-800 dark:text-zinc-100"
+                          />
+                        </div>
+                        <div className="max-h-44 overflow-y-auto space-y-0.5 hide-scrollbar">
+                          {filteredPatients.length === 0 ? (
+                            <p className="text-center py-3 text-xs text-zinc-400">
+                              Nenhum paciente encontrado.
+                            </p>
+                          ) : (
+                            filteredPatients.map((p) => (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedPatientId(p.id);
+                                  setSearchParams((prev) => {
+                                    const n = new URLSearchParams(prev);
+                                    n.set('patientId', p.id);
+                                    return n;
+                                  });
+                                  setIsPlusMenuOpen(false);
+                                  setShowPatientPickerInPlus(false);
+                                }}
+                                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between cursor-pointer ${
+                                  p.id === selectedPatientId
+                                    ? 'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-bold'
+                                    : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
+                                }`}
+                              >
+                                <span className="truncate">{p.name}</span>
+                                {p.allergies && (
+                                  <span className="text-[10px] px-1.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-300 shrink-0 ml-1">
+                                    Alergia
+                                  </span>
+                                )}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+
+            {/* Deep Research Toggle Pill */}
+            <button
+              type="button"
+              onClick={() => setIsDeepResearchMode((v) => !v)}
+              disabled={isChatLoading || isStreamingActive}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
+                isDeepResearchMode
+                  ? 'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 shadow-xs'
+                  : 'bg-transparent border-transparent text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800'
+              }`}
+              title="Ativar investigação aprofundada na web e literatura"
+            >
+              <Telescope className="w-3.5 h-3.5" />
+              <span>Pesquisa Profunda</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={isListening ? stopListening : startListening}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                isListening
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800'
+              }`}
+              title={isListening ? 'Parar ditado por voz' : 'Ditado por voz'}
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+
+            {isChatLoading || isStreamingActive ? (
+              <button
+                type="button"
+                onClick={handleStopGeneration}
+                className="w-8 h-8 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 flex items-center justify-center hover:bg-rose-600 dark:hover:bg-rose-500 dark:hover:text-white transition-colors cursor-pointer"
+                title="Parar geração"
+                aria-label="Parar geração"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={isProcessingFile || (!chatInput.trim() && !chatFileBase64)}
+                className="w-8 h-8 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-30 text-white flex items-center justify-center transition-all cursor-pointer"
+                title="Enviar"
+                aria-label="Enviar"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </form>
+    </div>
+  );
 
   return (
     <div
-      className="flex h-full w-full overflow-hidden relative bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200"
+      className="flex h-full w-full overflow-hidden relative bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200"
       onDragOver={(e) => {
         if (assistantViewMode === 'chat') {
           e.preventDefault();
@@ -1426,10 +1721,10 @@ export const AIAssistant: React.FC = () => {
             <div className="bg-white dark:bg-zinc-900 px-6 py-5 rounded-2xl shadow-2xl border border-indigo-200 dark:border-indigo-800 text-center space-y-2">
               <Upload className="w-8 h-8 text-indigo-600 mx-auto" />
               <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                Solte o exame ou documento aqui
+                Solte o arquivo aqui
               </p>
               <p className="text-xs text-zinc-500">
-                Imagens, Radiografias, PDFs, DICOM (.dcm) ou malhas 3D (.stl)
+                Imagens, Radiografias, DICOM, STL, PDFs ou áudios
               </p>
             </div>
           </motion.div>
@@ -1476,441 +1771,434 @@ export const AIAssistant: React.FC = () => {
         />
       )}
 
-      {/* 2. Main Workstation Portal */}
+      {/* 2. Main Portal */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
-        {/* Unified Clean Header */}
-        <header className="h-14 border-b border-zinc-200 dark:border-zinc-800 px-3 sm:px-5 flex items-center justify-between bg-zinc-50/70 dark:bg-zinc-950/40 shrink-0 select-none gap-2">
-          {/* Left: Sidebar Toggle + Title + Connection Status */}
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Ultra-Clean Gemini-Inspired Header */}
+        <header className="h-14 px-3 sm:px-5 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-900 shrink-0 select-none gap-2">
+          {/* Left: Sidebar Toggle + Odonto IA Model Dropdown */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 relative">
             {assistantViewMode === 'chat' && (
               <button
                 type="button"
                 onClick={() => setIsSidebarOpen((prev) => !prev)}
-                className="p-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                className="p-2 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
                 title="Histórico de conversas"
-                aria-label="Alternar histórico de conversas"
+                aria-label="Alternar histórico"
               >
                 <PanelLeft className="w-4 h-4" />
               </button>
             )}
 
-            <div className="min-w-0 flex flex-col justify-center">
-              <h2 className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-100 truncate max-w-[120px] sm:max-w-[220px] md:max-w-[280px] leading-tight">
-                {assistantViewMode === 'image_analysis'
-                  ? 'Negatoscópio RX IA'
-                  : currentActiveSession
-                    ? currentActiveSession.title
-                    : 'Nova Consulta'}
-              </h2>
-              <div className="hidden sm:flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 font-mono leading-none">
-                {assistantViewMode === 'image_analysis' ? (
-                  <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Análise Radiográfica Multimodal
-                  </span>
-                ) : (
-                  <>
-                    <span className="flex items-center gap-1.5">
-                      <span className={`w-1.5 h-1.5 rounded-full ${statusBadge.dot}`} />
-                      <span className="truncate max-w-[180px]">{statusBadge.text}</span>
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>~{estimatedTokens > 1000 ? `${(estimatedTokens / 1000).toFixed(1)}k` : estimatedTokens} tok</span>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Center Mode Switch */}
-          <div className="inline-flex items-center p-0.5 sm:p-1 bg-zinc-200/70 dark:bg-zinc-800/90 rounded-xl border border-zinc-300/70 dark:border-zinc-700/80 text-xs font-semibold shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setAssistantViewMode('chat');
-                setSearchParams((prev) => {
-                  const n = new URLSearchParams(prev);
-                  n.delete('mode');
-                  return n;
-                });
-              }}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg flex items-center gap-1.5 transition-all text-xs cursor-pointer ${
-                assistantViewMode === 'chat'
-                  ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-              }`}
+              onClick={() => setIsModelMenuOpen((v) => !v)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer min-w-0"
             >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline sm:inline">Chat</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setAssistantViewMode('image_analysis');
-                setSearchParams((prev) => {
-                  const n = new URLSearchParams(prev);
-                  n.set('mode', 'image_analysis');
-                  return n;
-                });
-              }}
-              className={`px-2.5 sm:px-3 py-1 rounded-lg flex items-center gap-1.5 transition-all text-xs cursor-pointer ${
-                assistantViewMode === 'image_analysis'
-                  ? 'bg-white dark:bg-zinc-900 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Scan className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" />
-              <span>RX IA</span>
-            </button>
-          </div>
-
-          {/* Right Actions */}
-          <div className="flex items-center gap-1.5 shrink-0 relative">
-            {assistantViewMode === 'chat' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setIsPatientPopoverOpen((prev) => !prev)}
-                  className={`px-2.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    selectedPatient
-                      ? 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
-                      : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              <span className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100 tracking-tight truncate">
+                Odonto IA
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    !isOnline || (serverGeminiConfigured === false && !hasAnyProviderConfigured)
+                      ? 'bg-rose-500'
+                      : 'bg-emerald-500'
                   }`}
-                  title="Vincular paciente ao contexto clínico"
-                >
-                  <User className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline max-w-[110px] truncate">
-                    {selectedPatient ? selectedPatient.name.split(' ')[0] : 'Paciente'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleNewChat}
-                  className="p-2 sm:px-2.5 sm:py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 rounded-xl font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                  title="Nova consulta"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span className="hidden lg:inline">Nova</span>
-                </button>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              className="p-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
-              title="Ajustes da IA"
-              aria-label="Ajustes da IA"
-            >
-              <Settings className="w-4 h-4" />
+                />
+                {activeModelObj.shortName}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             </button>
 
-            {/* Patient Selector Popover */}
+            {/* Odonto IA Model & Settings Popover */}
             <AnimatePresence>
-              {isPatientPopoverOpen && (
+              {isModelMenuOpen && (
                 <>
                   <div
                     className="fixed inset-0 z-40"
-                    onClick={() => setIsPatientPopoverOpen(false)}
+                    onClick={() => setIsModelMenuOpen(false)}
                   />
                   <motion.div
                     initial={{ opacity: 0, y: 6, scale: 0.97 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                    className="absolute right-0 top-12 w-72 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl z-50 p-3 space-y-2.5"
+                    className="absolute left-0 top-12 w-72 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl z-50 p-2 space-y-1"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100">
-                        Vincular Paciente ao Chat
-                      </span>
-                      {selectedPatient && (
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Modelo Gemini
+                    </div>
+                    {MODELS.map((m) => {
+                      const isSel = m.id === selectedModel;
+                      return (
                         <button
+                          key={m.id}
                           type="button"
                           onClick={() => {
-                            setSelectedPatientId(null);
-                            setSearchParams((prev) => {
-                              const n = new URLSearchParams(prev);
-                              n.delete('patientId');
-                              return n;
-                            });
-                            setIsPatientPopoverOpen(false);
+                            setSelectedModel(m.id);
+                            setIsModelMenuOpen(false);
                           }}
-                          className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                          className={`w-full text-left px-3 py-2 rounded-xl transition-colors flex items-start justify-between gap-2 cursor-pointer ${
+                            isSel
+                              ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300'
+                              : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
+                          }`}
                         >
-                          Desvincular
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold">{m.name}</p>
+                            <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                              {m.description}
+                            </p>
+                          </div>
+                          {isSel && <Check className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />}
                         </button>
-                      )}
-                    </div>
+                      );
+                    })}
 
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={patientSearchQuery}
-                        onChange={(e) => setPatientSearchQuery(e.target.value)}
-                        placeholder="Buscar paciente..."
-                        className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:border-indigo-500 text-zinc-800 dark:text-zinc-100"
-                        autoFocus
-                      />
-                    </div>
-
-                    <div className="max-h-52 overflow-y-auto space-y-1 hide-scrollbar">
-                      {filteredPatientsForPopover.length === 0 ? (
-                        <p className="text-center py-4 text-xs text-zinc-400">
-                          Nenhum paciente encontrado.
-                        </p>
-                      ) : (
-                        filteredPatientsForPopover.map((p) => {
-                          const isSel = p.id === selectedPatientId;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedPatientId(p.id);
-                                setSearchParams((prev) => {
-                                  const n = new URLSearchParams(prev);
-                                  n.set('patientId', p.id);
-                                  return n;
-                                });
-                                setIsPatientPopoverOpen(false);
-                              }}
-                              className={`w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors flex items-center justify-between cursor-pointer ${
-                                isSel
-                                  ? 'bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-bold'
-                                  : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200'
-                              }`}
-                            >
-                              <span className="truncate">{p.name}</span>
-                              {p.allergies && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 shrink-0 ml-2">
-                                  Alergia
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })
-                      )}
+                    <div className="pt-1 mt-1 border-t border-zinc-100 dark:border-zinc-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsModelMenuOpen(false);
+                          setIsSettingsOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer"
+                      >
+                        <Settings className="w-3.5 h-3.5 text-zinc-500" />
+                        <span>Ajustes, Provedores & Chaves de API</span>
+                      </button>
                     </div>
                   </motion.div>
                 </>
               )}
             </AnimatePresence>
           </div>
+
+          {/* Right: 2-Space Segmented Switch (Assistente | Diagnóstico Visual) + New Chat */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-0.5 sm:p-1 bg-zinc-100 dark:bg-zinc-900 rounded-full border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setAssistantViewMode('chat');
+                  setSearchParams((prev) => {
+                    const n = new URLSearchParams(prev);
+                    n.delete('mode');
+                    return n;
+                  });
+                }}
+                className={`px-3 py-1 rounded-full flex items-center gap-1.5 transition-all text-xs cursor-pointer ${
+                  assistantViewMode === 'chat'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Assistente</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAssistantViewMode('visual');
+                  setSearchParams((prev) => {
+                    const n = new URLSearchParams(prev);
+                    n.set('mode', 'visual');
+                    return n;
+                  });
+                }}
+                className={`px-3 py-1 rounded-full flex items-center gap-1.5 transition-all text-xs cursor-pointer ${
+                  assistantViewMode === 'visual'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Scan className="w-3.5 h-3.5 text-indigo-500" />
+                <span className="hidden xs:inline sm:inline">Diagnóstico Visual</span>
+                <span className="xs:hidden sm:hidden">Visual</span>
+                {visualExams.length > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono">
+                    {visualExams.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {assistantViewMode === 'chat' && chatMessages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="p-2 sm:px-3 sm:py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                title="Nova conversa"
+              >
+                <Plus className="w-4 h-4" />
+                <span className="hidden md:inline">Nova</span>
+              </button>
+            )}
+          </div>
         </header>
 
-        {assistantViewMode === 'image_analysis' ? (
-          <RadiologyAIViewer initialPatientId={searchParams.get('patientId')} />
+        {assistantViewMode === 'visual' ? (
+          <RadiologyAIViewer
+            exams={visualExams}
+            onExamsChange={setVisualExams}
+            selectedExamId={activeVisualExamId}
+            onSelectExamId={setActiveVisualExamId}
+            initialPatientId={selectedPatientId}
+            onOpenReportModal={(content, modeLabel) => {
+              setSelectedReportContent(content);
+              setReportModeLabel(modeLabel);
+              setIsReportModalOpen(true);
+            }}
+          />
         ) : (
           <>
-            {/* Conditional Patient Safety Banner (only shown when a patient is linked) */}
-            {selectedPatient && (
-              <div className="px-4 py-2 bg-indigo-50/70 dark:bg-indigo-950/30 border-b border-indigo-200/70 dark:border-indigo-900/50 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-                <div className="flex items-center gap-2 flex-wrap min-w-0">
-                  <span className="flex items-center gap-1.5 font-bold text-indigo-900 dark:text-indigo-200">
-                    <User className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                    <span className="truncate">{selectedPatient.name}</span>
-                  </span>
-                  {selectedPatient.allergies && (
-                    <span className="text-[11px] bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 font-bold px-2 py-0.5 rounded-md">
-                      Alergia: {selectedPatient.allergies}
-                    </span>
-                  )}
-                  {selectedPatient.asaScore && selectedPatient.asaScore !== 'ASA I' && (
-                    <span className="text-[11px] bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-bold px-2 py-0.5 rounded-md">
-                      {selectedPatient.asaScore}
-                    </span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedPatientId(null);
-                    setSearchParams((prev) => {
-                      const n = new URLSearchParams(prev);
-                      n.delete('patientId');
-                      return n;
-                    });
-                  }}
-                  className="text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" /> Desvincular
-                </button>
-              </div>
-            )}
-
-            {/* Offline or Unconfigured AI Actionable Banners */}
+            {/* Status Banners */}
             {!isOnline && (
               <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 shrink-0">
                 <WifiOff className="w-4 h-4 shrink-0" />
-                <span>
-                  Você está sem conexão. Consultas à IA exigem internet, mas seu histórico local permanece disponível.
-                </span>
+                <span>Você está offline. Conecte-se para enviar novas consultas à IA.</span>
               </div>
             )}
 
             {isOnline && serverGeminiConfigured === false && !hasAnyProviderConfigured && (
-              <div className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200 shrink-0">
+              <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200 shrink-0">
                 <div className="flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
-                    Nenhuma chave de API configurada no servidor Vercel (<code className="font-mono">GEMINI_API_KEY</code>). Adicione sua chave nos ajustes para ativar a IA.
+                    Configure <code className="font-mono">GEMINI_API_KEY</code> no Vercel ou adicione uma chave nos ajustes.
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsSettingsOpen(true)}
-                  className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer transition-colors"
+                  className="px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
                 >
                   Configurar Chave
                 </button>
               </div>
             )}
 
-            {/* Message Feed */}
-            <div
-              ref={feedContainerRef}
-              onScroll={handleFeedScroll}
-              className="flex-1 overflow-y-auto px-3 sm:px-6 py-5 space-y-5 bg-zinc-50/40 dark:bg-zinc-950/20"
-            >
-              {chatMessages.length === 0 ? (
-                <div className="max-w-2xl mx-auto py-6 sm:py-12 text-center space-y-6 flex flex-col justify-center items-center min-h-full">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-xs border border-indigo-200/70 dark:border-indigo-500/20">
-                    <Sparkles className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <h3 className="text-base sm:text-lg font-extrabold text-zinc-900 dark:text-zinc-100 tracking-tight">
-                      Como posso apoiar seu atendimento hoje?
-                    </h3>
-                    <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
-                      Tire dúvidas clínicas, pesquise resoluções do CFO/CRO na web ou envie radiografias, PDFs, DICOM e malhas .STL (arraste ou cole com Ctrl+V).
+            {/* Empty State (Gemini Greeting + Centered Capsule + Quick Chips) vs Active Conversation */}
+            {chatMessages.length === 0 ? (
+              <div className="flex-1 overflow-y-auto px-4 py-8 flex flex-col items-center justify-center">
+                <div className="w-full max-w-2xl mx-auto space-y-6">
+                  <div className="text-center space-y-1.5">
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-600 via-violet-600 to-blue-500 dark:from-indigo-400 dark:via-violet-400 dark:to-sky-400 bg-clip-text text-transparent">
+                      {firstName ? `Olá, Dr(a). ${firstName}` : 'Olá, Doutor(a)'}
+                    </h1>
+                    <p className="text-base sm:text-lg font-medium text-zinc-500 dark:text-zinc-400">
+                      Como posso ajudar no atendimento hoje?
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full text-left">
-                    {CLINICAL_SUGGESTIONS.map((s, idx) => (
+                  {renderCapsuleComposer(true)}
+
+                  {/* Quick Suggestion Pills */}
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {GEMINI_QUICK_CHIPS.map((chip, idx) => (
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => handleQuickSuggestion(s.text, s.mode)}
-                        className="p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-indigo-50/40 dark:hover:bg-zinc-800/80 hover:border-indigo-300 dark:hover:border-indigo-700 transition-all cursor-pointer group shadow-xs"
+                        onClick={() => handleQuickChip(chip.prompt, chip.deepResearch)}
+                        className="px-3.5 py-2 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/70 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:border-indigo-300 dark:hover:border-indigo-700 text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5 transition-all cursor-pointer"
                       >
-                        <span className="text-[10px] uppercase font-bold text-indigo-600 dark:text-indigo-400 tracking-wider block mb-1">
-                          {s.tag}
-                        </span>
-                        <p className="text-xs sm:text-[13px] font-semibold text-zinc-700 dark:text-zinc-200 leading-snug group-hover:text-zinc-950 dark:group-hover:text-white">
-                          {s.text}
-                        </p>
+                        {chip.deepResearch && (
+                          <Telescope className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                        )}
+                        <span>{chip.label}</span>
                       </button>
                     ))}
                   </div>
                 </div>
-              ) : (
-                <div className="max-w-3xl mx-auto space-y-5">
-                  {chatMessages.map((msg, idx) => {
-                    const isUser = msg.role === 'user';
-                    const isLastMessage = idx === chatMessages.length - 1;
-                    const isPendingModel = !isUser && msg.text === '' && !msg.isError;
+              </div>
+            ) : (
+              <>
+                {/* Scrollable Message Thread (Fluid borderless Gemini aesthetic) */}
+                <div
+                  ref={feedContainerRef}
+                  onScroll={handleFeedScroll}
+                  className="flex-1 overflow-y-auto px-3 sm:px-6 py-6 space-y-7"
+                >
+                  <div className="max-w-3xl mx-auto space-y-7">
+                    {chatMessages.map((msg, idx) => {
+                      const isUser = msg.role === 'user';
+                      const isLastMessage = idx === chatMessages.length - 1;
+                      const isPendingModel =
+                        !isUser && msg.text === '' && !msg.isError && !msg.visualExamCard;
+                      const isResearchOpen =
+                        expandedResearchIdx[idx] ??
+                        Boolean(msg.researchSteps?.some((s) => s.status === 'running'));
 
-                    return (
-                      <motion.div
-                        key={idx}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.2 }}
-                        className={`flex gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
-                      >
-                        <div
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center shrink-0 shadow-xs mt-0.5 ${
-                            isUser
-                              ? 'bg-zinc-200/80 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-                              : msg.isError
-                                ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400'
-                                : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-500/20'
-                          }`}
-                        >
-                          {isUser ? (
-                            <User className="w-4 h-4 sm:w-5 sm:h-5" />
-                          ) : msg.isError ? (
-                            <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
-                          ) : (
-                            <Bot className="w-4 h-4 sm:w-5 sm:h-5" />
-                          )}
-                        </div>
+                      if (isUser) {
+                        return (
+                          <motion.div
+                            key={idx}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="flex justify-end"
+                          >
+                            <div className="max-w-[85%] sm:max-w-[78%] rounded-3xl rounded-tr-md px-4 py-3 bg-zinc-100 dark:bg-zinc-800/90 text-zinc-900 dark:text-zinc-100 text-sm leading-relaxed space-y-2.5">
+                              {msg.filePreview && (
+                                <div className="rounded-2xl overflow-hidden max-w-xs border border-zinc-200 dark:border-zinc-700">
+                                  {msg.fileType === 'stl' && msg.fileBase64 ? (
+                                    <div className="h-44">
+                                      <STLStageViewer base64={msg.fileBase64} label="Modelo STL" />
+                                    </div>
+                                  ) : msg.fileType === 'pdf' ? (
+                                    <div className="flex items-center gap-2.5 p-2.5 bg-white dark:bg-zinc-900">
+                                      <FileText className="w-5 h-5 text-amber-500 shrink-0" />
+                                      <span className="text-xs font-bold truncate">
+                                        {msg.fileName || 'documento.pdf'}
+                                      </span>
+                                    </div>
+                                  ) : msg.fileType === 'audio' ? (
+                                    <div className="p-2.5 bg-white dark:bg-zinc-900">
+                                      <audio controls src={msg.filePreview} className="w-full h-9" />
+                                    </div>
+                                  ) : (
+                                    <img
+                                      src={msg.filePreview}
+                                      alt={msg.fileName || 'Exame'}
+                                      className="w-full max-h-56 object-contain bg-black"
+                                    />
+                                  )}
+                                </div>
+                              )}
 
-                        <div className={`flex-1 min-w-0 ${isUser ? 'flex flex-col items-end' : ''}`}>
-                          {!isUser && msg.mode && !msg.isError && (
-                            <div className="text-[10px] text-indigo-600 dark:text-indigo-400 uppercase font-bold tracking-wider mb-1 select-none">
-                              {CHAT_MODES.find((m) => m.id === msg.mode)?.name || 'Assistente Clínico'}
+                              {!msg.filePreview && msg.fileName && (
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 dark:bg-zinc-900 text-xs font-medium">
+                                  <Paperclip className="w-3.5 h-3.5 text-indigo-500" />
+                                  <span className="truncate max-w-[220px]">{msg.fileName}</span>
+                                </div>
+                              )}
+
+                              <p className="whitespace-pre-wrap">{msg.text}</p>
                             </div>
-                          )}
+                          </motion.div>
+                        );
+                      }
 
+                      // Model Message (Fluid borderless Gemini style)
+                      return (
+                        <motion.div
+                          key={idx}
+                          initial={{ opacity: 0, y: 6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          className="flex items-start gap-3 sm:gap-4"
+                        >
                           <div
-                            className={`rounded-2xl text-sm leading-relaxed shadow-xs border ${
-                              isUser
-                                ? 'max-w-[88%] sm:max-w-[80%] px-4 py-3 bg-indigo-600 text-white rounded-tr-sm border-indigo-600 font-medium'
-                                : msg.isError
-                                  ? 'w-full px-4 py-3.5 bg-rose-50/80 dark:bg-rose-950/30 text-rose-900 dark:text-rose-100 rounded-tl-sm border-rose-200 dark:border-rose-800/70'
-                                  : 'w-full px-4 py-3.5 sm:px-5 sm:py-4 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 rounded-tl-sm border-zinc-200/80 dark:border-zinc-800'
+                            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                              msg.isError
+                                ? 'bg-rose-100 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400'
+                                : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400'
                             }`}
                           >
-                            {/* Attached File Preview in User Bubble */}
-                            {isUser && msg.filePreview && (
-                              <div className="mb-3 rounded-xl overflow-hidden max-w-sm border border-white/20">
-                                {msg.fileType === 'stl' && msg.fileBase64 ? (
-                                  <STLViewer base64={msg.fileBase64} />
-                                ) : msg.fileType === 'pdf' ? (
-                                  <div className="flex items-center gap-2.5 p-2.5 bg-white/15 rounded-xl text-white">
-                                    <FileText className="w-5 h-5 shrink-0" />
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-xs font-bold truncate">
-                                        {msg.fileName || 'documento.pdf'}
-                                      </p>
-                                      <p className="text-[10px] opacity-80">Documento PDF anexo</p>
-                                    </div>
-                                  </div>
-                                ) : msg.fileType === 'audio' ? (
-                                  <div className="bg-white/15 p-2.5 rounded-xl space-y-1.5">
-                                    <span className="text-[10px] font-bold uppercase flex items-center gap-1 opacity-90">
-                                      <Mic className="w-3.5 h-3.5" /> Áudio Clínico
+                            {msg.isError ? (
+                              <AlertCircle className="w-4 h-4" />
+                            ) : (
+                              <Sparkles className="w-4 h-4" />
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0 space-y-3">
+                            {/* Deep Research Progress Accordion */}
+                            {msg.isDeepResearch && msg.researchSteps && msg.researchSteps.length > 0 && (
+                              <div className="rounded-2xl border border-indigo-200/80 dark:border-indigo-900/60 bg-indigo-50/40 dark:bg-indigo-950/20 overflow-hidden">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedResearchIdx((prev) => ({
+                                      ...prev,
+                                      [idx]: !isResearchOpen,
+                                    }))
+                                  }
+                                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-indigo-900 dark:text-indigo-200 cursor-pointer hover:bg-indigo-50/70 dark:hover:bg-indigo-950/40 transition-colors"
+                                >
+                                  <span className="flex items-center gap-2">
+                                    {msg.researchSteps.some((s) => s.status === 'running') ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
+                                    ) : (
+                                      <Telescope className="w-3.5 h-3.5 text-indigo-500" />
+                                    )}
+                                    <span>
+                                      {msg.researchSteps.some((s) => s.status === 'running')
+                                        ? 'Pesquisa Profunda em andamento...'
+                                        : 'Pesquisa Profunda concluída'}
                                     </span>
-                                    <audio controls src={msg.filePreview} className="w-full h-9" />
-                                  </div>
-                                ) : (
-                                  <img
-                                    src={msg.filePreview}
-                                    alt={msg.fileName || 'Exame Clínico'}
-                                    className="w-full h-auto max-h-64 object-contain bg-zinc-950"
+                                  </span>
+                                  <ChevronDown
+                                    className={`w-4 h-4 transition-transform ${
+                                      isResearchOpen ? 'rotate-180' : ''
+                                    }`}
                                   />
+                                </button>
+
+                                {isResearchOpen && (
+                                  <div className="px-3.5 pb-3 pt-1 space-y-1.5 border-t border-indigo-200/50 dark:border-indigo-900/40">
+                                    {msg.researchSteps.map((step, sIdx) => (
+                                      <div
+                                        key={sIdx}
+                                        className="flex items-center justify-between gap-2 text-xs text-zinc-700 dark:text-zinc-300"
+                                      >
+                                        <span className="flex items-center gap-2 min-w-0">
+                                          {step.status === 'done' ? (
+                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                                          ) : (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500 shrink-0" />
+                                          )}
+                                          <span className="truncate">{step.label}</span>
+                                        </span>
+                                        {step.detail && (
+                                          <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                            {step.detail}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
                                 )}
                               </div>
                             )}
 
-                            {/* User Bubble Attachment Metadata fallback (if history stripped raw audio/stl) */}
-                            {isUser && !msg.filePreview && msg.fileName && (
-                              <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 text-xs">
-                                <Paperclip className="w-3.5 h-3.5" />
-                                <span className="truncate max-w-[220px]">{msg.fileName}</span>
-                              </div>
-                            )}
-
-                            {isUser ? (
-                              <p className="whitespace-pre-wrap text-sm leading-relaxed">{msg.text}</p>
-                            ) : isPendingModel ? (
-                              <div className="flex items-center gap-2.5 py-1 text-xs font-semibold text-zinc-600 dark:text-zinc-300">
-                                <Loader2 className="w-4 h-4 animate-spin text-indigo-500 shrink-0" />
+                            {/* Loading state before first token */}
+                            {isPendingModel ? (
+                              <div className="flex items-center gap-2 py-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                                <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
                                 <span>
-                                  {msg.mode === 'web_search'
-                                    ? 'Pesquisando fontes na web...'
-                                    : isImageMode(msg.mode || '')
-                                      ? 'Analisando exame odontológico...'
-                                      : 'Gerando resposta clínica...'}
+                                  {msg.isDeepResearch
+                                    ? 'Investigando e consolidando fontes...'
+                                    : 'Analisando...'}
                                 </span>
-                                <span className="ml-auto font-mono text-[11px] text-zinc-400">
+                                <span className="font-mono text-[11px] opacity-70">
                                   {elapsedSeconds}s
                                 </span>
+                              </div>
+                            ) : msg.isError ? (
+                              <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 space-y-3">
+                                <div className="markdown-body text-rose-900 dark:text-rose-100">
+                                  <Markdown remarkPlugins={[remarkGfm]}>{msg.text}</Markdown>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRetryAt(idx)}
+                                    className="px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5" />
+                                    Tentar novamente
+                                  </button>
+                                  {(msg.errorCode === 'MISSING_API_KEY' ||
+                                    msg.errorCode === 'INVALID_API_KEY' ||
+                                    msg.errorCode === 'RATE_LIMIT') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setIsSettingsOpen(true)}
+                                      className="px-3 py-1.5 rounded-full bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-bold cursor-pointer"
+                                    >
+                                      Abrir Configurações
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             ) : (
                               <div className="markdown-body text-zinc-800 dark:text-zinc-100">
@@ -1921,42 +2209,56 @@ export const AIAssistant: React.FC = () => {
                               </div>
                             )}
 
-                            {/* Error Recovery Actions */}
-                            {!isUser && msg.isError && (
-                              <div className="mt-3 pt-2.5 border-t border-rose-200/70 dark:border-rose-800/50 flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRetryAt(idx)}
-                                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  Tentar novamente
-                                </button>
-                                {(msg.errorCode === 'MISSING_API_KEY' ||
-                                  msg.errorCode === 'INVALID_API_KEY' ||
-                                  msg.errorCode === 'RATE_LIMIT') && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setIsSettingsOpen(true)}
-                                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs font-bold hover:bg-rose-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                                  >
-                                    Abrir Configurações
-                                  </button>
-                                )}
-                              </div>
+                            {/* Gemini Canvas-style Visual Exam Redirect Bubble */}
+                            {!msg.isError && msg.visualExamCard && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenVisualExamBubble(msg.visualExamCard!)}
+                                className="w-full max-w-md text-left p-3.5 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/90 dark:bg-zinc-900 hover:border-indigo-400 dark:hover:border-indigo-600 hover:bg-indigo-50/40 dark:hover:bg-indigo-950/25 transition-all flex items-center gap-3.5 group shadow-xs cursor-pointer"
+                              >
+                                <div className="w-14 h-14 rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden shrink-0 flex items-center justify-center">
+                                  {msg.visualExamCard.isStl || !msg.visualExamCard.thumbnailUrl ? (
+                                    <Cuboid className="w-6 h-6 text-indigo-400" />
+                                  ) : (
+                                    <img
+                                      src={msg.visualExamCard.thumbnailUrl}
+                                      alt={msg.visualExamCard.title}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  )}
+                                </div>
+
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 mb-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                      {msg.visualExamCard.modalityLabel}
+                                    </span>
+                                    <span className="text-[10px] text-zinc-400">•</span>
+                                    <span className="text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
+                                      {msg.visualExamCard.findingsCount} achado(s)
+                                    </span>
+                                  </div>
+                                  <p className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 truncate">
+                                    {msg.visualExamCard.title}
+                                  </p>
+                                  <p className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 mt-1 flex items-center gap-1 group-hover:underline">
+                                    <span>Abrir no Diagnóstico Visual</span>
+                                    <ArrowUpRight className="w-3.5 h-3.5" />
+                                  </p>
+                                </div>
+                              </button>
                             )}
 
                             {/* Grounding Web Search Links */}
-                            {!isUser &&
-                              !msg.isError &&
+                            {!msg.isError &&
                               msg.links &&
                               msg.links.filter((l) => l.url && l.url.startsWith('http')).length >
                                 0 && (
-                                <div className="mt-4 pt-3.5 border-t border-zinc-200 dark:border-zinc-800">
-                                  <h4 className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider mb-2">
-                                    Fontes Encontradas
-                                  </h4>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                <div className="pt-2 space-y-2">
+                                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                                    Fontes consultadas
+                                  </span>
+                                  <div className="flex flex-wrap gap-2">
                                     {msg.links
                                       .filter((l) => l.url && l.url.startsWith('http'))
                                       .map((link, lIdx) => (
@@ -1965,18 +2267,11 @@ export const AIAssistant: React.FC = () => {
                                           href={link.url}
                                           target="_blank"
                                           rel="noopener noreferrer"
-                                          className="p-2.5 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 rounded-xl flex items-center gap-2 min-w-0 transition-colors"
+                                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-indigo-400 text-xs font-medium text-zinc-700 dark:text-zinc-300 max-w-[260px] transition-colors"
                                         >
-                                          <Globe className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                                          <div className="min-w-0 flex-1">
-                                            <p className="font-bold text-zinc-800 dark:text-zinc-200 truncate leading-tight">
-                                              {link.title}
-                                            </p>
-                                            <p className="text-[10px] text-zinc-400 truncate font-mono">
-                                              {link.url}
-                                            </p>
-                                          </div>
-                                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                                          <Globe className="w-3 h-3 text-emerald-500 shrink-0" />
+                                          <span className="truncate">{link.title}</span>
+                                          <ChevronRight className="w-3 h-3 text-zinc-400 shrink-0" />
                                         </a>
                                       ))}
                                   </div>
@@ -1984,16 +2279,15 @@ export const AIAssistant: React.FC = () => {
                               )}
 
                             {/* Proposed Clinical Treatments Card */}
-                            {!isUser &&
-                              !msg.isError &&
+                            {!msg.isError &&
                               msg.proposedTreatments &&
                               msg.proposedTreatments.length > 0 && (
-                                <div className="mt-4 p-3.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 space-y-2.5">
+                                <div className="p-3.5 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200/70 dark:border-indigo-800/50 space-y-2.5">
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex items-center gap-2">
                                       <Stethoscope className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                                       <span className="text-xs font-bold text-indigo-950 dark:text-indigo-200">
-                                        Tratamento Sugerido pela IA
+                                        Plano de Tratamento Sugerido
                                       </span>
                                     </div>
                                     <button
@@ -2002,7 +2296,7 @@ export const AIAssistant: React.FC = () => {
                                         setSelectedTreatmentItems(msg.proposedTreatments || []);
                                         setIsTreatmentModalOpen(true);
                                       }}
-                                      className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                                      className="px-3 py-1 text-xs font-semibold rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1 cursor-pointer"
                                     >
                                       <Plus className="w-3.5 h-3.5" />
                                       <span>Adicionar ao Prontuário</span>
@@ -2012,7 +2306,7 @@ export const AIAssistant: React.FC = () => {
                                     {msg.proposedTreatments.map((t, tIdx) => (
                                       <div
                                         key={tIdx}
-                                        className="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-lg bg-white/90 dark:bg-zinc-900/80 border border-indigo-100 dark:border-indigo-900/40"
+                                        className="flex items-center justify-between text-xs py-1.5 px-3 rounded-xl bg-white/90 dark:bg-zinc-900/80 border border-indigo-100 dark:border-indigo-900/40"
                                       >
                                         <div className="flex items-center gap-2 min-w-0">
                                           <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
@@ -2038,294 +2332,94 @@ export const AIAssistant: React.FC = () => {
                                 </div>
                               )}
 
-                            {/* Model Action Footer */}
-                            {!isUser &&
-                              !msg.isError &&
+                            {/* Minimalist Gemini Action Footer */}
+                            {!msg.isError &&
                               msg.text.trim() !== '' &&
                               !(isLastMessage && isStreamingActive) && (
-                                <div className="mt-3.5 pt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 dark:border-zinc-800 text-xs">
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const cleanText = msg.text
-                                          .replace(/\[ADD_PATIENT:\s*({[\s\S]*?})\]/g, '')
-                                          .replace(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/g, '')
-                                          .trim();
-                                        setSelectedReportContent(cleanText);
-                                        setIsReportModalOpen(true);
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
-                                    >
-                                      <FileText className="w-3.5 h-3.5 text-indigo-500" />
-                                      <span>Laudo PDF</span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const items =
-                                          msg.proposedTreatments ||
-                                          extractProceduresFromText(msg.text);
-                                        setSelectedTreatmentItems(items);
-                                        setIsTreatmentModalOpen(true);
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
-                                    >
-                                      <Stethoscope className="w-3.5 h-3.5 text-emerald-500" />
-                                      <span>Prontuário</span>
-                                    </button>
-
-                                    {isLastMessage && !isChatLoading && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRetryAt(idx)}
-                                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
-                                      >
-                                        <RotateCcw className="w-3.5 h-3.5" />
-                                        <span>Regenerar</span>
-                                      </button>
-                                    )}
-                                  </div>
-
+                                <div className="flex flex-wrap items-center gap-1 pt-1 text-xs">
                                   <button
                                     type="button"
                                     onClick={() => handleCopyMessage(msg.text, idx)}
-                                    className="px-2 py-1 rounded-lg text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-1 transition-colors cursor-pointer"
-                                    title="Copiar resposta"
+                                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 flex items-center gap-1 transition-colors cursor-pointer"
                                   >
                                     {copiedMsgIdx === idx ? (
                                       <>
                                         <Check className="w-3.5 h-3.5 text-emerald-500" />
                                         <span className="text-emerald-600 dark:text-emerald-400">
-                                          Copiado!
+                                          Copiado
                                         </span>
                                       </>
                                     ) : (
                                       <>
                                         <Copy className="w-3.5 h-3.5" />
-                                        <span className="hidden sm:inline">Copiar</span>
+                                        <span>Copiar</span>
                                       </>
                                     )}
                                   </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cleanText = msg.text
+                                        .replace(/\[ADD_PATIENT:\s*({[\s\S]*?})\]/g, '')
+                                        .replace(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/g, '')
+                                        .trim();
+                                      setSelectedReportContent(cleanText);
+                                      setReportModeLabel(
+                                        msg.isDeepResearch ? 'Pesquisa Profunda' : 'Odonto IA'
+                                      );
+                                      setIsReportModalOpen(true);
+                                    }}
+                                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 flex items-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    <FileText className="w-3.5 h-3.5" />
+                                    <span>Laudo PDF</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const items =
+                                        msg.proposedTreatments ||
+                                        extractProceduresFromText(msg.text);
+                                      setSelectedTreatmentItems(items);
+                                      setIsTreatmentModalOpen(true);
+                                    }}
+                                    className="px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 flex items-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    <Stethoscope className="w-3.5 h-3.5" />
+                                    <span>Prontuário</span>
+                                  </button>
+
+                                  {isLastMessage && !isChatLoading && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRetryAt(idx)}
+                                      className="px-2.5 py-1 rounded-full text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-zinc-100 dark:hover:bg-zinc-900 flex items-center gap-1 transition-colors cursor-pointer"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5" />
+                                      <span>Regenerar</span>
+                                    </button>
+                                  )}
                                 </div>
                               )}
                           </div>
-                        </div>
-                      </motion.div>
-                    );
-                  })}
-                  <div ref={chatEndRef} />
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Composer */}
-            <div className="px-3 sm:px-5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0 select-none">
-              <div className="max-w-3xl mx-auto flex flex-col gap-2">
-                {/* Mode Chips */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 hide-scrollbar">
-                  {PRIMARY_CHAT_MODES.map((mode) => {
-                    const IconComp = mode.icon;
-                    const isSelected = getActiveParentModeId(activeMode) === mode.id;
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() => handleParentModeChange(mode.id)}
-                        className={`px-3 py-1.5 border rounded-xl text-[11px] sm:text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0 ${
-                          isSelected
-                            ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-300 dark:border-indigo-700 shadow-xs'
-                            : 'bg-zinc-50 border-zinc-200 text-zinc-600 dark:bg-zinc-950 dark:border-zinc-800 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
-                        }`}
-                      >
-                        <IconComp className="w-3.5 h-3.5" />
-                        <span>{mode.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Secondary Image Sub-modes */}
-                {isImageMode(activeMode) && (
-                  <div className="flex items-center gap-1 overflow-x-auto p-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl hide-scrollbar">
-                    {IMAGE_SUB_MODES.map((sub) => {
-                      const isSelected = activeMode === sub.id;
-                      return (
-                        <button
-                          key={sub.id}
-                          type="button"
-                          onClick={() => setActiveMode(sub.id)}
-                          className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition-all whitespace-nowrap cursor-pointer shrink-0 ${
-                            isSelected
-                              ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
-                              : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-zinc-800'
-                          }`}
-                        >
-                          {sub.name}
-                        </button>
+                        </motion.div>
                       );
                     })}
+                    <div ref={chatEndRef} />
                   </div>
-                )}
+                </div>
 
-                {/* Attached File Card */}
-                {chatFilePreview && (
-                  <div className="flex items-center justify-between p-2 px-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl self-start w-full max-w-sm gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {fileType === 'stl' ? (
-                        <div className="w-9 h-9 rounded-lg bg-zinc-800 text-white flex items-center justify-center shrink-0">
-                          <Cuboid className="w-5 h-5" />
-                        </div>
-                      ) : fileType === 'pdf' ? (
-                        <div className="w-9 h-9 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
-                          <FileText className="w-5 h-5" />
-                        </div>
-                      ) : fileType === 'audio' ? (
-                        <div className="w-9 h-9 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                          <Mic className="w-5 h-5" />
-                        </div>
-                      ) : (
-                        <div className="w-9 h-9 rounded-lg border border-zinc-200 dark:border-zinc-700 overflow-hidden shrink-0 bg-black">
-                          <img
-                            src={chatFilePreview}
-                            alt="Pré-visualização"
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      )}
-
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 truncate">
-                          {fileName || 'Anexo'}
-                        </p>
-                        {fileType === 'image' ? (
-                          <select
-                            value={imageType}
-                            onChange={(e) => setImageType(e.target.value)}
-                            className="mt-0.5 text-[10px] font-semibold bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 text-zinc-700 dark:text-zinc-200 focus:outline-none"
-                          >
-                            <option value="none">Especificar exame (opcional)</option>
-                            <option value="Panorâmica">Panorâmica</option>
-                            <option value="Periapical">Periapical</option>
-                            <option value="Tomografia (Cone Beam)">Tomografia CBCT</option>
-                            <option value="Escaneamento 3D">Escaneamento 3D</option>
-                            <option value="Foto Extraoral">Foto Extraoral</option>
-                            <option value="Foto Intraoral">Foto Intraoral</option>
-                          </select>
-                        ) : (
-                          <p className="text-[10px] text-zinc-400 font-semibold uppercase">
-                            {fileType?.toUpperCase()} pronto para envio
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={removeAttachedFile}
-                      className="p-1.5 hover:bg-zinc-200 dark:hover:bg-zinc-800 rounded-lg text-zinc-500 hover:text-rose-500 transition-colors cursor-pointer shrink-0"
-                      title="Remover anexo"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-
-                {/* Composer Form */}
-                <form
-                  onSubmit={handleSubmitMessage}
-                  className="relative flex items-end gap-1.5 sm:gap-2 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 sm:p-2 focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500 focus-within:bg-white dark:focus-within:bg-zinc-900 transition-all shadow-xs"
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    id="clinical-raw-upload-btn"
-                    className="hidden"
-                    accept="image/*,audio/*,application/pdf,.dcm,.stl"
-                    onChange={handleFileUpload}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isProcessingFile || isChatLoading || isStreamingActive}
-                    className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 flex items-center justify-center text-zinc-500 hover:text-indigo-600 bg-white dark:bg-zinc-800 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-xl transition-colors cursor-pointer border border-zinc-200/80 dark:border-zinc-700 disabled:opacity-50"
-                    title="Anexar imagem, PDF, DICOM (.dcm), 3D (.stl) ou áudio"
-                  >
-                    {isProcessingFile ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
-                    ) : (
-                      <Paperclip className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <textarea
-                    ref={textareaRef}
-                    value={chatInput}
-                    onChange={(e) => {
-                      setChatInput(e.target.value);
-                      e.target.style.height = 'auto';
-                      const height = Math.min(e.target.scrollHeight, 140);
-                      e.target.style.height = `${Math.max(36, height)}px`;
-                    }}
-                    onPaste={handlePaste}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        handleSubmitMessage();
-                      }
-                    }}
-                    placeholder={
-                      activeMode === 'web_search'
-                        ? 'Pesquisar na internet com Google Search...'
-                        : 'Pergunte algo clínico, cole uma imagem ou anexe um exame...'
-                    }
-                    className="flex-1 bg-transparent border-none resize-none min-h-[36px] max-h-[140px] py-2 px-1.5 text-sm text-zinc-800 dark:text-zinc-100 focus:outline-none placeholder:text-zinc-400 leading-normal hide-scrollbar"
-                    rows={1}
-                    disabled={isChatLoading || isStreamingActive}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={isListening ? stopListening : startListening}
-                    className={`w-9 h-9 sm:w-10 sm:h-10 shrink-0 flex items-center justify-center rounded-xl transition-all cursor-pointer border ${
-                      isListening
-                        ? 'bg-rose-600 text-white border-rose-600 animate-pulse'
-                        : 'bg-white dark:bg-zinc-800 text-zinc-500 dark:text-zinc-300 border-zinc-200/80 dark:border-zinc-700 hover:text-zinc-800 dark:hover:text-white'
-                    }`}
-                    title={isListening ? 'Parar ditado por voz' : 'Ditado por voz'}
-                  >
-                    <Mic className="w-4 h-4" />
-                  </button>
-
-                  {isChatLoading || isStreamingActive ? (
-                    <button
-                      type="button"
-                      onClick={handleStopGeneration}
-                      className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 flex items-center justify-center bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 rounded-xl hover:bg-rose-600 dark:hover:bg-rose-500 dark:hover:text-white transition-colors shadow-xs cursor-pointer"
-                      title="Parar geração"
-                      aria-label="Parar geração"
-                    >
-                      <Square className="w-4 h-4 fill-current" />
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      disabled={isProcessingFile || (!chatInput.trim() && !chatFileBase64)}
-                      className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 flex items-center justify-center bg-indigo-600 text-white rounded-xl disabled:opacity-35 hover:bg-indigo-700 transition-all shadow-xs active:scale-95 cursor-pointer"
-                      title="Enviar mensagem"
-                      aria-label="Enviar mensagem"
-                    >
-                      <Send className="w-4 h-4" />
-                    </button>
-                  )}
-                </form>
-
-                <p className="text-center text-[10px] text-zinc-400 dark:text-zinc-500 font-medium leading-none">
-                  A IA é um apoio à decisão clínica. Sempre valide diagnósticos e prescrições profissionalmente.
-                </p>
-              </div>
-            </div>
+                {/* Bottom Anchored Capsule Composer */}
+                <div className="px-3 sm:px-6 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white dark:bg-zinc-950 shrink-0">
+                  {renderCapsuleComposer(false)}
+                  <p className="text-center text-[10px] text-zinc-400 dark:text-zinc-500 mt-1.5 leading-none">
+                    O Odonto IA pode cometer imprecisões. Valide diagnósticos e prescrições clinicamente.
+                  </p>
+                </div>
+              </>
+            )}
           </>
         )}
       </div>
@@ -2362,9 +2456,7 @@ export const AIAssistant: React.FC = () => {
         onClose={() => setIsReportModalOpen(false)}
         reportContent={selectedReportContent}
         defaultPatientName={selectedPatient?.name || ''}
-        defaultMode={
-          CHAT_MODES.find((m) => m.id === activeMode)?.name || 'Clínica Geral'
-        }
+        defaultMode={reportModeLabel}
       />
 
       {/* 5. Treatment to Patient Record Integration Modal */}

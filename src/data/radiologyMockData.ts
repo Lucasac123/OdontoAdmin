@@ -39,10 +39,13 @@ export interface RadiographicExam {
   patientName: string;
   date: string;
   title: string;
-  modality: 'panoramica' | 'periapical' | 'tomografia' | 'teleradiografia';
+  modality: 'panoramica' | 'periapical' | 'tomografia' | 'intraoral' | 'extraoral' | 'escaneamento' | 'teleradiografia';
   modalityLabel: string;
   imageUrl: string;
   imageBase64?: string;
+  isStl?: boolean;
+  stlBase64?: string;
+  stlSummary?: string;
   isAiAnalyzed: boolean;
   aiError?: string | null;
   analyzedAt?: string;
@@ -51,6 +54,7 @@ export interface RadiographicExam {
   criticalAlertsCount: number;
   findings: RadiographicFinding[];
   clinicalSummary: string;
+  qaHistory?: { role: 'user' | 'model'; text: string }[];
 }
 
 // Dentes no padrão FDI

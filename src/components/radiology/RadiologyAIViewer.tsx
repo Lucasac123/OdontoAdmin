@@ -5,64 +5,106 @@ import {
   RadiographicFinding,
   SuggestedTreatment,
 } from '../../data/radiologyMockData';
-import { RadiologyGalleryPanel } from './RadiologyGalleryPanel';
 import { RadiographyCanvasStage } from './RadiographyCanvasStage';
-import { FindingDetailsPanel } from './FindingDetailsPanel';
-import { generateContent } from '../../services/gemini';
-import { compressImageForAI, parseDicomToJpeg } from '../../utils/aiFileUtils';
+import {
+  analyzeVisualExamWithAI,
+  askAboutVisualExam,
+} from '../../services/visualDiagnosticService';
+import {
+  analyzeStlBuffer,
+  compressImageForAI,
+  parseDicomToJpeg,
+} from '../../utils/aiFileUtils';
 import { collection, query, getDocs, doc, getDoc, updateDoc, where } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
-import { CheckCircle2, AlertCircle, FileText, X, Image as ImageIcon, Scan } from 'lucide-react';
+import {
+  CheckCircle2,
+  AlertCircle,
+  FileText,
+  X,
+  Scan,
+  Send,
+  Loader2,
+  User,
+  Download,
+  Printer,
+  Sparkles,
+  AlertTriangle,
+  Plus,
+  Check,
+  Stethoscope,
+  MessageSquare,
+} from 'lucide-react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
 
 interface RadiologyAIViewerProps {
+  exams?: RadiographicExam[];
+  onExamsChange?: React.Dispatch<React.SetStateAction<RadiographicExam[]>>;
+  selectedExamId?: string | null;
+  onSelectExamId?: (id: string | null) => void;
   initialPatientId?: string | null;
+  onOpenReportModal?: (content: string, modeLabel: string) => void;
   onNavigateToPatient?: (patientId: string) => void;
 }
 
-function box2dToPolygon(box2d: unknown): { x: number; y: number }[] | null {
-  if (!Array.isArray(box2d) || box2d.length !== 4) return null;
-  const [ymin, xmin, ymax, xmax] = box2d.map((n) => Number(n));
-  if ([ymin, xmin, ymax, xmax].some((n) => Number.isNaN(n))) return null;
-  const clamp = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
-  const y1 = clamp(ymin);
-  const x1 = clamp(xmin);
-  const y2 = clamp(ymax);
-  const x2 = clamp(xmax);
-  if (x2 <= x1 || y2 <= y1) return null;
-  return [
-    { x: x1, y: y1 },
-    { x: x2, y: y1 },
-    { x: x2, y: y2 },
-    { x: x1, y: y2 },
-  ];
-}
-
 export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
+  exams: controlledExams,
+  onExamsChange,
+  selectedExamId: controlledSelectedExamId,
+  onSelectExamId,
   initialPatientId,
+  onOpenReportModal,
 }) => {
-  const [exams, setExams] = useState<RadiographicExam[]>(INITIAL_RADIOLOGY_EXAMS);
-  const [selectedExamId, setSelectedExamId] = useState<string>(
-    INITIAL_RADIOLOGY_EXAMS[0]?.id || ''
+  const [internalExams, setInternalExams] = useState<RadiographicExam[]>(INITIAL_RADIOLOGY_EXAMS);
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
+    INITIAL_RADIOLOGY_EXAMS[0]?.id || null
   );
+
+  const exams = controlledExams ?? internalExams;
+  const setExams = onExamsChange ?? setInternalExams;
+  const selectedExamId =
+    controlledSelectedExamId !== undefined ? controlledSelectedExamId : internalSelectedId;
+  const setSelectedExamId = onSelectExamId ?? setInternalSelectedId;
+
+  const activeExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
+
   const [selectedFinding, setSelectedFinding] = useState<RadiographicFinding | null>(
-    INITIAL_RADIOLOGY_EXAMS[0]?.findings?.[0] || null
+    activeExam?.findings?.[0] || null
   );
-  const [selectedTooth, setSelectedTooth] = useState<number | null>(null);
-  const [isGalleryCollapsed, setIsGalleryCollapsed] = useState(false);
+  const [selectedTooth, setSelectedTooth] = useState<number | null>(
+    activeExam?.findings?.[0]?.toothNumber || null
+  );
   const [isUploading, setIsUploading] = useState(false);
+  const [addedTreatments, setAddedTreatments] = useState<Record<string, boolean>>({});
+  const [addingTreatmentId, setAddingTreatmentId] = useState<string | null>(null);
+  const [qaInput, setQaInput] = useState('');
+  const [isAskingQa, setIsAskingQa] = useState(false);
+
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     type: 'success' | 'info' | 'error';
   } | null>(null);
   const { isDesktop } = useBreakpoint();
-  const [mobileTab, setMobileTab] = useState<'gallery' | 'canvas' | 'findings'>('canvas');
-  const quickUploadInputRef = useRef<HTMLInputElement>(null);
+  const [mobileTab, setMobileTab] = useState<'canvas' | 'inspector'>('canvas');
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const qaEndRef = useRef<HTMLDivElement>(null);
 
   const [patients, setPatients] = useState<{ id: string; name: string }[]>([
     { id: '', name: 'Sem paciente vinculado' },
   ]);
   const [selectedPatientId, setSelectedPatientId] = useState<string>(initialPatientId || '');
+
+  useEffect(() => {
+    if (activeExam) {
+      setSelectedFinding(activeExam.findings?.[0] || null);
+      setSelectedTooth(activeExam.findings?.[0]?.toothNumber || null);
+    } else {
+      setSelectedFinding(null);
+      setSelectedTooth(null);
+    }
+  }, [activeExam?.id]);
 
   useEffect(() => {
     const fetchPatients = async () => {
@@ -83,13 +125,11 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           setPatients([{ id: '', name: 'Sem paciente vinculado' }, ...list]);
         }
       } catch (err) {
-        console.warn('Could not load patients for RadiologyAIViewer:', err);
+        console.warn('Could not load patients for Diagnóstico Visual:', err);
       }
     };
     fetchPatients();
   }, []);
-
-  const activeExam = exams.find((e) => e.id === selectedExamId) || exams[0] || null;
 
   const showToast = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -100,15 +140,12 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
 
   const handleSelectExam = (exam: RadiographicExam) => {
     setSelectedExamId(exam.id);
-    if (exam?.findings && exam.findings.length > 0) {
+    if (exam.findings && exam.findings.length > 0) {
       setSelectedFinding(exam.findings[0]);
       setSelectedTooth(exam.findings[0].toothNumber || null);
     } else {
       setSelectedFinding(null);
       setSelectedTooth(null);
-    }
-    if (!isDesktop) {
-      setMobileTab('canvas');
     }
   };
 
@@ -124,244 +161,137 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     const findingForTooth = activeExam?.findings?.find((f) => f.toothNumber === toothNumber);
     if (findingForTooth) {
       setSelectedFinding(findingForTooth);
-    } else {
-      setSelectedFinding({
-        id: `virtual-tooth-${toothNumber}`,
-        toothNumber,
-        structureName: `Dente ${toothNumber}`,
-        type: 'healthy',
-        label: `Elemento Dental #${toothNumber}`,
-        probability: 0,
-        confidenceLabel: 'Sem Achados Registrados',
-        severity: 'low',
-        locationDesc:
-          'Nenhuma alteração patológica apontada pela IA neste elemento. Realize inspeção visual direta no negatoscópio.',
-        suggestedTreatments: [],
-        overlay: {
-          type: 'polygon',
-          strokeColor: '#22c55e',
-        },
-      });
     }
   };
 
-  const analyzeImageWithGemini = async (
-    base64Data: string,
-    modality: 'panoramica' | 'periapical' | 'tomografia'
-  ): Promise<{ summary: string; findings: RadiographicFinding[] }> => {
-    const prompt = `Você é um radiologista odontológico especialista analisando esta imagem (${modality}).
-Analise com rigor metodológico:
-1. Dentes presentes, ausentes, inclusos ou com alterações (notação FDI 11-48).
-2. Lesões cariosas, rarefações periapicais, perda óssea alveolar e relações anatômicas.
-3. Para cada achado localizado na imagem, forneça box_2d no formato [ymin, xmin, ymax, xmax] normalizado de 0 a 1000. Se não for possível delimitar exatamente, omita box_2d.
-4. Sugira tratamentos objetivos.
-
-Responda APENAS com JSON válido seguindo exatamente esta estrutura:
-{
-  "summary": "resumo clínico conciso do exame",
-  "findings": [
-    {
-      "toothNumber": 38,
-      "structureName": "Dente 38",
-      "type": "caries",
-      "label": "Sugestivo de lesão cariosa profunda",
-      "probability": 92,
-      "severity": "high",
-      "locationDesc": "Descrição anatômica objetiva do achado",
-      "proximityAlert": "Opcional: alerta se próximo ao canal mandibular, seio maxilar ou câmara pulpar",
-      "box_2d": [520, 710, 620, 790],
-      "treatments": [
-        { "title": "Nome do tratamento", "description": "Conduta clínica", "value": 450, "urgency": "urgente" }
-      ]
-    }
-  ]
-}`;
-
-    const res = await generateContent(
-      'gemini-2.5-flash',
-      [
-        {
-          role: 'user',
-          parts: [
-            { text: prompt },
-            {
-              inlineData: {
-                mimeType: 'image/jpeg',
-                data: base64Data,
-              },
-            },
-          ],
-        },
-      ],
-      { responseMimeType: 'application/json' }
-    );
-
-    const rawText = res.text || '';
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error('A IA retornou uma resposta fora do formato JSON esperado.');
-    }
-
-    const parsed = JSON.parse(jsonMatch[0]);
-    const summary = parsed.summary || 'Análise radiográfica concluída.';
-    const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
-
-    const findings: RadiographicFinding[] = rawFindings.map((f: any, idx: number) => {
-      const polygonPoints = box2dToPolygon(f.box_2d);
-      const isCritical = f.severity === 'critical' || f.severity === 'high';
-      const strokeColor = isCritical ? '#ec4899' : '#6366f1';
-      const fillColor = isCritical ? 'rgba(236, 72, 153, 0.25)' : 'rgba(99, 102, 241, 0.2)';
-
-      return {
-        id: `ai-find-${Date.now()}-${idx}`,
-        toothNumber: typeof f.toothNumber === 'number' ? f.toothNumber : undefined,
-        structureName: f.structureName || (f.toothNumber ? `Dente ${f.toothNumber}` : `Achado ${idx + 1}`),
-        type: f.type || 'caries',
-        label: f.label || 'Achado Radiográfico',
-        probability: Number(f.probability) || 85,
-        confidenceLabel: 'IA Multimodal',
-        severity: f.severity || 'moderate',
-        locationDesc: f.locationDesc || '',
-        anatomicalProximityAlert: f.proximityAlert || undefined,
-        suggestedTreatments: Array.isArray(f.treatments)
-          ? f.treatments.map((t: any, tidx: number) => ({
-              id: `treat-${Date.now()}-${idx}-${tidx}`,
-              title: t.title || 'Avaliação Clínica',
-              description: t.description || '',
-              tooth: typeof f.toothNumber === 'number' ? f.toothNumber : undefined,
-              estimatedValue: Number(t.value) || 0,
-              urgency: t.urgency || 'eletivo',
-            }))
-          : [],
-        overlay: polygonPoints
-          ? {
-              type: 'polygon',
-              points: polygonPoints,
-              strokeColor,
-              fillColor,
-              strokeWidth: 3,
-            }
-          : {
-              type: 'polygon',
-              strokeColor,
-            },
-      };
-    });
-
-    return { summary, findings };
-  };
-
-  const handleUploadNewExam = async (
-    file: File,
-    modality: 'panoramica' | 'periapical' | 'tomografia'
-  ) => {
+  const handleUploadNewFile = async (file: File) => {
     setIsUploading(true);
-    showToast('Processando e analisando radiografia com IA...', 'info');
+    showToast('Identificando exame e analisando com IA...', 'info');
 
     try {
-      const isDicom = file.name.toLowerCase().endsWith('.dcm');
-      const compressed = isDicom
-        ? await parseDicomToJpeg(await file.arrayBuffer())
-        : await compressImageForAI(file, 1600, 0.85);
+      const lower = file.name.toLowerCase();
+      const patientName =
+        patients.find((p) => p.id === selectedPatientId)?.name || 'Sem paciente vinculado';
 
-      let newFindings: RadiographicFinding[] = [];
-      let summary = '';
-      let aiError: string | null = null;
-      let isAiAnalyzed = false;
+      let fileType: 'image' | 'dcm' | 'stl' = 'image';
+      let dataUrl = '';
+      let base64 = '';
+      let stlSummary: string | undefined;
 
-      try {
-        const analysis = await analyzeImageWithGemini(compressed.base64, modality);
-        newFindings = analysis.findings;
-        summary = analysis.summary;
-        isAiAnalyzed = true;
-      } catch (aiErr: any) {
-        console.error('Radiology AI analysis error:', aiErr);
-        aiError = aiErr?.message || 'Falha ao consultar a IA para esta radiografia.';
-        summary = 'Não foi possível concluir a análise automática. Use "Reanalisar com IA" para tentar novamente.';
+      if (lower.endsWith('.stl')) {
+        fileType = 'stl';
+        const stlRes = analyzeStlBuffer(await file.arrayBuffer(), file.name);
+        base64 = stlRes.base64;
+        stlSummary = stlRes.metadataSummary;
+      } else if (lower.endsWith('.dcm')) {
+        fileType = 'dcm';
+        const jpeg = await parseDicomToJpeg(await file.arrayBuffer());
+        dataUrl = jpeg.dataUrl;
+        base64 = jpeg.base64;
+      } else {
+        const compressed = await compressImageForAI(file, 1600, 0.85);
+        dataUrl = compressed.dataUrl;
+        base64 = compressed.base64;
       }
 
-      const newExam: RadiographicExam = {
-        id: `exam-${Date.now()}`,
-        patientId: selectedPatientId,
-        patientName:
-          patients.find((p) => p.id === selectedPatientId)?.name || 'Sem paciente vinculado',
-        date: new Date().toLocaleDateString('pt-BR'),
-        title: `Radiografia ${file.name.replace(/\.[^/.]+$/, '')}`,
-        modality,
-        modalityLabel:
-          modality === 'panoramica'
-            ? 'Panorâmica'
-            : modality === 'periapical'
-              ? 'Periapical'
-              : 'Tomografia CBCT',
-        imageUrl: compressed.dataUrl,
-        imageBase64: compressed.base64,
-        isAiAnalyzed,
-        aiError,
-        analyzedAt: isAiAnalyzed ? new Date().toLocaleString('pt-BR') : undefined,
-        findingsCount: newFindings.length,
-        criticalAlertsCount: newFindings.filter((f) => f.severity === 'critical').length,
-        findings: newFindings,
-        clinicalSummary: summary,
-      };
+      let newExam: RadiographicExam;
+      try {
+        const { exam } = await analyzeVisualExamWithAI({
+          fileType,
+          dataUrl,
+          base64,
+          fileName: file.name,
+          stlSummary,
+          patientId: selectedPatientId,
+          patientName,
+        });
+        newExam = exam;
+      } catch (aiErr: any) {
+        newExam = {
+          id: `exam-${Date.now()}`,
+          patientId: selectedPatientId,
+          patientName,
+          date: new Date().toLocaleDateString('pt-BR'),
+          title: file.name.replace(/\.[^/.]+$/, '') || 'Exame Visual',
+          modality: fileType === 'stl' ? 'escaneamento' : fileType === 'dcm' ? 'tomografia' : 'panoramica',
+          modalityLabel:
+            fileType === 'stl'
+              ? 'Escaneamento 3D (STL)'
+              : fileType === 'dcm'
+                ? 'Tomografia / DICOM'
+                : 'Imagem Clínica',
+          imageUrl: dataUrl,
+          imageBase64: fileType === 'stl' ? undefined : base64,
+          isStl: fileType === 'stl',
+          stlBase64: fileType === 'stl' ? base64 : undefined,
+          stlSummary,
+          isAiAnalyzed: false,
+          aiError: aiErr?.message || 'Falha ao consultar a IA para este exame.',
+          findingsCount: 0,
+          criticalAlertsCount: 0,
+          findings: [],
+          clinicalSummary:
+            'Não foi possível concluir a análise automática. Clique em "Reanalisar com IA" para tentar novamente.',
+          qaHistory: [],
+        };
+      }
 
       setExams((prev) => [newExam, ...prev]);
       setSelectedExamId(newExam.id);
-      if (newFindings.length > 0) {
-        setSelectedFinding(newFindings[0]);
-        setSelectedTooth(newFindings[0].toothNumber || null);
+      if (newExam.findings.length > 0) {
+        setSelectedFinding(newExam.findings[0]);
+        setSelectedTooth(newExam.findings[0].toothNumber || null);
       } else {
         setSelectedFinding(null);
         setSelectedTooth(null);
       }
 
-      if (isAiAnalyzed) {
-        showToast('Radiografia analisada com sucesso pela IA!', 'success');
+      if (newExam.isAiAnalyzed) {
+        showToast(`${newExam.modalityLabel} analisado com sucesso!`, 'success');
       } else {
-        showToast(aiError || 'Exame carregado, mas a análise IA falhou.', 'error');
+        showToast(newExam.aiError || 'Exame carregado, mas a análise IA falhou.', 'error');
       }
 
-      if (!isDesktop) {
-        setMobileTab('canvas');
-      }
+      if (!isDesktop) setMobileTab('canvas');
     } catch (err: any) {
-      console.error('Erro ao processar arquivo radiográfico:', err);
-      showToast(err?.message || 'Não foi possível abrir o arquivo de imagem.', 'error');
+      console.error('Erro no upload visual:', err);
+      showToast(err?.message || 'Não foi possível processar o arquivo.', 'error');
     } finally {
       setIsUploading(false);
     }
   };
 
   const handleRetryAnalysis = async (exam: RadiographicExam) => {
-    const base64 = exam.imageBase64 || exam.imageUrl.split(',')[1];
+    const base64 =
+      exam.stlBase64 ||
+      exam.imageBase64 ||
+      (exam.imageUrl?.startsWith('data:image/') ? exam.imageUrl.split(',')[1] : '');
     if (!base64) return;
 
     setIsUploading(true);
-    showToast('Reanalisando radiografia com IA...', 'info');
+    showToast('Reanalisando exame com IA...', 'info');
     try {
-      const modality =
-        exam.modality === 'periapical' || exam.modality === 'tomografia'
-          ? exam.modality
-          : 'panoramica';
-      const analysis = await analyzeImageWithGemini(base64, modality);
+      const { exam: analyzed } = await analyzeVisualExamWithAI({
+        fileType: exam.isStl ? 'stl' : 'image',
+        dataUrl: exam.imageUrl,
+        base64,
+        fileName: exam.title,
+        stlSummary: exam.stlSummary,
+        patientId: exam.patientId,
+        patientName: exam.patientName,
+      });
 
-      const updatedExam: RadiographicExam = {
-        ...exam,
-        isAiAnalyzed: true,
-        aiError: null,
-        analyzedAt: new Date().toLocaleString('pt-BR'),
-        findings: analysis.findings,
-        findingsCount: analysis.findings.length,
-        criticalAlertsCount: analysis.findings.filter((f) => f.severity === 'critical').length,
-        clinicalSummary: analysis.summary,
+      const updated: RadiographicExam = {
+        ...analyzed,
+        id: exam.id,
+        qaHistory: exam.qaHistory || [],
       };
-
-      setExams((prev) => prev.map((e) => (e.id === exam.id ? updatedExam : e)));
-      if (analysis.findings.length > 0) {
-        setSelectedFinding(analysis.findings[0]);
-        setSelectedTooth(analysis.findings[0].toothNumber || null);
+      setExams((prev) => prev.map((e) => (e.id === exam.id ? updated : e)));
+      if (updated.findings.length > 0) {
+        setSelectedFinding(updated.findings[0]);
+        setSelectedTooth(updated.findings[0].toothNumber || null);
       }
-      showToast('Análise radiográfica concluída!', 'success');
+      showToast('Análise concluída!', 'success');
     } catch (err: any) {
       const msg = err?.message || 'Falha na reanálise.';
       setExams((prev) => prev.map((e) => (e.id === exam.id ? { ...e, aiError: msg } : e)));
@@ -371,99 +301,435 @@ Responda APENAS com JSON válido seguindo exatamente esta estrutura:
     }
   };
 
-  const handleAddToTreatmentPlan = async (treatment: SuggestedTreatment) => {
+  const handleAskExamQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeExam || !qaInput.trim() || isAskingQa) return;
+
+    const question = qaInput.trim();
+    setQaInput('');
+    setIsAskingQa(true);
+
+    const examId = activeExam.id;
+    setExams((prev) =>
+      prev.map((ex) =>
+        ex.id === examId
+          ? { ...ex, qaHistory: [...(ex.qaHistory || []), { role: 'user', text: question }] }
+          : ex
+      )
+    );
+
+    setTimeout(() => qaEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+
     try {
-      if (selectedPatientId) {
-        const patientRef = doc(db, 'patients', selectedPatientId);
-        const patientSnap = await getDoc(patientRef);
-        if (patientSnap.exists()) {
-          const patientData = patientSnap.data();
-          let proposals: any[] = [];
-          if (patientData.treatmentProposals) {
-            try {
-              proposals = JSON.parse(patientData.treatmentProposals);
-            } catch {
-              proposals = [];
-            }
-          }
-
-          const newProc = {
-            id: `proc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-            name: treatment.title,
-            tooth: treatment.tooth ? String(treatment.tooth) : undefined,
-            quantity: 1,
-            unitPrice: treatment.estimatedValue || 0,
-            totalPrice: treatment.estimatedValue || 0,
-            status: 'não_realizado' as const,
-            paymentStatus: 'pendente' as const,
-          };
-
-          const aiProposal = proposals.find(
-            (p: any) => p.category === 'Radiologia IA' || p.title?.includes('Radiologia')
-          );
-          if (aiProposal) {
-            aiProposal.procedures = [...(aiProposal.procedures || []), newProc];
-            aiProposal.totalValue = (aiProposal.totalValue || 0) + newProc.totalPrice;
-          } else {
-            proposals.unshift({
-              id: `prop_${Date.now()}`,
-              title: 'Plano Sugerido por Radiologia IA',
-              category: 'Radiologia IA',
-              procedures: [newProc],
-              totalValue: newProc.totalPrice,
-              status: 'proposed',
-              createdAt: new Date().toISOString(),
-            });
-          }
-
-          await updateDoc(patientRef, {
-            treatmentProposals: JSON.stringify(proposals),
-            updatedAt: new Date().toISOString(),
-          });
-
-          showToast(
-            `Procedimento "${treatment.title}" adicionado ao Plano de Tratamento!`,
-            'success'
-          );
-          return;
-        }
-      }
-      showToast('Selecione um paciente na galeria lateral para salvar no prontuário.', 'info');
-    } catch (err) {
-      console.error('Erro ao adicionar procedimento ao plano:', err);
-      showToast('Erro ao salvar no plano de tratamento.', 'error');
+      const answer = await askAboutVisualExam(activeExam, question);
+      setExams((prev) =>
+        prev.map((ex) =>
+          ex.id === examId
+            ? { ...ex, qaHistory: [...(ex.qaHistory || []), { role: 'model', text: answer }] }
+            : ex
+        )
+      );
+      setTimeout(() => qaEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
+    } catch (err: any) {
+      showToast(err?.message || 'Erro ao responder pergunta sobre o exame.', 'error');
+    } finally {
+      setIsAskingQa(false);
     }
   };
 
-  const handleExportRadiography = () => {
-    if (!activeExam) return;
-    const link = document.createElement('a');
-    link.href = activeExam.imageUrl;
-    link.download = `radiografia_${activeExam.id}.jpg`;
-    link.click();
-    showToast('Download da radiografia iniciado.', 'info');
+  const handleAddToTreatmentPlan = async (treatment: SuggestedTreatment) => {
+    if (!selectedPatientId) {
+      showToast('Selecione um paciente no topo do painel para salvar no prontuário.', 'info');
+      return;
+    }
+
+    setAddingTreatmentId(treatment.id);
+    try {
+      const patientRef = doc(db, 'patients', selectedPatientId);
+      const patientSnap = await getDoc(patientRef);
+      if (patientSnap.exists()) {
+        const patientData = patientSnap.data();
+        let proposals: any[] = [];
+        if (patientData.treatmentProposals) {
+          try {
+            proposals = JSON.parse(patientData.treatmentProposals);
+          } catch {
+            proposals = [];
+          }
+        }
+
+        const newProc = {
+          id: `proc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          name: treatment.title,
+          tooth: treatment.tooth ? String(treatment.tooth) : undefined,
+          quantity: 1,
+          unitPrice: treatment.estimatedValue || 0,
+          totalPrice: treatment.estimatedValue || 0,
+          status: 'não_realizado' as const,
+          paymentStatus: 'pendente' as const,
+        };
+
+        const aiProposal = proposals.find(
+          (p: any) =>
+            p.category === 'Diagnóstico Visual' ||
+            p.category === 'Radiologia IA' ||
+            p.title?.includes('Diagnóstico Visual')
+        );
+
+        if (aiProposal) {
+          aiProposal.procedures = [...(aiProposal.procedures || []), newProc];
+          aiProposal.totalValue = (aiProposal.totalValue || 0) + newProc.totalPrice;
+        } else {
+          proposals.unshift({
+            id: `prop_${Date.now()}`,
+            title: 'Plano Sugerido por Diagnóstico Visual',
+            category: 'Diagnóstico Visual',
+            procedures: [newProc],
+            totalValue: newProc.totalPrice,
+            status: 'proposed',
+            createdAt: new Date().toISOString(),
+          });
+        }
+
+        await updateDoc(patientRef, {
+          treatmentProposals: JSON.stringify(proposals),
+          updatedAt: new Date().toISOString(),
+        });
+
+        setAddedTreatments((prev) => ({ ...prev, [treatment.id]: true }));
+        showToast(`"${treatment.title}" adicionado ao prontuário do paciente!`, 'success');
+      }
+    } catch (err) {
+      console.error('Erro ao adicionar procedimento ao plano:', err);
+      showToast('Erro ao salvar no plano de tratamento.', 'error');
+    } finally {
+      setAddingTreatmentId(null);
+    }
   };
 
-  const handlePrintReport = () => {
-    window.print();
+  const handleExportExam = () => {
+    if (!activeExam || activeExam.isStl || !activeExam.imageUrl) return;
+    const link = document.createElement('a');
+    link.href = activeExam.imageUrl;
+    link.download = `diagnostico_${activeExam.id}.jpg`;
+    link.click();
+    showToast('Download da imagem iniciado.', 'info');
   };
+
+  const handleGenerateReport = () => {
+    if (!activeExam) return;
+    const findingsText = activeExam.findings
+      .map(
+        (f) =>
+          `- **${f.structureName}** (${f.label}): ${f.locationDesc}${
+            f.anatomicalProximityAlert ? ` — *Alerta: ${f.anatomicalProximityAlert}*` : ''
+          }`
+      )
+      .join('\n');
+
+    const reportText =
+      `### ${activeExam.title} (${activeExam.modalityLabel})\n\n` +
+      `${activeExam.clinicalSummary}\n\n` +
+      (findingsText ? `#### Achados Mapeados\n${findingsText}` : '');
+
+    if (onOpenReportModal) {
+      onOpenReportModal(reportText, activeExam.modalityLabel);
+    } else {
+      window.print();
+    }
+  };
+
+  const inspectorPanel = (
+    <div className="w-full lg:w-[380px] xl:w-[420px] bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 flex flex-col h-full shrink-0 overflow-hidden">
+      {/* Unified Inspector Header */}
+      <div className="p-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 space-y-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
+            <span className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 truncate">
+              {activeExam ? activeExam.modalityLabel : 'Parecer Diagnóstico IA'}
+            </span>
+          </div>
+
+          {activeExam && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!activeExam.isStl && (
+                <button
+                  type="button"
+                  onClick={handleExportExam}
+                  className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  title="Baixar imagem"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleGenerateReport}
+                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                title="Gerar Laudo PDF"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Laudo PDF</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Compact Patient Selector */}
+        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs">
+          <User className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          <select
+            value={selectedPatientId}
+            onChange={(e) => setSelectedPatientId(e.target.value)}
+            className="bg-transparent text-zinc-800 dark:text-zinc-200 w-full focus:outline-none text-xs font-medium truncate cursor-pointer"
+          >
+            {patients.map((p) => (
+              <option key={p.id} value={p.id} className="bg-white dark:bg-zinc-900">
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Scrollable Clinical Findings + Summary + Contextual Q&A */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 hide-scrollbar">
+        {!activeExam ? (
+          <div className="h-full flex flex-col items-center justify-center text-center px-4 py-10 text-zinc-400 dark:text-zinc-500">
+            <Scan className="w-8 h-8 mb-3 opacity-40 text-indigo-500" />
+            <p className="text-sm font-bold text-zinc-700 dark:text-zinc-300 mb-1">
+              Nenhum exame carregado
+            </p>
+            <p className="text-xs leading-relaxed">
+              Envie uma radiografia, foto clínica ou escaneamento .STL ao lado para ver a classificação automática, achados e conversar sobre o caso.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Technical Summary */}
+            <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  Síntese do Exame
+                </span>
+                <span className="text-[10px] font-mono text-zinc-400">{activeExam.date}</span>
+              </div>
+              <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                {activeExam.clinicalSummary}
+              </p>
+              {activeExam.stlSummary && (
+                <p className="text-[11px] font-mono text-zinc-500 pt-1 border-t border-zinc-200/70 dark:border-zinc-800">
+                  {activeExam.stlSummary}
+                </p>
+              )}
+            </div>
+
+            {/* Findings List */}
+            {activeExam.findings.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Achados Mapeados ({activeExam.findings.length})
+                  </span>
+                  <span className="text-[10px] text-zinc-400">Clique para focar</span>
+                </div>
+
+                <div className="space-y-2">
+                  {activeExam.findings.map((finding) => {
+                    const isSel = selectedFinding?.id === finding.id;
+                    const isCritical =
+                      finding.severity === 'critical' || finding.severity === 'high';
+                    return (
+                      <div
+                        key={finding.id}
+                        onClick={() => handleSelectFinding(finding)}
+                        className={`p-3 rounded-2xl border transition-all cursor-pointer space-y-2 ${
+                          isSel
+                            ? 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-400 dark:border-indigo-600 shadow-xs'
+                            : 'bg-white dark:bg-zinc-950/40 border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                              {finding.structureName}
+                            </span>
+                            <h4 className="text-xs font-extrabold text-zinc-900 dark:text-zinc-100 leading-snug">
+                              {finding.label}
+                            </h4>
+                          </div>
+                          <span
+                            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                              isCritical
+                                ? 'bg-pink-100 text-pink-700 dark:bg-pink-950/60 dark:text-pink-300'
+                                : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                            }`}
+                          >
+                            {Math.round(finding.probability)}%
+                          </span>
+                        </div>
+
+                        {finding.locationDesc && (
+                          <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                            {finding.locationDesc}
+                          </p>
+                        )}
+
+                        {finding.anatomicalProximityAlert && (
+                          <div className="flex items-start gap-1.5 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-800 dark:text-amber-200">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
+                            <span>{finding.anatomicalProximityAlert}</span>
+                          </div>
+                        )}
+
+                        {isSel && finding.suggestedTreatments.length > 0 && (
+                          <div className="pt-2 border-t border-zinc-200/70 dark:border-zinc-800 space-y-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1">
+                              <Stethoscope className="w-3 h-3 text-emerald-500" />
+                              Condutas Sugeridas
+                            </span>
+                            {finding.suggestedTreatments.map((treat) => {
+                              const isAdded = Boolean(addedTreatments[treat.id]);
+                              const isAdding = addingTreatmentId === treat.id;
+                              return (
+                                <div
+                                  key={treat.id}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-zinc-800 dark:text-zinc-200 truncate">
+                                      {treat.title}
+                                    </p>
+                                    {treat.estimatedValue > 0 && (
+                                      <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                                        {new Intl.NumberFormat('pt-BR', {
+                                          style: 'currency',
+                                          currency: 'BRL',
+                                        }).format(treat.estimatedValue)}
+                                      </p>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddToTreatmentPlan(treat)}
+                                    disabled={isAdded || isAdding}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer ${
+                                      isAdded
+                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                    }`}
+                                  >
+                                    {isAdded ? (
+                                      <>
+                                        <Check className="w-3 h-3" /> Salvo
+                                      </>
+                                    ) : isAdding ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <>
+                                        <Plus className="w-3 h-3" /> Prontuário
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Contextual Exam Q&A Thread */}
+            {(activeExam.qaHistory?.length || 0) > 0 && (
+              <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                  <MessageSquare className="w-3 h-3 text-indigo-500" />
+                  Discussão sobre o Exame
+                </span>
+                {activeExam.qaHistory!.map((msg, i) => (
+                  <div
+                    key={i}
+                    className={
+                      msg.role === 'user'
+                        ? 'ml-6 p-2.5 px-3.5 rounded-2xl rounded-tr-sm bg-zinc-100 dark:bg-zinc-800 text-xs font-medium text-zinc-900 dark:text-zinc-100'
+                        : 'text-xs text-zinc-800 dark:text-zinc-200 markdown-body'
+                    }
+                  >
+                    {msg.role === 'user' ? (
+                      msg.text
+                    ) : (
+                      <Markdown remarkPlugins={[remarkGfm]}>{msg.text}</Markdown>
+                    )}
+                  </div>
+                ))}
+                {isAskingQa && (
+                  <div className="flex items-center gap-2 text-xs text-zinc-500">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
+                    <span>Analisando sua pergunta sobre o exame...</span>
+                  </div>
+                )}
+                <div ref={qaEndRef} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Contextual Question Input */}
+      {activeExam && (
+        <form
+          onSubmit={handleAskExamQuestion}
+          className="p-3 border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shrink-0"
+        >
+          <div className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-full px-3.5 py-1.5 focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-500">
+            <input
+              type="text"
+              value={qaInput}
+              onChange={(e) => setQaInput(e.target.value)}
+              placeholder="Pergunte algo sobre este exame..."
+              disabled={isAskingQa}
+              className="flex-1 bg-transparent text-xs text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none py-1"
+            />
+            <button
+              type="submit"
+              disabled={isAskingQa || !qaInput.trim()}
+              className="w-7 h-7 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-35 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              aria-label="Enviar pergunta sobre o exame"
+            >
+              {isAskingQa ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row h-full min-w-0 bg-zinc-950 overflow-hidden relative">
-      {/* Hidden input for Quick Upload CTA in empty canvas */}
+      {/* Hidden Upload Input */}
       <input
-        ref={quickUploadInputRef}
+        ref={uploadInputRef}
         type="file"
-        accept="image/*,.dcm"
+        accept="image/*,.dcm,.stl"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
-          if (f) handleUploadNewExam(f, 'panoramica');
+          if (f) handleUploadNewFile(f);
         }}
       />
 
-      {/* Clean Toast Feedback */}
+      {/* Toast Feedback */}
       {toastMessage && (
         <div
           className={`fixed bottom-16 right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
@@ -492,170 +758,79 @@ Responda APENAS com JSON válido seguindo exatamente esta estrutura:
 
       {isDesktop ? (
         <>
-          <RadiologyGalleryPanel
-            exams={exams}
-            selectedExamId={selectedExamId}
-            onSelectExam={handleSelectExam}
-            onUploadNewExam={handleUploadNewExam}
-            isUploading={isUploading}
-            patientsList={patients}
-            selectedPatientId={selectedPatientId}
-            onSelectPatient={setSelectedPatientId}
-            isCollapsed={isGalleryCollapsed}
-            onToggleCollapse={() => setIsGalleryCollapsed(!isGalleryCollapsed)}
-          />
-
           <RadiographyCanvasStage
+            exams={exams}
             exam={activeExam}
             selectedFinding={selectedFinding}
             onSelectFinding={handleSelectFinding}
             selectedTooth={selectedTooth}
             onSelectTooth={handleSelectTooth}
-            onQuickUpload={() => quickUploadInputRef.current?.click()}
+            onSelectExam={handleSelectExam}
+            onQuickUpload={() => uploadInputRef.current?.click()}
+            onDropFile={handleUploadNewFile}
             onRetryAnalysis={handleRetryAnalysis}
             isUploading={isUploading}
           />
-
-          <FindingDetailsPanel
-            finding={selectedFinding}
-            patientId={selectedPatientId}
-            patientName={
-              patients.find((p) => p.id === selectedPatientId)?.name || 'Sem paciente vinculado'
-            }
-            onAddToTreatmentPlan={handleAddToTreatmentPlan}
-            onExportRadiography={handleExportRadiography}
-            onPrintReport={handlePrintReport}
-          />
+          {inspectorPanel}
         </>
       ) : (
         <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
           <div className="flex-1 min-h-0 w-full overflow-hidden relative">
-            {mobileTab === 'gallery' && (
-              <div className="w-full h-full overflow-y-auto">
-                <RadiologyGalleryPanel
-                  exams={exams}
-                  selectedExamId={selectedExamId}
-                  onSelectExam={handleSelectExam}
-                  onUploadNewExam={handleUploadNewExam}
-                  isUploading={isUploading}
-                  patientsList={patients}
-                  selectedPatientId={selectedPatientId}
-                  onSelectPatient={setSelectedPatientId}
-                  isCollapsed={false}
-                />
-              </div>
-            )}
-
-            {mobileTab === 'canvas' && (
-              <div className="w-full h-full relative overflow-hidden flex flex-col">
-                <RadiographyCanvasStage
-                  exam={activeExam}
-                  selectedFinding={selectedFinding}
-                  onSelectFinding={handleSelectFinding}
-                  selectedTooth={selectedTooth}
-                  onSelectTooth={handleSelectTooth}
-                  onQuickUpload={() => quickUploadInputRef.current?.click()}
-                  onRetryAnalysis={handleRetryAnalysis}
-                  isUploading={isUploading}
-                />
-
-                {selectedFinding && (
-                  <div className="absolute top-14 left-3 right-3 z-30 pointer-events-auto">
-                    <button
-                      type="button"
-                      onClick={() => setMobileTab('findings')}
-                      className="w-full p-2.5 rounded-xl bg-pink-950/90 border border-pink-500/60 backdrop-blur-md text-pink-200 flex items-center justify-between text-xs font-semibold shadow-xl"
-                    >
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="w-2 h-2 rounded-full bg-pink-400 shrink-0" />
-                        <span className="truncate">
-                          {selectedFinding.label} ({selectedFinding.structureName})
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-bold text-pink-300 underline shrink-0 ml-2">
-                        Ver Laudo →
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {mobileTab === 'findings' && (
-              <div className="w-full h-full overflow-y-auto">
-                <FindingDetailsPanel
-                  finding={selectedFinding}
-                  patientId={selectedPatientId}
-                  patientName={
-                    patients.find((p) => p.id === selectedPatientId)?.name ||
-                    'Sem paciente vinculado'
-                  }
-                  onAddToTreatmentPlan={handleAddToTreatmentPlan}
-                  onExportRadiography={handleExportRadiography}
-                  onPrintReport={handlePrintReport}
-                />
-              </div>
+            {mobileTab === 'canvas' ? (
+              <RadiographyCanvasStage
+                exams={exams}
+                exam={activeExam}
+                selectedFinding={selectedFinding}
+                onSelectFinding={handleSelectFinding}
+                selectedTooth={selectedTooth}
+                onSelectTooth={handleSelectTooth}
+                onSelectExam={handleSelectExam}
+                onQuickUpload={() => uploadInputRef.current?.click()}
+                onDropFile={handleUploadNewFile}
+                onRetryAnalysis={handleRetryAnalysis}
+                isUploading={isUploading}
+              />
+            ) : (
+              inspectorPanel
             )}
           </div>
 
-          <div className="h-14 bg-zinc-900 border-t border-zinc-800 grid grid-cols-3 shrink-0 z-40 select-none">
-            <button
-              type="button"
-              onClick={() => setMobileTab('gallery')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-all relative cursor-pointer ${
-                mobileTab === 'gallery'
-                  ? 'text-pink-400 bg-zinc-800/60 font-bold'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              <div className="relative">
-                <ImageIcon className="w-4 h-4" />
-                <span className="absolute -top-1 -right-2 text-[9px] font-mono px-1 rounded-full bg-zinc-700 text-zinc-300">
-                  {exams.length}
-                </span>
-              </div>
-              <span className="text-[11px]">Galeria</span>
-              {mobileTab === 'gallery' && (
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-pink-500" />
-              )}
-            </button>
-
+          {/* Clean 2-Tab Mobile Switch */}
+          <div className="h-14 bg-zinc-900 border-t border-zinc-800 grid grid-cols-2 shrink-0 z-40 select-none">
             <button
               type="button"
               onClick={() => setMobileTab('canvas')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-all relative cursor-pointer ${
-                mobileTab === 'canvas'
-                  ? 'text-pink-400 bg-zinc-800/60 font-bold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold relative cursor-pointer ${
+                mobileTab === 'canvas' ? 'text-indigo-400 bg-zinc-800/60 font-bold' : 'text-zinc-400'
               }`}
             >
-              <Scan className="w-4 h-4 text-pink-500" />
-              <span className="text-[11px]">Negatoscópio</span>
+              <Scan className="w-4 h-4" />
+              <span className="text-[11px]">Exame Visual</span>
               {mobileTab === 'canvas' && (
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-pink-500" />
+                <div className="absolute top-0 left-0 right-0 h-0.5 bg-indigo-500" />
               )}
             </button>
 
             <button
               type="button"
-              onClick={() => setMobileTab('findings')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition-all relative cursor-pointer ${
-                mobileTab === 'findings'
-                  ? 'text-pink-400 bg-zinc-800/60 font-bold'
-                  : 'text-zinc-400 hover:text-zinc-200'
+              onClick={() => setMobileTab('inspector')}
+              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold relative cursor-pointer ${
+                mobileTab === 'inspector'
+                  ? 'text-indigo-400 bg-zinc-800/60 font-bold'
+                  : 'text-zinc-400'
               }`}
             >
               <div className="relative">
                 <FileText className="w-4 h-4" />
-                {activeExam?.findings && activeExam.findings.length > 0 && (
-                  <span className="absolute -top-1 -right-2 text-[9px] font-mono px-1 rounded-full bg-pink-600 text-white">
-                    {activeExam.findings.length}
+                {activeExam && activeExam.findingsCount > 0 && (
+                  <span className="absolute -top-1 -right-2 text-[9px] font-mono px-1 rounded-full bg-indigo-600 text-white">
+                    {activeExam.findingsCount}
                   </span>
                 )}
               </div>
-              <span className="text-[11px]">Laudo IA</span>
-              {mobileTab === 'findings' && (
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-pink-500" />
+              <span className="text-[11px]">Diagnóstico IA</span>
+              {mobileTab === 'inspector' && (
+                <div className="absolute top-0 left-0 right-0 h-0.5 bg-indigo-500" />
               )}
             </button>
           </div>

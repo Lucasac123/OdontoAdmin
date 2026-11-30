@@ -14,6 +14,8 @@ import {
   Calendar,
   Camera,
   Check,
+  Telescope,
+  Scan,
 } from 'lucide-react';
 import { ChatSession } from '../data/aiPresets';
 
@@ -74,8 +76,16 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
     return groups.filter((g) => g.items.length > 0);
   }, [filteredSessions]);
 
-  const getModeIcon = (mode?: string) => {
-    switch (mode) {
+  const getSessionIcon = (session: ChatSession) => {
+    const hasVisual = session.messages?.some((m) => Boolean(m.visualExamCard));
+    const hasDeep = session.messages?.some((m) => Boolean(m.isDeepResearch));
+    if (hasVisual || session.lastMode === 'visual_card') {
+      return <Scan className="w-4 h-4 text-indigo-500" />;
+    }
+    if (hasDeep || session.lastMode === 'deep_research') {
+      return <Telescope className="w-4 h-4 text-indigo-500" />;
+    }
+    switch (session.lastMode) {
       case 'web_search':
         return <Globe className="w-4 h-4 text-emerald-500" />;
       case 'doc_reader':
@@ -175,7 +185,7 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
                             : 'bg-zinc-200/70 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
                         }`}
                       >
-                        {getModeIcon(session.lastMode)}
+                        {getSessionIcon(session)}
                       </div>
 
                       <div className={`flex-1 min-w-0 ${isConfirming ? 'pr-20' : 'pr-8'}`}>

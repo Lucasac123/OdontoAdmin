@@ -361,11 +361,11 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
 
         <button
           type="button"
-          onClick={() => navigate(`/ai-assistant?mode=image_analysis&patientId=${patient.id}`)}
+          onClick={() => navigate(`/ai-assistant?mode=visual&patientId=${patient.id}`)}
           className="w-full md:w-auto px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98] shrink-0 cursor-pointer border border-zinc-800 dark:border-zinc-200"
         >
           <Scan className="w-4 h-4 text-indigo-400 dark:text-indigo-600" />
-          <span>Abrir Radiografia IA</span>
+          <span>Abrir Diagnóstico Visual</span>
         </button>
       </div>
 
