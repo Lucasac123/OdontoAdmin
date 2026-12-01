@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,200..900;1,200..900&family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap');
+@import "tailwindcss";
 
 .search-open button {
   pointer-events: none;
@@ -10,7 +11,6 @@
 .search-open .search-modal button {
   pointer-events: auto;
 }
-@import "tailwindcss";
 
 @theme {
   --color-indigo-50: var(--accent-50);
@@ -39,7 +39,7 @@
 
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-display: "Outfit", "SF Pro Display", "Google Sans", system-ui, sans-serif;
-  --font-serif: "Crimson Pro", serif;
+  --font-serif: "Source Serif 4", "Crimson Pro", Georgia, serif;
   
   --default-transition-duration: 350ms;
   --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
@@ -222,141 +222,134 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* ── Print Engine & Live Preview Sheets ──────────────────────────────────── */
+#odonto-print-portal {
+  display: none;
+}
+
 @media screen {
-  .print-only, .unified-print-only {
+  .print-only,
+  .unified-print-only {
     display: none !important;
   }
-  
-  /* Show print elements ONLY inside the preview container on screen */
+
+  /* Show print elements ONLY inside the live preview container on screen */
   .print-preview-container .print-only,
   .print-preview-container .unified-print-only {
     display: block !important;
   }
 
-  /* Sheet Layout for Live Preview */
+  .print-doc-page,
   .print-page-sheet {
-    background: white !important;
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1) !important;
-    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    box-shadow: 0 12px 30px -8px rgba(15, 23, 42, 0.18), 0 4px 12px -4px rgba(15, 23, 42, 0.08) !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
     border-radius: 4px !important;
-    margin: 20px auto !important;
-    padding: 15mm !important;
+    margin: 16px auto !important;
+    padding: 12mm 14mm !important;
     box-sizing: border-box !important;
     width: 210mm !important;
-    height: 297mm !important;
+    min-height: 297mm !important;
+    height: auto !important;
     display: flex !important;
     flex-direction: column !important;
-    justify-content: space-between !important;
-    overflow: hidden !important;
-    color: #1f2937 !important;
+    overflow: visible !important;
   }
 
+  .print-doc-page.is-landscape,
   .print-page-sheet.print-landscape {
     width: 297mm !important;
+    min-height: 210mm !important;
+    padding: 10mm 12mm !important;
+  }
+
+  .print-doc-page.is-two-up-landscape {
+    width: 297mm !important;
     height: 210mm !important;
-    padding: 8mm !important;
-    display: flex !important;
+    min-height: 210mm !important;
+    padding: 9mm 10mm !important;
     flex-direction: row !important;
+    align-items: stretch !important;
   }
 }
 
 @media print {
   @page {
     size: A4 portrait;
-    margin: 15mm 15mm 15mm 15mm;
+    margin: 12mm;
   }
 
-  @page landscape-layout {
-    size: A4 landscape;
-    margin: 10mm 10mm 10mm 10mm;
-  }
-
-  .print-page-sheet {
-    display: flex !important;
-    flex-direction: column !important;
-    justify-content: space-between !important;
-    box-sizing: border-box !important;
-    width: 100% !important;
-    height: 267mm !important; /* A4 height 297mm minus 30mm margin */
-    max-height: 267mm !important;
-    page-break-after: always !important;
-    break-after: page !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    overflow: hidden !important;
-    background: white !important;
-  }
-
-  .print-page-sheet.print-landscape {
-    page: landscape-layout !important;
-    width: 277mm !important;
-    max-width: 277mm !important;
-    height: 190mm !important; /* A4 landscape height 210mm minus 20mm margin */
-    max-height: 190mm !important;
-    display: flex !important;
-    flex-direction: row !important;
-  }
-
-  html, body {
+  html,
+  body {
     width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
     overflow: visible !important;
     background: #ffffff !important;
+    color: #0f172a !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
-    font-size: 12px !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
-  /* Kill every scrollable / fixed / absolute / flex container that can clip */
-  #root,
-  #root > *,
-  main,
-  [class*="flex-1"],
-  [class*="overflow-hidden"],
-  [class*="overflow-y-auto"],
-  [class*="overflow-x-auto"],
-  [class*="h-full"],
-  [class*="max-h-"],
-  [class*="min-h-screen"] {
-    height: auto !important;
-    min-height: 0 !important;
-    max-height: none !important;
-    overflow: visible !important;
-    position: static !important;
-    display: block !important;
-    flex: none !important;
-    background: transparent !important;
-  }
-
-  /* ── 2. Hide everything that must not print ─────────────────────────── */
-  .no-print,
-  nav,
-  aside,
-  header:not([class*="print"]),
-  footer:not([class*="print"]),
-  button,
-  [role="button"],
-  [role="dialog"],
-  .sidebar,
-  .modal,
-  .fixed,
-  .sticky,
-  [class*="toast"],
-  [class*="tooltip"],
-  [class*="dropdown"],
-  [class*="popover"] {
+  /* Surgical isolation for GlobalPrintPortal — leaves modals/flex untouched inside portal */
+  body.is-portal-printing > :not(#odonto-print-portal) {
     display: none !important;
   }
 
-  /* ── 3. Make print containers visible and full-width ─────────────────── */
+  body.is-portal-printing #odonto-print-portal {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  /* Legacy unified-printing body flag compatibility */
+  body:not(.is-unified-printing):not(.is-portal-printing) .unified-print-only {
+    display: none !important;
+  }
+
+  body.is-unified-printing > :not(.unified-print-only),
+  body.is-unified-printing #root > :not(.unified-print-only) {
+    display: none !important;
+  }
+
+  body.is-unified-printing .unified-print-only {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
   .print-only,
   .unified-print-only {
     display: block !important;
-    position: relative !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  #odonto-print-portal .print-doc-page,
+  .print-doc-page,
+  .print-page-sheet {
     width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
@@ -364,10 +357,30 @@ body {
     overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
-    background: white !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    display: flex !important;
+    flex-direction: column !important;
   }
 
-  /* ── 4. Page-break helpers ───────────────────────────────────────────── */
+  #odonto-print-portal .print-doc-page + .print-doc-page,
+  .print-doc-page + .print-doc-page,
+  .print-page-sheet + .print-page-sheet {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
+  #odonto-print-portal .print-doc-page.is-two-up-landscape,
+  .print-doc-page.is-two-up-landscape {
+    flex-direction: row !important;
+    align-items: stretch !important;
+    min-height: 186mm !important;
+    height: 186mm !important;
+  }
+
   .page-break {
     page-break-before: always !important;
     break-before: page !important;
@@ -378,71 +391,23 @@ body {
     break-after: page !important;
   }
 
-  /* Critical: never break inside these elements */
+  #odonto-print-portal thead,
+  .print-doc-page thead {
+    display: table-header-group;
+  }
+
+  #odonto-print-portal tfoot,
+  .print-doc-page tfoot {
+    display: table-row-group;
+  }
+
   .avoid-break,
   .print-footer,
-  table tr,
-  thead,
-  tfoot {
+  .print-signature-block,
+  #odonto-print-portal tr,
+  .print-doc-page tr {
     page-break-inside: avoid !important;
     break-inside: avoid !important;
-  }
-
-  /* ── 5. Suppress card chrome in print ───────────────────────────────── */
-  .premium-card {
-    box-shadow: none !important;
-    border: none !important;
-    border-radius: 0 !important;
-    background: transparent !important;
-    padding: 0 !important;
-    margin: 0 !important;
-  }
-
-
-  /* Special case for unified printing class on body */
-  body:not(.is-unified-printing) .unified-print-only {
-    display: none !important;
-  }
-
-  body.is-unified-printing > :not(.unified-print-only) {
-    display: none !important;
-  }
-
-  body.is-unified-printing #root > :not(.unified-print-only) {
-    display: none !important;
-  }
-
-  body.is-unified-printing .unified-print-only {
-    display: block !important;
-    width: 100% !important;
-    height: auto !important;
-    background: white !important;
-  }
-
-  /* ── Override generic print resets inside our premium print-page-sheets ── */
-  .print-page-sheet .flex {
-    display: flex !important;
-  }
-  .print-page-sheet .flex-col {
-    display: flex !important;
-    flex-direction: column !important;
-  }
-  .print-page-sheet .flex-row {
-    display: flex !important;
-    flex-direction: row !important;
-  }
-  .print-page-sheet [class*="flex-1"] {
-    display: flex !important;
-    flex: 1 1 0% !important;
-  }
-  .print-page-sheet [class*="h-full"] {
-    height: 100% !important;
-  }
-  .print-page-sheet .justify-between {
-    justify-content: space-between !important;
-  }
-  .print-page-sheet .items-end {
-    align-items: flex-end !important;
   }
 }
 

@@ -6,6 +6,16 @@ export interface ConsentTemplate {
   generateText: (patientName: string, cpf: string, rg: string, dentistName: string, clinicName: string, teeth?: string) => string;
 }
 
+const formatDentistTitle = (
+  dentistName: string,
+  fallback = 'Cirurgião-Dentista Responsável'
+): string => {
+  const trimmed = (dentistName || '').trim();
+  if (!trimmed) return `Dr(a). ${fallback}`;
+  const clean = trimmed.replace(/^dr(?:\(a\)|a)?\.?\s+/i, '').trim();
+  return `Dr(a). ${clean || fallback}`;
+};
+
 export const CONSENT_TEMPLATES: ConsentTemplate[] = [
   {
     id: 'tcle-geral',
@@ -14,7 +24,7 @@ export const CONSENT_TEMPLATES: ConsentTemplate[] = [
     shortDesc: 'Termo padrão para anamnese, diagnóstico e plano de tratamento clínico geral.',
     generateText: (patientName, cpf, rg, dentistName, clinicName) => `TERMO DE CONSENTIMENTO LIVRE E ESCLARECIDO (TCLE) - TRATAMENTO ODONTOLÓGICO
 
-Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, declaro que autorizo o(a) Dr(a). ${dentistName || 'Cirurgião-Dentista Responsável'} e a equipe da clínica ${clinicName || 'OdontoCloud'} a realizarem os procedimentos diagnósticos e terapêuticos constantes em meu Plano de Tratamento.
+Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, declaro que autorizo o(a) ${formatDentistTitle(dentistName)} e a equipe da clínica ${clinicName || 'responsável pelo atendimento'} a realizarem os procedimentos diagnósticos e terapêuticos constantes em meu Plano de Tratamento.
 
 DECLARAÇÕES DO PACIENTE:
 1. Recebi explicações claras e compreensíveis sobre o diagnóstico de minha saúde bucal, as opções de tratamento disponíveis, prognósticos, riscos e benefícios de cada conduta.
@@ -33,7 +43,7 @@ Declaro que tive tempo hábil para sanar quaisquer dúvidas antes de assinar est
     shortDesc: 'Termo cirúrgico detalhando riscos de osteotomia, odontosecção e parestesia nervosa.',
     generateText: (patientName, cpf, rg, dentistName, clinicName, teeth) => `TERMO DE CONSENTIMENTO LIVRE E ESCLARECIDO - EXODONTIA DE TERCEIROS MOLARES
 
-Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) Dr(a). ${dentistName || 'Cirurgião-Dentista Responsável'} a realizar o procedimento cirúrgico de remoção dos dentes terceiros molares ("sisos"): ${teeth || '[Especificar elementos: ex: 18, 28, 38, 48]'}.
+Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) ${formatDentistTitle(dentistName)} a realizar o procedimento cirúrgico de remoção dos dentes terceiros molares ("sisos"): ${teeth || '[Especificar elementos: ex: 18, 28, 38, 48]'}.
 
 INFORMAÇÕES E ESCLARECIMENTOS ESPECÍFICOS SOBRE O PROCEDIMENTO:
 1. NATUREZA DA CIRURGIA: Fui esclarecido(a) de que a extração poderá requerer incisão gengival, remoção de tecido ósseo alveolar (osteotomia), divisão do elemento dental (odontosecção) e sutura cirúrgica sob anestesia local.
@@ -57,7 +67,7 @@ Compreendi todas as explicações e autorizo a execução do procedimento cirúr
     shortDesc: 'Termo para instalação cirúrgica de implantes de titânio, biomateriais e cicatrização.',
     generateText: (patientName, cpf, rg, dentistName, clinicName, teeth) => `TERMO DE CONSENTIMENTO LIVRE E ESCLARECIDO - IMPLANTES DENTÁRIOS E BIOMATERIAIS
 
-Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) Dr(a). ${dentistName || 'Cirurgião-Dentista Responsável'} a realizar a instalação cirúrgica de implantes dentários e, se necessário, procedimentos regenerativos (enxerto ósseo e membranas biológicas) na(s) região(ões): ${teeth || '[Região / Elementos planejados]'}.
+Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) ${formatDentistTitle(dentistName)} a realizar a instalação cirúrgica de implantes dentários e, se necessário, procedimentos regenerativos (enxerto ósseo e membranas biológicas) na(s) região(ões): ${teeth || '[Região / Elementos planejados]'}.
 
 ESCLARECIMENTOS IMPORTANTES:
 1. OSSEOINTEGRAÇÃO: Os implantes necessitam de um período de cicatrização biológica (osseointegração de 2 a 6 meses, a depender da densidade óssea e estabilidade primária) antes da colocação das próteses definitivas.
@@ -73,7 +83,7 @@ ESCLARECIMENTOS IMPORTANTES:
     shortDesc: 'Termo informando etapas de instrumentação, obturação e necessidade de restauração pós-canal.',
     generateText: (patientName, cpf, rg, dentistName, clinicName, teeth) => `TERMO DE CONSENTIMENTO LIVRE E ESCLARECIDO - TRATAMENTO DE CANAL (ENDODONTIA)
 
-Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) Dr(a). ${dentistName || 'Cirurgião-Dentista Responsável'} a realizar o tratamento / retratamento endodôntico no(s) dente(s): ${teeth || '[Especificar elemento(s)]'}.
+Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) ${formatDentistTitle(dentistName)} a realizar o tratamento / retratamento endodôntico no(s) dente(s): ${teeth || '[Especificar elemento(s)]'}.
 
 ESCLARECIMENTOS CLÍNICOS:
 1. OBJETIVO DO TRATAMENTO: Visa a desinfecção, modelagem e obturação tridimensional do sistema de canais radiculares para eliminação de infecção e preservação do dente na arcada.
@@ -109,7 +119,7 @@ Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG n�
 
 DECLARO ESTAR CIENTE DE QUE:
 1. O tempo de tratamento informado é uma estimativa, dependendo da resposta biológica individual e da minha estrita cooperação (uso de elásticos, uso correto dos alinhadores e assiduidade às manutenções).
-2. Cuidados com a higiene bucal devem ser redobrados para prevenir o aparecimento de manchas brancas desmineralizantes (cárimes incipientes) e gengivite.
+2. Cuidados com a higiene bucal devem ser redobrados para prevenir o aparecimento de manchas brancas desmineralizantes (cáries incipientes) e gengivite.
 3. Quebra frequente de peças ou atraso no uso dos aparelhos atrasa a conclusão do tratamento.
 4. FASE DE CONTENÇÃO: Ao final do tratamento ativo, é INDISPENSÁVEL o uso de contenções ortodônticas (fixas e móveis) para estabilização dos dentes em sua nova posição. A não utilização das contenções poderá acarretar recidiva (movimentação indesejada dos dentes).`
   },
@@ -136,7 +146,7 @@ ESCLARECIMENTOS SOBRE O PROCEDIMENTO:
     shortDesc: 'Termo autorizando registro fotográfico para prontuário, publicações científicas ou redes sociais.',
     generateText: (patientName, cpf, rg, dentistName, clinicName) => `AUTORIZAÇÃO DE USO DE IMAGEM E DADOS CLÍNICOS
 
-Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) Dr(a). ${dentistName || 'Cirurgião-Dentista'} e a clínica ${clinicName || 'OdontoCloud'} a capturarem e utilizarem registros fotográficos, radiografias e filmagens de minha face e cavidade bucal realizadas durante meu acompanhamento odontológico.
+Eu, ${patientName}, portador(a) do CPF nº ${cpf || '_________________'} e RG nº ${rg || '_________________'}, autorizo o(a) ${formatDentistTitle(dentistName, 'Cirurgião-Dentista')} e a clínica ${clinicName || 'responsável pelo atendimento'} a capturarem e utilizarem registros fotográficos, radiografias e filmagens de minha face e cavidade bucal realizadas durante meu acompanhamento odontológico.
 
 FINALIDADES AUTORIZADAS:
 [ X ] Prontuário odontológico e documentação técnico-científica legal;

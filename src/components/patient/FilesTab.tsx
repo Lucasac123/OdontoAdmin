@@ -7,6 +7,8 @@ import { Upload, FileImage, FileText, Trash2, Download, Eye, X, ZoomIn, ZoomOut,
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../ConfirmModal';
 import { useSync } from '../../context/SyncContext';
+import { usePrint } from '../../context/PrintContext';
+import { FileImagePrint } from '../print/templates/FileImagePrint';
 import { googlePickerService } from '../../services/googlePickerService';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Stage } from '@react-three/drei';
@@ -25,6 +27,7 @@ const STLModel = ({ geometry }: { geometry: THREE.BufferGeometry }) => {
 
 export const FilesTab = ({ patient }: { patient: Patient }) => {
   const navigate = useNavigate();
+  const { printDocument } = usePrint();
   const [files, setFiles] = useState<FileRecord[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -300,25 +303,19 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
   };
 
   const handlePrintFile = (file: FileRecord) => {
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(`
-        <html>
-          <head>
-            <title>${file.name}</title>
-            <style>
-              body { margin: 0; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-              img { max-width: 100%; }
-            </style>
-          </head>
-          <body>
-            <img src="${file.url}" referrerPolicy="no-referrer" />
-            <script>window.print(); window.close();</script>
-          </body>
-        </html>
-      `);
-      printWindow.document.close();
-    }
+    printDocument({
+      orientation: 'portrait',
+      documentTitle: `${file.name} - ${patient.name}`,
+      content: (
+        <FileImagePrint
+          patient={patient}
+          fileName={file.name}
+          fileType={file.type}
+          imageUrl={file.url}
+          uploadedAt={file.uploadedAt}
+        />
+      ),
+    });
   };
 
   const handleZoomIn = () => setZoom(prev => Math.min(prev + 0.25, 3));

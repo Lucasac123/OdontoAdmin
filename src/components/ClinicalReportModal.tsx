@@ -3,8 +3,10 @@ import { X, Printer, Copy, Check, FileText, User, Stethoscope } from 'lucide-rea
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { db, auth } from '../firebase';
-import { doc, getDoc } from 'firebase/firestore';
+import { useClinicProfile } from '../hooks/useClinicProfile';
+import { usePrint } from '../context/PrintContext';
+import { formatCroDisplay, formatDateLongBR } from '../utils/printUtils';
+import { ClinicalReportPrint } from './print/templates/ClinicalReportPrint';
 
 interface ClinicalReportModalProps {
   isOpen: boolean;
@@ -21,39 +23,41 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
   defaultPatientName = '',
   defaultMode = 'Clínica Geral'
 }) => {
+  const clinicProfile = useClinicProfile();
+  const { printDocument, isPrinting } = usePrint();
   const [patientName, setPatientName] = useState(defaultPatientName || 'Paciente em Avaliação');
-  const [dentistName, setDentistName] = useState('Dr(a). Cirurgião(ã)-Dentista');
-  const [cro, setCro] = useState('CRO-UF 00000');
-  const [clinicName, setClinicName] = useState('Consultório Odontológico OdontoAdmin');
+  const [dentistName, setDentistName] = useState(clinicProfile.dentistName);
+  const [cro, setCro] = useState(formatCroDisplay(clinicProfile.cro) || 'CRO-UF');
+  const [clinicName, setClinicName] = useState(clinicProfile.clinicName);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setPatientName(defaultPatientName || 'Paciente em Avaliação');
+      setDentistName(clinicProfile.dentistName);
+      setCro(formatCroDisplay(clinicProfile.cro) || 'CRO-UF');
+      setClinicName(clinicProfile.clinicName);
     }
-  }, [isOpen, defaultPatientName]);
+  }, [isOpen, defaultPatientName, clinicProfile.dentistName, clinicProfile.cro, clinicProfile.clinicName]);
 
-  useEffect(() => {
-    if (!auth.currentUser) return;
-    const userRef = doc(db, 'users', auth.currentUser.uid);
-    getDoc(userRef).then(snap => {
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data.name) setDentistName(data.name);
-        if (data.cro) setCro(data.cro.startsWith('CRO') ? data.cro : `CRO: ${data.cro}`);
-        if (data.clinicName) setClinicName(data.clinicName);
-      }
-    }).catch(err => console.warn("Failed to load user profile in report modal:", err));
-  }, []);
+  const currentDate = formatDateLongBR();
 
-  const currentDate = new Date().toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric'
-  });
-
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = async () => {
+    await printDocument({
+      orientation: 'portrait',
+      documentTitle: `Laudo Clínico - ${patientName}`,
+      content: (
+        <ClinicalReportPrint
+          clinicName={clinicName}
+          patientName={patientName}
+          dentistName={dentistName}
+          cro={cro}
+          modality={defaultMode}
+          reportContent={reportContent}
+          date={currentDate}
+        />
+      ),
+    });
   };
 
   const handleCopy = () => {
@@ -93,11 +97,12 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
               </button>
               <button
                 onClick={handlePrint}
-                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                disabled={isPrinting}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
                 title="Imprimir ou Salvar em PDF"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Imprimir / PDF</span>
+                <span>{isPrinting ? 'Preparando...' : 'Imprimir / PDF'}</span>
               </button>
               <button
                 onClick={onClose}

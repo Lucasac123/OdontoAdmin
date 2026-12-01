@@ -64,6 +64,7 @@ export const Profile: React.FC = () => {
     phone: '',
     birthDate: '',
     cro: '',
+    cpfCnpj: '',
     type: 'consultorio',
     address: '',
     epao: '',
@@ -175,6 +176,7 @@ export const Profile: React.FC = () => {
             phone: data.phone || '',
             birthDate: data.birthDate || '',
             cro: data.cro || '',
+            cpfCnpj: data.cpfCnpj || '',
             type: data.type || 'consultorio',
             address: data.address || '',
             epao: data.epao || '',
@@ -216,6 +218,7 @@ export const Profile: React.FC = () => {
         phone: formData.phone,
         birthDate: formData.birthDate,
         cro: formData.cro,
+        cpfCnpj: formData.cpfCnpj,
         type: formData.type,
         address: formData.address,
         epao: formData.epao,
@@ -768,7 +771,23 @@ export const Profile: React.FC = () => {
                                 name="cro"
                                 value={formData.cro}
                                 onChange={handleChange}
-                                placeholder="UF-12345"
+                                placeholder="CRO-UF 12345"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">CPF / CNPJ (para Recibos e IRPF)</label>
+                            <div className="relative group">
+                              <ShieldCheck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
+                              <input
+                                type="text"
+                                name="cpfCnpj"
+                                value={formData.cpfCnpj}
+                                onChange={handleChange}
+                                placeholder="000.000.000-00 ou 00.000.000/0001-00"
                                 className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />

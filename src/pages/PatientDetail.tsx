@@ -204,7 +204,10 @@ export const PatientDetail: React.FC = () => {
           </button>
 
           <button
-            onClick={() => setIsPrintModalOpen(true)}
+            onClick={() => {
+              setCustomDocumentToPrint(undefined);
+              setIsPrintModalOpen(true);
+            }}
             className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium text-xs sm:text-sm shadow-xs cursor-pointer border border-zinc-200 dark:border-zinc-700/80"
             title="Imprimir Prontuário Completo"
           >
@@ -315,7 +318,10 @@ export const PatientDetail: React.FC = () => {
 
       <PatientPrintModal 
         isOpen={isPrintModalOpen}
-        onClose={() => setIsPrintModalOpen(false)}
+        onClose={() => {
+          setIsPrintModalOpen(false);
+          setCustomDocumentToPrint(undefined);
+        }}
         patient={patient}
         preSelectedTab={activeTab}
         customDocument={customDocumentToPrint}

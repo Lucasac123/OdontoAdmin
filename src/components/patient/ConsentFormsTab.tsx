@@ -9,8 +9,9 @@ import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { useSync } from '../../context/SyncContext';
 import { CONSENT_TEMPLATES, ConsentTemplate } from '../../data/consentTemplates';
-import { PrintHeader } from '../print/PrintHeader';
-import { PrintFooter } from '../print/PrintFooter';
+import { useClinicProfile } from '../../hooks/useClinicProfile';
+import { usePrint } from '../../context/PrintContext';
+import { ConsentTermPrint } from '../print/templates/ConsentTermPrint';
 
 export const ConsentFormsTab = ({ 
   patient,
@@ -27,6 +28,8 @@ export const ConsentFormsTab = ({
   const [showSignaturePad, setShowSignaturePad] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const { addSyncTask } = useSync();
+  const clinicProfile = useClinicProfile();
+  const { printDocument } = usePrint();
 
   // Signature canvas refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -54,12 +57,12 @@ export const ConsentFormsTab = ({
       patient.name,
       patient.cpf || '',
       patient.rg || '',
-      dentist?.name || '',
-      'Clínica OdontoCloud',
+      dentist?.name || clinicProfile.dentistName || '',
+      clinicProfile.clinicName || '',
       teethInput
     );
     setCustomText(generated);
-  }, [selectedTemplateId, patient.name, patient.cpf, patient.rg, dentist?.name, teethInput]);
+  }, [selectedTemplateId, patient.name, patient.cpf, patient.rg, dentist?.name, clinicProfile.dentistName, clinicProfile.clinicName, teethInput]);
 
   const activeTemplate = CONSENT_TEMPLATES.find(t => t.id === selectedTemplateId) || CONSENT_TEMPLATES[0];
 
@@ -71,7 +74,17 @@ export const ConsentFormsTab = ({
         type: 'tcle'
       });
     } else {
-      window.print();
+      printDocument({
+        orientation: 'portrait',
+        documentTitle: `${activeTemplate.title} - ${patient.name}`,
+        content: (
+          <ConsentTermPrint
+            patient={patient}
+            title={activeTemplate.title}
+            content={customText}
+          />
+        ),
+      });
     }
   };
 
@@ -393,50 +406,6 @@ export const ConsentFormsTab = ({
           </div>
         </div>
       )}
-
-      {/* Native Print View */}
-      <div className="print-only" style={{ maxWidth: '800px', margin: '0 auto' }}>
-        <div style={{ 
-          pageBreakAfter: 'always', 
-          breakAfter: 'page', 
-          minHeight: '29.7cm',
-          display: 'flex',
-          flexDirection: 'column',
-          position: 'relative'
-        }}>
-          <PrintHeader
-            title={activeTemplate.title}
-            subtitle="Termo de Consentimento Informado e Esclarecido"
-            patientName={patient.name}
-            patientCpf={patient.cpf}
-            patientDob={patient.dob ? new Date(patient.dob).toLocaleDateString('pt-BR') : undefined}
-          />
-          <div style={{ 
-            flex: 1,
-            fontFamily: '"Crimson Pro", serif', 
-            fontSize: '15px', 
-            lineHeight: '1.8', 
-            color: '#18181b', 
-            whiteSpace: 'pre-wrap', 
-            textAlign: 'justify', 
-            padding: '20px 0'
-          }}>
-            {customText}
-          </div>
-
-          {patient.tcleSignatureUrl && (
-            <div style={{ textAlign: 'center', marginBottom: '20px' }}>
-              <p style={{ fontSize: '10px', textTransform: 'uppercase', color: '#71717a', margin: '0 0 6px' }}>Assinatura Digital Coletada:</p>
-              <img src={patient.tcleSignatureUrl} alt="Assinatura" style={{ maxHeight: '60px', margin: '0 auto' }} />
-              {patient.tcleSignedAt && (
-                <p style={{ fontSize: '9px', color: '#a1a1aa', margin: '4px 0 0' }}>Data: {new Date(patient.tcleSignedAt).toLocaleString('pt-BR')}</p>
-              )}
-            </div>
-          )}
-
-          <PrintFooter signatureType="both" patientName={patient.name} />
-        </div>
-      </div>
     </>
   );
 };

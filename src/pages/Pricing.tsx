@@ -2,16 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
 import { FixedExpense, ProcedureTemplate, ClinicSettings, InventoryItem } from '../types';
-import { Calculator, Clock, DollarSign, Plus, Trash2, Edit2, FileText, Upload, RefreshCw } from 'lucide-react';
+import { Calculator, Clock, DollarSign, Plus, Trash2, Edit2, FileText, Upload, RefreshCw, Printer } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { PrintHeader } from '../components/print/PrintHeader';
-import { PrintFooter } from '../components/print/PrintFooter';
+import { usePrint } from '../context/PrintContext';
+import { PricingReportPrint } from '../components/print/templates/PricingReportPrint';
 // generateContent import removed as vision AI disabled
 
 
 export const Pricing: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'hour' | 'procedures'>('hour');
+  const { printDocument } = usePrint();
   
   // Clinical Hour State
   const [settings, setSettings] = useState<ClinicSettings>({ dentistId: '', workHoursPerDay: 8, workDaysPerWeek: 5, type: 'consultorio', updatedAt: '' });
@@ -225,6 +226,30 @@ export const Pricing: React.FC = () => {
           <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">Precificação</h1>
           <p className="text-sm text-text-secondary mt-1">Calcule sua hora clínica e precifique seus procedimentos</p>
         </div>
+        <button
+          type="button"
+          onClick={() =>
+            printDocument({
+              orientation: 'portrait',
+              documentTitle: 'Relatório de Precificação e Hora Clínica',
+              content: (
+                <PricingReportPrint
+                  workHoursPerDay={settings.workHoursPerDay}
+                  workDaysPerWeek={settings.workDaysPerWeek}
+                  hoursPerMonth={hoursPerMonth}
+                  clinicalHourValue={clinicalHourValue}
+                  monthlyExpenses={monthlyExpenses}
+                  expenses={expenses}
+                  procedures={procedures}
+                />
+              ),
+            })
+          }
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-bold shadow-sm transition-colors cursor-pointer self-start sm:self-auto"
+        >
+          <Printer className="w-4 h-4" />
+          <span>Imprimir / Salvar PDF</span>
+        </button>
       </div>
 
       <div className="flex border-b border-zinc-200 dark:border-zinc-800 no-print">
@@ -666,133 +691,6 @@ export const Pricing: React.FC = () => {
         onConfirm={handleDelete}
         onCancel={() => setDeleteItem(null)}
       />
-
-      {/* ────────────────────────────────────────────────────────── PRINT VIEW */}
-      {(() => {
-        const fmt = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
-        
-        return (
-          <div className="print-only" style={{ maxWidth: '800px', margin: '0 auto' }}>
-            {/* Page 1: Clinical Hour Calculation */}
-            <div style={{ 
-              pageBreakAfter: 'always', 
-              breakAfter: 'page', 
-              minHeight: '29.7cm', 
-              display: 'flex', 
-              flexDirection: 'column',
-              position: 'relative'
-            }}>
-              <PrintHeader title="Análise de Custos e Hora Clínica" subtitle="Relatório Detalhado de Manutenção do Consultório" />
-              
-              <div style={{ flex: 1, padding: '20px 0' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '30px' }}>
-                  <div style={{ padding: '20px', background: '#fafafa', borderRadius: '12px', border: '1px solid #e4e4e7' }}>
-                    <p style={{ fontSize: '10px', fontWeight: '900', color: '#71717a', textTransform: 'uppercase', marginBottom: '8px' }}>Capacidade Operativa</p>
-                    <p style={{ fontSize: '14px', color: '#18181b', fontWeight: '600' }}>Jornada: {settings.workHoursPerDay}h/dia · {settings.workDaysPerWeek} dias/semana</p>
-                    <p style={{ fontSize: '24px', fontWeight: '900', color: '#18181b', fontFamily: '"Crimson Pro", serif', marginTop: '10px' }}>{Math.round(hoursPerMonth)} horas / mês</p>
-                  </div>
-                  <div style={{ padding: '20px', background: '#18181b', borderRadius: '12px', border: '1px solid #18181b' }}>
-                    <p style={{ fontSize: '10px', fontWeight: '900', color: '#a1a1aa', textTransform: 'uppercase', marginBottom: '8px' }}>Valor da Hora Clínica</p>
-                    <p style={{ fontSize: '14px', color: '#d4d4d8', fontWeight: '500' }}>Custo Operacional Mínimo</p>
-                    <p style={{ fontSize: '28px', fontWeight: '900', color: '#ffffff', fontFamily: '"Crimson Pro", serif', marginTop: '10px' }}>{fmt(clinicalHourValue)}</p>
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: '30px' }}>
-                  <p style={{ 
-                    fontFamily: '"Crimson Pro", serif', fontSize: '11px', fontWeight: '900', 
-                    textTransform: 'uppercase', letterSpacing: '0.2em', color: '#18181b',
-                    borderBottom: '2px solid #18181b', paddingBottom: '6px', marginBottom: '15px'
-                  }}>Detalhamento de Custos Fixos e Variáveis</p>
-                  
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ background: '#f4f4f5' }}>
-                        <th style={{ padding: '10px', textAlign: 'left', fontSize: '9px', fontWeight: '800', textTransform: 'uppercase' }}>Despesa</th>
-                        <th style={{ padding: '10px', textAlign: 'center', fontSize: '9px', fontWeight: '800', textTransform: 'uppercase' }}>Tipo</th>
-                        <th style={{ padding: '10px', textAlign: 'center', fontSize: '9px', fontWeight: '800', textTransform: 'uppercase' }}>Periodicidade</th>
-                        <th style={{ padding: '10px', textAlign: 'right', fontSize: '9px', fontWeight: '800', textTransform: 'uppercase' }}>Valor Médio</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {expenses.map((exp, i) => (
-                        <tr key={`print-${exp.id}`} style={{ borderBottom: '1px solid #e4e4e7' }}>
-                          <td style={{ padding: '10px', fontSize: '13px', fontWeight: '700', fontFamily: '"Crimson Pro", serif' }}>{exp.name}</td>
-                          <td style={{ padding: '10px', textAlign: 'center' }}>
-                            <span style={{ fontSize: '8px', fontWeight: '900', padding: '2px 6px', background: exp.costType === 'variable' ? '#ffedd5' : '#dbeafe', color: exp.costType === 'variable' ? '#9a3412' : '#1e40af', borderRadius: '4px', textTransform: 'uppercase' }}>
-                              {exp.costType === 'variable' ? 'Variável' : 'Fixo'}
-                            </span>
-                          </td>
-                          <td style={{ padding: '10px', textAlign: 'center', fontSize: '11px', color: '#52525b' }}>
-                            {exp.periodicity === 'monthly' ? 'Mensal' : exp.periodicity === 'yearly' ? 'Anual' : exp.periodicity === 'weekly' ? 'Semanal' : 'Pontual'}
-                          </td>
-                          <td style={{ padding: '10px', textAlign: 'right', fontSize: '13px', fontWeight: '800' }}>
-                            {fmt((exp.minValue + exp.maxValue) / 2)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <td colSpan={3} style={{ padding: '15px 10px', textAlign: 'right', fontSize: '10px', fontWeight: '900', textTransform: 'uppercase' }}>Custo Mensal Total</td>
-                        <td style={{ padding: '15px 10px', textAlign: 'right', fontSize: '18px', fontWeight: '900', borderTop: '2px solid #18181b', fontFamily: '"Crimson Pro", serif' }}>{fmt(monthlyExpenses)}</td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-              <PrintFooter />
-            </div>
-
-            {/* Page 2: Procedure Prices List */}
-            <div style={{ 
-              pageBreakAfter: 'always', 
-              breakAfter: 'page', 
-              minHeight: '29.7cm', 
-              display: 'flex', 
-              flexDirection: 'column',
-              position: 'relative'
-            }}>
-              <PrintHeader title="Tabela de Procedimentos" subtitle="Valores de Referência para Orçamentos" />
-              
-              <div style={{ flex: 1, padding: '20px 0' }}>
-                <div style={{ marginBottom: '30px' }}>
-                  <p style={{ 
-                    fontFamily: '"Crimson Pro", serif', fontSize: '11px', fontWeight: '900', 
-                    textTransform: 'uppercase', letterSpacing: '0.2em', color: '#18181b',
-                    borderBottom: '2px solid #18181b', paddingBottom: '6px', marginBottom: '15px'
-                  }}>Procedimentos Cadastrados</p>
-                  
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
-                    {procedures.map(proc => (
-                      <div key={proc.id} style={{ border: '1px solid #e4e4e7', borderRadius: '8px', padding: '15px', background: '#ffffff', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-                        <p style={{ fontSize: '14px', fontWeight: '800', fontFamily: '"Crimson Pro", serif', color: '#18181b', marginBottom: '10px', borderBottom: '1px solid #f4f4f5', paddingBottom: '5px' }}>{proc.name}</p>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#71717a', marginBottom: '12px' }}>
-                          <span>Duração: {proc.durationMinutes} min</span>
-                          <span>Materiais: {proc.materials.length} itens</span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                          <div>
-                            <p style={{ fontSize: '8px', fontWeight: '800', color: '#a1a1aa', textTransform: 'uppercase' }}>Valor Base</p>
-                            <p style={{ fontSize: '18px', fontWeight: '900', color: '#059669', fontFamily: '"Crimson Pro", serif' }}>{fmt(proc.finalPrice)}</p>
-                          </div>
-                          {proc.difficultyPercent > 0 && (
-                            <div style={{ textAlign: 'right' }}>
-                              <p style={{ fontSize: '8px', fontWeight: '800', color: '#a1a1aa', textTransform: 'uppercase' }}>Complexo (+{proc.difficultyPercent}%)</p>
-                              <p style={{ fontSize: '15px', fontWeight: '800', color: '#d97706', fontFamily: '"Crimson Pro", serif' }}>{fmt(proc.finalPriceWithDifficulty)}</p>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <PrintFooter />
-            </div>
-          </div>
-        );
-      })()}
     </div>
   );
 };

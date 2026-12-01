@@ -20,6 +20,8 @@ import {
 } from '../../utils/aiFileUtils';
 import { collection, query, getDocs, doc, getDoc, updateDoc, where } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
+import { usePrint } from '../../context/PrintContext';
+import { ClinicalReportPrint } from '../print/templates/ClinicalReportPrint';
 import {
   CheckCircle2,
   AlertCircle,
@@ -96,6 +98,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     type: 'success' | 'info' | 'error';
   } | null>(null);
   const { isDesktop } = useBreakpoint();
+  const { printDocument } = usePrint();
   const [mobileTab, setMobileTab] = useState<'canvas' | 'inspector'>('canvas');
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const qaEndRef = useRef<HTMLDivElement>(null);
@@ -539,7 +542,19 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     if (onOpenReportModal) {
       onOpenReportModal(reportText, activeExam.modalityLabel);
     } else {
-      window.print();
+      const selectedPat = patients.find((p) => p.id === selectedPatientId);
+      printDocument({
+        orientation: 'portrait',
+        documentTitle: `Laudo Radiográfico - ${selectedPat?.name || 'Paciente'}`,
+        content: (
+          <ClinicalReportPrint
+            patientName={selectedPat?.name || 'Paciente em Avaliação'}
+            modality={activeExam.modalityLabel}
+            reportContent={reportText}
+            imageUrl={!activeExam.isStl ? activeExam.imageUrl : undefined}
+          />
+        ),
+      });
     }
   };
 

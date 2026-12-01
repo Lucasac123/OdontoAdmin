@@ -6,6 +6,8 @@ import { Activity, Plus, Loader2, Trash2, Calendar, Clock, User, Printer, CheckC
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../ConfirmModal';
 import { useSync } from '../../context/SyncContext';
+import { usePrint } from '../../context/PrintContext';
+import { ClinicalEvolutionPrint } from '../print/templates/ClinicalEvolutionPrint';
 
 interface EvolutionNote {
   id: string;
@@ -22,7 +24,14 @@ interface EvolutionNote {
   authorName: string;
 }
 
-export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
+export const ClinicalEvolutionTab = ({
+  patient,
+  onOpenPrintModal,
+}: {
+  patient: Patient;
+  onOpenPrintModal?: (doc?: any) => void;
+}) => {
+  const { printDocument } = usePrint();
   const [notes, setNotes] = useState<EvolutionNote[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -225,7 +234,15 @@ export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
   };
 
   const handlePrint = () => {
-    window.print();
+    if (onOpenPrintModal) {
+      onOpenPrintModal(undefined);
+    } else {
+      printDocument({
+        orientation: 'portrait',
+        documentTitle: `Evolução Clínica - ${patient.name}`,
+        content: <ClinicalEvolutionPrint patient={patient} evolutions={notes} />,
+      });
+    }
   };
 
   return (
@@ -235,6 +252,14 @@ export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
           <Activity className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
           Evolução Clínica
         </h2>
+        <button
+          type="button"
+          onClick={handlePrint}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary text-xs font-semibold border border-zinc-200 dark:border-zinc-700 transition-colors cursor-pointer"
+        >
+          <Printer className="w-4 h-4" />
+          <span>Imprimir Evolução</span>
+        </button>
       </div>
 
       <div className="bg-surface rounded-3xl border border-zinc-200 dark:border-zinc-800 p-6 shadow-sm">
@@ -456,27 +481,6 @@ export const ClinicalEvolutionTab = ({ patient }: { patient: Patient }) => {
         title="Excluir Evolução"
         message="Tem certeza que deseja excluir este registro?"
       />
-
-      {/* ─── PRINT VIEW ─── */}
-      <div className="print-only" style={{ maxWidth: '800px', margin: '0 auto', fontSize: '10px' }}>
-        <div style={{ padding: '20px' }}>
-           <h1 className='text-center text-xl font-bold border-b border-black pb-4 mb-6'>EVOLUÇÃO CLÍNICA</h1>
-           <p><strong>Paciente:</strong> {patient.name}</p>
-           <p><strong>Data de Emissão:</strong> {new Date().toLocaleDateString('pt-BR')}</p>
-           
-           <div style={{ marginTop: '20px' }}>
-             {notes.map(note => (
-               <div key={note.id} style={{ marginBottom: '20px', borderBottom: '1px solid #eee', paddingBottom: '10px' }}>
-                 <p style={{ fontWeight: 'bold' }}>{formatDate(note.createdAt)} - Dr(a). {note.authorName}</p>
-                 <p>{note.procedure ? <strong>Procedimento: {note.procedure}</strong> : ''}</p>
-                 <p>{note.tooth ? <strong>Dente/Região: {note.tooth}</strong> : ''}</p>
-                 <p style={{ whiteSpace: 'pre-wrap' }}>{note.content}</p>
-                 <p style={{ fontSize: '9px', fontWeight: 'bold', textTransform: 'uppercase' }}>Status: {note.status === 'realizado' ? 'Realizado' : 'Não Realizado'}</p>
-               </div>
-             ))}
-           </div>
-        </div>
-      </div>
     </div>
   );
 };
