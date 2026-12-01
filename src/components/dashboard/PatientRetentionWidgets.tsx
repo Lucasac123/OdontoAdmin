@@ -51,7 +51,7 @@ export const PatientDistributionCard: React.FC<PatientDistributionCardProps> = (
             Distribuição por situação clínica
           </p>
         </div>
-        <span className="font-mono text-sm font-medium text-text-primary tabular-nums">
+        <span className="font-mono text-xs font-medium text-accent bg-accent/10 border border-accent/20 px-2.5 py-0.5 rounded-md tabular-nums">
           {totalCount}
         </span>
       </div>
@@ -106,7 +106,7 @@ export const BirthdaysCard: React.FC<BirthdaysCardProps> = ({
     <div className="premium-card p-5">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Gift className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+          <Gift className="w-4 h-4 text-accent" strokeWidth={1.5} />
           <h2 className="font-display text-lg font-semibold text-text-primary tracking-tight">
             Aniversariantes
           </h2>
@@ -139,7 +139,7 @@ export const BirthdaysCard: React.FC<BirthdaysCardProps> = ({
                     className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium shrink-0 ${
                       isToday
                         ? 'bg-accent text-white'
-                        : 'bg-surface border border-border-subtle text-text-secondary'
+                        : 'bg-amber-500/12 border border-amber-500/20 text-amber-700 dark:text-amber-300'
                     }`}
                   >
                     {patient.name.charAt(0).toUpperCase()}

@@ -82,11 +82,11 @@ export const QuickAccessCard: React.FC<QuickAccessCardProps> = ({
               key={link.id}
               type="button"
               onClick={() => onNavigate(link.path)}
-              className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl bg-surface-raised/60 hover:bg-surface-raised border border-border-subtle transition-colors group cursor-pointer"
+              className="flex flex-col items-center justify-center gap-2 p-3.5 rounded-xl bg-surface-raised/60 hover:bg-accent/[0.05] border border-border-subtle hover:border-accent/35 transition-colors group cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-surface border border-border-subtle flex items-center justify-center">
+              <div className="w-8 h-8 rounded-lg bg-accent/10 border border-accent/20 text-accent group-hover:bg-accent group-hover:text-white group-hover:border-accent flex items-center justify-center transition-colors">
                 <Icon
-                  className="w-[18px] h-[18px] text-text-secondary group-hover:text-accent transition-colors"
+                  className="w-[18px] h-[18px] transition-colors"
                   strokeWidth={1.5}
                 />
               </div>

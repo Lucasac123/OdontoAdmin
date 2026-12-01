@@ -131,7 +131,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.style.setProperty('--accent-100', getPastel(accentColor, 0.85));  // Soft pastel
     root.style.setProperty('--accent-200', getPastel(accentColor, 0.70));  // Light pastel
     root.style.setProperty('--accent-300', getPastel(accentColor, 0.54));  // Muted pastel
-    root.style.setProperty('--accent-400', theme === 'dark' ? getPastel(accentColor, 0.42) : getPastel(accentColor, 0.25));  // AA contrast in dark mode
+    root.style.setProperty('--accent-400', theme === 'dark' ? getPastel(accentColor, 0.44) : getPastel(accentColor, 0.22));  // Warm gradient & dark contrast
     root.style.setProperty('--accent-500', accentColor);                   // Base
     
     if (theme === 'dark') {
@@ -155,7 +155,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const themeColorMeta = document.querySelector("meta[name='theme-color']") as HTMLMetaElement | null;
     if (themeColorMeta) {
-      themeColorMeta.content = theme === 'dark' ? '#111214' : '#f7f7f5';
+      themeColorMeta.content = theme === 'dark' ? '#121110' : '#f6f4f0';
     }
     
     localStorage.setItem('accentColor', accentColor);
@@ -180,7 +180,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         "start_url": "/",
         "display": "standalone",
         "orientation": "portrait",
-        "background_color": "#f7f7f5",
+        "background_color": "#f6f4f0",
         "theme_color": accentColor,
         "icons": [
           {

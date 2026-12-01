@@ -28,7 +28,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, LayoutGroup } from 'motion/react';
 import { CalculatorPopup } from './CalculatorPopup';
 
 const SidebarContent = ({
@@ -45,6 +45,7 @@ const SidebarContent = ({
   isCalculatorMinimized,
   calculatorButtonRef,
   setIsSearchOpen,
+  navGroupId,
 }: any) => {
   const [showSettings, setShowSettings] = React.useState(false);
 
@@ -82,80 +83,90 @@ const SidebarContent = ({
         />
       </div>
 
-      {/* Primary AI Assistant entry */}
-      <div className="px-3 pt-1 pb-2">
-        <NavLink
-          to="/ai-assistant"
-          onClick={() => setIsMobileMenuOpen(false)}
-          className={({ isActive }) =>
-            `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
-              isActive
-                ? 'bg-surface-raised text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/60 font-normal'
-            } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
-          }
-          title="Assistente IA"
-        >
-          {({ isActive }) => (
-            <>
-              {isActive && (
-                <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" />
-              )}
-              <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                <BrainCircuit
-                  className={`w-[18px] h-[18px] ${
-                    isActive ? 'text-accent' : 'text-text-muted'
-                  }`}
-                  strokeWidth={1.5}
-                />
-              </span>
-              {!isCollapsed && <span className="truncate">Assistente IA</span>}
-            </>
-          )}
-        </NavLink>
-      </div>
-
-      {!isCollapsed && (
-        <div className="px-6 pt-3 pb-1.5">
-          <span className="text-xs font-medium text-text-muted">Clínica e gestão</span>
-        </div>
-      )}
-
-      <nav className="flex-1 px-3 space-y-1 overflow-y-auto hide-scrollbar pb-3">
-        {navItems.map((item: any) => (
+      <LayoutGroup id={navGroupId}>
+        {/* Primary AI Assistant entry */}
+        <div className="px-3 pt-1 pb-2">
           <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/'}
+            to="/ai-assistant"
             onClick={() => setIsMobileMenuOpen(false)}
             className={({ isActive }) =>
               `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
                 isActive
-                  ? 'bg-surface-raised text-text-primary font-medium'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/60 font-normal'
+                  ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/70 font-normal'
               } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
             }
-            title={isCollapsed ? item.label : undefined}
+            title="Assistente IA"
           >
             {({ isActive }) => (
               <>
                 {isActive && (
-                  <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" />
+                  <motion.span
+                    layoutId="sidebar-active-indicator"
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent"
+                  />
                 )}
                 <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                  <item.icon
+                  <BrainCircuit
                     className={`w-[18px] h-[18px] ${
-                      isActive ? 'text-accent' : 'text-text-muted'
+                      isActive ? 'text-accent' : 'text-accent/80'
                     }`}
                     strokeWidth={1.5}
                   />
                 </span>
-                {!isCollapsed && <span className="truncate">{item.label}</span>}
+                {!isCollapsed && <span className="truncate">Assistente IA</span>}
               </>
             )}
           </NavLink>
-        ))}
-      </nav>
+        </div>
+
+        {!isCollapsed && (
+          <div className="px-6 pt-3 pb-1.5">
+            <span className="text-xs font-medium text-text-muted">Clínica e gestão</span>
+          </div>
+        )}
+
+        <nav className="flex-1 px-3 space-y-1 overflow-y-auto hide-scrollbar pb-3">
+          {navItems.map((item: any) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              onClick={() => setIsMobileMenuOpen(false)}
+              className={({ isActive }) =>
+                `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
+                  isActive
+                    ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/70 font-normal'
+                } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
+              }
+              title={isCollapsed ? item.label : undefined}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span
+                      layoutId="sidebar-active-indicator"
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent"
+                    />
+                  )}
+                  <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                    <item.icon
+                      className={`w-[18px] h-[18px] ${
+                        isActive ? 'text-accent' : 'text-text-muted'
+                      }`}
+                      strokeWidth={1.5}
+                    />
+                  </span>
+                  {!isCollapsed && <span className="truncate">{item.label}</span>}
+                </>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+      </LayoutGroup>
 
       <div className="p-3 border-t border-border-subtle space-y-2.5 shrink-0">
         {/* Row 1: Theme & Utils */}
@@ -168,9 +179,9 @@ const SidebarContent = ({
             <button
               type="button"
               onClick={() => setTheme('light')}
-              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors ${
+              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors cursor-pointer ${
                 theme === 'light'
-                  ? 'bg-surface text-text-primary shadow-xs'
+                  ? 'bg-surface text-accent shadow-xs'
                   : 'text-text-muted hover:text-text-primary'
               }`}
               title="Modo claro"
@@ -181,9 +192,9 @@ const SidebarContent = ({
             <button
               type="button"
               onClick={() => setTheme('dark')}
-              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors ${
+              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors cursor-pointer ${
                 theme === 'dark'
-                  ? 'bg-surface text-text-primary shadow-xs'
+                  ? 'bg-surface text-accent shadow-xs'
                   : 'text-text-muted hover:text-text-primary'
               }`}
               title="Modo escuro"
@@ -197,7 +208,7 @@ const SidebarContent = ({
             ref={calculatorButtonRef}
             type="button"
             onClick={toggleCalculator}
-            className={`h-8 w-8 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+            className={`h-8 w-8 flex items-center justify-center rounded-lg border transition-colors shrink-0 cursor-pointer ${
               isCalculatorMinimized
                 ? 'bg-accent/10 border-accent/40 text-accent'
                 : 'bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
@@ -214,7 +225,7 @@ const SidebarContent = ({
             className={({ isActive }) =>
               `h-8 w-8 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
                 isActive
-                  ? 'bg-surface-raised border-accent/40 text-accent'
+                  ? 'bg-accent/10 border-accent/40 text-accent'
                   : 'bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
               }`
             }
@@ -233,7 +244,7 @@ const SidebarContent = ({
             className={({ isActive }) =>
               `h-9 w-9 flex items-center justify-center rounded-lg transition-colors shrink-0 ${
                 isActive
-                  ? 'bg-surface-raised text-accent'
+                  ? 'bg-accent/10 text-accent'
                   : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised'
               }`
             }
@@ -267,7 +278,7 @@ const SidebarContent = ({
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <span className="w-7 h-7 rounded-full bg-surface-raised border border-border-subtle text-xs font-medium text-text-secondary flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-full bg-accent/12 border border-accent/20 text-xs font-medium text-accent flex items-center justify-center shrink-0">
                 {(user?.displayName || user?.email || 'D').charAt(0).toUpperCase()}
               </span>
             )}
@@ -308,7 +319,7 @@ const SidebarContent = ({
             <button
               type="button"
               onClick={handleInstallPWA}
-              className="h-9 w-9 rounded-lg bg-accent/10 text-accent hover:bg-accent/15 transition-colors border border-accent/20 flex items-center justify-center shrink-0"
+              className="h-9 w-9 rounded-lg bg-accent/10 text-accent hover:bg-accent/15 transition-colors border border-accent/20 flex items-center justify-center shrink-0 cursor-pointer"
               title="Instalar aplicativo"
               aria-label="Instalar aplicativo"
             >
@@ -400,6 +411,7 @@ export const Layout: React.FC = () => {
           isCalculatorMinimized={isCalculatorMinimized}
           calculatorButtonRef={calculatorButtonRef}
           setIsSearchOpen={setIsSearchOpen}
+          navGroupId="desktop-nav"
         />
 
         <button
@@ -476,6 +488,7 @@ export const Layout: React.FC = () => {
                       if (!isCalculatorOpen) setIsCalculatorMinimized(false);
                     }}
                     setIsSearchOpen={setIsSearchOpen}
+                    navGroupId="mobile-nav"
                   />
                 </div>
               </motion.div>
@@ -527,17 +540,20 @@ export const Layout: React.FC = () => {
                 : 'p-4 pt-6 md:p-8 md:pt-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
             }
           >
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className={`flex-1 flex flex-col ${
-                isFullBleedPage ? 'min-h-0 overflow-hidden' : ''
-              }`}
-            >
-              <ErrorBoundary>{outlet}</ErrorBoundary>
-            </motion.div>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={location.pathname}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className={`flex-1 flex flex-col ${
+                  isFullBleedPage ? 'min-h-0 overflow-hidden' : ''
+                }`}
+              >
+                <ErrorBoundary>{outlet}</ErrorBoundary>
+              </motion.div>
+            </AnimatePresence>
           </div>
         </main>
       </div>

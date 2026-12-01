@@ -1,5 +1,6 @@
 import React from 'react';
 import { Eye, EyeOff, Plus, Users } from 'lucide-react';
+import { getGreetingByHour } from '../../utils/dashboardMetrics';
 
 interface DashboardHeaderProps {
   clinicName: string;
@@ -10,6 +11,18 @@ interface DashboardHeaderProps {
   onNavigatePatients: () => void;
 }
 
+function formatDentistGreetingName(dentistName: string): string {
+  const rawName = (dentistName || '').trim();
+  if (!rawName || rawName === 'Cirurgião(ã)-Dentista') {
+    return 'Doutor(a)';
+  }
+  const tokens = rawName.split(/\s+/);
+  if (/^(dr\.?|dra\.?|dr\(a\)\.?)$/i.test(tokens[0]) && tokens[1]) {
+    return `${tokens[0]} ${tokens[1]}`;
+  }
+  return `Dr(a). ${tokens[0]}`;
+}
+
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   clinicName,
   dentistName,
@@ -18,7 +31,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onNavigateAgenda,
   onNavigatePatients,
 }) => {
-  const firstName = dentistName?.trim().split(/\s+/)[0] || dentistName;
+  const greeting = getGreetingByHour();
+  const greetingName = formatDentistGreetingName(dentistName);
   const formattedDate = new Date().toLocaleDateString('pt-BR', {
     weekday: 'long',
     day: '2-digit',
@@ -30,13 +44,21 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   return (
     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div>
-        <h1 className="font-display text-2xl font-semibold text-text-primary tracking-tight">
-          {clinicName || 'Painel clínico'}
+        <h1 className="font-display text-2xl md:text-3xl font-semibold tracking-tight">
+          <span className="brand-gradient-text">
+            {greeting}, {greetingName}
+          </span>
         </h1>
-        <p className="text-xs text-text-secondary mt-1 tabular-nums">
-          {dateLabel}
-          {firstName ? ` · Dr(a). ${firstName}` : ''}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 mt-1.5">
+          {clinicName && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-accent/10 text-accent border border-accent/20 text-[11px] font-medium">
+              {clinicName}
+            </span>
+          )}
+          <p className="text-xs text-text-secondary tabular-nums">
+            {dateLabel}
+          </p>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

@@ -60,6 +60,7 @@ import {
   analyzeStlBuffer,
   formatFileSize,
 } from '../utils/aiFileUtils';
+import { getGreetingByHour } from '../utils/dashboardMetrics';
 
 import {
   AIAssistantSettings,
@@ -1987,11 +1988,22 @@ export const AIAssistant: React.FC = () => {
               <div className="flex-1 overflow-y-auto px-4 py-8 flex flex-col items-center justify-center">
                 <div className="w-full max-w-2xl mx-auto space-y-6">
                   <div className="text-center space-y-1.5">
-                    <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-text-primary">
-                      Assistente clínico
+                    <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+                      <span className="brand-gradient-text">
+                        {(() => {
+                          const raw = (user?.displayName || '').trim();
+                          const tokens = raw ? raw.split(/\s+/) : [];
+                          const greetingName = !raw
+                            ? 'Doutor(a)'
+                            : /^(dr\.?|dra\.?|dr\(a\)\.?)$/i.test(tokens[0]) && tokens[1]
+                              ? `${tokens[0]} ${tokens[1]}`
+                              : `Dr(a). ${tokens[0]}`;
+                          return `${getGreetingByHour()}, ${greetingName}`;
+                        })()}
+                      </span>
                     </h1>
                     <p className="text-sm text-text-secondary">
-                      Consulte condutas, farmacologia, exames radiológicos ou dados do prontuário
+                      Como posso ajudar no atendimento hoje?
                     </p>
                   </div>
 
@@ -2004,7 +2016,7 @@ export const AIAssistant: React.FC = () => {
                         key={idx}
                         type="button"
                         onClick={() => handleQuickChip(chip.prompt, chip.deepResearch)}
-                        className="px-3 py-1.5 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-text-secondary hover:text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg border border-border-subtle bg-surface hover:bg-accent/[0.05] hover:border-accent/40 text-xs font-medium text-text-secondary hover:text-text-primary flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         {chip.deepResearch && (
                           <Telescope className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.5} />

@@ -25,7 +25,7 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
 }) => {
   const { resolvedTheme } = useTheme();
   const hasAnyValue = data.some((d) => d.income > 0 || d.expense > 0);
-  const expenseFill = resolvedTheme === 'dark' ? '#3f3f46' : '#cbd5e1';
+  const expenseFill = resolvedTheme === 'dark' ? '#3a3531' : '#d6d0c7';
 
   return (
     <div className="lg:col-span-2 premium-card p-6 flex flex-col">
@@ -101,6 +101,12 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
               margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
               barGap={6}
             >
+              <defs>
+                <linearGradient id="incomeBarGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.96} />
+                  <stop offset="100%" stopColor="var(--accent-700)" stopOpacity={0.84} />
+                </linearGradient>
+              </defs>
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
@@ -155,7 +161,7 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
               <Bar
                 dataKey="income"
                 name="income"
-                fill="var(--accent)"
+                fill="url(#incomeBarGradient)"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={28}
               />

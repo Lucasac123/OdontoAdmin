@@ -628,9 +628,9 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             <button
               onClick={handleSyncClinicalFindings}
               title="Detecta cáries, canais e bolsas periodontais no prontuário e gera um plano automaticamente"
-              className="flex justify-center items-center gap-1.5 bg-surface-raised hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-text-primary border border-border-subtle px-4 py-2 rounded-xl transition-colors font-medium text-sm cursor-pointer"
+              className="flex justify-center items-center gap-1.5 brand-gradient-bg text-white hover:opacity-95 border border-transparent px-4 py-2 rounded-xl transition-opacity font-medium text-sm shadow-sm cursor-pointer"
             >
-              <CheckCircle2 className="w-4 h-4 text-accent" strokeWidth={1.5} />
+              <CheckCircle2 className="w-4 h-4 text-white" strokeWidth={1.5} />
               Sincronizar achados clínicos
             </button>
             <button
@@ -668,7 +668,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               onClick={handleSyncClinicalFindings}
-              className="inline-flex items-center gap-2 bg-accent hover:bg-accent-hover text-white px-5 py-2.5 rounded-xl transition-colors font-medium text-sm cursor-pointer"
+              className="inline-flex items-center gap-2 brand-gradient-bg text-white hover:opacity-95 px-5 py-2.5 rounded-xl transition-opacity font-medium text-sm shadow-sm cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" strokeWidth={1.5} />
               Sincronizar achados clínicos

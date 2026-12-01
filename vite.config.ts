@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
           name: 'OdontoAdmin',
           short_name: 'OdontoAdmin',
           theme_color: '#9a4a17',
-          background_color: '#f7f7f5',
+          background_color: '#f6f4f0',
           display: 'standalone',
           orientation: 'portrait',
           icons: [

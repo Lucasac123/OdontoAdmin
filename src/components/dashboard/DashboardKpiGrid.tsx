@@ -1,6 +1,13 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Calendar,
+  DollarSign,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { DashboardKpis, formatCurrency } from '../../utils/dashboardMetrics';
 
 interface DashboardKpiGridProps {
@@ -80,12 +87,17 @@ export const DashboardKpiGrid: React.FC<DashboardKpiGridProps> = ({
         <span className="absolute left-0 top-4 bottom-4 w-[3px] rounded-r bg-accent" />
         <div>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-text-secondary">Consultas hoje</p>
-            <span className="font-mono text-[11px] text-accent tabular-nums">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-accent/12 border border-accent/20 text-accent flex items-center justify-center shrink-0">
+                <Calendar className="w-4 h-4" strokeWidth={1.6} />
+              </div>
+              <p className="text-xs font-medium text-text-secondary truncate">Consultas hoje</p>
+            </div>
+            <span className="font-mono text-[11px] text-accent bg-accent/10 px-2 py-0.5 rounded tabular-nums shrink-0">
               Hoje
             </span>
           </div>
-          <p className="font-display text-3xl font-medium text-text-primary mt-2 tracking-tight tabular-nums truncate">
+          <p className="font-display text-3xl font-medium text-text-primary mt-2.5 tracking-tight tabular-nums truncate">
             {kpis.todayTotal}
           </p>
         </div>
@@ -115,10 +127,15 @@ export const DashboardKpiGrid: React.FC<DashboardKpiGridProps> = ({
       >
         <div>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-text-secondary">Receita no mês</p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-500/12 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <TrendingUp className="w-4 h-4" strokeWidth={1.6} />
+              </div>
+              <p className="text-xs font-medium text-text-secondary truncate">Receita no mês</p>
+            </div>
             {renderDelta(kpis.incomeDeltaPercent, 'Mês atual')}
           </div>
-          <p className="font-display text-3xl font-medium text-text-primary mt-2 tracking-tight tabular-nums truncate">
+          <p className="font-display text-3xl font-medium text-text-primary mt-2.5 tracking-tight tabular-nums truncate">
             {formatCurrency(kpis.monthlyIncome, hideFinancialValues)}
           </p>
         </div>
@@ -145,9 +162,14 @@ export const DashboardKpiGrid: React.FC<DashboardKpiGridProps> = ({
       >
         <div>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-text-secondary">Resultado líquido</p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-amber-500/12 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <DollarSign className="w-4 h-4" strokeWidth={1.6} />
+              </div>
+              <p className="text-xs font-medium text-text-secondary truncate">Resultado líquido</p>
+            </div>
             <span
-              className={`font-mono text-[11px] tabular-nums ${
+              className={`font-mono text-[11px] tabular-nums shrink-0 ${
                 kpis.monthlyBalance < 0
                   ? 'text-red-600 dark:text-red-400'
                   : 'text-text-muted'
@@ -159,7 +181,7 @@ export const DashboardKpiGrid: React.FC<DashboardKpiGridProps> = ({
             </span>
           </div>
           <p
-            className={`font-display text-3xl font-medium mt-2 tracking-tight tabular-nums truncate ${
+            className={`font-display text-3xl font-medium mt-2.5 tracking-tight tabular-nums truncate ${
               !hideFinancialValues && kpis.monthlyBalance < 0
                 ? 'text-red-600 dark:text-red-400'
                 : 'text-text-primary'
@@ -185,14 +207,19 @@ export const DashboardKpiGrid: React.FC<DashboardKpiGridProps> = ({
       >
         <div>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-text-secondary">Pacientes</p>
-            <span className="font-mono text-[11px] text-text-muted tabular-nums">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-sky-500/12 border border-sky-500/20 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" strokeWidth={1.6} />
+              </div>
+              <p className="text-xs font-medium text-text-secondary truncate">Pacientes</p>
+            </div>
+            <span className="font-mono text-[11px] text-text-muted tabular-nums shrink-0">
               {kpis.newPatientsThisMonth > 0
                 ? `+${kpis.newPatientsThisMonth} no mês`
                 : 'Base ativa'}
             </span>
           </div>
-          <p className="font-display text-3xl font-medium text-text-primary mt-2 tracking-tight tabular-nums truncate">
+          <p className="font-display text-3xl font-medium text-text-primary mt-2.5 tracking-tight tabular-nums truncate">
             {kpis.totalPatients}
           </p>
         </div>

@@ -54,11 +54,11 @@ export const OperationalAlertsBar: React.FC<OperationalAlertsBarProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('/inventory')}
-          className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors text-left group cursor-pointer"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle hover:border-amber-500/35 transition-colors text-left group cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center shrink-0 relative">
-              <Package className="w-4 h-4 text-text-secondary" strokeWidth={1.5} />
+            <div className="w-9 h-9 rounded-lg bg-amber-500/12 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 relative">
+              <Package className="w-4 h-4" strokeWidth={1.6} />
               <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
             </div>
             <div className="min-w-0">
@@ -88,11 +88,21 @@ export const OperationalAlertsBar: React.FC<OperationalAlertsBarProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('/laboratory')}
-          className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors text-left group cursor-pointer"
+          className={`flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle transition-colors text-left group cursor-pointer ${
+            alerts.overdueLabJobs.length > 0
+              ? 'hover:border-red-500/35'
+              : 'hover:border-accent/35'
+          }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center shrink-0 relative">
-              <Microscope className="w-4 h-4 text-text-secondary" strokeWidth={1.5} />
+            <div
+              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 relative ${
+                alerts.overdueLabJobs.length > 0
+                  ? 'bg-red-500/12 border-red-500/20 text-red-600 dark:text-red-400'
+                  : 'bg-accent/12 border-accent/20 text-accent'
+              }`}
+            >
+              <Microscope className="w-4 h-4" strokeWidth={1.6} />
               <span
                 className={`w-2 h-2 rounded-full absolute -top-0.5 -right-0.5 ${
                   alerts.overdueLabJobs.length > 0 ? 'bg-red-500' : 'bg-accent'
@@ -131,11 +141,11 @@ export const OperationalAlertsBar: React.FC<OperationalAlertsBarProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('/financial')}
-          className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors text-left group cursor-pointer"
+          className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle hover:border-amber-500/35 transition-colors text-left group cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center shrink-0 relative">
-              <Clock className="w-4 h-4 text-text-secondary" strokeWidth={1.5} />
+            <div className="w-9 h-9 rounded-lg bg-amber-500/12 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 relative">
+              <Clock className="w-4 h-4" strokeWidth={1.6} />
               <span className="w-2 h-2 rounded-full bg-amber-500 absolute -top-0.5 -right-0.5" />
             </div>
             <div className="min-w-0">
@@ -160,8 +170,8 @@ export const OperationalAlertsBar: React.FC<OperationalAlertsBarProps> = ({
       {hasTodayBirthdays && (
         <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-surface border border-border-subtle">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center shrink-0 relative">
-              <Gift className="w-4 h-4 text-text-secondary" strokeWidth={1.5} />
+            <div className="w-9 h-9 rounded-lg bg-accent/12 border border-accent/20 text-accent flex items-center justify-center shrink-0 relative">
+              <Gift className="w-4 h-4" strokeWidth={1.6} />
               <span className="w-2 h-2 rounded-full bg-accent absolute -top-0.5 -right-0.5" />
             </div>
             <div className="min-w-0">
