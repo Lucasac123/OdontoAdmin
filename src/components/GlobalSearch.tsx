@@ -1,8 +1,28 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { 
-  Search, X, User, Calendar, DollarSign, LayoutDashboard, 
-  Users, Briefcase, Calculator, Package, Microscope, Megaphone, 
-  BrainCircuit, Trash2, Settings, Plus, Sun, Moon, ArrowRight, CornerDownLeft
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Search,
+  X,
+  User,
+  Calendar,
+  DollarSign,
+  LayoutDashboard,
+  Users,
+  Briefcase,
+  Calculator,
+  Package,
+  Microscope,
+  Megaphone,
+  BrainCircuit,
+  Trash2,
+  Settings,
+  Sun,
+  Moon,
+  SlidersHorizontal,
+  Loader2,
+  FileText,
+  StickyNote,
+  Tag,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -11,253 +31,748 @@ import { collection, query, where, getDocs } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 
-interface GlobalSearchProps {
+export type SearchFilter =
+  | 'all'
+  | 'patients'
+  | 'appointments'
+  | 'finances'
+  | 'dentists'
+  | 'inventory'
+  | 'laboratory'
+  | 'pricing'
+  | 'pages';
+
+interface GlobalSearchTriggerProps {
   variant?: 'sidebar' | 'header';
   isCollapsed?: boolean;
-  isOpen?: boolean;
-  setIsOpen?: (isOpen: boolean) => void;
+  onClick: () => void;
+}
+
+interface GlobalSearchModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onToggle: () => void;
   onOpenCalculator?: () => void;
 }
 
-interface CommandItem {
+interface SearchCacheData {
+  uid: string | null;
+  fetchedAt: number;
+  patients: any[];
+  appointments: any[];
+  finances: any[];
+  dentists: any[];
+  inventory: any[];
+  labJobs: any[];
+  procedures: any[];
+  crmDeals: any[];
+  documentTemplates: any[];
+  quickNotes: any[];
+}
+
+interface SearchResultItem {
   id: string;
-  category: 'actions' | 'navigation' | 'patients' | 'appointments' | 'finances';
+  filterCategory: Exclude<SearchFilter, 'all'>;
+  badgeLabel: string;
   title: string;
-  subtitle?: string;
-  icon: React.ComponentType<{ className?: string }> | any;
+  meta?: string;
+  searchText: string;
+  digitText?: string;
+  icon: React.ComponentType<{ className?: string }>;
   iconColor?: string;
   action: () => void;
 }
 
-export const GlobalSearch: React.FC<GlobalSearchProps> = ({ 
-  variant = 'sidebar', 
-  isCollapsed = false, 
-  isOpen: externalIsOpen, 
-  setIsOpen: externalSetIsOpen,
-  onOpenCalculator
+const EMPTY_CACHE: SearchCacheData = {
+  uid: null,
+  fetchedAt: 0,
+  patients: [],
+  appointments: [],
+  finances: [],
+  dentists: [],
+  inventory: [],
+  labJobs: [],
+  procedures: [],
+  crmDeals: [],
+  documentTemplates: [],
+  quickNotes: [],
+};
+
+const CACHE_TTL_MS = 30_000;
+const MAX_RESULTS = 35;
+
+const FILTER_OPTIONS: { id: SearchFilter; label: string }[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'patients', label: 'Pacientes' },
+  { id: 'appointments', label: 'Agenda' },
+  { id: 'finances', label: 'Financeiro' },
+  { id: 'dentists', label: 'Dentistas' },
+  { id: 'inventory', label: 'Estoque' },
+  { id: 'laboratory', label: 'Laboratório' },
+  { id: 'pricing', label: 'Precificação' },
+  { id: 'pages', label: 'Páginas' },
+];
+
+const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
+  scheduled: 'Agendada',
+  completed: 'Concluída',
+  cancelled: 'Cancelada',
+};
+
+const CRM_STATUS_LABELS: Record<string, string> = {
+  negotiation: 'Negociação',
+  approved: 'Aprovado',
+  rejected: 'Recusado',
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  money: 'Dinheiro',
+  card: 'Cartão',
+  pix: 'Pix',
+  transfer: 'Transferência',
+  other: 'Outro',
+};
+
+const normalizeText = (value?: string | null): string =>
+  (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+const digitsOnly = (value?: string | null): string => (value || '').replace(/\D/g, '');
+
+const formatAppointmentDate = (iso?: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+};
+
+const formatShortDate = (iso?: string): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+  }).format(d);
+};
+
+const formatCurrency = (amount?: number): string => {
+  if (typeof amount !== 'number' || Number.isNaN(amount)) return '';
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(amount);
+};
+
+const scoreMatch = (
+  item: SearchResultItem,
+  normalizedQuery: string,
+  queryDigits: string
+): number => {
+  const normTitle = normalizeText(item.title);
+  if (normTitle.startsWith(normalizedQuery)) return 3;
+  if (normTitle.includes(normalizedQuery)) return 2;
+  if (normalizeText(item.searchText).includes(normalizedQuery)) return 1;
+  if (queryDigits.length >= 3 && item.digitText && item.digitText.includes(queryDigits)) {
+    return 1;
+  }
+  return 0;
+};
+
+export const GlobalSearchTrigger: React.FC<GlobalSearchTriggerProps> = ({
+  variant = 'sidebar',
+  isCollapsed = false,
+  onClick,
 }) => {
-  const [internalIsOpen, setInternalIsOpen] = useState(false);
-  const isOpen = externalIsOpen !== undefined ? externalIsOpen : internalIsOpen;
-  const setIsOpen = externalSetIsOpen || setInternalIsOpen;
+  if (variant === 'header') {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 rounded-xl transition-colors border border-zinc-200/60 dark:border-zinc-800/80 cursor-pointer"
+        title="Buscar (Ctrl+K)"
+        aria-label="Buscar"
+      >
+        <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
+        <span className="hidden sm:inline text-xs font-medium">Buscar</span>
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex items-center gap-2.5 bg-zinc-100 dark:bg-zinc-900/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 rounded-xl transition-colors cursor-pointer border border-zinc-200/60 dark:border-zinc-800/80 ${
+        isCollapsed ? 'w-10 h-10 justify-center p-0 mx-auto' : 'px-3 py-2 w-full'
+      }`}
+      title="Buscar (Ctrl+K)"
+      aria-label="Buscar"
+    >
+      <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
+      {!isCollapsed && <span className="text-xs font-medium truncate">Buscar...</span>}
+    </button>
+  );
+};
+
+export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
+  isOpen,
+  onClose,
+  onToggle,
+  onOpenCalculator,
+}) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [activeFilter, setActiveFilter] = useState<SearchFilter>('all');
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [cachedData, setCachedData] = useState<{ patients: any[]; appointments: any[]; finances: any[] }>({
-    patients: [],
-    appointments: [],
-    finances: []
-  });
-  
+  const [cache, setCache] = useState<SearchCacheData>(EMPTY_CACHE);
+
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsListRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
 
-  // Keyboard shortcut (Cmd+K / Ctrl+K)
+  // Reset cache when signed-in user changes
+  useEffect(() => {
+    setCache(prev => (prev.uid === (user?.uid || null) ? prev : EMPTY_CACHE));
+  }, [user?.uid]);
+
+  // Single global shortcut listener (Ctrl+K / Cmd+K and Escape)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsOpen(!isOpen);
+        onToggle();
       } else if (e.key === 'Escape' && isOpen) {
         e.preventDefault();
-        setIsOpen(false);
+        onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, setIsOpen]);
+  }, [isOpen, onClose, onToggle]);
 
-  // Load clinic data when opened
+  // Fetch all app collections with resilience and TTL caching
   useEffect(() => {
-    if (isOpen) {
-      document.body.classList.add('search-open');
+    if (!isOpen) {
+      setSearchTerm('');
+      setActiveFilter('all');
+      setIsFilterOpen(false);
       setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 80);
+      return;
+    }
 
-      const fetchAllData = async () => {
-        if (!user) return;
-        setLoading(true);
-        try {
-          const uid = user.uid;
-          const [pSnapshot, aSnapshot, fSnapshot] = await Promise.all([
-            getDocs(query(collection(db, 'patients'), where('dentistId', '==', uid))),
-            getDocs(query(collection(db, 'appointments'), where('dentistId', '==', uid))),
-            getDocs(query(collection(db, 'finances'), where('dentistId', '==', uid)))
-          ]);
+    setSelectedIndex(0);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 60);
 
-          setCachedData({
-            patients: pSnapshot.docs.map(d => ({ id: d.id, ...d.data() })),
-            appointments: aSnapshot.docs.map(d => ({ id: d.id, ...d.data() })),
-            finances: fSnapshot.docs.map(d => ({ id: d.id, ...d.data() }))
-          });
-        } catch (error) {
-          console.warn("Aviso ao carregar dados de busca:", error);
-        } finally {
+    const uid = user?.uid;
+    if (!uid) {
+      return () => window.clearTimeout(focusTimer);
+    }
+
+    const isFresh = cache.uid === uid && Date.now() - cache.fetchedAt < CACHE_TTL_MS;
+    if (isFresh) {
+      return () => window.clearTimeout(focusTimer);
+    }
+
+    let cancelled = false;
+    const isInitialLoad = cache.uid !== uid || cache.fetchedAt === 0;
+    if (isInitialLoad) {
+      setLoading(true);
+    }
+
+    const fetchAllData = async () => {
+      try {
+        const colNames = [
+          'patients',
+          'appointments',
+          'finances',
+          'dentists',
+          'inventory',
+          'lab_jobs',
+          'procedure_templates',
+          'crm_deals',
+          'documentTemplates',
+          'quickNotes',
+        ] as const;
+
+        const settled = await Promise.allSettled(
+          colNames.map(name =>
+            getDocs(query(collection(db, name), where('dentistId', '==', uid)))
+          )
+        );
+
+        if (cancelled) return;
+
+        const extract = (idx: number): any[] => {
+          const res = settled[idx];
+          if (res.status === 'fulfilled') {
+            return res.value.docs.map(d => ({ id: d.id, ...d.data() }));
+          }
+          return [];
+        };
+
+        setCache({
+          uid,
+          fetchedAt: Date.now(),
+          patients: extract(0),
+          appointments: extract(1),
+          finances: extract(2),
+          dentists: extract(3),
+          inventory: extract(4),
+          labJobs: extract(5),
+          procedures: extract(6),
+          crmDeals: extract(7),
+          documentTemplates: extract(8),
+          quickNotes: extract(9),
+        });
+      } catch (err) {
+        console.warn('Aviso ao carregar dados da busca:', err);
+      } finally {
+        if (!cancelled) {
           setLoading(false);
         }
-      };
-
-      fetchAllData();
-    } else {
-      document.body.classList.remove('search-open');
-      setSearchTerm('');
-      setSelectedIndex(0);
-    }
-  }, [isOpen, user]);
-
-  // Base navigation commands
-  const navigationCommands: CommandItem[] = useMemo(() => [
-    { id: 'nav-dash', category: 'navigation', title: 'Dashboard Geral', subtitle: 'Métricas, faturamento e resumo diário', icon: LayoutDashboard, action: () => navigate('/') },
-    { id: 'nav-agenda', category: 'navigation', title: 'Agenda Clínica', subtitle: 'Calendário de atendimentos e consultas', icon: Calendar, action: () => navigate('/agenda') },
-    { id: 'nav-patients', category: 'navigation', title: 'Pacientes & Prontuários', subtitle: 'Cadastro, histórico e anamnese', icon: Users, action: () => navigate('/patients') },
-    { id: 'nav-ai', category: 'navigation', title: 'IA Assistente Clínico', subtitle: 'Análise de radiografias e segunda opinião clínica', icon: BrainCircuit, iconColor: 'text-indigo-500', action: () => navigate('/ai-assistant') },
-    { id: 'nav-fin', category: 'navigation', title: 'Controle Financeiro', subtitle: 'Receitas, despesas e fluxo de caixa', icon: DollarSign, action: () => navigate('/financial') },
-    { id: 'nav-dentists', category: 'navigation', title: 'Dentistas & Equipe', subtitle: 'Gerenciamento de profissionais e comissões', icon: Briefcase, action: () => navigate('/dentists') },
-    { id: 'nav-inventory', category: 'navigation', title: 'Estoque & Materiais', subtitle: 'Controle de insumos clínicos e kits', icon: Package, action: () => navigate('/inventory') },
-    { id: 'nav-pricing', category: 'navigation', title: 'Tabela de Precificação', subtitle: 'Custos operacionais e margens de lucro', icon: Calculator, action: () => navigate('/pricing') },
-    { id: 'nav-lab', category: 'navigation', title: 'Laboratório & Próteses', subtitle: 'Envios e retornos de trabalhos protéticos', icon: Microscope, action: () => navigate('/laboratory') },
-    { id: 'nav-mkt', category: 'navigation', title: 'Marketing Clínico', subtitle: 'Campanhas de retorno e fidelização', icon: Megaphone, action: () => navigate('/marketing') },
-    { id: 'nav-trash', category: 'navigation', title: 'Lixeira do Sistema', subtitle: 'Registros arquivados para restauração', icon: Trash2, action: () => navigate('/trash') },
-    { id: 'nav-profile', category: 'navigation', title: 'Configurações da Clínica', subtitle: 'Dados do consultório, backup e segurança', icon: Settings, action: () => navigate('/profile') },
-  ], [navigate]);
-
-  // Quick Action commands
-  const actionCommands: CommandItem[] = useMemo(() => [
-    { 
-      id: 'act-new-patient', 
-      category: 'actions', 
-      title: 'Cadastrar Novo Paciente', 
-      subtitle: 'Abrir ficha cadastral de paciente', 
-      icon: Plus, 
-      action: () => navigate('/patients') 
-    },
-    { 
-      id: 'act-new-appointment', 
-      category: 'actions', 
-      title: 'Agendar Nova Consulta', 
-      subtitle: 'Marcar horário na agenda', 
-      icon: Calendar, 
-      action: () => navigate('/agenda') 
-    },
-    { 
-      id: 'act-new-finance', 
-      category: 'actions', 
-      title: 'Registrar Entrada / Saída Financeira', 
-      subtitle: 'Lançar movimentação no fluxo de caixa', 
-      icon: DollarSign, 
-      action: () => navigate('/financial') 
-    },
-    { 
-      id: 'act-calc', 
-      category: 'actions', 
-      title: 'Calculadora Rápida', 
-      subtitle: 'Abrir calculadora flutuante da clínica', 
-      icon: Calculator, 
-      action: () => onOpenCalculator ? onOpenCalculator() : navigate('/pricing') 
-    },
-    { 
-      id: 'act-theme', 
-      category: 'actions', 
-      title: theme === 'light' ? 'Ativar Modo Escuro' : 'Ativar Modo Claro', 
-      subtitle: 'Alternar tema visual da interface', 
-      icon: theme === 'light' ? Moon : Sun, 
-      action: () => setTheme(theme === 'light' ? 'dark' : 'light') 
-    },
-  ], [navigate, onOpenCalculator, theme, setTheme]);
-
-  // Filter commands and dynamic data
-  const filteredItems: CommandItem[] = useMemo(() => {
-    const term = searchTerm.toLowerCase().trim();
-
-    if (!term) {
-      // Empty state: show curated quick actions + primary navigation
-      return [...actionCommands, ...navigationCommands];
-    }
-
-    const items: CommandItem[] = [];
-
-    // Filter Actions
-    const matchingActions = actionCommands.filter(
-      cmd => cmd.title.toLowerCase().includes(term) || cmd.subtitle?.toLowerCase().includes(term)
-    );
-    items.push(...matchingActions);
-
-    // Filter Navigation
-    const matchingNav = navigationCommands.filter(
-      cmd => cmd.title.toLowerCase().includes(term) || cmd.subtitle?.toLowerCase().includes(term)
-    );
-    items.push(...matchingNav);
-
-    // Filter Patients
-    cachedData.patients.forEach(p => {
-      if (p.name?.toLowerCase().includes(term) || p.phone?.toLowerCase().includes(term) || p.cpf?.includes(term)) {
-        items.push({
-          id: `p-${p.id}`,
-          category: 'patients',
-          title: p.name || 'Paciente sem nome',
-          subtitle: p.phone ? `Paciente · ${p.phone} · ${p.status || 'Ativo'}` : `Paciente · ${p.status || 'Ativo'}`,
-          icon: User,
-          iconColor: 'text-blue-500',
-          action: () => navigate(`/patients/${p.id}`)
-        });
       }
+    };
+
+    fetchAllData();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(focusTimer);
+    };
+  }, [isOpen, user?.uid, cache.uid, cache.fetchedAt]);
+
+  // Build unified searchable catalog across the entire app
+  const allItems: SearchResultItem[] = useMemo(() => {
+    const items: SearchResultItem[] = [];
+
+    // 1. Patients map for cross-linking
+    const patientMap = new Map<string, any>();
+    cache.patients.forEach(p => {
+      if (p?.id) patientMap.set(p.id, p);
     });
 
-    // Filter Appointments
-    cachedData.appointments.forEach(a => {
-      if (a.patientName?.toLowerCase().includes(term) || a.notes?.toLowerCase().includes(term)) {
-        items.push({
-          id: `a-${a.id}`,
-          category: 'appointments',
-          title: `Consulta: ${a.patientName || 'Paciente'}`,
-          subtitle: a.date ? `Agenda · ${a.date} ${a.time || ''} · ${a.procedure || 'Consulta'}` : 'Consulta agendada',
-          icon: Calendar,
-          iconColor: 'text-indigo-500',
-          action: () => navigate('/agenda')
-        });
-      }
+    // 2. Patients
+    cache.patients.forEach(p => {
+      const name = p.name || 'Paciente sem nome';
+      const meta = p.phone || p.status || undefined;
+      const searchParts = [
+        name,
+        p.socialName,
+        p.phone,
+        p.cpf,
+        p.email,
+        p.healthInsurance,
+        p.status,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      items.push({
+        id: `patient-${p.id}`,
+        filterCategory: 'patients',
+        badgeLabel: 'Paciente',
+        title: name,
+        meta,
+        searchText: searchParts,
+        digitText: `${digitsOnly(p.phone)} ${digitsOnly(p.cpf)}`,
+        icon: User,
+        iconColor: 'text-blue-500',
+        action: () => navigate(`/patients/${p.id}`),
+      });
     });
 
-    // Filter Finances
-    cachedData.finances.forEach(f => {
-      if (f.description?.toLowerCase().includes(term) || f.category?.toLowerCase().includes(term)) {
-        const formattedAmount = f.amount 
-          ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(f.amount) 
+    // 3. CRM Deals (under Pacientes)
+    cache.crmDeals.forEach(deal => {
+      const statusLabel = CRM_STATUS_LABELS[deal.status] || deal.status || '';
+      const priceLabel = formatCurrency(deal.value);
+      const title = deal.title || deal.patientName || 'Oportunidade';
+      const meta = [deal.patientName, priceLabel || statusLabel].filter(Boolean).join(' · ');
+      items.push({
+        id: `crm-${deal.id}`,
+        filterCategory: 'patients',
+        badgeLabel: 'CRM',
+        title,
+        meta: meta || undefined,
+        searchText: [deal.title, deal.patientName, statusLabel, priceLabel].filter(Boolean).join(' '),
+        icon: Users,
+        iconColor: 'text-blue-500',
+        action: () => navigate(deal.patientId ? `/patients/${deal.patientId}` : '/marketing'),
+      });
+    });
+
+    // 4. Appointments
+    cache.appointments.forEach(a => {
+      const statusLabel = APPOINTMENT_STATUS_LABELS[a.status] || '';
+      const dateStr = formatAppointmentDate(a.date);
+      const title = a.patientName || 'Consulta';
+      const meta = [dateStr, statusLabel].filter(Boolean).join(' · ');
+      items.push({
+        id: `appt-${a.id}`,
+        filterCategory: 'appointments',
+        badgeLabel: 'Agenda',
+        title,
+        meta: meta || undefined,
+        searchText: [a.patientName, a.notes, dateStr, statusLabel].filter(Boolean).join(' '),
+        icon: Calendar,
+        iconColor: 'text-indigo-500',
+        action: () => navigate('/agenda'),
+      });
+    });
+
+    // 5. Finances
+    cache.finances.forEach(f => {
+      const typeLabel = f.type === 'expense' ? 'Despesa' : 'Receita';
+      const methodLabel = f.paymentMethod ? PAYMENT_METHOD_LABELS[f.paymentMethod] || f.paymentMethod : '';
+      const linkedPatient = f.patientId ? patientMap.get(f.patientId)?.name : '';
+      const amountLabel = formatCurrency(f.amount);
+      const dateLabel = formatShortDate(f.date);
+      const meta = [amountLabel, dateLabel].filter(Boolean).join(' · ');
+
+      items.push({
+        id: `fin-${f.id}`,
+        filterCategory: 'finances',
+        badgeLabel: typeLabel,
+        title: f.description || typeLabel,
+        meta: meta || undefined,
+        searchText: [
+          f.description,
+          typeLabel,
+          methodLabel,
+          f.paymentStatus,
+          amountLabel,
+          dateLabel,
+          linkedPatient,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        icon: DollarSign,
+        iconColor: f.type === 'expense' ? 'text-red-500' : 'text-emerald-500',
+        action: () => navigate('/financial'),
+      });
+    });
+
+    // 6. Dentists
+    cache.dentists.forEach(d => {
+      const meta = [d.specialty, d.cro ? `CRO ${d.cro}` : ''].filter(Boolean).join(' · ');
+      items.push({
+        id: `dentist-${d.id}`,
+        filterCategory: 'dentists',
+        badgeLabel: 'Dentista',
+        title: d.name || 'Dentista',
+        meta: meta || undefined,
+        searchText: [d.name, d.cro, d.specialty, d.phone, d.email].filter(Boolean).join(' '),
+        digitText: `${digitsOnly(d.phone)} ${digitsOnly(d.cro)}`,
+        icon: Briefcase,
+        iconColor: 'text-violet-500',
+        action: () => navigate('/dentists'),
+      });
+    });
+
+    // 7. Inventory
+    cache.inventory.forEach(item => {
+      const qtyText =
+        typeof item.quantity === 'number'
+          ? `${item.quantity}${item.unit ? ` ${item.unit}` : ''}`
           : '';
-        items.push({
-          id: `f-${f.id}`,
-          category: 'finances',
-          title: f.description || 'Movimentação Financeira',
-          subtitle: `${f.type === 'expense' ? 'Despesa' : 'Receita'} · ${formattedAmount} · ${f.category || 'Geral'}`,
-          icon: DollarSign,
-          iconColor: f.type === 'expense' ? 'text-red-500' : 'text-emerald-500',
-          action: () => navigate('/financial')
-        });
-      }
+      const meta = [qtyText, item.brand || item.category].filter(Boolean).join(' · ');
+      const specs = [
+        item.implantSpec?.manufacturer,
+        item.implantSpec?.diameter,
+        item.implantSpec?.length,
+        item.resinSpec?.shade,
+        item.resinSpec?.system,
+        item.endoSpec?.fileSystem,
+        item.endoSpec?.caliber,
+        item.surgicalSpec?.anestheticType,
+        item.surgicalSpec?.sutureType,
+        item.perioSpec?.materialType,
+        item.prostheticsSpec?.material,
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      items.push({
+        id: `inv-${item.id}`,
+        filterCategory: 'inventory',
+        badgeLabel: 'Estoque',
+        title: item.name || 'Item de estoque',
+        meta: meta || undefined,
+        searchText: [item.name, item.brand, item.reference, item.category, item.notes, specs]
+          .filter(Boolean)
+          .join(' '),
+        icon: Package,
+        iconColor: 'text-amber-500',
+        action: () => navigate('/inventory'),
+      });
+    });
+
+    // 8. Laboratory Jobs
+    cache.labJobs.forEach(job => {
+      const title = job.prosthesisType || 'Trabalho protético';
+      const meta = [job.patientName, job.labName, job.status].filter(Boolean).slice(0, 2).join(' · ');
+      items.push({
+        id: `lab-${job.id}`,
+        filterCategory: 'laboratory',
+        badgeLabel: 'Lab',
+        title,
+        meta: meta || undefined,
+        searchText: [job.prosthesisType, job.patientName, job.labName, job.status, job.notes]
+          .filter(Boolean)
+          .join(' '),
+        icon: Microscope,
+        iconColor: 'text-cyan-500',
+        action: () => navigate('/laboratory'),
+      });
+    });
+
+    // 9. Pricing Procedure Templates
+    cache.procedures.forEach(proc => {
+      const priceVal = proc.finalPriceWithDifficulty ?? proc.finalPrice;
+      const priceText = formatCurrency(priceVal);
+      items.push({
+        id: `proc-${proc.id}`,
+        filterCategory: 'pricing',
+        badgeLabel: 'Preço',
+        title: proc.name || 'Procedimento',
+        meta: priceText || undefined,
+        searchText: [proc.name, priceText].filter(Boolean).join(' '),
+        icon: Tag,
+        iconColor: 'text-teal-500',
+        action: () => navigate('/pricing'),
+      });
+    });
+
+    // 10. Document Templates & Quick Notes (under Páginas)
+    cache.documentTemplates.forEach(tpl => {
+      items.push({
+        id: `doc-${tpl.id}`,
+        filterCategory: 'pages',
+        badgeLabel: 'Modelo',
+        title: tpl.title || 'Modelo de documento',
+        meta: tpl.type || undefined,
+        searchText: [tpl.title, tpl.type, 'modelo documento receita atestado tcle'].filter(Boolean).join(' '),
+        icon: FileText,
+        iconColor: 'text-zinc-500',
+        action: () => navigate('/patients'),
+      });
+    });
+
+    cache.quickNotes.forEach(note => {
+      const content = (note.content || '').trim();
+      if (!content) return;
+      items.push({
+        id: `note-${note.id}`,
+        filterCategory: 'pages',
+        badgeLabel: 'Nota',
+        title: content,
+        meta: formatShortDate(note.createdAt) || undefined,
+        searchText: `${content} nota lembrete dashboard`,
+        icon: StickyNote,
+        iconColor: 'text-yellow-500',
+        action: () => navigate('/'),
+      });
+    });
+
+    // 11. Pages & Quick Tools
+    const pages: Omit<SearchResultItem, 'filterCategory' | 'badgeLabel'>[] = [
+      {
+        id: 'page-dashboard',
+        title: 'Dashboard',
+        searchText: 'dashboard inicio resumo metricas faturamento painel',
+        icon: LayoutDashboard,
+        action: () => navigate('/'),
+      },
+      {
+        id: 'page-agenda',
+        title: 'Agenda',
+        searchText: 'agenda consultas calendario horarios agendamentos',
+        icon: Calendar,
+        action: () => navigate('/agenda'),
+      },
+      {
+        id: 'page-patients',
+        title: 'Pacientes',
+        searchText: 'pacientes prontuario anamnese odontograma periograma ficha',
+        icon: Users,
+        action: () => navigate('/patients'),
+      },
+      {
+        id: 'page-ai',
+        title: 'IA Assistente',
+        searchText: 'ia assistente radiografia rx diagnostico negatoscopio chat',
+        icon: BrainCircuit,
+        iconColor: 'text-indigo-500',
+        action: () => navigate('/ai-assistant'),
+      },
+      {
+        id: 'page-financial',
+        title: 'Financeiro',
+        searchText: 'financeiro receitas despesas fluxo de caixa pagamentos',
+        icon: DollarSign,
+        action: () => navigate('/financial'),
+      },
+      {
+        id: 'page-dentists',
+        title: 'Dentistas',
+        searchText: 'dentistas equipe profissionais comissoes cro',
+        icon: Briefcase,
+        action: () => navigate('/dentists'),
+      },
+      {
+        id: 'page-inventory',
+        title: 'Estoque',
+        searchText: 'estoque materiais insumos kits implantes resinas',
+        icon: Package,
+        action: () => navigate('/inventory'),
+      },
+      {
+        id: 'page-pricing',
+        title: 'Precificação',
+        searchText: 'precificacao custos margem lucro tabela procedimentos',
+        icon: Calculator,
+        action: () => navigate('/pricing'),
+      },
+      {
+        id: 'page-laboratory',
+        title: 'Laboratório',
+        searchText: 'laboratorio proteses envios proteticos trabalhos',
+        icon: Microscope,
+        action: () => navigate('/laboratory'),
+      },
+      {
+        id: 'page-marketing',
+        title: 'Marketing',
+        searchText: 'marketing campanhas retorno fidelizacao crm',
+        icon: Megaphone,
+        action: () => navigate('/marketing'),
+      },
+      {
+        id: 'page-trash',
+        title: 'Lixeira',
+        searchText: 'lixeira arquivados restaurar excluidos',
+        icon: Trash2,
+        action: () => navigate('/trash'),
+      },
+      {
+        id: 'page-profile',
+        title: 'Configurações',
+        searchText: 'configuracoes clinica perfil backup seguranca dados',
+        icon: Settings,
+        action: () => navigate('/profile'),
+      },
+      {
+        id: 'tool-calculator',
+        title: 'Calculadora',
+        searchText: 'calculadora rapida ferramenta calculo',
+        icon: Calculator,
+        action: () => (onOpenCalculator ? onOpenCalculator() : navigate('/pricing')),
+      },
+      {
+        id: 'tool-theme',
+        title: theme === 'light' ? 'Modo Escuro' : 'Modo Claro',
+        searchText: 'tema modo escuro claro aparencia dark light',
+        icon: theme === 'light' ? Moon : Sun,
+        action: () => setTheme(theme === 'light' ? 'dark' : 'light'),
+      },
+    ];
+
+    pages.forEach(p => {
+      items.push({
+        ...p,
+        filterCategory: 'pages',
+        badgeLabel: 'Página',
+      });
     });
 
     return items;
-  }, [searchTerm, actionCommands, navigationCommands, cachedData, navigate]);
+  }, [cache, navigate, onOpenCalculator, theme, setTheme]);
 
-  // Keep selection within bounds
+  // Compute query-matched items and counts per filter category
+  const { filteredItems, countsByFilter } = useMemo(() => {
+    const normQuery = normalizeText(searchTerm);
+    const qDigits = digitsOnly(searchTerm);
+    const counts: Record<SearchFilter, number> = {
+      all: 0,
+      patients: 0,
+      appointments: 0,
+      finances: 0,
+      dentists: 0,
+      inventory: 0,
+      laboratory: 0,
+      pricing: 0,
+      pages: 0,
+    };
+
+    if (!normQuery) {
+      allItems.forEach(item => {
+        counts.all += 1;
+        counts[item.filterCategory] += 1;
+      });
+
+      if (activeFilter === 'all') {
+        return { filteredItems: [] as SearchResultItem[], countsByFilter: counts };
+      }
+
+      const categoryItems = allItems
+        .filter(item => item.filterCategory === activeFilter)
+        .slice(0, MAX_RESULTS);
+
+      return { filteredItems: categoryItems, countsByFilter: counts };
+    }
+
+    const scored: { item: SearchResultItem; score: number }[] = [];
+
+    allItems.forEach(item => {
+      const s = scoreMatch(item, normQuery, qDigits);
+      if (s > 0) {
+        counts.all += 1;
+        counts[item.filterCategory] += 1;
+        if (activeFilter === 'all' || item.filterCategory === activeFilter) {
+          scored.push({ item, score: s });
+        }
+      }
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+
+    return {
+      filteredItems: scored.slice(0, MAX_RESULTS).map(entry => entry.item),
+      countsByFilter: counts,
+    };
+  }, [allItems, searchTerm, activeFilter]);
+
   useEffect(() => {
     setSelectedIndex(0);
-  }, [searchTerm]);
+  }, [searchTerm, activeFilter]);
 
-  const executeItem = (item: CommandItem) => {
-    setIsOpen(false);
-    item.action();
-  };
+  const executeItem = useCallback(
+    (item: SearchResultItem) => {
+      onClose();
+      item.action();
+    },
+    [onClose]
+  );
 
-  // Keyboard navigation within list
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      if (filteredItems.length === 0) return;
       setSelectedIndex(prev => (prev + 1 < filteredItems.length ? prev + 1 : 0));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      if (filteredItems.length === 0) return;
       setSelectedIndex(prev => (prev - 1 >= 0 ? prev - 1 : filteredItems.length - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -267,7 +782,6 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     }
   };
 
-  // Auto-scroll selected item into view
   useEffect(() => {
     if (resultsListRef.current) {
       const activeEl = resultsListRef.current.querySelector('[data-selected="true"]');
@@ -277,160 +791,236 @@ export const GlobalSearch: React.FC<GlobalSearchProps> = ({
     }
   }, [selectedIndex]);
 
-  return (
-    <>
-      {variant === 'sidebar' ? (
-        <button
-          onClick={() => setIsOpen(true)}
-          className={`flex items-center gap-2.5 bg-zinc-100 dark:bg-zinc-900/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 rounded-xl transition-all cursor-pointer border border-zinc-200/60 dark:border-zinc-800/80 ${
-            isCollapsed ? 'w-10 h-10 justify-center p-0 mx-auto' : 'px-3 py-2 w-full justify-between'
-          }`}
-          title="Buscar ou Executar Comando (Ctrl+K)"
-          aria-label="Buscar ou Executar Comando (Ctrl+K)"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
-            {!isCollapsed && <span className="text-xs font-medium truncate">Buscar comando...</span>}
-          </div>
-          {!isCollapsed && (
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-bold text-zinc-500 dark:text-zinc-400 bg-zinc-200/70 dark:bg-zinc-950/80 rounded border border-zinc-300/60 dark:border-zinc-800">
-              Ctrl K
-            </kbd>
-          )}
-        </button>
-      ) : (
-        <button
-          onClick={() => setIsOpen(true)}
-          className="flex items-center gap-2 px-3 py-1.5 bg-zinc-100 dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 rounded-xl transition-all border border-zinc-200/60 dark:border-zinc-800/80 cursor-pointer shadow-xs"
-          aria-label="Buscar comando"
-        >
-          <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
-          <span className="hidden sm:inline text-xs font-medium">Buscar...</span>
-          <kbd className="hidden md:inline-flex text-[9px] font-mono font-bold text-zinc-500 dark:text-zinc-400 px-1 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-950/80 border border-zinc-300/60 dark:border-zinc-800">
-            Ctrl+K
-          </kbd>
-        </button>
-      )}
+  const activeFilterLabel = useMemo(
+    () => FILTER_OPTIONS.find(f => f.id === activeFilter)?.label || 'Todos',
+    [activeFilter]
+  );
 
-      <AnimatePresence>
-        {isOpen && (
-          <div className="fixed inset-0 z-[120] flex items-start justify-center p-4 sm:p-6 md:p-12 overflow-y-auto">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setIsOpen(false)}
-              className="fixed inset-0 bg-black/50 backdrop-blur-sm"
-            />
+  const handleSelectFilter = (filterId: SearchFilter) => {
+    setActiveFilter(prev => (prev === filterId && filterId !== 'all' ? 'all' : filterId));
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  };
 
-            {/* Command Palette Card */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: -10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: -10 }}
-              transition={{ duration: 0.15, ease: 'easeOut' }}
-              className="relative w-full max-w-xl bg-surface rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col max-h-[82vh] z-10"
-            >
-              {/* Header Input */}
-              <div className="flex items-center px-4 py-3.5 border-b border-zinc-200 dark:border-zinc-800 gap-3">
-                <Search className="w-5 h-5 text-zinc-400 shrink-0" />
-                <input
-                  ref={inputRef}
-                  type="text"
-                  placeholder="Digite um comando, paciente ou atalho..."
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                  onKeyDown={handleInputKeyDown}
-                  className="flex-1 bg-transparent border-none focus:ring-0 p-0 text-sm text-text-primary placeholder:text-zinc-400 outline-none"
-                />
-                <button 
-                  onClick={() => setIsOpen(false)} 
-                  className="p-1 text-zinc-400 hover:text-text-primary rounded-lg transition-colors"
-                  aria-label="Fechar busca"
+  const hasQuery = searchTerm.trim().length > 0;
+  const showResults = hasQuery || activeFilter !== 'all';
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {isOpen && (
+        <div
+          className="search-modal fixed inset-0 z-[120] flex items-start justify-center px-4 pt-[10vh] sm:pt-[12vh] overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pesquisa global"
+        >
+          {/* Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+          />
+
+          {/* Minimalist Search Card */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: -8 }}
+            transition={{ duration: 0.14, ease: 'easeOut' }}
+            className="relative w-full max-w-lg bg-surface rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col max-h-[70vh] z-10"
+          >
+            {/* Input Bar */}
+            <div className="flex items-center px-3.5 py-3 border-b border-zinc-200/80 dark:border-zinc-800/80 gap-2">
+              {loading ? (
+                <Loader2 className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
+              ) : (
+                <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+              )}
+
+              <input
+                ref={inputRef}
+                type="text"
+                placeholder={
+                  activeFilter === 'all' ? 'Buscar no app...' : `Buscar em ${activeFilterLabel}...`
+                }
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                onKeyDown={handleInputKeyDown}
+                className="flex-1 min-w-0 bg-transparent border-none focus:ring-0 p-0 text-sm text-text-primary placeholder:text-zinc-400 outline-none"
+              />
+
+              {hasQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    inputRef.current?.focus();
+                  }}
+                  className="p-1 text-zinc-400 hover:text-text-primary rounded-md transition-colors cursor-pointer shrink-0"
+                  title="Limpar texto"
+                  aria-label="Limpar texto"
                 >
-                  <kbd className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700">
-                    ESC
-                  </kbd>
+                  <X className="w-3.5 h-3.5" />
                 </button>
+              )}
+
+              {/* Filter Toggle + Quick Clear */}
+              <div className="flex items-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsFilterOpen(prev => !prev);
+                    window.setTimeout(() => inputRef.current?.focus(), 0);
+                  }}
+                  aria-expanded={isFilterOpen}
+                  aria-label="Filtrar pesquisa"
+                  className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium border transition-colors cursor-pointer ${
+                    activeFilter !== 'all'
+                      ? 'rounded-l-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/25 border-r-0'
+                      : isFilterOpen
+                        ? 'rounded-lg bg-zinc-100 dark:bg-zinc-800 text-text-primary border-zinc-200 dark:border-zinc-700'
+                        : 'rounded-lg text-zinc-500 dark:text-zinc-400 border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-text-primary'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{activeFilter !== 'all' ? activeFilterLabel : 'Filtrar'}</span>
+                </button>
+                {activeFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFilter('all');
+                      inputRef.current?.focus();
+                    }}
+                    className="px-1.5 py-1 text-xs rounded-r-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 hover:bg-indigo-500/20 transition-colors cursor-pointer"
+                    title="Limpar filtro"
+                    aria-label="Limpar filtro"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
-              {/* Items List */}
-              <div ref={resultsListRef} className="overflow-y-auto flex-1 p-2 space-y-0.5">
-                {loading && (
-                  <div className="py-2 px-3 text-[11px] text-zinc-400 italic">
-                    Atualizando dados em segundo plano...
-                  </div>
-                )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1 text-zinc-400 hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer shrink-0"
+                title="Fechar (Esc)"
+                aria-label="Fechar busca"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-                {filteredItems.length > 0 ? (
-                  filteredItems.map((item, idx) => {
+            {/* Collapsible Filter Strip */}
+            <AnimatePresence initial={false}>
+              {isFilterOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.14 }}
+                  className="overflow-hidden border-b border-zinc-200/70 dark:border-zinc-800/70"
+                >
+                  <div className="px-3 py-2 flex flex-wrap gap-1.5 bg-zinc-50/60 dark:bg-zinc-900/40">
+                    {FILTER_OPTIONS.map(option => {
+                      const isActive = activeFilter === option.id;
+                      const count = countsByFilter[option.id];
+                      const isEmptyMatch = hasQuery && count === 0 && !isActive;
+
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => handleSelectFilter(option.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-indigo-600 text-white'
+                              : isEmptyMatch
+                                ? 'bg-zinc-100/60 dark:bg-zinc-800/40 text-zinc-400 dark:text-zinc-600 hover:text-zinc-600 dark:hover:text-zinc-400'
+                                : 'bg-zinc-100 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-700/80'
+                          }`}
+                        >
+                          <span>{option.label}</span>
+                          {hasQuery && count > 0 && (
+                            <span
+                              className={`tabular-nums text-[10px] ${
+                                isActive ? 'text-white/80' : 'text-zinc-400 dark:text-zinc-500'
+                              }`}
+                            >
+                              {count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Results / Lean Empty State */}
+            <div ref={resultsListRef} className="overflow-y-auto flex-1 p-1.5">
+              {!showResults ? (
+                <div className="py-8 px-4 text-center text-xs text-zinc-400 dark:text-zinc-500">
+                  Digite para buscar pacientes, agenda, financeiro, estoque...
+                </div>
+              ) : filteredItems.length > 0 ? (
+                <div className="space-y-0.5">
+                  {filteredItems.map((item, idx) => {
                     const isSelected = idx === selectedIndex;
                     const IconComponent = item.icon;
                     return (
                       <button
                         key={item.id}
+                        type="button"
                         data-selected={isSelected}
                         onClick={() => executeItem(item)}
                         onMouseEnter={() => setSelectedIndex(idx)}
-                        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
-                          isSelected 
-                            ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50' 
-                            : 'text-text-secondary hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-zinc-100 dark:bg-zinc-800/90 text-text-primary'
+                            : 'text-text-secondary hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected 
-                              ? 'bg-indigo-600 text-white' 
-                              : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500'
-                          }`}>
-                            <IconComponent className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-semibold truncate text-text-primary">
-                              {item.title}
-                            </p>
-                            {item.subtitle && (
-                              <p className="text-[11px] text-text-secondary truncate mt-0.5">
-                                {item.subtitle}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 shrink-0 text-zinc-400">
-                          {isSelected && (
-                            <CornerDownLeft className="w-3.5 h-3.5 text-indigo-500" />
-                          )}
-                        </div>
+                        <IconComponent
+                          className={`w-4 h-4 shrink-0 ${
+                            item.iconColor || 'text-zinc-400 dark:text-zinc-500'
+                          }`}
+                        />
+                        <span className="text-sm font-medium text-text-primary truncate flex-1">
+                          {item.title}
+                        </span>
+                        {item.meta && (
+                          <span className="text-xs text-text-secondary truncate max-w-[150px] shrink-0">
+                            {item.meta}
+                          </span>
+                        )}
+                        {activeFilter === 'all' && (
+                          <span className="text-[10px] font-medium text-zinc-400 dark:text-zinc-500 shrink-0">
+                            {item.badgeLabel}
+                          </span>
+                        )}
                       </button>
                     );
-                  })
-                ) : (
-                  <div className="py-12 text-center text-zinc-400 text-xs">
-                    Nenhum comando ou registro encontrado para &ldquo;{searchTerm}&rdquo;.
-                  </div>
-                )}
-              </div>
-
-              {/* Footer with keyboard navigation cues */}
-              <div className="px-4 py-2 border-t border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-950/40 flex items-center justify-between text-[11px] text-zinc-400">
-                <div className="flex items-center gap-3">
-                  <span><kbd className="font-mono font-bold">↑↓</kbd> navegar</span>
-                  <span aria-hidden="true">·</span>
-                  <span><kbd className="font-mono font-bold">↵</kbd> selecionar</span>
-                  <span aria-hidden="true">·</span>
-                  <span><kbd className="font-mono font-bold">esc</kbd> fechar</span>
+                  })}
                 </div>
-                <div className="font-mono tabular-nums text-[10px]">
-                  {filteredItems.length} {filteredItems.length === 1 ? 'resultado' : 'resultados'}
+              ) : (
+                <div className="py-8 px-4 text-center text-xs text-zinc-400 dark:text-zinc-500">
+                  {hasQuery
+                    ? `Nenhum resultado para "${searchTerm.trim()}".`
+                    : `Nenhum item em ${activeFilterLabel}.`}
                 </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-    </>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body
   );
 };

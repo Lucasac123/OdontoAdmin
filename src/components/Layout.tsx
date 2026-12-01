@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useStorage } from '../context/StorageContext';
 import { Logo } from './Logo';
-import { GlobalSearch } from './GlobalSearch';
+import { GlobalSearchTrigger, GlobalSearchModal } from './GlobalSearch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SyncIndicator } from './SyncIndicator';
 import { 
@@ -52,7 +52,6 @@ const SidebarContent = ({
   toggleCalculator,
   isCalculatorMinimized,
   calculatorButtonRef,
-  isSearchOpen,
   setIsSearchOpen
 }: any) => {
   const [showSettings, setShowSettings] = React.useState(false);
@@ -93,7 +92,7 @@ const SidebarContent = ({
     
     {/* Sidebar Search - Integrated */}
     <div className={`px-4 mb-4 hidden md:block`}>
-       <GlobalSearch variant="sidebar" isCollapsed={isCollapsed} isOpen={isSearchOpen} setIsOpen={setIsSearchOpen} />
+       <GlobalSearchTrigger variant="sidebar" isCollapsed={isCollapsed} onClick={() => setIsSearchOpen(true)} />
     </div>
     
     <div className="px-4 mb-2">
@@ -378,7 +377,6 @@ export const Layout: React.FC = () => {
           }}
           isCalculatorMinimized={isCalculatorMinimized}
           calculatorButtonRef={calculatorButtonRef}
-          isSearchOpen={isSearchOpen}
           setIsSearchOpen={setIsSearchOpen}
         />
         
@@ -404,7 +402,7 @@ export const Layout: React.FC = () => {
           <Logo />
           <div className="flex items-center gap-2">
             <SyncIndicator variant="header" />
-            <GlobalSearch variant="header" isOpen={isSearchOpen} setIsOpen={setIsSearchOpen} />
+            <GlobalSearchTrigger variant="header" onClick={() => setIsSearchOpen(true)} />
             <button 
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 
               className="p-2 text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
@@ -448,7 +446,6 @@ export const Layout: React.FC = () => {
                       setIsCalculatorOpen(!isCalculatorOpen);
                       if (!isCalculatorOpen) setIsCalculatorMinimized(false);
                     }}
-                    isSearchOpen={isSearchOpen}
                     setIsSearchOpen={setIsSearchOpen}
                   />
                 </div>
@@ -458,6 +455,15 @@ export const Layout: React.FC = () => {
         </AnimatePresence>
 
         {/* Main Content */}
+        <GlobalSearchModal
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          onToggle={() => setIsSearchOpen(prev => !prev)}
+          onOpenCalculator={() => {
+            setIsCalculatorOpen(true);
+            setIsCalculatorMinimized(false);
+          }}
+        />
         <CalculatorPopup 
           isOpen={isCalculatorOpen} 
           onClose={() => {
