@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection,
   query,
@@ -12,7 +12,7 @@ import {
   getDoc,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
-import { Finance, Dentist, SplitCategory, FixedExpense } from '../types';
+import { Finance, Dentist, SplitCategory, FixedExpense, CommissionMode } from '../types';
 import {
   Plus,
   Trash2,
@@ -40,9 +40,9 @@ import {
   CalendarPlus,
   Layers,
   Loader2,
-  Wallet,
 } from 'lucide-react';
 import { AddFinanceForm, AddFinanceFormState } from '../components/patient/AddFinanceForm';
+import { DentistRepasseCard } from '../components/financial/DentistRepasseCard';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion } from 'motion/react';
@@ -72,6 +72,15 @@ import {
 } from '../utils/financeUtils';
 import { scanInvoiceWithAI } from '../utils/invoiceScanner';
 import { showToast } from '../context/ToastContext';
+import {
+  calculateDentistPoolInfo,
+  calculateDentistRepasseSummary,
+  clampPercent,
+  getDentistDistributionPercentage,
+  getPaidRepasseByDentistInMonth,
+  isValidCommissionMode,
+  roundCurrency,
+} from '../utils/repasseUtils';
 
 const DEFAULT_SPLITS: SplitCategory[] = [
   { id: '1', name: 'Dentista', percentage: 50 },
@@ -127,7 +136,8 @@ export const Financial: React.FC = () => {
 
   // Persisted percentage splits & commission mode
   const [splits, setSplits] = useState<SplitCategory[]>(DEFAULT_SPLITS);
-  const [commissionMode, setCommissionMode] = useState<'production' | 'global_split'>('production');
+  const [commissionMode, setCommissionMode] = useState<CommissionMode>('production');
+  const dentistSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const [isAddingSplit, setIsAddingSplit] = useState(false);
   const [newSplit, setNewSplit] = useState({ name: '', percentage: '' as number | '' });
   const [editingSplitId, setEditingSplitId] = useState<string | null>(null);
@@ -232,7 +242,7 @@ export const Financial: React.FC = () => {
           ? data.valuationMultiple
           : 2.5
       );
-      if (data.commissionMode === 'global_split' || data.commissionMode === 'production') {
+      if (isValidCommissionMode(data.commissionMode)) {
         setCommissionMode(data.commissionMode);
       }
       if (Array.isArray(data.splits) && data.splits.length > 0) {
@@ -286,6 +296,8 @@ export const Financial: React.FC = () => {
       unsubscribeInv();
       unsubscribeSettings();
       unsubscribeDentists();
+      Object.values(dentistSaveTimersRef.current).forEach(clearTimeout);
+      dentistSaveTimersRef.current = {};
     };
   }, [user?.uid]);
 
@@ -882,8 +894,36 @@ export const Financial: React.FC = () => {
     return map;
   }, [dentists, paidIncomesInMonth, financesInMonth, patients]);
 
+  const paidRepasseByDentist = useMemo(
+    () => getPaidRepasseByDentistInMonth(finances, selectedMonth),
+    [finances, selectedMonth]
+  );
+
+  const dentistPoolInfo = useMemo(
+    () => calculateDentistPoolInfo(totalIncome, splits),
+    [totalIncome, splits]
+  );
+
+  const getDentistSummary = (dentist: Dentist) => {
+    const prod = dentistProductionMap[dentist.id];
+    const paid = paidRepasseByDentist[dentist.id];
+    return {
+      prod,
+      summary: calculateDentistRepasseSummary({
+        dentist,
+        dentistsCount: dentists.length,
+        mode: commissionMode,
+        productionTotalCommission: prod?.totalCommission || 0,
+        productionPendingCommission: prod?.pendingCommission || 0,
+        poolAmount: dentistPoolInfo.poolAmount,
+        paidFixed: paid?.paidFixed || 0,
+        paidPool: paid?.paidPool || 0,
+      }),
+    };
+  };
+
   const handlePrintDentistCommission = (dentist: Dentist) => {
-    const summary = dentistProductionMap[dentist.id];
+    const { prod, summary } = getDentistSummary(dentist);
     printDocument({
       orientation: 'portrait',
       documentTitle: `Repasse - ${dentist.name} (${selectedMonth})`,
@@ -892,8 +932,16 @@ export const Financial: React.FC = () => {
           periodLabel={selectedPeriodLabel}
           dentistName={dentist.name}
           dentistCro={dentist.cro}
-          commissionPercent={dentist.commissionPercentage || 0}
-          items={summary?.items || []}
+          commissionPercent={summary.commissionPercent}
+          items={prod?.items || []}
+          mode={commissionMode}
+          fixedAmount={summary.fixedAmount}
+          poolTotalAmount={dentistPoolInfo.poolAmount}
+          poolCategoryPercent={dentistPoolInfo.poolPercent}
+          sharePercent={summary.sharePercent}
+          shareAmount={summary.totalMonth}
+          alreadyPaidAmount={summary.alreadyPaidAmount}
+          pendingAmount={summary.pendingAmount}
         />
       ),
     });
@@ -901,8 +949,16 @@ export const Financial: React.FC = () => {
 
   const handleSettleDentistCommission = async (dentist: Dentist) => {
     if (!auth.currentUser) return;
-    const summary = dentistProductionMap[dentist.id];
-    if (!summary || summary.pendingCommission <= 0) return;
+    const { prod, summary } = getDentistSummary(dentist);
+    if (summary.pendingAmount <= 0) return;
+
+    const modeDescriptions: Record<CommissionMode, string> = {
+      production: `Repasse de Comissão - ${dentist.name} (${selectedPeriodLabel})`,
+      fixed: `Repasse Fixo - ${dentist.name} (${selectedPeriodLabel})`,
+      mixed: `Repasse Misto (Fixo + Comissão) - ${dentist.name} (${selectedPeriodLabel})`,
+      global_split: `Repasse Distribuição Global - ${dentist.name} (${selectedPeriodLabel})`,
+      percentage_split: `Repasse Distribuição Percentual - ${dentist.name} (${selectedPeriodLabel})`,
+    };
 
     setSettlingDentistId(dentist.id);
     try {
@@ -912,8 +968,8 @@ export const Financial: React.FC = () => {
         stripUndefined({
           dentistId: auth.currentUser.uid,
           responsibleDentistId: dentist.id,
-          description: `Repasse de Comissão - ${dentist.name} (${selectedPeriodLabel})`,
-          amount: Number(summary.pendingCommission.toFixed(2)),
+          description: modeDescriptions[commissionMode],
+          amount: Number(summary.pendingAmount.toFixed(2)),
           type: 'expense' as const,
           category: 'Repasse / Comissões',
           paymentStatus: 'pago',
@@ -921,19 +977,30 @@ export const Financial: React.FC = () => {
           date: todayYmd,
           dueDate: todayYmd,
           paidAt: todayYmd,
+          repasseMode: commissionMode,
+          repasseMonth: selectedMonth,
+          repasseFixedAmount:
+            commissionMode === 'fixed' || commissionMode === 'mixed'
+              ? summary.pendingFixedPortion
+              : undefined,
           createdAt: new Date().toISOString(),
         })
       );
 
-      const unsettled = summary.sourceFinances.filter(f => !f.commissionSettled);
-      await Promise.all(
-        unsettled.map(f =>
-          updateDoc(doc(db, 'finances', f.id), {
-            commissionSettled: true,
-            updatedAt: new Date().toISOString(),
-          })
-        )
-      );
+      if ((commissionMode === 'production' || commissionMode === 'mixed') && prod) {
+        const unsettled = prod.sourceFinances.filter(f => !f.commissionSettled);
+        if (unsettled.length > 0) {
+          await Promise.all(
+            unsettled.map(f =>
+              updateDoc(doc(db, 'finances', f.id), {
+                commissionSettled: true,
+                updatedAt: new Date().toISOString(),
+              })
+            )
+          );
+        }
+      }
+      showToast('Repasse registrado com sucesso!');
     } catch (err) {
       console.error('Erro ao liquidar repasse:', err);
       showToast('Erro ao registrar pagamento do repasse.');
@@ -943,20 +1010,6 @@ export const Financial: React.FC = () => {
   };
 
   const totalPercentage = splits.reduce((acc, curr) => acc + curr.percentage, 0);
-  const totalDentistPercentage = dentists.reduce(
-    (acc, curr) => acc + (curr.commissionPercentage || 0),
-    0
-  );
-
-  const dentistSplit = splits.find(
-    s =>
-      s.name.toLowerCase().includes('dentista') ||
-      s.name.toLowerCase().includes('dentistas') ||
-      s.id === '1'
-  );
-  const amountForDentists = dentistSplit
-    ? (totalIncome * dentistSplit.percentage) / 100
-    : totalIncome;
 
   // Cash-basis chart for last 6 months ending at selectedMonth
   const chartData = React.useMemo(() => {
@@ -1022,25 +1075,52 @@ export const Financial: React.FC = () => {
     );
   };
 
-  const handleAdjustDentistPercentage = async (id: string, newPercentage: number) => {
-    setDentists(prev =>
-      prev.map(d => (d.id === id ? { ...d, commissionPercentage: newPercentage } : d))
-    );
-    const dentistRef = doc(db, 'dentists', id);
-    addSyncTask(updateDoc(dentistRef, { commissionPercentage: newPercentage }).catch(console.error));
+  const handleChangeCommissionMode = (mode: CommissionMode) => {
+    setCommissionMode(mode);
+    saveClinicSettingsPatch({ commissionMode: mode });
   };
 
-  const adjustDentistTo100 = (id: string) => {
+  const handleUpdateDentistField = (
+    id: string,
+    field: 'commissionPercentage' | 'fixedAmount' | 'distributionPercentage',
+    value: number,
+    persistImmediately = false
+  ) => {
+    setDentists(prev => prev.map(d => (d.id === id ? { ...d, [field]: value } : d)));
+
+    const timerKey = `${id}:${field}`;
+    if (dentistSaveTimersRef.current[timerKey]) {
+      clearTimeout(dentistSaveTimersRef.current[timerKey]);
+      delete dentistSaveTimersRef.current[timerKey];
+    }
+
+    const persist = () => {
+      const dentistRef = doc(db, 'dentists', id);
+      addSyncTask(updateDoc(dentistRef, { [field]: value }).catch(console.error));
+    };
+
+    if (persistImmediately) {
+      persist();
+    } else {
+      dentistSaveTimersRef.current[timerKey] = setTimeout(() => {
+        delete dentistSaveTimersRef.current[timerKey];
+        persist();
+      }, 400);
+    }
+  };
+
+  const adjustDentistDistributionTo100 = (id: string) => {
     const currentTotal = dentists.reduce(
-      (acc, curr) => acc + (curr.commissionPercentage || 0),
+      (acc, curr) => acc + getDentistDistributionPercentage(curr),
       0
     );
     const targetDentist = dentists.find(d => d.id === id);
-    if (targetDentist) {
-      const diff = 100 - currentTotal;
-      const newPercentage = Math.max(0, (targetDentist.commissionPercentage || 0) + diff);
-      handleAdjustDentistPercentage(id, newPercentage);
-    }
+    if (!targetDentist) return;
+    const diff = 100 - currentTotal;
+    const newPercentage = clampPercent(
+      roundCurrency(getDentistDistributionPercentage(targetDentist) + diff)
+    );
+    handleUpdateDentistField(id, 'distributionPercentage', newPercentage, true);
   };
 
   const saveEditSplit = () => {
@@ -2420,216 +2500,20 @@ export const Financial: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-surface rounded-[32px] shadow-sm border border-zinc-200 dark:border-zinc-800 p-8 h-fit w-full overflow-hidden">
-            <div className="flex items-center justify-between gap-3 mb-6">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-                  <User className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold text-text-primary tracking-tight">
-                    Repasse a Dentistas
-                  </h3>
-                  <p className="text-[10px] text-text-secondary font-bold uppercase tracking-normal">
-                    {commissionMode === 'production'
-                      ? 'Por produção recebida'
-                      : 'Rateio global'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl mb-6 border border-zinc-200 dark:border-zinc-800">
-              <button
-                type="button"
-                onClick={() => {
-                  setCommissionMode('production');
-                  saveClinicSettingsPatch({ commissionMode: 'production' });
-                }}
-                className={`flex-1 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors ${
-                  commissionMode === 'production'
-                    ? 'bg-surface text-indigo-600 shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Por Produção
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCommissionMode('global_split');
-                  saveClinicSettingsPatch({ commissionMode: 'global_split' });
-                }}
-                className={`flex-1 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors ${
-                  commissionMode === 'global_split'
-                    ? 'bg-surface text-indigo-600 shadow-xs'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Rateio Global
-              </button>
-            </div>
-
-            <div className="space-y-6 w-full">
-              {dentists.length === 0 ? (
-                <p className="text-sm text-text-secondary text-center py-4">
-                  Nenhum dentista cadastrado.
-                </p>
-              ) : commissionMode === 'production' ? (
-                dentists.map(dentist => {
-                  const summary = dentistProductionMap[dentist.id];
-                  const pct = dentist.commissionPercentage || 0;
-                  const pendingVal = summary?.pendingCommission || 0;
-                  const totalVal = summary?.totalCommission || 0;
-
-                  return (
-                    <div
-                      key={dentist.id}
-                      className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200/70 dark:border-zinc-800 space-y-3"
-                    >
-                      <div className="flex justify-between items-start gap-2">
-                        <div>
-                          <span className="text-xs font-semibold text-text-primary uppercase tracking-wider block">
-                            {dentist.name}
-                          </span>
-                          <span className="text-[11px] text-text-secondary">
-                            {summary?.items.length || 0} recebimento(s) · Base{' '}
-                            {new Intl.NumberFormat('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            }).format(summary?.totalBase || 0)}
-                          </span>
-                        </div>
-                        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-lg">
-                          {pct}%
-                        </span>
-                      </div>
-
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={pct}
-                        onChange={e =>
-                          handleAdjustDentistPercentage(dentist.id, parseInt(e.target.value))
-                        }
-                        className="w-full accent-indigo-600 cursor-pointer"
-                      />
-
-                      <div className="flex items-center justify-between pt-1">
-                        <div>
-                          <span className="text-[10px] uppercase font-bold text-text-secondary block">
-                            {pendingVal > 0 ? 'Em aberto a pagar' : 'Total do mês'}
-                          </span>
-                          <span className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
-                            {new Intl.NumberFormat('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            }).format(pendingVal > 0 ? pendingVal : totalVal)}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handlePrintDentistCommission(dentist)}
-                            className="p-2 rounded-xl bg-surface border border-zinc-200 dark:border-zinc-700 text-text-secondary hover:text-indigo-600 transition-colors"
-                            title="Imprimir Extrato de Repasse"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                          {pendingVal > 0 && (
-                            <button
-                              type="button"
-                              disabled={settlingDentistId === dentist.id}
-                              onClick={() => handleSettleDentistCommission(dentist)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 transition-colors disabled:opacity-60"
-                            >
-                              {settlingDentistId === dentist.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Wallet className="w-3 h-3" />
-                              )}
-                              Pagar Repasse
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <>
-                  {dentists.map(dentist => (
-                    <div key={dentist.id} className="group space-y-3">
-                      <div className="flex justify-between items-end">
-                        <div className="space-y-1">
-                          <span className="text-xs font-semibold text-text-secondary uppercase tracking-normal flex items-center gap-2">
-                            {dentist.name}
-                          </span>
-                          <p className="text-lg font-semibold text-text-primary tracking-tight">
-                            {new Intl.NumberFormat('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            }).format(
-                              (amountForDentists * (dentist.commissionPercentage || 0)) / 100
-                            )}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-xl">
-                            {dentist.commissionPercentage || 0}%
-                          </span>
-                          <button
-                            onClick={() => adjustDentistTo100(dentist.id)}
-                            className="p-1.5 text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-lg transition-colors active:scale-90 border border-zinc-200 dark:border-zinc-800"
-                            title="Ajustar para completar 100%"
-                          >
-                            <Zap className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <div className="relative h-2 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${dentist.commissionPercentage || 0}%` }}
-                          className="absolute inset-y-0 left-0 rounded-full bg-accent"
-                        />
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          value={dentist.commissionPercentage || 0}
-                          onChange={e =>
-                            handleAdjustDentistPercentage(dentist.id, parseInt(e.target.value))
-                          }
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                  <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800">
-                    <div
-                      className={`flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl text-xs font-medium tabular-nums transition-colors ${
-                        totalDentistPercentage === 100
-                          ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                          : 'bg-red-500/10 text-red-600 border border-red-500/20'
-                      }`}
-                    >
-                      {totalDentistPercentage === 100 ? (
-                        <Check className="w-4 h-4" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4" />
-                      )}
-                      Total: {totalDentistPercentage}%
-                      {totalDentistPercentage !== 100 && (
-                        <span className="ml-1 opacity-70">(Ajuste para 100%)</span>
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+          <DentistRepasseCard
+            dentists={dentists}
+            commissionMode={commissionMode}
+            onChangeCommissionMode={handleChangeCommissionMode}
+            dentistProductionMap={dentistProductionMap}
+            splits={splits}
+            totalIncome={totalIncome}
+            paidRepasseByDentist={paidRepasseByDentist}
+            onUpdateDentistField={handleUpdateDentistField}
+            onAdjustDistributionTo100={adjustDentistDistributionTo100}
+            onPrintRepasse={handlePrintDentistCommission}
+            onSettleRepasse={handleSettleDentistCommission}
+            settlingDentistId={settlingDentistId}
+          />
         </div>
       </div>
 

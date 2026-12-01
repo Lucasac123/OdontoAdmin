@@ -139,6 +139,9 @@ export interface Finance {
   labJobId?: string;
   fixedExpenseId?: string;
   commissionSettled?: boolean;
+  repasseMode?: CommissionMode;
+  repasseMonth?: string;
+  repasseFixedAmount?: number;
   createdAt: string;
   updatedAt?: string;
 }
@@ -193,6 +196,8 @@ export interface Dentist {
   phone?: string;
   email?: string;
   commissionPercentage?: number;
+  fixedAmount?: number;
+  distributionPercentage?: number;
   createdAt: string;
 }
 
@@ -372,6 +377,13 @@ export interface ProcedureTemplate {
   updatedAt: string;
 }
 
+export type CommissionMode =
+  | 'production'
+  | 'fixed'
+  | 'mixed'
+  | 'global_split'
+  | 'percentage_split';
+
 export interface SplitCategory {
   id: string;
   name: string;
@@ -400,7 +412,7 @@ export interface ClinicSettings {
   valuationStartDate?: string;
   valuationMultiple?: number;
   splits?: SplitCategory[];
-  commissionMode?: 'production' | 'global_split';
+  commissionMode?: CommissionMode;
   nextReceiptNumber?: number;
   receiptYear?: number;
   updatedAt: string;
