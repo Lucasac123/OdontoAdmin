@@ -153,7 +153,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
             className="relative bg-white dark:bg-zinc-900 rounded-[32px] shadow-2xl w-full max-w-lg overflow-hidden border border-zinc-200 dark:border-zinc-800"
           >
             <div className="p-6 sm:p-8 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800">
-              <h2 className="text-xl font-black tracking-tight text-text-primary">Ajustar Ícone</h2>
+              <h2 className="text-xl font-semibold tracking-tight text-text-primary">Ajustar Ícone</h2>
               <button
                 onClick={onClose}
                 className="w-10 h-10 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
@@ -178,7 +178,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
               </div>
 
               <div className="space-y-4">
-                <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest ml-1">Zoom</label>
+                <label className="text-[10px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Zoom</label>
                 <input
                   type="range"
                   value={zoom}
@@ -199,7 +199,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
                     onChange={(e) => setUseDuotone(e.target.checked)}
                     className="sr-only peer"
                   />
-                  <div className="w-11 h-6 bg-zinc-200 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--accent)]"></div>
+                  <div className="w-11 h-6 bg-zinc-200 dark:bg-zinc-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-colors peer-checked:bg-[var(--accent)]"></div>
                   <span className="text-sm font-bold text-text-primary">Aplicar Filtro Duotone</span>
                 </label>
               </div>
@@ -217,7 +217,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
               <button
                 onClick={handleSave}
                 disabled={isProcessing}
-                className="px-6 py-3 bg-[var(--accent)] text-white rounded-xl font-bold text-sm hover:opacity-90 active:scale-95 transition-all flex items-center gap-2"
+                className="px-6 py-3 bg-[var(--accent)] text-white rounded-xl font-bold text-sm hover:opacity-90 active:scale-95 transition-colors flex items-center gap-2"
               >
                 {isProcessing ? (
                   'Processando...'

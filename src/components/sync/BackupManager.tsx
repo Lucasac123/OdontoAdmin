@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { confirmDialog } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -248,7 +249,12 @@ export const BackupManager: React.FC = () => {
   };
 
   const handleDeleteSnapshot = async (id: string) => {
-    if (window.confirm('Excluir este snapshot local?')) {
+    if (await confirmDialog({
+      title: 'Excluir snapshot local',
+      message: 'Excluir este snapshot local?',
+      confirmLabel: 'Excluir',
+      variant: 'danger',
+    })) {
       await deleteLocalSnapshot(id);
       loadSnapshots();
       showFeedback('Snapshot removido.');
@@ -280,7 +286,7 @@ export const BackupManager: React.FC = () => {
       
       {/* Feedback Toast */}
       {feedbackMsg && (
-        <div className={`p-4 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold transition-all shadow-md ${
+        <div className={`p-4 rounded-2xl flex items-center justify-between gap-3 text-xs font-bold transition-colors shadow-md ${
           feedbackMsg.type === 'success' 
             ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800' 
             : 'bg-rose-50 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
@@ -380,7 +386,7 @@ export const BackupManager: React.FC = () => {
             <button
               onClick={handleExportLocal}
               disabled={isExporting}
-              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-white text-xs font-bold uppercase tracking-wider transition-all shadow-md cursor-pointer disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-md cursor-pointer disabled:opacity-50"
               style={{ backgroundColor: accentColor }}
             >
               {isExporting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
@@ -407,7 +413,7 @@ export const BackupManager: React.FC = () => {
           </div>
 
           <div className="pt-2">
-            <label className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-indigo-500 dark:hover:border-indigo-400 text-zinc-700 dark:text-zinc-300 text-xs font-bold uppercase tracking-wider transition-all cursor-pointer bg-zinc-50/50 dark:bg-zinc-850/50">
+            <label className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-indigo-500 dark:hover:border-indigo-400 text-zinc-700 dark:text-zinc-300 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer bg-zinc-50/50 dark:bg-zinc-850/50">
               <Upload className="w-4 h-4 text-indigo-500" />
               Selecionar Arquivo .JSON para Restaurar
               <input
@@ -441,7 +447,7 @@ export const BackupManager: React.FC = () => {
                 <button
                   onClick={handleBackupToDriveNow}
                   disabled={isDriveBackingUp}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isDriveBackingUp ? 'animate-spin' : ''}`} />
                   {isDriveBackingUp ? 'Enviando...' : 'Backup no Drive Agora'}
@@ -457,7 +463,7 @@ export const BackupManager: React.FC = () => {
               <button
                 onClick={handleConnectDrive}
                 disabled={isConnectingDrive}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 text-white dark:text-zinc-900 text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 text-white dark:text-zinc-900 text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-50"
               >
                 {isConnectingDrive ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CloudLightning className="w-3.5 h-3.5" />}
                 {isConnectingDrive ? 'Conectando...' : 'Conectar Conta Google Drive'}
@@ -507,7 +513,12 @@ export const BackupManager: React.FC = () => {
                       </button>
                       <button
                         onClick={async () => {
-                          if (window.confirm(`Excluir o arquivo ${file.name} do Drive?`)) {
+                          if (await confirmDialog({
+                            title: 'Excluir backup do Drive',
+                            message: `Excluir o arquivo ${file.name} do Google Drive?`,
+                            confirmLabel: 'Excluir',
+                            variant: 'danger',
+                          })) {
                             await googleDriveService.deleteBackup(file.id);
                             loadDriveList();
                             showFeedback('Arquivo excluído do Drive.');
@@ -541,7 +552,7 @@ export const BackupManager: React.FC = () => {
 
           <button
             onClick={handleCreateSnapshot}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-bold transition-all cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-bold transition-colors cursor-pointer"
           >
             <Clock className="w-3.5 h-3.5" />
             Criar Snapshot Agora
@@ -608,7 +619,7 @@ export const BackupManager: React.FC = () => {
               onChange={(e) => handleToggleAutoBackup(e.target.checked)}
               className="sr-only peer"
             />
-            <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+            <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-colors peer-checked:bg-indigo-600"></div>
           </label>
         </div>
 
@@ -681,7 +692,7 @@ export const BackupManager: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRestoreMode('merge')}
-                  className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                  className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
                     restoreMode === 'merge'
                       ? 'border-indigo-600 bg-indigo-50/50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-bold'
                       : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
@@ -694,7 +705,7 @@ export const BackupManager: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRestoreMode('replace')}
-                  className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                  className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
                     restoreMode === 'replace'
                       ? 'border-rose-600 bg-rose-50/50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold'
                       : 'border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
@@ -715,7 +726,7 @@ export const BackupManager: React.FC = () => {
                 </div>
                 <div className="w-full bg-zinc-200 dark:bg-zinc-700 rounded-full h-2 overflow-hidden">
                   <div 
-                    className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
+                    className="bg-indigo-600 h-2 rounded-full transition-colors duration-300"
                     style={{ width: `${Math.round((restoreProgress.current / restoreProgress.total) * 100)}%` }}
                   />
                 </div>
@@ -737,7 +748,7 @@ export const BackupManager: React.FC = () => {
                 type="button"
                 onClick={handleConfirmRestore}
                 disabled={isRestoring}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-md cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors shadow-md cursor-pointer disabled:opacity-50"
               >
                 {isRestoring ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 {isRestoring ? 'Restaurando...' : 'Confirmar e Restaurar'}

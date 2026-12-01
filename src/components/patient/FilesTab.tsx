@@ -15,6 +15,7 @@ import { OrbitControls, Stage } from '@react-three/drei';
 import { STLLoader } from 'three-stdlib';
 import * as THREE from 'three';
 import daikon from 'daikon';
+import { showToast } from '../../context/ToastContext';
 
 // Helper to render STL Object
 const STLModel = ({ geometry }: { geometry: THREE.BufferGeometry }) => {
@@ -130,7 +131,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
         }, 500);
       } catch (err: any) {
         console.error("Docx conversion failed:", err);
-        alert("Não foi possível converter o arquivo DOCX em PDF via Google Docs. Certifique-se de que sua conta Google esteja conectada. Erro: " + err.message);
+        showToast("Não foi possível converter o arquivo DOCX em PDF via Google Docs. Certifique-se de que sua conta Google esteja conectada. Erro: " + err.message);
         setIsUploading(false);
         setUploadProgress(0);
       }
@@ -178,7 +179,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
         }
 
         if (base64.length > 2000000) { // Increased limit for DICOM/STL
-          alert("O arquivo é muito grande. O tamanho máximo permitido para bases de dados é de aproximadamente 2MB.");
+          showToast("O arquivo é muito grande. O tamanho máximo permitido para bases de dados é de aproximadamente 2MB.");
           setIsUploading(false);
           setUploadProgress(0);
           return;
@@ -282,7 +283,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
         addSyncTask(savePromise);
       });
     } catch (error: any) {
-      alert(error.message);
+      showToast(error.message);
     }
   };
 
@@ -359,7 +360,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
         <button
           type="button"
           onClick={() => navigate(`/ai-assistant?mode=visual&patientId=${patient.id}`)}
-          className="w-full md:w-auto px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-all active:scale-[0.98] shrink-0 cursor-pointer border border-zinc-800 dark:border-zinc-200"
+          className="w-full md:w-auto px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors active:scale-[0.98] shrink-0 cursor-pointer border border-zinc-800 dark:border-zinc-200"
         >
           <Scan className="w-4 h-4 text-indigo-400 dark:text-indigo-600" />
           <span>Abrir Diagnóstico Visual</span>
@@ -412,13 +413,13 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
             <div className="flex gap-2 w-full lg:w-auto lg:pt-5">
               <button 
                 onClick={() => setIsLinkModalOpen(true)}
-                className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all font-medium text-sm"
+                className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium text-sm"
               >
                 <LinkIcon className="w-4 h-4" /> Link
               </button>
               <button 
                 onClick={handleGoogleDriveSelect}
-                className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 px-4 py-2.5 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-all font-medium text-sm"
+                className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 px-4 py-2.5 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors font-medium text-sm"
               >
                 <Share2 className="w-4 h-4" /> Drive
               </button>
@@ -431,7 +432,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
                   accept="image/*,.pdf,audio/*,.stl,.dcm,application/dicom,.docx"
                 />
                 <button 
-                  className="w-full flex items-center justify-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none relative overflow-hidden text-sm font-medium"
+                  className="w-full flex items-center justify-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-sm shadow-indigo-200 dark:shadow-none relative overflow-hidden text-sm font-medium"
                   disabled={isUploading}
                 >
                   {isUploading ? (
@@ -473,7 +474,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
             <button
             key={type.id}
             onClick={() => setFilterType(type.id)}
-            className={`px-5 py-2 rounded-full text-xs font-semibold transition-all whitespace-nowrap border ${
+            className={`px-5 py-2 rounded-full text-xs font-semibold transition-colors whitespace-nowrap border ${
               filterType === type.id
                 ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-zinc-900 dark:border-white shadow-md'
                 : 'bg-surface text-text-secondary border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700'
@@ -495,7 +496,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
           </div>
         ) : (
           filteredFiles.map(file => (
-            <div key={file.id} className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden group hover:shadow-md transition-all">
+            <div key={file.id} className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden group hover:shadow-md transition-colors">
               <div 
                 className="aspect-square bg-surface flex items-center justify-center relative cursor-pointer overflow-hidden"
                 onClick={() => file.isLink ? window.open(file.url, '_blank') : setSelectedFile(file)}
@@ -594,7 +595,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
                       >
                         <ZoomOut className="w-4 h-4" />
                       </button>
-                      <span className="text-[10px] font-mono text-zinc-500 w-10 text-center">{Math.round(zoom * 100)}%</span>
+                      <span className="text-[10px] font-mono tabular-nums text-zinc-500 w-10 text-center">{Math.round(zoom * 100)}%</span>
                       <button 
                         onClick={handleZoomIn}
                         className="p-2 text-zinc-400 hover:text-white hover:bg-zinc-700 rounded-lg transition-colors"
@@ -673,7 +674,7 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
                       <OrbitControls makeDefault />
                     </Canvas>
                     <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/50 backdrop-blur-md px-4 py-2 rounded-full pointer-events-none">
-                      <p className="text-[10px] text-zinc-300 font-bold uppercase tracking-widest">Visualização 3D Interativa</p>
+                      <p className="text-[10px] text-zinc-300 font-bold uppercase tracking-normal">Visualização 3D Interativa</p>
                     </div>
                   </div>
                 ) : selectedFile.name.toLowerCase().endsWith('.dcm') ? (

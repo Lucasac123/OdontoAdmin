@@ -9,6 +9,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { NotificationSettings } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useSync } from '../context/SyncContext';
+import { useAuth } from '../context/AuthContext';
+import { confirmDialog, showToast } from '../context/ToastContext';
 import { googleCalendarService, getCalendarAccessToken } from '../services/googleCalendarService';
 import { getApiUrl } from '../services/gemini';
 
@@ -42,6 +44,7 @@ export const Agenda: React.FC = () => {
   const [syncWithGoogle, setSyncWithGoogle] = useState(false);
   const [isSyncingCalendar, setIsSyncingCalendar] = useState(false);
   const { addSyncTask } = useSync();
+  const { user } = useAuth();
   
   const [newAppt, setNewAppt] = useState({
     patientId: '',
@@ -52,35 +55,36 @@ export const Agenda: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!auth.currentUser) return;
+    const uid = user?.uid;
+    if (!uid) return;
 
     // Fetch patients for dropdown
-    const qPatients = query(collection(db, 'patients'), where('dentistId', '==', auth.currentUser.uid));
+    const qPatients = query(collection(db, 'patients'), where('dentistId', '==', uid));
     const unsubPatients = onSnapshot(qPatients, (snapshot) => {
       setPatients(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Patient)));
     });
 
     // Fetch dentists
-    const qDentists = query(collection(db, 'dentists'), where('dentistId', '==', auth.currentUser.uid));
+    const qDentists = query(collection(db, 'dentists'), where('dentistId', '==', uid));
     const unsubDentists = onSnapshot(qDentists, (snapshot) => {
       setDentists(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Dentist)));
     });
 
     // Fetch appointments
-    const qAppts = query(collection(db, 'appointments'), where('dentistId', '==', auth.currentUser.uid));
+    const qAppts = query(collection(db, 'appointments'), where('dentistId', '==', uid));
     const unsubAppts = onSnapshot(qAppts, (snapshot) => {
       setAppointments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Appointment)));
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'appointments'));
 
     // Fetch notification settings
-    const qSettings = query(collection(db, 'notificationSettings'), where('dentistId', '==', auth.currentUser.uid));
+    const qSettings = query(collection(db, 'notificationSettings'), where('dentistId', '==', uid));
     const unsubSettings = onSnapshot(qSettings, (snapshot) => {
       if (!snapshot.empty) {
         setNotifSettings({ id: snapshot.docs[0].id, ...snapshot.docs[0].data() } as any);
       } else {
         // Default settings
         setNotifSettings({
-          dentistId: auth.currentUser!.uid,
+          dentistId: uid,
           enabled: true,
           type: 'sms',
           hoursBefore: 24,
@@ -98,7 +102,7 @@ export const Agenda: React.FC = () => {
       unsubAppts();
       unsubSettings();
     };
-  }, []);
+  }, [user?.uid]);
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,7 +164,12 @@ export const Agenda: React.FC = () => {
             const idToken = await auth.currentUser?.getIdToken();
             const gToken = await getCalendarAccessToken();
             if (!gToken) {
-              const proceed = window.confirm("Você precisa autorizar sua conta Google para prosseguir para envio via Gmail/Workspace. Deseja fazer login agora?");
+              const proceed = await confirmDialog({
+                title: 'Autorizar Google Workspace',
+                message: 'Você precisa autorizar sua conta Google para enviar lembretes via Gmail. Deseja fazer login agora?',
+                confirmLabel: 'Autorizar',
+                variant: 'info',
+              });
               if (proceed) {
                 await getCalendarAccessToken();
               }
@@ -207,10 +216,10 @@ export const Agenda: React.FC = () => {
         await new Promise(resolve => setTimeout(resolve, 500));
       }
       
-      alert(`${successCount} de ${upcoming.length} lembretes processados!\n\nNota: As abas do WhatsApp Web foram abertas. E-mails e lembretes foram enviados diretamente através do seu Gmail e sincronizados no Google Contatos.`);
+      showToast(`${successCount} de ${upcoming.length} lembretes processados!\n\nNota: As abas do WhatsApp Web foram abertas. E-mails e lembretes foram enviados diretamente através do seu Gmail e sincronizados no Google Contatos.`);
     } catch (error) {
       console.error(error);
-      alert('Erro ao processar lembretes.');
+      showToast('Erro ao processar lembretes.');
     } finally {
       setIsSending(false);
     }
@@ -236,7 +245,7 @@ export const Agenda: React.FC = () => {
     );
 
     if (hasConflict) {
-      alert('Já existe um agendamento para este dentista neste horário.');
+      showToast('Já existe um agendamento para este dentista neste horário.');
       return;
     }
 
@@ -258,7 +267,12 @@ export const Agenda: React.FC = () => {
           googleCalendarLink = result.htmlLink;
           googleCalendarEventId = result.id;
         } else {
-          const proceed = window.confirm("Não foi possível conectar ao Google Agenda ou criar o evento. Deseja salvar o agendamento apenas localmente?");
+          const proceed = await confirmDialog({
+            title: 'Google Agenda indisponível',
+            message: 'Não foi possível conectar ao Google Agenda ou criar o evento. Deseja salvar o agendamento apenas localmente?',
+            confirmLabel: 'Salvar localmente',
+            variant: 'warning',
+          });
           if (!proceed) {
             setIsSyncingCalendar(false);
             return;
@@ -352,7 +366,7 @@ export const Agenda: React.FC = () => {
     );
 
     if (hasConflict) {
-      alert('Já existe um agendamento para este dentista neste horário.');
+      showToast('Já existe um agendamento para este dentista neste horário.');
       return;
     }
 
@@ -386,7 +400,7 @@ export const Agenda: React.FC = () => {
       setAppointmentToEdit(null);
     } catch (err) {
       console.error(err);
-      alert('Erro ao atualizar agendamento.');
+      showToast('Erro ao atualizar agendamento.');
     } finally {
       setIsSyncingCalendar(false);
     }
@@ -710,7 +724,7 @@ export const Agenda: React.FC = () => {
                     onClick={() => setNotifSettings({ ...notifSettings, enabled: !notifSettings.enabled })}
                     className={`w-12 h-6 rounded-full transition-colors relative ${notifSettings.enabled ? 'bg-indigo-600' : 'bg-zinc-300 dark:bg-zinc-700'}`}
                   >
-                    <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${notifSettings.enabled ? 'left-7' : 'left-1'}`} />
+                    <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-colors ${notifSettings.enabled ? 'left-7' : 'left-1'}`} />
                   </button>
                 </div>
 
@@ -772,7 +786,7 @@ export const Agenda: React.FC = () => {
                   />
                   <div className="mt-2 flex flex-wrap gap-2">
                     {['{paciente}', '{data}', '{hora}', '{dentista}'].map(tag => (
-                      <span key={tag} className="text-[10px] font-mono bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded-md text-text-secondary">{tag}</span>
+                      <span key={tag} className="text-[10px] font-mono tabular-nums bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded-md text-text-secondary">{tag}</span>
                     ))}
                   </div>
                 </div>

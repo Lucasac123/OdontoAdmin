@@ -25,79 +25,94 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onCancel,
   variant = 'danger',
   isLoading = false,
-  errorMessage = null
+  errorMessage = null,
 }) => {
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[125] flex items-center justify-center p-4 no-print">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.25, ease: 'easeInOut' }}
-            className="absolute inset-0 bg-black/45 backdrop-blur-[6px]"
+            transition={{ duration: 0.16 }}
+            className="absolute inset-0 bg-black/45 backdrop-blur-xs"
             onClick={isLoading ? undefined : onCancel}
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.9, y: 32 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 32 }}
-            transition={{ type: "spring", stiffness: 380, damping: 28, mass: 0.95 }}
-            className="bg-surface w-full max-w-md rounded-2xl shadow-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden relative z-10"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="bg-surface w-full max-w-md rounded-2xl shadow-xl border border-border-subtle overflow-hidden relative z-10"
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
           >
-            <div className="p-6">
-              <div className="flex items-start gap-4">
-                <div className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${
-                  variant === 'danger' ? 'bg-red-100 dark:bg-red-500/10 text-red-600' :
-                  variant === 'warning' ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' :
-                  'bg-blue-100 dark:bg-blue-500/10 text-blue-600'
-                }`}>
-                  <AlertTriangle className="w-6 h-6" />
+            <div className="p-5">
+              <div className="flex items-start gap-3.5">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    variant === 'danger'
+                      ? 'bg-red-500/10 text-red-600 dark:text-red-400'
+                      : variant === 'warning'
+                        ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                        : 'bg-accent/10 text-accent'
+                  }`}
+                >
+                  <AlertTriangle className="w-5 h-5" strokeWidth={1.5} />
                 </div>
-                <div className="flex-1">
-                  <h3 className="text-xl font-bold text-text-primary mb-2">{title}</h3>
-                  <p className="text-text-secondary leading-relaxed">{message}</p>
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-display text-lg font-semibold text-text-primary mb-1">
+                    {title}
+                  </h3>
+                  <p className="text-sm text-text-secondary leading-relaxed whitespace-pre-line">
+                    {message}
+                  </p>
                 </div>
                 {!isLoading && (
-                  <button 
+                  <button
+                    type="button"
                     onClick={onCancel}
-                    className="text-text-secondary hover:text-text-primary transition-colors"
+                    className="text-text-muted hover:text-text-primary p-1 rounded-lg transition-colors cursor-pointer"
+                    aria-label="Fechar"
                   >
-                    <X className="w-5 h-5" />
+                    <X className="w-4 h-4" strokeWidth={1.5} />
                   </button>
                 )}
               </div>
               {errorMessage && (
-                <motion.div 
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  className="mt-4 p-3 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-xl flex items-center gap-2 text-red-600 dark:text-red-400 text-xs font-semibold"
-                >
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                <div className="mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-2 text-red-600 dark:text-red-400 text-xs font-medium">
+                  <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
                   <p>{errorMessage}</p>
-                </motion.div>
+                </div>
               )}
             </div>
-            
-            <div className="p-4 bg-zinc-50 dark:bg-zinc-900/50 flex flex-col sm:flex-row gap-3 justify-end">
+
+            <div className="px-5 py-3.5 bg-surface-raised/50 border-t border-border-subtle flex flex-col-reverse sm:flex-row gap-2 justify-end">
               <button
+                type="button"
                 onClick={onCancel}
                 disabled={isLoading}
-                className="px-6 py-2.5 rounded-xl font-medium text-text-secondary hover:bg-zinc-200 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+                className="h-9 px-4 rounded-lg text-xs font-medium text-text-secondary hover:bg-surface-raised transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {cancelLabel}
               </button>
               <button
+                type="button"
                 onClick={onConfirm}
                 disabled={isLoading}
-                className={`px-6 py-2.5 rounded-xl font-medium text-white transition-colors flex items-center justify-center gap-2 ${
-                  variant === 'danger' ? 'bg-red-600 hover:bg-red-700' :
-                  variant === 'warning' ? 'bg-amber-600 hover:bg-amber-700' :
-                  'bg-indigo-600 hover:bg-indigo-700'
+                className={`h-9 px-4 rounded-lg text-xs font-medium text-white transition-colors flex items-center justify-center gap-2 cursor-pointer ${
+                  variant === 'danger'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : variant === 'warning'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-accent hover:bg-accent-hover'
                 } disabled:opacity-70`}
               >
-                {isLoading && <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />}
+                {isLoading && (
+                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                )}
                 {confirmLabel}
               </button>
             </div>

@@ -231,7 +231,7 @@ export const PatientClinicalBanner: React.FC<PatientClinicalBannerProps> = ({
 
   return (
     <div
-      className={`bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-3 py-2 transition-all duration-200 ${subtleBorderAccent}`}
+      className={`bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-3 py-2 transition-colors duration-200 ${subtleBorderAccent}`}
     >
       {/* Collapsed / Main Slim Row */}
       <div className="flex items-center justify-between gap-2 min-h-[26px]">

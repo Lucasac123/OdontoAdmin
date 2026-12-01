@@ -422,7 +422,7 @@ export const ConsentFormsTab = ({
                     return (
                       <div
                         key={tmpl.id}
-                        className={`flex items-center justify-between gap-1.5 p-2.5 rounded-xl border text-xs transition-all group ${
+                        className={`flex items-center justify-between gap-1.5 p-2.5 rounded-xl border text-xs transition-colors group ${
                           isActiveSaved
                             ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
                             : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-primary hover:border-zinc-300'
@@ -448,7 +448,7 @@ export const ConsentFormsTab = ({
                         <button
                           type="button"
                           onClick={() => setTermToDelete(tmpl.id)}
-                          className="p-1 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all shrink-0"
+                          className="p-1 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-colors shrink-0"
                           title="Excluir termo"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -470,7 +470,7 @@ export const ConsentFormsTab = ({
                   <button
                     key={tmpl.id}
                     onClick={() => handleSelectBuiltIn(tmpl.id)}
-                    className={`w-full text-left p-3 rounded-xl border text-xs font-medium transition-all ${
+                    className={`w-full text-left p-3 rounded-xl border text-xs font-medium transition-colors ${
                       selectedTemplateId === tmpl.id
                         ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
                         : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-primary hover:border-zinc-300'

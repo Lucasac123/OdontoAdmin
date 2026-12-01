@@ -51,6 +51,8 @@ import {
   getKitDisplayLabel,
   PricingMaterialInput,
 } from '../utils/pricingUtils';
+import { showToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 
 const createEmptyProcForm = () => ({
   name: '',
@@ -71,6 +73,7 @@ const createEmptyProcForm = () => ({
 export const Pricing: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'hour' | 'procedures'>('hour');
   const { printDocument } = usePrint();
+  const { user } = useAuth();
 
   // Clinical Hour State
   const [settings, setSettings] = useState<ClinicSettings>({
@@ -115,8 +118,8 @@ export const Pricing: React.FC = () => {
   } | null>(null);
 
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const uid = auth.currentUser.uid;
+    const uid = user?.uid;
+    if (!uid) return;
 
     const unsubSettings = onSnapshot(
       doc(db, 'clinic_settings', uid),
@@ -208,7 +211,7 @@ export const Pricing: React.FC = () => {
       unsubInventory();
       unsubKits();
     };
-  }, []);
+  }, [user?.uid]);
 
   const handleSaveSettings = async (field: keyof ClinicSettings, value: number | boolean | string) => {
     if (!auth.currentUser) return;
@@ -360,7 +363,7 @@ export const Pricing: React.FC = () => {
       });
       setIsExpenseModalOpen(true);
     } catch (err: any) {
-      alert(err?.message || 'Não foi possível ler a conta com IA. Preencha manualmente.');
+      showToast(err?.message || 'Não foi possível ler a conta com IA. Preencha manualmente.');
     } finally {
       setIsUploading(false);
       if (e.target) e.target.value = '';
@@ -410,7 +413,7 @@ export const Pricing: React.FC = () => {
     e.preventDefault();
     if (!auth.currentUser) return;
     if (!currentModalPricing.isValidMargins) {
-      alert(
+      showToast(
         'A soma de impostos, taxa de cartão, comissão e margem ultrapassa o limite viável (95%). Reduza os percentuais para salvar.'
       );
       return;
@@ -729,7 +732,7 @@ export const Pricing: React.FC = () => {
                       />
                       Depreciação de Equipamentos
                     </span>
-                    <span className="font-mono text-text-secondary">
+                    <span className="font-mono tabular-nums text-text-secondary">
                       +{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(monthlyDepreciation)}
                     </span>
                   </label>
@@ -765,7 +768,7 @@ export const Pricing: React.FC = () => {
                       />
                       Reserva Férias / 13º (1/12)
                     </span>
-                    <span className="font-mono text-text-secondary">
+                    <span className="font-mono tabular-nums text-text-secondary">
                       +{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(monthlyVacationReserve)}
                     </span>
                   </label>
@@ -820,7 +823,7 @@ export const Pricing: React.FC = () => {
                     <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 block">
                       Custo Mensal Efetivo
                     </span>
-                    <span className="text-sm font-black text-indigo-700 dark:text-indigo-300">
+                    <span className="text-sm font-semibold text-indigo-700 dark:text-indigo-300">
                       {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                         monthlyExpenses
                       )}
@@ -1210,7 +1213,7 @@ export const Pricing: React.FC = () => {
                           <p className="text-[9px] uppercase font-bold text-emerald-700 dark:text-emerald-300">
                             Tabela
                           </p>
-                          <p className="text-xs font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
+                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
@@ -1899,7 +1902,7 @@ export const Pricing: React.FC = () => {
                         <span className="text-[10px] uppercase block opacity-75">
                           Sugerido Tabela
                         </span>
-                        <span className="font-black">
+                        <span className="font-semibold">
                           {new Intl.NumberFormat('pt-BR', {
                             style: 'currency',
                             currency: 'BRL',

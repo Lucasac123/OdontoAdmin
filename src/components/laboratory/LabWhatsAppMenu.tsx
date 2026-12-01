@@ -75,7 +75,7 @@ export const LabWhatsAppMenu: React.FC<LabWhatsAppMenuProps> = ({
           onClick={(e) => e.stopPropagation()}
           className="absolute right-0 mt-1.5 w-64 bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-xl z-40 py-1.5 overflow-hidden"
         >
-          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-text-secondary border-b border-zinc-100 dark:border-zinc-800">
+          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-normal text-text-secondary border-b border-zinc-100 dark:border-zinc-800">
             Mensagens Rápidas
           </div>
 

@@ -198,11 +198,11 @@ export const GlobalSearchTrigger: React.FC<GlobalSearchTriggerProps> = ({
       <button
         type="button"
         onClick={onClick}
-        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 rounded-xl transition-colors border border-zinc-200/60 dark:border-zinc-800/80 cursor-pointer"
+        className="flex items-center gap-1.5 h-8 px-2.5 bg-surface-raised text-text-secondary hover:text-text-primary rounded-lg transition-colors border border-border-subtle cursor-pointer"
         title="Buscar (Ctrl+K)"
         aria-label="Buscar"
       >
-        <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
+        <Search className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
         <span className="hidden sm:inline text-xs font-medium">Buscar</span>
       </button>
     );
@@ -212,14 +212,21 @@ export const GlobalSearchTrigger: React.FC<GlobalSearchTriggerProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center gap-2.5 bg-zinc-100 dark:bg-zinc-900/70 hover:bg-zinc-200/80 dark:hover:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 rounded-xl transition-colors cursor-pointer border border-zinc-200/60 dark:border-zinc-800/80 ${
-        isCollapsed ? 'w-10 h-10 justify-center p-0 mx-auto' : 'px-3 py-2 w-full'
+      className={`flex items-center justify-between gap-2 bg-surface-raised hover:bg-zinc-200/60 dark:hover:bg-zinc-800/80 text-text-secondary hover:text-text-primary rounded-lg transition-colors cursor-pointer border border-border-subtle ${
+        isCollapsed ? 'w-9 h-9 justify-center p-0 mx-auto' : 'h-9 px-3 w-full'
       }`}
       title="Buscar (Ctrl+K)"
       aria-label="Buscar"
     >
-      <Search className="w-4 h-4 text-zinc-400 dark:text-zinc-500 shrink-0" />
-      {!isCollapsed && <span className="text-xs font-medium truncate">Buscar...</span>}
+      <span className="flex items-center gap-2 min-w-0">
+        <Search className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
+        {!isCollapsed && <span className="text-xs font-normal truncate">Buscar</span>}
+      </span>
+      {!isCollapsed && (
+        <kbd className="font-mono tabular-nums text-[10px] text-text-muted bg-surface px-1.5 py-0.5 rounded border border-border-subtle shrink-0">
+          Ctrl K
+        </kbd>
+      )}
     </button>
   );
 };
@@ -837,30 +844,30 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
 
           {/* Minimalist Search Card */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: -8 }}
+            initial={{ opacity: 0, scale: 0.98, y: -6 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: -8 }}
-            transition={{ duration: 0.14, ease: 'easeOut' }}
-            className="relative w-full max-w-lg bg-surface rounded-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 overflow-hidden flex flex-col max-h-[70vh] z-10"
+            exit={{ opacity: 0, scale: 0.98, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="relative w-full max-w-lg bg-surface rounded-2xl shadow-xl border border-border-subtle overflow-hidden flex flex-col max-h-[70vh] z-10"
           >
             {/* Input Bar */}
-            <div className="flex items-center px-3.5 py-3 border-b border-zinc-200/80 dark:border-zinc-800/80 gap-2">
+            <div className="flex items-center px-3.5 py-3 border-b border-border-subtle gap-2">
               {loading ? (
-                <Loader2 className="w-4 h-4 text-indigo-500 animate-spin shrink-0" />
+                <Loader2 className="w-4 h-4 text-accent animate-spin shrink-0" strokeWidth={1.5} />
               ) : (
-                <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+                <Search className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
               )}
 
               <input
                 ref={inputRef}
                 type="text"
                 placeholder={
-                  activeFilter === 'all' ? 'Buscar no app...' : `Buscar em ${activeFilterLabel}...`
+                  activeFilter === 'all' ? 'Buscar no aplicativo' : `Buscar em ${activeFilterLabel}`
                 }
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 onKeyDown={handleInputKeyDown}
-                className="flex-1 min-w-0 bg-transparent border-none focus:ring-0 p-0 text-sm text-text-primary placeholder:text-zinc-400 outline-none"
+                className="flex-1 min-w-0 bg-transparent border-none focus:ring-0 p-0 text-sm text-text-primary placeholder:text-text-muted outline-none"
               />
 
               {hasQuery && (
@@ -976,8 +983,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             {/* Results / Lean Empty State */}
             <div ref={resultsListRef} className="overflow-y-auto flex-1 p-1.5">
               {!showResults ? (
-                <div className="py-8 px-4 text-center text-xs text-zinc-400 dark:text-zinc-500">
-                  Digite para buscar pacientes, agenda, financeiro, estoque...
+                <div className="py-8 px-4 text-center text-xs text-text-muted">
+                  Digite para buscar pacientes, agenda, financeiro ou estoque
                 </div>
               ) : filteredItems.length > 0 ? (
                 <div className="space-y-0.5">
@@ -993,25 +1000,25 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         onMouseEnter={() => setSelectedIndex(idx)}
                         className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-zinc-100 dark:bg-zinc-800/90 text-text-primary'
-                            : 'text-text-secondary hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
+                            ? 'bg-surface-raised text-text-primary'
+                            : 'text-text-secondary hover:bg-surface-raised/60'
                         }`}
                       >
                         <IconComponent
                           className={`w-4 h-4 shrink-0 ${
-                            item.iconColor || 'text-zinc-400 dark:text-zinc-500'
+                            item.iconColor || 'text-text-muted'
                           }`}
                         />
                         <span className="text-sm font-medium text-text-primary truncate flex-1">
                           {item.title}
                         </span>
                         {item.meta && (
-                          <span className="text-xs text-text-secondary truncate max-w-[150px] shrink-0">
+                          <span className="text-xs text-text-secondary truncate max-w-[160px] shrink-0 tabular-nums">
                             {item.meta}
                           </span>
                         )}
                         {activeFilter === 'all' && (
-                          <span className="text-[10px] font-medium text-zinc-400 dark:text-zinc-500 shrink-0">
+                          <span className="font-mono tabular-nums text-[11px] text-text-muted shrink-0">
                             {item.badgeLabel}
                           </span>
                         )}
@@ -1020,10 +1027,10 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="py-8 px-4 text-center text-xs text-zinc-400 dark:text-zinc-500">
+                <div className="py-8 px-4 text-center text-xs text-text-muted">
                   {hasQuery
-                    ? `Nenhum resultado para "${searchTerm.trim()}".`
-                    : `Nenhum item em ${activeFilterLabel}.`}
+                    ? `Nenhum resultado para "${searchTerm.trim()}"`
+                    : `Nenhum item em ${activeFilterLabel}`}
                 </div>
               )}
             </div>

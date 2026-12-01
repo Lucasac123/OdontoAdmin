@@ -17,7 +17,7 @@ interface ThemeContextType {
   resetToDefaults: () => void;
 }
 
-const DEFAULT_ACCENT = '#af571b';
+const DEFAULT_ACCENT = '#9a4a17';
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -32,7 +32,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
   const [accentColor, setAccentColorState] = useState<string>(() => {
-    return localStorage.getItem('accentColor') || DEFAULT_ACCENT;
+    const saved = localStorage.getItem('accentColor');
+    if (saved === '#af571b') {
+      localStorage.setItem('accentColor', DEFAULT_ACCENT);
+      return DEFAULT_ACCENT;
+    }
+    return saved || DEFAULT_ACCENT;
   });
   const [colorHistory, setColorHistory] = useState<string[]>(() => {
     const saved = localStorage.getItem('colorHistory');
@@ -51,8 +56,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (docSnap.exists()) {
         const data = docSnap.data();
         if (data.accentColor) {
-          setAccentColorState(data.accentColor);
-          localStorage.setItem('accentColor', data.accentColor);
+          const resolvedAccent = data.accentColor === '#af571b' ? DEFAULT_ACCENT : data.accentColor;
+          setAccentColorState(resolvedAccent);
+          localStorage.setItem('accentColor', resolvedAccent);
         }
         if (data.colorHistory) {
           setColorHistory(data.colorHistory);
@@ -124,65 +130,71 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.style.setProperty('--accent-50', getPastel(accentColor, 0.95));   // Ultra soft pastel
     root.style.setProperty('--accent-100', getPastel(accentColor, 0.85));  // Soft pastel
     root.style.setProperty('--accent-200', getPastel(accentColor, 0.70));  // Light pastel
-    root.style.setProperty('--accent-300', getPastel(accentColor, 0.50));  // Muted pastel
-    root.style.setProperty('--accent-400', getPastel(accentColor, 0.25));  // Muted base
+    root.style.setProperty('--accent-300', getPastel(accentColor, 0.54));  // Muted pastel
+    root.style.setProperty('--accent-400', theme === 'dark' ? getPastel(accentColor, 0.42) : getPastel(accentColor, 0.25));  // AA contrast in dark mode
     root.style.setProperty('--accent-500', accentColor);                   // Base
     
     if (theme === 'dark') {
-      root.style.setProperty('--accent-600', adjustColor(accentColor, -8));  // Softer hover in dark
-      root.style.setProperty('--accent-700', adjustColor(accentColor, -15)); // Deep
+      root.style.setProperty('--accent-600', accentColor); // Keeps AA contrast with white button text
+      root.style.setProperty('--accent-700', adjustColor(accentColor, -12)); // Hover / Deep
       root.style.setProperty('--accent-800', adjustColor(accentColor, -25)); // Dark
       root.style.setProperty('--accent-900', adjustColor(accentColor, -35)); // Ultra dark
     } else {
-      root.style.setProperty('--accent-600', adjustColor(accentColor, -12)); // Hover
-      root.style.setProperty('--accent-700', adjustColor(accentColor, -25)); // Deep
-      root.style.setProperty('--accent-800', adjustColor(accentColor, -40)); // Dark
-      root.style.setProperty('--accent-900', adjustColor(accentColor, -55)); // Ultra dark
+      root.style.setProperty('--accent-600', adjustColor(accentColor, -10)); // Hover
+      root.style.setProperty('--accent-700', adjustColor(accentColor, -22)); // Deep
+      root.style.setProperty('--accent-800', adjustColor(accentColor, -38)); // Dark
+      root.style.setProperty('--accent-900', adjustColor(accentColor, -52)); // Ultra dark
     }
 
     // Compatibility variables
-    root.style.setProperty('--accent-hover', theme === 'dark' ? adjustColor(accentColor, -8) : adjustColor(accentColor, -12));
+    root.style.setProperty('--accent-hover', theme === 'dark' ? adjustColor(accentColor, -12) : adjustColor(accentColor, -10));
     root.style.setProperty('--accent-light', getPastel(accentColor, 0.60));
     root.style.setProperty('--accent-dark', adjustColor(accentColor, -30));
     root.style.setProperty('--accent-soft', theme === 'dark' ? `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.15)` : `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.08)`);
     root.style.setProperty('--accent-glow', `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.04)`);
+
+    const themeColorMeta = document.querySelector("meta[name='theme-color']") as HTMLMetaElement | null;
+    if (themeColorMeta) {
+      themeColorMeta.content = theme === 'dark' ? '#111214' : '#f7f7f5';
+    }
     
     localStorage.setItem('accentColor', accentColor);
   }, [theme, accentColor]);
 
   useEffect(() => {
-    // Dynamically update manifest and favicon when customLogo changes
+    // Dynamically update manifest and favicon when customLogo or accentColor changes
     if (typeof document !== 'undefined') {
-      const iconUrl = customLogo || '/icon.png';
+      const iconUrl192 = customLogo || '/icon-192.png';
+      const iconUrl512 = customLogo || '/icon-512.png';
       
       const iconLink = document.querySelector("link[rel='icon']") as HTMLLinkElement;
-      if (iconLink) iconLink.href = iconUrl;
+      if (iconLink) iconLink.href = iconUrl192;
       
       const appleLink = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement;
-      if (appleLink) appleLink.href = iconUrl;
+      if (appleLink) appleLink.href = iconUrl192;
 
       const manifestUrl = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
         "name": "OdontoAdmin - Gestão Clínica",
         "short_name": "OdontoAdmin",
-        "description": "Gestão inteligente para o seu consultório odontológico.",
+        "description": "Gestão clínica, financeira e operacional para o seu consultório odontológico.",
         "start_url": "/",
         "display": "standalone",
         "orientation": "portrait",
-        "background_color": "#ffffff",
-        "theme_color": "#4f46e5",
+        "background_color": "#f7f7f5",
+        "theme_color": accentColor,
         "icons": [
           {
-            "src": iconUrl,
+            "src": iconUrl192,
             "sizes": "192x192",
             "type": "image/png"
           },
           {
-            "src": iconUrl,
+            "src": iconUrl512,
             "sizes": "512x512",
             "type": "image/png"
           },
           {
-            "src": iconUrl,
+            "src": iconUrl512,
             "sizes": "512x512",
             "type": "image/png",
             "purpose": "any maskable"
@@ -201,7 +213,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         document.head.appendChild(manifestLink);
       }
     }
-  }, [customLogo]);
+  }, [customLogo, accentColor]);
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);

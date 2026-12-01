@@ -269,11 +269,11 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
               <div className="flex items-center gap-3 min-w-[180px] flex-1 max-w-xs">
                 <div className="flex-1 h-2 bg-bg rounded-full overflow-hidden border border-border-subtle">
                   <div
-                    className="h-full bg-accent transition-all duration-300"
+                    className="h-full bg-accent transition-colors duration-300"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
-                <span className="text-xs font-black text-accent">
+                <span className="text-xs font-semibold text-accent">
                   {progressPercent}%
                 </span>
               </div>
@@ -453,7 +453,7 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                         key={item.patient.id}
                         type="button"
                         onClick={() => setCurrentIndex(idx)}
-                        className={`w-full text-left p-2.5 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+                        className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 ${
                           isCurrent
                             ? 'border-accent bg-accent/10 shadow-sm'
                             : 'border-border-subtle bg-surface hover:border-accent/40'

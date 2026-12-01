@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { useTheme } from '../context/ThemeContext';
+import { confirmDialog, showToast } from '../context/ToastContext';
 import { db, OperationType, handleFirestoreError, storage } from '../firebase';
 import { doc, getDoc, updateDoc, setDoc } from 'firebase/firestore';
 import { stripUndefined } from '../utils/financeUtils';
@@ -21,8 +22,8 @@ import { BackupManager } from '../components/sync/BackupManager';
 
 // Premium color presets specifically designed for clinical and dental aesthetics
 const COLOR_PRESETS = [
-  { id: 'bronze', label: 'Ouro Clínico', value: '#af571b', desc: 'Bronze clássico' },
-  { id: 'teal', label: 'Verde Turquesa', value: '#0d9488', desc: 'Tranquilizante' },
+  { id: 'bronze', label: 'Ouro Clínico', value: '#9a4a17', desc: 'Cobre clínico' },
+  { id: 'teal', label: 'Verde Turquesa', value: '#0f766e', desc: 'Tranquilizante' },
   { id: 'blue', label: 'Azul Odonto', value: '#2563eb', desc: 'Tecnológico' },
   { id: 'emerald', label: 'Menta Fresca', value: '#059669', desc: 'Suave e natural' },
   { id: 'violet', label: 'Roxo Ametista', value: '#7c3aed', desc: 'Sofisticado' },
@@ -102,7 +103,7 @@ export const Profile: React.FC = () => {
         setDeferredPrompt(null);
       }
     } else {
-      alert("Para instalar a versão PWA (Progressive Web App) do OdontoAdmin:\n\n• No Android/Chrome: Clique nos três pontinhos no canto superior e selecione 'Adicionar à tela inicial'.\n• No iPhone/iOS Safari: Toque em 'Compartilhar' (ícone de setinha pra cima) e depois selecione 'Adicionar à Tela de Início'.\n• No Computador (Chrome/Edge): Clique no ícone de instalação (computadorzinho com seta) presente na barra de endereços.");
+      showToast("Para instalar a versão PWA (Progressive Web App) do OdontoAdmin:\n\n• No Android/Chrome: Clique nos três pontinhos no canto superior e selecione 'Adicionar à tela inicial'.\n• No iPhone/iOS Safari: Toque em 'Compartilhar' (ícone de setinha pra cima) e depois selecione 'Adicionar à Tela de Início'.\n• No Computador (Chrome/Edge): Clique no ícone de instalação (computadorzinho com seta) presente na barra de endereços.");
     }
   };
 
@@ -143,10 +144,10 @@ export const Profile: React.FC = () => {
       }
 
       await setCustomLogo(logoURL);
-      alert('Logo do aplicativo atualizada com sucesso!');
+      showToast('Logo do aplicativo atualizada com sucesso!');
     } catch (error) {
       console.error("Error uploading logo:", error);
-      alert('Erro ao atualizar logo do aplicativo.');
+      showToast('Erro ao atualizar logo do aplicativo.');
     } finally {
       setLogoUploading(false);
     }
@@ -158,7 +159,7 @@ export const Profile: React.FC = () => {
     if (/^#[0-9A-F]{6}$/i.test(colorInput)) {
       setAccentColor(colorInput);
     } else {
-      alert('Por favor, insira um código hexadecimal válido (ex: #af571b)');
+      showToast('Por favor, insira um código hexadecimal válido (ex: #af571b)');
     }
   };
 
@@ -240,7 +241,7 @@ export const Profile: React.FC = () => {
         }),
         { merge: true }
       );
-      alert('Perfil atualizado com sucesso!');
+      showToast('Perfil atualizado com sucesso!');
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
     } finally {
@@ -254,7 +255,7 @@ export const Profile: React.FC = () => {
     if (!user || !user.email) return;
 
     if (passwordData.newPassword !== passwordData.confirmNewPassword) {
-      alert('As senhas não coincidem.');
+      showToast('As senhas não coincidem.');
       return;
     }
 
@@ -263,11 +264,11 @@ export const Profile: React.FC = () => {
       const credential = EmailAuthProvider.credential(user.email, passwordData.currentPassword);
       await reauthenticateWithCredential(user, credential);
       await updatePassword(user, passwordData.newPassword);
-      alert('Senha atualizada com sucesso!');
+      showToast('Senha atualizada com sucesso!');
       setPasswordData({ currentPassword: '', newPassword: '', confirmNewPassword: '' });
     } catch (error) {
       console.error("Error updating password:", error);
-      alert('Erro ao atualizar senha. Verifique sua senha atual e tente novamente.');
+      showToast('Erro ao atualizar senha. Verifique sua senha atual e tente novamente.');
     } finally {
       setPasswordSaving(false);
     }
@@ -337,7 +338,7 @@ export const Profile: React.FC = () => {
       window.location.reload();
     } catch (error) {
       console.error("Error uploading image:", error);
-      alert('Erro ao atualizar foto de perfil. Tente novamente.');
+      showToast('Erro ao atualizar foto de perfil. Tente novamente.');
     } finally {
       setSaving(false);
     }
@@ -351,9 +352,9 @@ export const Profile: React.FC = () => {
         const token = await getDriveAccessToken();
         if (token) {
           setStorageLocation('drive');
-          alert('Autenticado com sucesso no Google Drive!');
+          showToast('Autenticado com sucesso no Google Drive!');
         } else {
-          alert('Falha ao autenticar com o Google Drive. O armazenamento retornou para o Firebase.');
+          showToast('Falha ao autenticar com o Google Drive. O armazenamento retornou para o Firebase.');
           setStorageLocation('firebase');
         }
       } catch (error: any) {
@@ -362,9 +363,9 @@ export const Profile: React.FC = () => {
           // O aplicativo está redirecionando para o login do Google, não faça nada
           return;
         } else if (error?.code === 'auth/popup-blocked' || error?.message?.includes('popup-blocked')) {
-          alert('O bloqueador de pop-ups do seu navegador impediu a tela de login do Google.\\n\\nPor favor, permita pop-ups para este site (ícone na barra de endereços) e tente novamente.');
+          showToast('O bloqueador de pop-ups do seu navegador impediu a tela de login do Google.\\n\\nPor favor, permita pop-ups para este site (ícone na barra de endereços) e tente novamente.');
         } else {
-          alert(`Erro ao conectar com o Google Drive: ${error?.message || error}`);
+          showToast(`Erro ao conectar com o Google Drive: ${error?.message || error}`);
         }
         setStorageLocation('firebase');
       } finally {
@@ -382,13 +383,13 @@ export const Profile: React.FC = () => {
     try {
       const success = await backupToDrive(user.uid);
       if (success) {
-        alert('Backup realizado com sucesso no Google Drive!');
+        showToast('Backup realizado com sucesso no Google Drive!');
       } else {
-        alert('Erro ao realizar backup. Tente novamente.');
+        showToast('Erro ao realizar backup. Tente novamente.');
       }
     } catch (error: any) {
       console.error('Backup error:', error);
-      alert(`Erro ao realizar backup: ${error?.message || error}`);
+      showToast(`Erro ao realizar backup: ${error?.message || error}`);
     } finally {
       setIsBackingUp(false);
     }
@@ -397,21 +398,26 @@ export const Profile: React.FC = () => {
   // Google Drive Manual Restore Handler
   const handleRestore = async () => {
     if (!user) return;
-    if (!window.confirm('Tem certeza que deseja restaurar os dados do Google Drive? Isso irá sobrescrever os dados atuais no Firebase.')) {
+    if (!(await confirmDialog({
+      title: 'Restaurar backup do Google Drive',
+      message: 'Tem certeza que deseja restaurar os dados do Google Drive? Isso irá sobrescrever os dados atuais no Firebase.',
+      confirmLabel: 'Restaurar',
+      variant: 'warning',
+    }))) {
       return;
     }
     setIsRestoring(true);
     try {
       const success = await restoreFromDrive(user.uid);
       if (success) {
-        alert('Dados restaurados com sucesso do Google Drive!');
+        showToast('Dados restaurados com sucesso do Google Drive!');
         window.location.reload();
       } else {
-        alert('Nenhum backup encontrado ou erro ao restaurar.');
+        showToast('Nenhum backup encontrado ou erro ao restaurar.');
       }
     } catch (error: any) {
       console.error('Restore error:', error);
-      alert(`Erro ao restaurar dados: ${error?.message || error}`);
+      showToast(`Erro ao restaurar dados: ${error?.message || error}`);
     } finally {
       setIsRestoring(false);
     }
@@ -453,7 +459,7 @@ export const Profile: React.FC = () => {
               {/* Avatar Container with Hover Glow */}
               <div className="relative inline-block group">
                 <div 
-                  className="w-24 h-24 sm:w-32 sm:h-32 rounded-[30px] sm:rounded-[36px] bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-center border-4 border-white dark:border-zinc-800 shadow-xl overflow-hidden transition-all duration-500 group-hover:scale-105"
+                  className="w-24 h-24 sm:w-32 sm:h-32 rounded-[30px] sm:rounded-[36px] bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-center border-4 border-white dark:border-zinc-800 shadow-xl overflow-hidden transition-colors duration-500 group-hover:scale-105"
                   style={{ borderColor: accentColor }}
                 >
                   {user?.photoURL ? (
@@ -462,9 +468,9 @@ export const Profile: React.FC = () => {
                     <User className="w-10 h-10 sm:w-12 sm:h-12 text-zinc-400" />
                   )}
                   
-                  <label className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 cursor-pointer backdrop-blur-xs">
-                    <Camera className="w-5 h-5 sm:w-6 sm:h-6 text-white mb-1 animate-pulse" />
-                    <span className="text-[9px] font-black text-white uppercase tracking-widest">Alterar</span>
+                  <label className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 cursor-pointer backdrop-blur-xs">
+                    <Camera className="w-5 h-5 sm:w-6 sm:h-6 text-white mb-1" strokeWidth={1.5} />
+                    <span className="text-[10px] font-medium text-white">Alterar</span>
                     <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} disabled={saving} />
                   </label>
                 </div>
@@ -480,7 +486,7 @@ export const Profile: React.FC = () => {
 
               {/* Title & Registration Details */}
               <div className="mt-4 sm:mt-5">
-                <h1 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate px-2">
+                <h1 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate px-2">
                   {formData.name || 'Dentista'}
                 </h1>
                 <p 
@@ -526,7 +532,7 @@ export const Profile: React.FC = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className="w-full relative flex items-center gap-4 px-4 py-3 rounded-2xl text-left transition-all duration-300 group cursor-pointer outline-none focus:outline-none"
+                    className="w-full relative flex items-center gap-4 px-4 py-3 rounded-2xl text-left transition-colors duration-300 group cursor-pointer outline-none focus:outline-none"
                   >
                     {/* Active tab sliding highlight pill */}
                     {isSelected && (
@@ -539,7 +545,7 @@ export const Profile: React.FC = () => {
                     )}
                     
                     <div 
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-all duration-300 ${
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border transition-colors duration-300 ${
                         isSelected 
                         ? 'bg-surface border-zinc-100 dark:border-zinc-850 shadow-sm' 
                         : 'bg-zinc-50/50 dark:bg-zinc-900/30 border-transparent text-zinc-400 group-hover:text-text-primary'
@@ -550,7 +556,7 @@ export const Profile: React.FC = () => {
                     </div>
                     
                     <div className="min-w-0 flex-1">
-                      <p className={`text-xs font-black tracking-tight ${isSelected ? 'text-text-primary' : 'text-text-secondary group-hover:text-text-primary'}`}>
+                      <p className={`text-xs font-semibold tracking-tight ${isSelected ? 'text-text-primary' : 'text-text-secondary group-hover:text-text-primary'}`}>
                         {tab.label}
                       </p>
                       <p className="text-[9px] font-medium text-zinc-400 dark:text-zinc-500 truncate leading-none mt-0.5">
@@ -583,7 +589,7 @@ export const Profile: React.FC = () => {
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className="flex-1 relative flex flex-col items-center justify-center py-2.5 px-1 rounded-xl text-center transition-all duration-300 cursor-pointer outline-none focus:outline-none"
+                    className="flex-1 relative flex flex-col items-center justify-center py-2.5 px-1 rounded-xl text-center transition-colors duration-300 cursor-pointer outline-none focus:outline-none"
                   >
                     {/* Active tab sliding highlight pill for mobile */}
                     {isSelected && (
@@ -624,7 +630,7 @@ export const Profile: React.FC = () => {
                 <CheckCircle className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-white" />
               </div>
               <div>
-                <h3 className="text-xs font-black uppercase tracking-widest text-white/95 leading-none">Status</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-normal text-white/95 leading-none">Status</h3>
                 <p className="text-white/80 text-[10px] font-semibold leading-relaxed mt-1.5">
                   Sua conta está ativa e protegida. Acesso total a recursos em nuvem, agendamentos e IA.
                 </p>
@@ -652,8 +658,8 @@ export const Profile: React.FC = () => {
                   <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Informações Cadastrais</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Configuração do seu perfil e clínica</p>
+                        <h2 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate">Informações Cadastrais</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Configuração do seu perfil e clínica</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
@@ -669,12 +675,12 @@ export const Profile: React.FC = () => {
                       <div className="space-y-4">
                         <div className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
                           <User className="w-4 h-4 text-zinc-400 shrink-0" />
-                          <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados Pessoais</h3>
+                          <h3 className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados Pessoais</h3>
                         </div>
                         
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nome Completo</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Nome Completo</label>
                             <div className="relative group">
                               <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -682,7 +688,7 @@ export const Profile: React.FC = () => {
                                 name="name"
                                 value={formData.name}
                                 onChange={handleChange}
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                                 required
                               />
@@ -690,7 +696,7 @@ export const Profile: React.FC = () => {
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Celular</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Celular</label>
                             <div className="relative group">
                               <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -699,14 +705,14 @@ export const Profile: React.FC = () => {
                                 value={formData.phone}
                                 onChange={handleChange}
                                 placeholder="(00) 00000-0000"
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />
                             </div>
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Data de Nascimento</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Data de Nascimento</label>
                             <div className="relative group">
                               <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -714,14 +720,14 @@ export const Profile: React.FC = () => {
                                 name="birthDate"
                                 value={formData.birthDate}
                                 onChange={handleChange}
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />
                             </div>
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">E-mail (Não editável)</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">E-mail (Não editável)</label>
                             <div className="relative">
                               <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-450 dark:text-zinc-500" />
                               <input
@@ -739,12 +745,12 @@ export const Profile: React.FC = () => {
                       <div className="space-y-4 pt-4 border-t border-zinc-100 dark:border-zinc-800/80">
                         <div className="flex items-center gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
                           <Building className="w-4 h-4 text-zinc-400 shrink-0" />
-                          <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados do Consultório / Clínica</h3>
+                          <h3 className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Dados do Consultório / Clínica</h3>
                         </div>
                         
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nome Fantasia do Consultório</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Nome Fantasia do Consultório</label>
                             <div className="relative group">
                               <Building className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -752,20 +758,20 @@ export const Profile: React.FC = () => {
                                 name="clinicName"
                                 value={formData.clinicName}
                                 onChange={handleChange}
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />
                             </div>
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Tipo de Ambiente</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Tipo de Ambiente</label>
                             <div className="relative group">
                               <select
                                 name="type"
                                 value={formData.type}
                                 onChange={handleChange}
-                                className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer"
+                                className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               >
                                 <option value="consultorio">Consultório Odontológico</option>
@@ -778,7 +784,7 @@ export const Profile: React.FC = () => {
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Registro Profissional CRO</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Registro Profissional CRO</label>
                             <div className="relative group">
                               <Award className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -787,14 +793,14 @@ export const Profile: React.FC = () => {
                                 value={formData.cro}
                                 onChange={handleChange}
                                 placeholder="CRO-UF 12345"
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />
                             </div>
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">CPF / CNPJ (para Recibos e IRPF)</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">CPF / CNPJ (para Recibos e IRPF)</label>
                             <div className="relative group">
                               <ShieldCheck className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -803,14 +809,14 @@ export const Profile: React.FC = () => {
                                 value={formData.cpfCnpj}
                                 onChange={handleChange}
                                 placeholder="000.000.000-00 ou 00.000.000/0001-00"
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />
                             </div>
                           </div>
 
                           <div className="space-y-2">
-                            <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Endereço Físico</label>
+                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Endereço Físico</label>
                             <div className="relative group">
                               <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
@@ -819,7 +825,7 @@ export const Profile: React.FC = () => {
                                 value={formData.address}
                                 onChange={handleChange}
                                 placeholder="Av. Paulista, 1000"
-                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                 style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                               />
                             </div>
@@ -837,7 +843,7 @@ export const Profile: React.FC = () => {
                               className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 pt-2 overflow-hidden"
                             >
                               <div className="space-y-2">
-                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Número EPAO (Clínicas)</label>
+                                <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Número EPAO (Clínicas)</label>
                                 <div className="relative group">
                                   <Award className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                                   <input
@@ -846,14 +852,14 @@ export const Profile: React.FC = () => {
                                     value={formData.epao}
                                     onChange={handleChange}
                                     placeholder="EPAO-1234"
-                                    className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                     style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                                   />
                                 </div>
                               </div>
                               
                               <div className="space-y-2">
-                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Responsável Técnico</label>
+                                <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Responsável Técnico</label>
                                 <div className="relative group">
                                   <User className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                                   <input
@@ -862,7 +868,7 @@ export const Profile: React.FC = () => {
                                     value={formData.responsibleTechnician}
                                     onChange={handleChange}
                                     placeholder="Nome do Responsável"
-                                    className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                     style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                                   />
                                 </div>
@@ -877,7 +883,7 @@ export const Profile: React.FC = () => {
                         <button
                           type="submit"
                           disabled={saving}
-                          className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-xl sm:rounded-2xl font-black uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-2.5 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
+                          className="w-full sm:w-auto px-6 sm:px-8 py-3 rounded-xl sm:rounded-2xl font-semibold uppercase tracking-wider text-xs transition-colors flex items-center justify-center gap-2.5 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
                           style={{ backgroundColor: accentColor }}
                         >
                           {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
@@ -897,8 +903,8 @@ export const Profile: React.FC = () => {
                   <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Cores & Paleta Visual</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Selecione o tom do seu aplicativo</p>
+                        <h2 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate">Cores & Paleta Visual</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Selecione o tom do seu aplicativo</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
@@ -913,7 +919,7 @@ export const Profile: React.FC = () => {
                       <div className="space-y-4">
                         <div className="flex items-center gap-2">
                           <Sparkles className="w-4 h-4 text-zinc-400" />
-                          <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Presets Premium</h3>
+                          <h3 className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Presets Premium</h3>
                         </div>
                         
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -926,7 +932,7 @@ export const Profile: React.FC = () => {
                                   setAccentColor(preset.value);
                                   setColorInput(preset.value);
                                 }}
-                                className={`p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border text-left flex items-start gap-2.5 sm:gap-3 transition-all duration-300 group relative overflow-hidden cursor-pointer min-w-0 ${
+                                className={`p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border text-left flex items-start gap-2.5 sm:gap-3 transition-colors duration-300 group relative overflow-hidden cursor-pointer min-w-0 ${
                                   isPresetActive 
                                   ? 'border-indigo-200 dark:border-indigo-800 shadow-md' 
                                   : 'border-zinc-200 dark:border-zinc-800/80 bg-zinc-50/20 dark:bg-zinc-900/10 hover:border-zinc-350 dark:hover:border-zinc-700 hover:shadow-sm'
@@ -940,7 +946,7 @@ export const Profile: React.FC = () => {
                                   {isPresetActive && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-[10px] sm:text-xs font-black text-text-primary tracking-tight leading-tight truncate">{preset.label}</p>
+                                  <p className="text-[10px] sm:text-xs font-semibold text-text-primary tracking-tight leading-tight truncate">{preset.label}</p>
                                   <p className="hidden xs:block text-[8px] sm:text-[9px] font-medium text-zinc-400 dark:text-zinc-500 mt-1 leading-snug truncate">{preset.desc}</p>
                                 </div>
                               </button>
@@ -953,7 +959,7 @@ export const Profile: React.FC = () => {
                       <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800/80 space-y-4">
                         <div className="flex items-center gap-2">
                           <Palette className="w-4 h-4 text-zinc-400" />
-                          <h3 className="text-[10px] sm:text-xs font-black uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Cor Personalizada (Hexadecimal)</h3>
+                          <h3 className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-zinc-450 dark:text-zinc-400">Cor Personalizada (Hexadecimal)</h3>
                         </div>
                         
                         <form onSubmit={handleColorSubmit} className="flex flex-col sm:flex-row gap-4">
@@ -975,7 +981,7 @@ export const Profile: React.FC = () => {
                               value={colorInput}
                               onChange={(e) => setColorInput(e.target.value)}
                               placeholder="#000000"
-                              className="flex-1 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/30 dark:bg-zinc-800/20 outline-none transition-all text-sm font-mono font-bold lowercase focus:ring-2 focus:border-transparent"
+                              className="flex-1 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/30 dark:bg-zinc-800/20 outline-none transition-colors text-sm font-mono tabular-nums font-bold lowercase focus:ring-2 focus:border-transparent"
                               style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                             />
                           </div>
@@ -983,7 +989,7 @@ export const Profile: React.FC = () => {
                           <div className="flex gap-2 w-full sm:w-auto">
                             <button
                               type="submit"
-                              className="flex-1 sm:flex-none px-6 py-3 rounded-xl font-black text-xs uppercase tracking-wider hover:brightness-105 active:scale-95 transition-all text-white cursor-pointer"
+                              className="flex-1 sm:flex-none px-6 py-3 rounded-xl font-semibold text-xs uppercase tracking-wider hover:brightness-105 active:scale-95 transition-colors text-white cursor-pointer"
                               style={{ backgroundColor: accentColor }}
                             >
                               Aplicar
@@ -995,7 +1001,7 @@ export const Profile: React.FC = () => {
                                 setAccentColor('#af571b');
                                 setColorInput('#af571b');
                               }}
-                              className="p-3 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-text-primary rounded-xl hover:shadow-sm active:scale-95 transition-all cursor-pointer"
+                              className="p-3 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-text-primary rounded-xl hover:shadow-sm active:scale-95 transition-colors cursor-pointer"
                               title="Redefinir Cor Padrão"
                             >
                               <RotateCcw className="w-4.5 h-4.5" />
@@ -1006,7 +1012,7 @@ export const Profile: React.FC = () => {
                         {/* Recent colors history */}
                         {colorHistory.length > 0 && (
                           <div className="pt-3">
-                            <p className="text-[8px] sm:text-[9px] font-black text-zinc-400 uppercase tracking-widest mb-3 ml-0.5">Utilizadas Recentemente</p>
+                            <p className="text-[8px] sm:text-[9px] font-semibold text-zinc-400 uppercase tracking-normal mb-3 ml-0.5">Utilizadas Recentemente</p>
                             <div className="flex flex-wrap gap-2">
                               {colorHistory.map((color, i) => (
                                 <button
@@ -1016,7 +1022,7 @@ export const Profile: React.FC = () => {
                                     setAccentColor(color);
                                     setColorInput(color);
                                   }}
-                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-zinc-200 dark:border-zinc-750 shadow-sm transition-all hover:scale-110 active:scale-90 cursor-pointer shrink-0"
+                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-zinc-200 dark:border-zinc-750 shadow-sm transition-colors hover:scale-110 active:scale-90 cursor-pointer shrink-0"
                                   style={{ backgroundColor: color }}
                                   title={color}
                                 />
@@ -1032,8 +1038,8 @@ export const Profile: React.FC = () => {
                   <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Logomarca do Aplicativo</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Personalize a marca da sua clínica</p>
+                        <h2 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate">Logomarca do Aplicativo</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Personalize a marca da sua clínica</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
@@ -1058,19 +1064,19 @@ export const Profile: React.FC = () => {
                         
                         <div className="flex-1 space-y-3.5 text-center md:text-left min-w-0">
                           <div className="space-y-1">
-                            <h4 className="text-xs sm:text-sm font-black text-text-primary">Marca Integrada no Cabeçalho</h4>
+                            <h4 className="text-xs sm:text-sm font-semibold text-text-primary">Marca Integrada no Cabeçalho</h4>
                             <p className="text-xs font-semibold text-text-secondary leading-relaxed">
                               Substitua a logomarca do OdontoAdmin pelo seu próprio logotipo corporativo. Formato recomendado: **PNG transparente de 512x512px**.
                             </p>
                             <div className="mt-2 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 rounded-xl">
                               <p className="text-[10px] sm:text-xs text-amber-800 dark:text-amber-300 leading-relaxed font-medium">
-                                <strong>⚠️ Atenção (PWA):</strong> A nova logo será aplicada automaticamente dentro do sistema e nas novas instalações. Porém, se você ou seus pacientes <strong>já instalaram</strong> o aplicativo, o ícone da tela inicial não mudará sozinho. Para atualizar o ícone, será necessário desinstalar e reinstalar o app.
+                                <strong>Atenção (PWA):</strong> A nova logo será aplicada automaticamente dentro do sistema e nas novas instalações. Porém, se você ou seus pacientes <strong>já instalaram</strong> o aplicativo, o ícone da tela inicial não mudará sozinho. Para atualizar o ícone, será necessário desinstalar e reinstalar o app.
                               </p>
                             </div>
                           </div>
                           
                           <div className="flex flex-wrap justify-center md:justify-start gap-2.5">
-                            <label className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 rounded-xl font-black text-[9px] sm:text-[10px] uppercase tracking-widest cursor-pointer hover:opacity-90 active:scale-95 shadow-sm transition-all shrink-0">
+                            <label className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 rounded-xl font-semibold text-[9px] sm:text-[10px] uppercase tracking-normal cursor-pointer hover:opacity-90 active:scale-95 shadow-sm transition-colors shrink-0">
                               {logoUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
                               {logoUploading ? 'Enviando...' : 'Fazer Upload'}
                               <input type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} disabled={logoUploading} />
@@ -1079,7 +1085,7 @@ export const Profile: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setCustomLogo(null)}
-                              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-surface dark:bg-zinc-900/50 text-zinc-500 hover:text-text-primary border border-zinc-200 dark:border-zinc-700 rounded-xl font-black text-[9px] sm:text-[10px] uppercase tracking-widest hover:shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
+                              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-surface dark:bg-zinc-900/50 text-zinc-500 hover:text-text-primary border border-zinc-200 dark:border-zinc-700 rounded-xl font-semibold text-[9px] sm:text-[10px] uppercase tracking-normal hover:shadow-sm active:scale-95 transition-colors cursor-pointer shrink-0"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               Restaurar Padrão
@@ -1099,8 +1105,8 @@ export const Profile: React.FC = () => {
                   <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Segurança da Conta</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Controle de credenciais de acesso</p>
+                        <h2 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate">Segurança da Conta</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Controle de credenciais de acesso</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
@@ -1118,7 +1124,7 @@ export const Profile: React.FC = () => {
                             <ShieldCheck className="w-6 h-6 sm:w-7 sm:h-7" />
                           </div>
                           <div className="space-y-2">
-                            <h3 className="text-sm sm:text-base font-black text-text-primary">Autenticação SSO via Google</h3>
+                            <h3 className="text-sm sm:text-base font-semibold text-text-primary">Autenticação SSO via Google</h3>
                             <p className="text-xs font-semibold text-text-secondary leading-relaxed">
                               Sua conta está protegida com as credenciais do Google Login. 
                             </p>
@@ -1132,7 +1138,7 @@ export const Profile: React.FC = () => {
                               href="https://myaccount.google.com/security" 
                               target="_blank" 
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-2 px-5 py-2.5 bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-[9px] sm:text-[10px] font-black uppercase tracking-wider rounded-xl shadow-sm transition-all"
+                              className="inline-flex items-center gap-2 px-5 py-2.5 bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 active:scale-95 text-white dark:text-zinc-900 text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider rounded-xl shadow-sm transition-colors"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
                               Segurança da Conta Google
@@ -1145,14 +1151,14 @@ export const Profile: React.FC = () => {
                           <div className="space-y-4">
                             
                             <div className="space-y-2">
-                              <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Senha Atual</label>
+                              <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Senha Atual</label>
                               <div className="relative group">
                                 <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                                 <input
                                   type={showCurrentPassword ? 'text' : 'password'}
                                   value={passwordData.currentPassword}
                                   onChange={(e) => setPasswordData(prev => ({ ...prev, currentPassword: e.target.value }))}
-                                  className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                  className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                   style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                                   required
                                 />
@@ -1168,14 +1174,14 @@ export const Profile: React.FC = () => {
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                               <div className="space-y-2">
-                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Nova Senha</label>
+                                <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Nova Senha</label>
                                 <div className="relative group">
                                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                                   <input
                                     type={showNewPassword ? 'text' : 'password'}
                                     value={passwordData.newPassword}
                                     onChange={(e) => setPasswordData(prev => ({ ...prev, newPassword: e.target.value }))}
-                                    className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                     style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                                     required
                                   />
@@ -1190,14 +1196,14 @@ export const Profile: React.FC = () => {
                               </div>
 
                               <div className="space-y-2">
-                                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest ml-1">Confirmar Nova Senha</label>
+                                <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Confirmar Nova Senha</label>
                                 <div className="relative group">
                                   <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                                   <input
                                     type={showConfirmPassword ? 'text' : 'password'}
                                     value={passwordData.confirmNewPassword}
                                     onChange={(e) => setPasswordData(prev => ({ ...prev, confirmNewPassword: e.target.value }))}
-                                    className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-all text-sm font-semibold text-text-primary focus:border-transparent"
+                                    className="w-full pl-11 pr-12 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent"
                                     style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
                                     required
                                   />
@@ -1217,7 +1223,7 @@ export const Profile: React.FC = () => {
                             <button
                               type="submit"
                               disabled={passwordSaving}
-                              className="w-full sm:w-auto px-8 py-3.5 rounded-xl sm:rounded-2xl font-black uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-3 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
+                              className="w-full sm:w-auto px-8 py-3.5 rounded-xl sm:rounded-2xl font-semibold uppercase tracking-wider text-xs transition-colors flex items-center justify-center gap-3 disabled:opacity-50 active:scale-[0.98] shadow-md hover:brightness-105 cursor-pointer text-white"
                               style={{ backgroundColor: accentColor }}
                             >
                               {passwordSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
@@ -1237,8 +1243,8 @@ export const Profile: React.FC = () => {
                   <div className="bg-surface rounded-2xl sm:rounded-[32px] border border-zinc-200 dark:border-zinc-800 shadow-premium overflow-hidden glass">
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight truncate">Armazenamento & Backup</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-widest mt-1 truncate">Backup Local (.json), Google Drive e Fila Offline Persistente</p>
+                        <h2 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate">Armazenamento & Backup</h2>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Backup Local (.json), Google Drive e Fila Offline Persistente</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"
@@ -1254,7 +1260,7 @@ export const Profile: React.FC = () => {
                       {/* Versões Offline & Aplicativos Card */}
                       <div className="pt-6 border-t border-zinc-150 dark:border-zinc-800/80 space-y-4">
                         <div>
-                          <h3 className="text-sm font-black text-text-primary uppercase tracking-wider">Aplicações Locais & Downloads</h3>
+                          <h3 className="text-sm font-semibold text-text-primary uppercase tracking-wider">Aplicações Locais & Downloads</h3>
                           <p className="text-xs text-text-secondary mt-1">
                             Leve o OdontoAdmin sempre com você. Baixe a versão PWA otimizada para Desktop ou Mobile.
                           </p>
@@ -1268,7 +1274,7 @@ export const Profile: React.FC = () => {
                                 <Laptop className="w-5 h-5" />
                               </div>
                               <div>
-                                <h4 className="text-xs font-black text-text-primary uppercase tracking-wider">Versão Web App (PWA)</h4>
+                                <h4 className="text-xs font-semibold text-text-primary uppercase tracking-wider">Versão Web App (PWA)</h4>
                                 <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
                                   Instale o aplicativo diretamente em seu computador, tablet ou celular sem passar por lojas de aplicativos. Funciona offline e inicia instantaneamente.
                                 </p>
@@ -1277,7 +1283,7 @@ export const Profile: React.FC = () => {
                             
                             <button
                               onClick={handleInstallPWA}
-                              className="w-full flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-sm active:scale-95 mt-2"
+                              className="w-full flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold uppercase tracking-wider rounded-xl transition-colors cursor-pointer shadow-sm active:scale-95 mt-2"
                             >
                               <Download className="w-4 h-4" /> Instalar PWA
                             </button>

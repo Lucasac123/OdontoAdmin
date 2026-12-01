@@ -47,7 +47,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
             {this.state.error?.message && (
               <div className="mb-6 p-3 bg-red-50/50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl text-left">
-                <p className="text-[11px] font-mono text-red-600 dark:text-red-400 break-words">
+                <p className="text-[11px] font-mono tabular-nums text-red-600 dark:text-red-400 break-words">
                   {this.state.error.message}
                 </p>
               </div>
@@ -56,7 +56,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <div className="flex flex-col gap-2.5">
               <button
                 onClick={this.handleReset}
-                className="flex items-center justify-center gap-2 w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-indigo-500/20 active:scale-95 cursor-pointer text-sm"
+                className="flex items-center justify-center gap-2 w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-indigo-500/20 active:scale-95 cursor-pointer text-sm"
               >
                 <RefreshCw className="w-4 h-4" />
                 Tentar Novamente
@@ -64,7 +64,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
               <button
                 onClick={() => window.location.reload()}
-                className="flex items-center justify-center gap-2 w-full py-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary rounded-xl font-semibold transition-all active:scale-95 cursor-pointer text-xs"
+                className="flex items-center justify-center gap-2 w-full py-2.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary rounded-xl font-semibold transition-colors active:scale-95 cursor-pointer text-xs"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Recarregar Aplicativo

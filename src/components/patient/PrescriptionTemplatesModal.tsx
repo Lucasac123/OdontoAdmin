@@ -6,6 +6,7 @@ import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../.
 import { useSync } from '../../context/SyncContext';
 import { DocumentTemplate } from '../../types';
 import { generateContent } from '../../services/gemini';
+import { promptDialog, showToast } from '../../context/ToastContext';
 import { DOCUMENT_TEMPLATES } from '../../data/clinicalData';
 import { ConfirmModal } from '../ConfirmModal';
 
@@ -31,7 +32,7 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
   const [isScanning, setIsScanning] = useState(false);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [templateToDelete, setTemplateToDelete] = useState<string | null>(null);
-  // fileInputRef removed — scan uses window.prompt() text input
+  // fileInputRef removed — scan uses promptDialog() text input
   const { addSyncTask } = useSync();
 
   useEffect(() => {
@@ -91,7 +92,13 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
   };
 
   const handleScanTemplate = async () => {
-    const rawText = window.prompt("Cole o texto bruto do documento (receita, atestado, etc.) abaixo. A Inteligência Artificial irá formatá-lo, remover dados pessoais e estruturá-lo como um modelo limpo:");
+    const rawText = await promptDialog({
+      title: 'Formatar modelo via IA',
+      message:
+        'Cole o texto bruto do documento (receita, atestado ou declaração). A IA irá estruturar como modelo limpo e remover dados pessoais.',
+      placeholder: 'Cole aqui o texto do documento...',
+      confirmLabel: 'Formatar modelo',
+    });
     if (!rawText || !rawText.trim()) return;
 
     setIsScanning(true);
@@ -130,7 +137,7 @@ export const PrescriptionTemplatesModal: React.FC<PrescriptionTemplatesModalProp
       }
     } catch (error) {
       console.error("Erro ao analisar documento:", error);
-      alert("Erro ao formatar o modelo via IA.");
+      showToast("Erro ao formatar o modelo via IA.");
     } finally {
       setIsScanning(false);
     }

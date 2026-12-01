@@ -21,13 +21,17 @@ export default defineConfig(({ mode }) => {
         manifest: {
           name: 'OdontoAdmin',
           short_name: 'OdontoAdmin',
-          theme_color: '#4f46e5',
-          background_color: '#ffffff',
+          theme_color: '#9a4a17',
+          background_color: '#f7f7f5',
           display: 'standalone',
           orientation: 'portrait',
+          icons: [
+            { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+          ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
@@ -76,6 +80,12 @@ export default defineConfig(({ mode }) => {
             }
             if (id.includes('node_modules/recharts')) {
               return 'recharts';
+            }
+            if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
+              return 'firebase';
+            }
+            if (id.includes('node_modules/motion') || id.includes('node_modules/framer-motion')) {
+              return 'motion';
             }
           }
         }

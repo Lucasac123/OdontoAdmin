@@ -209,7 +209,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
               <div className="w-6 h-6 rounded-lg bg-indigo-500/20 flex items-center justify-center">
                 <CalculatorIcon className="w-3.5 h-3.5 text-indigo-400" />
               </div>
-              <span className="text-xs font-bold uppercase tracking-widest opacity-80 select-none">Calculadora</span>
+              <span className="text-xs font-bold uppercase tracking-normal opacity-80 select-none">Calculadora</span>
             </div>
             <div className="flex items-center gap-1.5">
               <button 
@@ -217,14 +217,14 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
                   e.stopPropagation();
                   onMinimize();
                 }} 
-                className="p-1.5 hover:bg-white/10 dark:hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-all active:scale-90"
+                className="p-1.5 hover:bg-white/10 dark:hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors active:scale-90"
                 title="Minimizar para o menu"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
               <button 
                 onClick={onClose} 
-                className="p-1.5 hover:bg-red-500 rounded-lg text-zinc-400 hover:text-white transition-all active:scale-90"
+                className="p-1.5 hover:bg-red-500 rounded-lg text-zinc-400 hover:text-white transition-colors active:scale-90"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -235,7 +235,7 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
           <div className="p-4 flex flex-col gap-4 flex-grow overflow-hidden">
             <div className="bg-zinc-950 p-3 rounded-lg text-right flex flex-col justify-end h-20 border border-zinc-800">
               <div className="text-zinc-500 text-xs h-4">{equation}</div>
-              <div className="text-white text-2xl font-mono truncate">{display}</div>
+              <div className="text-white text-2xl font-mono tabular-nums truncate">{display}</div>
             </div>
 
             <div className="grid grid-cols-4 gap-2 flex-grow">

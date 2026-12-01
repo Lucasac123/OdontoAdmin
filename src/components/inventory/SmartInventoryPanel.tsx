@@ -371,8 +371,8 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
       batch.set(kitRef, {
         dentistId: uid,
         name: savedKitName,
-        icon: generatedKit.icon.trim() || '✨',
-        color: '#4f46e5',
+        icon: generatedKit.icon.trim() || '',
+        color: '#9a4a17',
         description: generatedKit.description.trim(),
         createdAt: now,
       });
@@ -465,7 +465,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-black text-indigo-950 dark:text-indigo-300 uppercase tracking-wider flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-indigo-950 dark:text-indigo-300 uppercase tracking-wider flex items-center gap-2">
             <Zap className="w-4 h-4 fill-indigo-500 text-indigo-500" />
             Preenchimento Inteligente
           </h3>
@@ -521,7 +521,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
               type="button"
               onClick={handleGenerate}
               disabled={!procedure.trim()}
-              className="px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              className="px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
               <Search size={16} /> Gerar Kit
             </button>
@@ -539,7 +539,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
               type="button"
               disabled={isGenerating}
               onClick={() => setProcedure(suggestion)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all border ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors border ${
                 procedure === suggestion
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-text-secondary hover:border-indigo-300 hover:text-indigo-600 dark:hover:text-indigo-400'
@@ -553,7 +553,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
         {/* Scope, Brand Profile & Web Search Controls */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-1">
           <div className="lg:col-span-5 bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-3">
-            <p className="text-[10px] font-black uppercase tracking-wider text-text-secondary mb-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary mb-2">
               Escopo dos Itens
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -564,7 +564,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                   disabled={isGenerating}
                   onClick={() => setScope(opt.id)}
                   title={opt.hint}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
                     scope === opt.id
                       ? 'bg-indigo-600 text-white shadow-sm'
                       : 'bg-zinc-100 dark:bg-zinc-800 text-text-secondary hover:text-text-primary'
@@ -577,7 +577,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
           </div>
 
           <div className="lg:col-span-4 bg-white/80 dark:bg-zinc-900/70 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-3">
-            <p className="text-[10px] font-black uppercase tracking-wider text-text-secondary mb-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary mb-2">
               Perfil de Marcas
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -587,7 +587,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                   type="button"
                   disabled={isGenerating}
                   onClick={() => setBrandProfile(opt.id)}
-                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors ${
                     brandProfile === opt.id
                       ? 'bg-indigo-600 text-white shadow-sm'
                       : 'bg-zinc-100 dark:bg-zinc-800 text-text-secondary hover:text-text-primary'
@@ -651,7 +651,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 pb-4 border-b border-zinc-100 dark:border-zinc-800">
             <div className="xl:col-span-7 space-y-3">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-text-secondary">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary">
                   Destino:
                 </span>
                 <button
@@ -740,14 +740,14 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
             {/* Stock Entry Mode + Cost Summary */}
             <div className="xl:col-span-5 flex flex-col justify-between gap-3">
               <div className="space-y-1.5">
-                <span className="text-[10px] font-black uppercase tracking-wider text-text-secondary block">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-text-secondary block">
                   Modo de Entrada no Estoque:
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setStockMode('zero_planning')}
-                    className={`px-3 py-2 rounded-xl text-left border transition-all ${
+                    className={`px-3 py-2 rounded-xl text-left border transition-colors ${
                       stockMode === 'zero_planning'
                         ? 'bg-indigo-50 dark:bg-indigo-500/15 border-indigo-300 dark:border-indigo-500/40 text-indigo-800 dark:text-indigo-200'
                         : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 text-text-secondary'
@@ -759,7 +759,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setStockMode('add_stock')}
-                    className={`px-3 py-2 rounded-xl text-left border transition-all ${
+                    className={`px-3 py-2 rounded-xl text-left border transition-colors ${
                       stockMode === 'add_stock'
                         ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-300 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
                         : 'bg-zinc-50 dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 text-text-secondary'
@@ -780,7 +780,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                 <p className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
                   Consumíveis
                 </p>
-                <p className="text-sm font-black text-text-primary">
+                <p className="text-sm font-semibold text-text-primary">
                   {formatBRL(reviewStats.consumablesCost)}
                 </p>
               </div>
@@ -789,7 +789,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                   <p className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
                     Instrumentais
                   </p>
-                  <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                  <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
                     {formatBRL(reviewStats.instrumentsCost)}
                   </p>
                 </div>
@@ -799,7 +799,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                   <p className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
                     Patrimônio
                   </p>
-                  <p className="text-sm font-black text-amber-600 dark:text-amber-400">
+                  <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">
                     {formatBRL(reviewStats.assetsCost)}
                   </p>
                 </div>
@@ -808,7 +808,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                 <p className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
                   Total Selecionado
                 </p>
-                <p className="text-lg font-black text-indigo-600 dark:text-indigo-400">
+                <p className="text-lg font-semibold text-indigo-600 dark:text-indigo-400">
                   {formatBRL(reviewStats.totalSelectedCost)}
                 </p>
               </div>
@@ -833,7 +833,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                 )}
               </span>
               {generatedKit.modelUsed && (
-                <span className="text-[10px] font-mono text-text-secondary px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                <span className="text-[10px] font-mono tabular-nums text-text-secondary px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
                   {generatedKit.modelUsed}
                 </span>
               )}
@@ -1158,7 +1158,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
               type="button"
               onClick={handleSave}
               disabled={isSaving || reviewStats.createCount + reviewStats.restockCount === 0}
-              className="px-6 py-2.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-bold rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all flex items-center justify-center gap-2 text-sm shadow-md disabled:opacity-50 cursor-pointer"
+              className="px-6 py-2.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-bold rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-colors flex items-center justify-center gap-2 text-sm shadow-md disabled:opacity-50 cursor-pointer"
             >
               {isSaving ? (
                 <>

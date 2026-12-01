@@ -236,7 +236,7 @@ export const AnamnesisTab = ({ patient }: { patient: Patient }) => {
                       key={chip}
                       type="button"
                       onClick={() => toggleAllergyChip(chip)}
-                      className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
+                      className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
                         active
                           ? 'bg-rose-600 text-white border-rose-600 font-bold shadow-sm'
                           : 'bg-zinc-50 dark:bg-zinc-800/80 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700 hover:border-rose-400'

@@ -47,6 +47,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion } from 'motion/react';
 import { useSync } from '../context/SyncContext';
+import { useAuth } from '../context/AuthContext';
 import { usePrint } from '../context/PrintContext';
 import { ReceiptPrint } from '../components/print/templates/ReceiptPrint';
 import { TaxReportPrint } from '../components/print/templates/TaxReportPrint';
@@ -70,6 +71,7 @@ import {
   toLocalDateString,
 } from '../utils/financeUtils';
 import { scanInvoiceWithAI } from '../utils/invoiceScanner';
+import { showToast } from '../context/ToastContext';
 
 const DEFAULT_SPLITS: SplitCategory[] = [
   { id: '1', name: 'Dentista', percentage: 50 },
@@ -135,6 +137,7 @@ export const Financial: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState(() => toLocalDateString().substring(0, 7));
   const [valuationMode, setValuationMode] = useState<'monthly' | 'yearly'>('monthly');
   const { addSyncTask } = useSync();
+  const { user } = useAuth();
   const { printDocument } = usePrint();
 
   const [inventoryValue, setInventoryValue] = useState(0);
@@ -151,8 +154,8 @@ export const Financial: React.FC = () => {
   const [dentists, setDentists] = useState<Dentist[]>([]);
 
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const uid = auth.currentUser.uid;
+    const uid = user?.uid;
+    if (!uid) return;
     let legacyChecked = false;
 
     const q = query(collection(db, 'finances'), where('dentistId', '==', uid));
@@ -284,7 +287,7 @@ export const Financial: React.FC = () => {
       unsubscribeSettings();
       unsubscribeDentists();
     };
-  }, []);
+  }, [user?.uid]);
 
   const saveClinicSettingsPatch = (patch: Record<string, any>) => {
     if (!auth.currentUser) return;
@@ -346,7 +349,7 @@ export const Financial: React.FC = () => {
       });
       setIsAdding(true);
     } catch (err: any) {
-      alert(err?.message || 'Não foi possível ler a imagem. Insira os dados manualmente.');
+      showToast(err?.message || 'Não foi possível ler a imagem. Insira os dados manualmente.');
     } finally {
       setIsScanningInvoice(false);
       if (e.target) e.target.value = '';
@@ -485,7 +488,7 @@ export const Financial: React.FC = () => {
   const handleSendWhatsAppCharge = (finance: Finance) => {
     const patientObj = finance.patientId ? patients[finance.patientId] : undefined;
     if (!patientObj?.phone) {
-      alert('Este paciente não possui telefone cadastrado.');
+      showToast('Este paciente não possui telefone cadastrado.');
       return;
     }
     const cleaned = patientObj.phone.replace(/\D/g, '');
@@ -544,7 +547,7 @@ export const Financial: React.FC = () => {
       await Promise.all(promises);
     } catch (err) {
       console.error('Erro ao gerar despesas fixas do mês:', err);
-      alert('Erro ao gerar contas fixas do mês.');
+      showToast('Erro ao gerar contas fixas do mês.');
     } finally {
       setIsGeneratingFixed(false);
     }
@@ -552,7 +555,7 @@ export const Financial: React.FC = () => {
 
   const handlePrintTaxReceipt = async (finance: Finance) => {
     if (!isFinancePaid(finance)) {
-      alert('Este lançamento ainda está pendente. Marque como Pago antes de emitir o recibo.');
+      showToast('Este lançamento ainda está pendente. Marque como Pago antes de emitir o recibo.');
       return;
     }
 
@@ -933,7 +936,7 @@ export const Financial: React.FC = () => {
       );
     } catch (err) {
       console.error('Erro ao liquidar repasse:', err);
-      alert('Erro ao registrar pagamento do repasse.');
+      showToast('Erro ao registrar pagamento do repasse.');
     } finally {
       setSettlingDentistId(null);
     }
@@ -1124,7 +1127,7 @@ export const Financial: React.FC = () => {
               type="month"
               value={selectedMonth}
               onChange={e => setSelectedMonth(e.target.value)}
-              className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-text-primary focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto appearance-none cursor-pointer shadow-xs transition-all hover:border-zinc-300 dark:hover:border-zinc-700"
+              className="bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-text-primary focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto appearance-none cursor-pointer shadow-xs transition-colors hover:border-zinc-300 dark:hover:border-zinc-700"
             />
           </div>
 
@@ -1132,7 +1135,7 @@ export const Financial: React.FC = () => {
             <button
               onClick={handleGenerateMonthlyFixedExpenses}
               disabled={isGeneratingFixed}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-all text-xs font-semibold shadow-xs disabled:opacity-60"
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors text-xs font-semibold shadow-xs disabled:opacity-60"
               title="Gerar contas a pagar a partir dos custos fixos mensais da Precificação"
             >
               {isGeneratingFixed ? (
@@ -1145,7 +1148,7 @@ export const Financial: React.FC = () => {
           )}
 
           <label
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:text-text-primary px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-all text-xs font-medium border border-zinc-200 dark:border-zinc-700/60 shadow-xs cursor-pointer"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:text-text-primary px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-xs font-medium border border-zinc-200 dark:border-zinc-700/60 shadow-xs cursor-pointer"
             title="Escanear Nota Fiscal, Boleto ou Recibo com IA"
           >
             {isScanningInvoice ? (
@@ -1165,7 +1168,7 @@ export const Financial: React.FC = () => {
 
           <button
             onClick={handleExportCSV}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-all text-xs font-semibold shadow-xs"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors text-xs font-semibold shadow-xs"
             title="Exportar Livro Caixa do mês em CSV (Excel)"
           >
             <Download className="w-3.5 h-3.5" />
@@ -1174,7 +1177,7 @@ export const Financial: React.FC = () => {
 
           <button
             onClick={handlePrintTaxReport}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-all text-xs font-semibold shadow-xs"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors text-xs font-semibold shadow-xs"
             title="Imprimir Relatório de Imposto de Renda (Carnê-Leão & Livro Caixa)"
           >
             <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
@@ -1222,18 +1225,18 @@ export const Financial: React.FC = () => {
               <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                 <TrendingUp className="w-6 h-6" />
               </div>
-              <h3 className="text-xs font-black text-text-secondary uppercase tracking-[0.2em]">
+              <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-normal">
                 Receitas (Caixa)
               </h3>
             </div>
-            <p className="text-2xl sm:text-3xl lg:text-4xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
+            <p className="text-2xl sm:text-3xl lg:text-4xl font-semibold text-emerald-600 dark:text-emerald-400 tracking-tight">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 totalIncome
               )}
             </p>
             <div className="flex items-center gap-2 mt-4">
               <span
-                className={`text-[10px] font-black px-2.5 py-1 rounded-lg border ${
+                className={`text-[10px] font-semibold px-2.5 py-1 rounded-lg border ${
                   incomeMoM.isUp
                     ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
                     : 'bg-red-500/10 text-red-600 border-red-500/20'
@@ -1241,7 +1244,7 @@ export const Financial: React.FC = () => {
               >
                 {incomeMoM.label}
               </span>
-              <p className="text-[10px] text-text-secondary font-black uppercase tracking-widest">
+              <p className="text-[10px] text-text-secondary font-semibold uppercase tracking-normal">
                 vs. mês anterior
               </p>
             </div>
@@ -1286,18 +1289,18 @@ export const Financial: React.FC = () => {
               <div className="w-12 h-12 rounded-2xl bg-red-500/10 flex items-center justify-center text-red-600 dark:text-red-400">
                 <TrendingDown className="w-6 h-6" />
               </div>
-              <h3 className="text-xs font-black text-text-secondary uppercase tracking-[0.2em]">
+              <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-normal">
                 Despesas (Pagas)
               </h3>
             </div>
-            <p className="text-2xl sm:text-3xl lg:text-4xl font-black text-red-600 dark:text-red-400 tracking-tight">
+            <p className="text-2xl sm:text-3xl lg:text-4xl font-semibold text-red-600 dark:text-red-400 tracking-tight">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 totalExpense
               )}
             </p>
             <div className="flex items-center gap-2 mt-4">
               <span
-                className={`text-[10px] font-black px-2.5 py-1 rounded-lg border ${
+                className={`text-[10px] font-semibold px-2.5 py-1 rounded-lg border ${
                   !expenseMoM.isUp
                     ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
                     : 'bg-red-500/10 text-red-600 border-red-500/20'
@@ -1305,7 +1308,7 @@ export const Financial: React.FC = () => {
               >
                 {expenseMoM.label}
               </span>
-              <p className="text-[10px] text-text-secondary font-black uppercase tracking-widest">
+              <p className="text-[10px] text-text-secondary font-semibold uppercase tracking-normal">
                 vs. mês anterior
               </p>
             </div>
@@ -1339,12 +1342,12 @@ export const Financial: React.FC = () => {
               <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
                 <DollarSign className="w-6 h-6" />
               </div>
-              <h3 className="text-xs font-black text-text-secondary uppercase tracking-[0.2em]">
+              <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-normal">
                 Saldo Realizado
               </h3>
             </div>
             <p
-              className={`text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight ${
+              className={`text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight ${
                 balance >= 0 ? 'text-text-primary' : 'text-red-600 dark:text-red-400'
               }`}
             >
@@ -1354,11 +1357,11 @@ export const Financial: React.FC = () => {
             </p>
             <div className="flex items-center gap-2 mt-4">
               <div
-                className={`w-2.5 h-2.5 rounded-full animate-pulse ${
+                className={`w-2 h-2 rounded-full ${
                   balance >= 0 ? 'bg-emerald-500' : 'bg-red-500'
                 }`}
               />
-              <p className="text-[10px] text-text-secondary font-black uppercase tracking-widest">
+              <p className="text-[10px] text-text-secondary font-semibold uppercase tracking-normal">
                 {totalCardFees > 0
                   ? `Líquido após ${new Intl.NumberFormat('pt-BR', {
                       style: 'currency',
@@ -1392,16 +1395,16 @@ export const Financial: React.FC = () => {
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-black text-text-primary tracking-tight">
+              <h3 className="text-lg font-semibold text-text-primary tracking-tight">
                 DRE Gerencial — {selectedPeriodLabel}
               </h3>
-              <p className="text-[10px] text-text-secondary font-bold uppercase tracking-widest">
+              <p className="text-[10px] text-text-secondary font-bold uppercase tracking-normal">
                 Demonstrativo de Resultado em Regime de Caixa
               </p>
             </div>
           </div>
           <span
-            className={`px-3 py-1 rounded-full text-xs font-black ${
+            className={`px-3 py-1 rounded-full text-xs font-semibold ${
               dreEbitda >= 0
                 ? 'bg-emerald-500/10 text-emerald-600'
                 : 'bg-red-500/10 text-red-600'
@@ -1413,50 +1416,50 @@ export const Financial: React.FC = () => {
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
           <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-100 dark:border-zinc-800">
-            <span className="text-[9px] font-black uppercase text-text-secondary block">
+            <span className="text-[9px] font-semibold uppercase text-text-secondary block">
               (+) Receita Bruta
             </span>
-            <span className="text-sm font-black text-emerald-600 mt-1 block">
+            <span className="text-sm font-semibold text-emerald-600 mt-1 block">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 totalIncome
               )}
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-100 dark:border-zinc-800">
-            <span className="text-[9px] font-black uppercase text-text-secondary block">
+            <span className="text-[9px] font-semibold uppercase text-text-secondary block">
               (-) Taxas Cartão
             </span>
-            <span className="text-sm font-black text-red-500 mt-1 block">
+            <span className="text-sm font-semibold text-red-500 mt-1 block">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 totalCardFees
               )}
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-100 dark:border-zinc-800">
-            <span className="text-[9px] font-black uppercase text-text-secondary block">
+            <span className="text-[9px] font-semibold uppercase text-text-secondary block">
               (=) Rec. Líquida
             </span>
-            <span className="text-sm font-black text-text-primary mt-1 block">
+            <span className="text-sm font-semibold text-text-primary mt-1 block">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 netOperationalIncome
               )}
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-100 dark:border-zinc-800">
-            <span className="text-[9px] font-black uppercase text-text-secondary block">
+            <span className="text-[9px] font-semibold uppercase text-text-secondary block">
               (-) Custos Variáveis
             </span>
-            <span className="text-sm font-black text-orange-600 mt-1 block">
+            <span className="text-sm font-semibold text-orange-600 mt-1 block">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 dreVariableCosts
               )}
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/50">
-            <span className="text-[9px] font-black uppercase text-indigo-700 dark:text-indigo-300 block">
+            <span className="text-[9px] font-semibold uppercase text-indigo-700 dark:text-indigo-300 block">
               (=) Margem Contrib.
             </span>
-            <span className="text-sm font-black text-indigo-700 dark:text-indigo-300 mt-1 block">
+            <span className="text-sm font-semibold text-indigo-700 dark:text-indigo-300 mt-1 block">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 dreContributionMargin
               )}{' '}
@@ -1464,10 +1467,10 @@ export const Financial: React.FC = () => {
             </span>
           </div>
           <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-100 dark:border-zinc-800">
-            <span className="text-[9px] font-black uppercase text-text-secondary block">
+            <span className="text-[9px] font-semibold uppercase text-text-secondary block">
               (-) Despesas Fixas
             </span>
-            <span className="text-sm font-black text-red-600 mt-1 block">
+            <span className="text-sm font-semibold text-red-600 mt-1 block">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 dreFixedCosts
               )}
@@ -1480,11 +1483,11 @@ export const Financial: React.FC = () => {
                 : 'bg-red-50/80 dark:bg-red-950/30 border-red-200 dark:border-red-800/50'
             }`}
           >
-            <span className="text-[9px] font-black uppercase text-text-secondary block">
+            <span className="text-[9px] font-semibold uppercase text-text-secondary block">
               (=) EBITDA / Lucro
             </span>
             <span
-              className={`text-sm font-black mt-1 block ${
+              className={`text-sm font-semibold mt-1 block ${
                 dreEbitda >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600'
               }`}
             >
@@ -1505,10 +1508,10 @@ export const Financial: React.FC = () => {
                 <BarChartIcon className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg font-black text-text-primary tracking-tight">
+                <h3 className="text-lg font-semibold text-text-primary tracking-tight">
                   Fluxo de Caixa Realizado
                 </h3>
-                <p className="text-[10px] text-text-secondary font-bold uppercase tracking-widest">
+                <p className="text-[10px] text-text-secondary font-bold uppercase tracking-normal">
                   Entradas e saídas pagas nos últimos 6 meses
                 </p>
               </div>
@@ -1609,10 +1612,10 @@ export const Financial: React.FC = () => {
                 <Building className="w-6 h-6" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-xl font-black text-text-primary tracking-tight leading-tight">
+                <h3 className="text-xl font-semibold text-text-primary tracking-tight leading-tight">
                   Avaliação do Consultório
                 </h3>
-                <p className="text-xs text-text-secondary font-bold uppercase tracking-widest">
+                <p className="text-xs text-text-secondary font-bold uppercase tracking-normal">
                   Tangível + {valuationMultiple}x Lucro Anual
                 </p>
               </div>
@@ -1624,7 +1627,7 @@ export const Financial: React.FC = () => {
                     type="month"
                     value={tempValuationDate}
                     onChange={e => setTempValuationDate(e.target.value)}
-                    className="bg-transparent border-none text-[10px] font-black uppercase outline-none text-text-primary"
+                    className="bg-transparent border-none text-[10px] font-semibold uppercase outline-none text-text-primary"
                   />
                   <button
                     onClick={handleSaveValuationDate}
@@ -1657,7 +1660,7 @@ export const Financial: React.FC = () => {
                 onClick={() =>
                   setValuationMode(valuationMode === 'monthly' ? 'yearly' : 'monthly')
                 }
-                className="h-8 px-3 shrink-0 whitespace-nowrap flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 rounded-lg text-[10px] font-black uppercase tracking-widest text-text-secondary hover:text-text-primary transition-colors"
+                className="h-8 px-3 shrink-0 whitespace-nowrap flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 rounded-lg text-[10px] font-semibold uppercase tracking-normal text-text-secondary hover:text-text-primary transition-colors"
               >
                 {valuationMode === 'monthly' ? 'Mensal' : 'Anual'}
               </button>
@@ -1665,7 +1668,7 @@ export const Financial: React.FC = () => {
           </div>
 
           <div className="flex-1 flex flex-col justify-center">
-            <p className="text-4xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight mb-6 text-center">
+            <p className="text-4xl font-semibold text-indigo-600 dark:text-indigo-400 tracking-tight mb-6 text-center">
               {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                 companyValuation
               )}
@@ -1673,11 +1676,11 @@ export const Financial: React.FC = () => {
 
             <div className="space-y-3">
               <div className="flex justify-between items-center p-3.5 bg-zinc-50 dark:bg-zinc-900/50 rounded-2xl border border-zinc-100 dark:border-zinc-800">
-                <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">
+                <span className="text-xs font-bold text-text-secondary uppercase tracking-normal">
                   Lucro Líq. ({valuationMode === 'monthly' ? 'Médio/Mês' : 'Anualizado'})
                 </span>
                 <span
-                  className={`font-black ${
+                  className={`font-semibold ${
                     displayedNetProfitAvg >= 0 ? 'text-emerald-600' : 'text-red-500'
                   }`}
                 >
@@ -1688,7 +1691,7 @@ export const Financial: React.FC = () => {
               </div>
 
               <div className="flex justify-between items-center p-3.5 bg-zinc-50 dark:bg-zinc-900/50 rounded-2xl border border-zinc-100 dark:border-zinc-800 group relative">
-                <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">
+                <span className="text-xs font-bold text-text-secondary uppercase tracking-normal">
                   Múltiplo Operacional ({valuationMultiple}x)
                 </span>
                 {isEditingMultiple ? (
@@ -1718,7 +1721,7 @@ export const Financial: React.FC = () => {
                   </div>
                 ) : (
                   <>
-                    <span className="font-black text-text-primary">
+                    <span className="font-semibold text-text-primary">
                       {new Intl.NumberFormat('pt-BR', {
                         style: 'currency',
                         currency: 'BRL',
@@ -1729,7 +1732,7 @@ export const Financial: React.FC = () => {
                         setTempMultiple(String(valuationMultiple));
                         setIsEditingMultiple(true);
                       }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-1 text-text-secondary hover:text-indigo-600 transition-all cursor-pointer bg-white dark:bg-zinc-800 rounded shadow-md border border-zinc-200 dark:border-zinc-700 z-10"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-1 text-text-secondary hover:text-indigo-600 transition-colors cursor-pointer bg-white dark:bg-zinc-800 rounded shadow-md border border-zinc-200 dark:border-zinc-700 z-10"
                       title="Editar múltiplo de EBITDA"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
@@ -1739,10 +1742,10 @@ export const Financial: React.FC = () => {
               </div>
 
               <div className="flex justify-between items-center p-3.5 bg-zinc-50 dark:bg-zinc-900/50 rounded-2xl border border-zinc-100 dark:border-zinc-800">
-                <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">
+                <span className="text-xs font-bold text-text-secondary uppercase tracking-normal">
                   Estoque de Consumo
                 </span>
-                <span className="font-black text-text-primary">
+                <span className="font-semibold text-text-primary">
                   {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
                     inventoryValue
                   )}
@@ -1751,7 +1754,7 @@ export const Financial: React.FC = () => {
 
               <div className="flex justify-between items-center p-3.5 bg-zinc-50 dark:bg-zinc-900/50 rounded-2xl border border-zinc-100 dark:border-zinc-800 group relative">
                 <span
-                  className="text-xs font-bold text-text-secondary uppercase tracking-widest"
+                  className="text-xs font-bold text-text-secondary uppercase tracking-normal"
                   title="Soma dos ativos cadastrados no almoxarifado com os valores informados manualmente"
                 >
                   Patrimônio Físico
@@ -1781,7 +1784,7 @@ export const Financial: React.FC = () => {
                   </div>
                 ) : (
                   <>
-                    <span className="font-black text-text-primary">
+                    <span className="font-semibold text-text-primary">
                       {new Intl.NumberFormat('pt-BR', {
                         style: 'currency',
                         currency: 'BRL',
@@ -1792,7 +1795,7 @@ export const Financial: React.FC = () => {
                         setTempAssetsValue(assetsValue.toString());
                         setIsEditingAssets(true);
                       }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-1 text-text-secondary hover:text-indigo-600 transition-all cursor-pointer bg-white dark:bg-zinc-800 rounded shadow-md border border-zinc-200 dark:border-zinc-700 z-10"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-1 text-text-secondary hover:text-indigo-600 transition-colors cursor-pointer bg-white dark:bg-zinc-800 rounded shadow-md border border-zinc-200 dark:border-zinc-700 z-10"
                       title="Editar valor manual do Patrimônio (móveis e equipamentos)"
                     >
                       <Edit2 className="w-4 h-4" />
@@ -1810,8 +1813,8 @@ export const Financial: React.FC = () => {
         <div className="lg:col-span-2 premium-card !translate-y-0 hover:!shadow-premium overflow-hidden flex flex-col">
           <div className="p-6 sm:p-8 border-b border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-zinc-50/30 dark:bg-zinc-900/10">
             <div>
-              <h3 className="text-xl font-black text-text-primary tracking-tight">Histórico</h3>
-              <p className="text-xs text-text-secondary font-bold uppercase tracking-widest">
+              <h3 className="text-xl font-semibold text-text-primary tracking-tight">Histórico</h3>
+              <p className="text-xs text-text-secondary font-bold uppercase tracking-normal">
                 Movimentações detalhadas
               </p>
             </div>
@@ -1846,7 +1849,7 @@ export const Financial: React.FC = () => {
                 <button
                   key={tab.id}
                   onClick={() => setFilter(tab.id)}
-                  className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-[0.12em] transition-all ${
+                  className={`px-3.5 py-2 rounded-xl text-[10px] font-semibold uppercase tracking-[0.12em] transition-colors ${
                     filter === tab.id
                       ? `bg-surface ${tab.activeClass} shadow-sm`
                       : 'text-text-secondary hover:text-text-primary'
@@ -1862,22 +1865,22 @@ export const Financial: React.FC = () => {
             <table className="w-full border-collapse">
               <thead className="bg-zinc-50/50 dark:bg-zinc-900/50 border-b border-zinc-200 dark:border-zinc-800">
                 <tr>
-                  <th className="text-left py-4 px-6 text-[10px] font-black text-text-secondary uppercase tracking-[0.2em]">
+                  <th className="text-left py-4 px-6 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                     Descrição
                   </th>
-                  <th className="text-left py-4 px-6 text-[10px] font-black text-text-secondary uppercase tracking-[0.2em]">
+                  <th className="text-left py-4 px-6 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                     Data / Venc.
                   </th>
-                  <th className="text-left py-4 px-6 text-[10px] font-black text-text-secondary uppercase tracking-[0.2em]">
+                  <th className="text-left py-4 px-6 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                     Paciente
                   </th>
-                  <th className="text-left py-4 px-6 text-[10px] font-black text-text-secondary uppercase tracking-[0.2em]">
+                  <th className="text-left py-4 px-6 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                     Método
                   </th>
-                  <th className="text-right py-4 px-6 text-[10px] font-black text-text-secondary uppercase tracking-[0.2em]">
+                  <th className="text-right py-4 px-6 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                     Valor
                   </th>
-                  <th className="text-right py-4 px-6 text-[10px] font-black text-text-secondary uppercase tracking-[0.2em]">
+                  <th className="text-right py-4 px-6 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                     Ações
                   </th>
                 </tr>
@@ -1889,7 +1892,7 @@ export const Financial: React.FC = () => {
                       <div className="bg-zinc-50 dark:bg-zinc-900 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
                         <DollarSign className="text-text-secondary opacity-20 w-8 h-8" />
                       </div>
-                      <p className="text-text-secondary text-sm font-bold uppercase tracking-widest">
+                      <p className="text-text-secondary text-sm font-bold uppercase tracking-normal">
                         Nenhum lançamento encontrado
                       </p>
                     </td>
@@ -1932,7 +1935,7 @@ export const Financial: React.FC = () => {
                               </span>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span
-                                  className={`w-fit px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                                  className={`w-fit px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider ${
                                     overdue
                                       ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
                                       : !paid
@@ -1975,7 +1978,7 @@ export const Financial: React.FC = () => {
                           )}
                         </td>
                         <td
-                          className={`py-4 px-6 text-right font-black text-sm whitespace-nowrap ${
+                          className={`py-4 px-6 text-right font-semibold text-sm whitespace-nowrap ${
                             finance.type === 'income'
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : 'text-red-600 dark:text-red-400'
@@ -2063,7 +2066,7 @@ export const Financial: React.FC = () => {
                 return (
                   <div
                     key={finance.id}
-                    className="p-6 bg-zinc-50/50 dark:bg-zinc-800/10 hover:bg-zinc-100 dark:hover:bg-zinc-800/30 transition-all border-b border-border-subtle last:border-0"
+                    className="p-6 bg-zinc-50/50 dark:bg-zinc-800/10 hover:bg-zinc-100 dark:hover:bg-zinc-800/30 transition-colors border-b border-border-subtle last:border-0"
                   >
                     <div className="flex items-start justify-between gap-4">
                       <div className="flex items-center gap-4 min-w-0">
@@ -2081,11 +2084,11 @@ export const Financial: React.FC = () => {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <p className="font-black text-text-primary leading-tight truncate">
+                          <p className="font-semibold text-text-primary leading-tight truncate">
                             {finance.description}
                           </p>
                           <span
-                            className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${
+                            className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wider ${
                               overdue
                                 ? 'bg-red-100 text-red-700'
                                 : !paid
@@ -2096,13 +2099,13 @@ export const Financial: React.FC = () => {
                             {overdue ? 'Atrasado' : paid ? 'Pago' : 'Pendente'}
                           </span>
                           <div className="flex items-center gap-2 mt-1">
-                            <p className="text-[10px] text-text-secondary uppercase font-black tracking-widest">
+                            <p className="text-[10px] text-text-secondary uppercase font-semibold tracking-normal">
                               {formatDateBR(displayDate)}
                             </p>
                             {finance.paymentMethod && (
                               <>
                                 <span className="w-1 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-                                <span className="text-[10px] font-black uppercase text-accent tracking-wider">
+                                <span className="text-[10px] font-semibold uppercase text-accent tracking-wider">
                                   {translatePaymentMethod(finance.paymentMethod)}
                                 </span>
                               </>
@@ -2112,7 +2115,7 @@ export const Financial: React.FC = () => {
                       </div>
                       <div className="text-right shrink-0">
                         <p
-                          className={`text-lg font-black tracking-tight ${
+                          className={`text-lg font-semibold tracking-tight ${
                             finance.type === 'income'
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : 'text-red-600 dark:text-red-400'
@@ -2204,17 +2207,17 @@ export const Financial: React.FC = () => {
                   <PieChart className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="text-xl font-black text-text-primary tracking-tight">
+                  <h3 className="text-xl font-semibold text-text-primary tracking-tight">
                     Divisão de ganhos
                   </h3>
-                  <p className="text-xs text-text-secondary font-bold uppercase tracking-widest">
+                  <p className="text-xs text-text-secondary font-bold uppercase tracking-normal">
                     Distribuição automática
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsAddingSplit(true)}
-                className="w-10 h-10 flex items-center justify-center text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-2xl transition-all active:scale-90 border border-zinc-200 dark:border-zinc-800"
+                className="w-10 h-10 flex items-center justify-center text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-2xl transition-colors active:scale-90 border border-zinc-200 dark:border-zinc-800"
                 title="Adicionar categoria"
               >
                 <Plus className="w-5 h-5" />
@@ -2229,7 +2232,7 @@ export const Financial: React.FC = () => {
                   className="p-6 bg-zinc-50 dark:bg-zinc-900/50 rounded-[24px] border border-zinc-200 dark:border-zinc-800 space-y-4 shadow-inner"
                 >
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest ml-1">
+                    <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal ml-1">
                       Nome da Categoria
                     </label>
                     <input
@@ -2237,11 +2240,11 @@ export const Financial: React.FC = () => {
                       placeholder="Ex: Marketing"
                       value={newSplit.name}
                       onChange={e => setNewSplit({ ...newSplit, name: e.target.value })}
-                      className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                      className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest ml-1">
+                    <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal ml-1">
                       Porcentagem
                     </label>
                     <div className="flex items-center gap-3">
@@ -2256,9 +2259,9 @@ export const Financial: React.FC = () => {
                               percentage: e.target.value === '' ? '' : Number(e.target.value),
                             })
                           }
-                          className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-bold"
+                          className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-colors font-bold"
                         />
-                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-text-secondary text-xs font-black">
+                        <span className="absolute right-4 top-1/2 -translate-y-1/2 text-text-secondary text-xs font-semibold">
                           %
                         </span>
                       </div>
@@ -2291,7 +2294,7 @@ export const Financial: React.FC = () => {
                         onChange={e =>
                           setEditSplitData({ ...editSplitData, name: e.target.value })
                         }
-                        className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-2.5 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                        className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-2.5 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
                       />
                       <div className="flex items-center gap-3">
                         <div className="relative flex-1">
@@ -2305,9 +2308,9 @@ export const Financial: React.FC = () => {
                                   e.target.value === '' ? '' : Number(e.target.value),
                               })
                             }
-                            className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-2.5 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-bold"
+                            className="w-full bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-2.5 text-sm text-text-primary outline-none focus:ring-2 focus:ring-indigo-500 transition-colors font-bold"
                           />
-                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-text-secondary text-xs font-black">
+                          <span className="absolute right-4 top-1/2 -translate-y-1/2 text-text-secondary text-xs font-semibold">
                             %
                           </span>
                         </div>
@@ -2331,7 +2334,7 @@ export const Financial: React.FC = () => {
                     <div className="space-y-3">
                       <div className="flex justify-between items-end">
                         <div className="space-y-1">
-                          <span className="text-xs font-black text-text-secondary uppercase tracking-widest flex items-center gap-2">
+                          <span className="text-xs font-semibold text-text-secondary uppercase tracking-normal flex items-center gap-2">
                             {split.name}
                             <div className="hidden group-hover:flex items-center gap-1.5 ml-2">
                               <button
@@ -2348,7 +2351,7 @@ export const Financial: React.FC = () => {
                               </button>
                             </div>
                           </span>
-                          <p className="text-lg font-black text-text-primary tracking-tight">
+                          <p className="text-lg font-semibold text-text-primary tracking-tight">
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
@@ -2356,23 +2359,23 @@ export const Financial: React.FC = () => {
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-xl">
+                          <span className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-xl">
                             {split.percentage}%
                           </span>
                           <button
                             onClick={() => adjustTo100(split.id)}
-                            className="p-1.5 text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-lg transition-all active:scale-90 border border-zinc-200 dark:border-zinc-800"
+                            className="p-1.5 text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-lg transition-colors active:scale-90 border border-zinc-200 dark:border-zinc-800"
                             title="Ajustar para completar 100%"
                           >
                             <Zap className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
-                      <div className="relative h-3 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden shadow-inner">
+                      <div className="relative h-2 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${split.percentage}%` }}
-                          className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-light)] dark:to-[var(--accent-dark)] shadow-[0_0_10px_rgba(var(--accent-rgb),0.4)]"
+                          className="absolute inset-y-0 left-0 rounded-full bg-accent"
                         />
                         <input
                           type="range"
@@ -2397,10 +2400,10 @@ export const Financial: React.FC = () => {
 
               <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800">
                 <div
-                  className={`flex items-center justify-center gap-3 px-6 py-3.5 rounded-[20px] text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
+                  className={`flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl text-xs font-medium tabular-nums transition-colors ${
                     totalPercentage === 100
                       ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                      : 'bg-red-500/10 text-red-600 border border-red-500/20 animate-pulse'
+                      : 'bg-red-500/10 text-red-600 border border-red-500/20'
                   }`}
                 >
                   {totalPercentage === 100 ? (
@@ -2424,10 +2427,10 @@ export const Financial: React.FC = () => {
                   <User className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-black text-text-primary tracking-tight">
+                  <h3 className="text-lg font-semibold text-text-primary tracking-tight">
                     Repasse a Dentistas
                   </h3>
-                  <p className="text-[10px] text-text-secondary font-bold uppercase tracking-widest">
+                  <p className="text-[10px] text-text-secondary font-bold uppercase tracking-normal">
                     {commissionMode === 'production'
                       ? 'Por produção recebida'
                       : 'Rateio global'}
@@ -2443,7 +2446,7 @@ export const Financial: React.FC = () => {
                   setCommissionMode('production');
                   saveClinicSettingsPatch({ commissionMode: 'production' });
                 }}
-                className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                className={`flex-1 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors ${
                   commissionMode === 'production'
                     ? 'bg-surface text-indigo-600 shadow-xs'
                     : 'text-text-secondary hover:text-text-primary'
@@ -2457,7 +2460,7 @@ export const Financial: React.FC = () => {
                   setCommissionMode('global_split');
                   saveClinicSettingsPatch({ commissionMode: 'global_split' });
                 }}
-                className={`flex-1 py-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                className={`flex-1 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider transition-colors ${
                   commissionMode === 'global_split'
                     ? 'bg-surface text-indigo-600 shadow-xs'
                     : 'text-text-secondary hover:text-text-primary'
@@ -2486,7 +2489,7 @@ export const Financial: React.FC = () => {
                     >
                       <div className="flex justify-between items-start gap-2">
                         <div>
-                          <span className="text-xs font-black text-text-primary uppercase tracking-wider block">
+                          <span className="text-xs font-semibold text-text-primary uppercase tracking-wider block">
                             {dentist.name}
                           </span>
                           <span className="text-[11px] text-text-secondary">
@@ -2497,7 +2500,7 @@ export const Financial: React.FC = () => {
                             }).format(summary?.totalBase || 0)}
                           </span>
                         </div>
-                        <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-lg">
+                        <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-2.5 py-1 rounded-lg">
                           {pct}%
                         </span>
                       </div>
@@ -2518,7 +2521,7 @@ export const Financial: React.FC = () => {
                           <span className="text-[10px] uppercase font-bold text-text-secondary block">
                             {pendingVal > 0 ? 'Em aberto a pagar' : 'Total do mês'}
                           </span>
-                          <span className="text-base font-black text-emerald-600 dark:text-emerald-400">
+                          <span className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
@@ -2560,10 +2563,10 @@ export const Financial: React.FC = () => {
                     <div key={dentist.id} className="group space-y-3">
                       <div className="flex justify-between items-end">
                         <div className="space-y-1">
-                          <span className="text-xs font-black text-text-secondary uppercase tracking-widest flex items-center gap-2">
+                          <span className="text-xs font-semibold text-text-secondary uppercase tracking-normal flex items-center gap-2">
                             {dentist.name}
                           </span>
-                          <p className="text-lg font-black text-text-primary tracking-tight">
+                          <p className="text-lg font-semibold text-text-primary tracking-tight">
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
@@ -2573,23 +2576,23 @@ export const Financial: React.FC = () => {
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-sm font-black text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-xl">
+                          <span className="text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 px-3 py-1 rounded-xl">
                             {dentist.commissionPercentage || 0}%
                           </span>
                           <button
                             onClick={() => adjustDentistTo100(dentist.id)}
-                            className="p-1.5 text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-lg transition-all active:scale-90 border border-zinc-200 dark:border-zinc-800"
+                            className="p-1.5 text-text-secondary hover:text-indigo-600 hover:bg-indigo-500/10 rounded-lg transition-colors active:scale-90 border border-zinc-200 dark:border-zinc-800"
                             title="Ajustar para completar 100%"
                           >
                             <Zap className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
-                      <div className="relative h-3 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden shadow-inner">
+                      <div className="relative h-2 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${dentist.commissionPercentage || 0}%` }}
-                          className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-light)] dark:to-[var(--accent-dark)] shadow-[0_0_10px_rgba(var(--accent-rgb),0.4)]"
+                          className="absolute inset-y-0 left-0 rounded-full bg-accent"
                         />
                         <input
                           type="range"
@@ -2606,10 +2609,10 @@ export const Financial: React.FC = () => {
                   ))}
                   <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800">
                     <div
-                      className={`flex items-center justify-center gap-3 px-6 py-3.5 rounded-[20px] text-[10px] font-black uppercase tracking-[0.2em] transition-all ${
+                      className={`flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl text-xs font-medium tabular-nums transition-colors ${
                         totalDentistPercentage === 100
                           ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                          : 'bg-red-500/10 text-red-600 border border-red-500/20 animate-pulse'
+                          : 'bg-red-500/10 text-red-600 border border-red-500/20'
                       }`}
                     >
                       {totalDentistPercentage === 100 ? (

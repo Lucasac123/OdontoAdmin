@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../context/SyncContext';
+import { useAuth } from '../context/AuthContext';
 import { countries } from '../utils/countryCodes';
 import { formatPhoneNumber, cleanPhoneNumber } from '../utils/phoneUtils';
 
@@ -27,14 +28,16 @@ export const Patients: React.FC = () => {
   const [patientToDelete, setPatientToDelete] = useState<Patient | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const { addSyncTask } = useSync();
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!auth.currentUser) return;
+    const uid = user?.uid;
+    if (!uid) return;
 
     const q = query(
       collection(db, 'patients'),
-      where('dentistId', '==', auth.currentUser.uid)
+      where('dentistId', '==', uid)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -52,7 +55,7 @@ export const Patients: React.FC = () => {
 
     const qDentists = query(
       collection(db, 'dentists'),
-      where('dentistId', '==', auth.currentUser.uid)
+      where('dentistId', '==', uid)
     );
     const unsubscribeDentists = onSnapshot(qDentists, (snapshot) => {
       const dentistsData = snapshot.docs.map(doc => ({
@@ -66,7 +69,7 @@ export const Patients: React.FC = () => {
       unsubscribe();
       unsubscribeDentists();
     };
-  }, []);
+  }, [user?.uid]);
 
   const handleAddPatient = (e: React.FormEvent) => {
     e.preventDefault();
@@ -139,12 +142,12 @@ export const Patients: React.FC = () => {
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar por nome..."
-              className="w-full bg-surface border border-zinc-200 dark:border-zinc-800/90 rounded-xl pl-9 pr-4 py-2 text-xs sm:text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/15 focus:border-accent dark:focus:border-zinc-700 transition-all shadow-xs placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
+              className="w-full bg-surface border border-zinc-200 dark:border-zinc-800/90 rounded-xl pl-9 pr-4 py-2 text-xs sm:text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/15 focus:border-accent dark:focus:border-zinc-700 transition-colors shadow-xs placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
             />
           </div>
           <button
             onClick={() => setIsAdding(true)}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-accent text-white px-4 py-2 rounded-xl hover:bg-accent-hover active:scale-[0.98] transition-all shadow-xs font-semibold text-xs tracking-wide shrink-0"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-accent text-white px-4 py-2 rounded-xl hover:bg-accent-hover active:scale-[0.98] transition-colors shadow-xs font-semibold text-xs tracking-wide shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Novo Paciente</span>
@@ -168,7 +171,7 @@ export const Patients: React.FC = () => {
                   setNewPatient({ name: '', source: '', status: 'Controlado', responsibleDentistId: '', phone: '' });
                   setError(null);
                 }}
-                className="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-red-50 dark:hover:bg-red-500/10 text-text-secondary hover:text-red-500 transition-all"
+                className="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-red-50 dark:hover:bg-red-500/10 text-text-secondary hover:text-red-500 transition-colors"
               >
                 <Trash2 className="w-5 h-5" />
               </button>
@@ -186,7 +189,7 @@ export const Patients: React.FC = () => {
                     if (error) setError(null);
                   }}
                   placeholder="Ex: João Silva"
-                  className={`w-full bg-zinc-50 dark:bg-zinc-900 border ${error?.includes('nome') ? 'border-red-500' : 'border-zinc-200 dark:border-zinc-800'} rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all disabled:opacity-50`}
+                  className={`w-full bg-zinc-50 dark:bg-zinc-900 border ${error?.includes('nome') ? 'border-red-500' : 'border-zinc-200 dark:border-zinc-800'} rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors disabled:opacity-50`}
                   autoFocus
                 />
                 {error?.includes('nome') && <p className="text-[9px] text-red-500 ml-1">{error}</p>}
@@ -203,7 +206,7 @@ export const Patients: React.FC = () => {
                     if (error?.includes('celular')) setError(null);
                   }}
                   placeholder="Ex: +5511999999999"
-                  className={`w-full bg-zinc-50 dark:bg-zinc-900 border ${error?.includes('celular') ? 'border-red-500' : 'border-zinc-200 dark:border-zinc-800'} rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all disabled:opacity-50`}
+                  className={`w-full bg-zinc-50 dark:bg-zinc-900 border ${error?.includes('celular') ? 'border-red-500' : 'border-zinc-200 dark:border-zinc-800'} rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors disabled:opacity-50`}
                 />
                 {error?.includes('celular') && <p className="text-[9px] text-red-500 ml-1">{error}</p>}
               </div>
@@ -216,7 +219,7 @@ export const Patients: React.FC = () => {
                   value={newPatient.source}
                   onChange={(e) => setNewPatient({...newPatient, source: e.target.value})}
                   placeholder="Ex: Instagram"
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors disabled:opacity-50"
                 />
               </div>
 
@@ -226,7 +229,7 @@ export const Patients: React.FC = () => {
                   disabled={isSaving}
                   value={newPatient.status}
                   onChange={(e) => setNewPatient({...newPatient, status: e.target.value as any})}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all appearance-none cursor-pointer disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors appearance-none cursor-pointer disabled:opacity-50"
                 >
                   <option value="Controlado">Controlado</option>
                   <option value="Inativo">Inativo</option>
@@ -240,7 +243,7 @@ export const Patients: React.FC = () => {
                   disabled={isSaving}
                   value={newPatient.responsibleDentistId}
                   onChange={(e) => setNewPatient({...newPatient, responsibleDentistId: e.target.value})}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all appearance-none cursor-pointer disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors appearance-none cursor-pointer disabled:opacity-50"
                 >
                   <option value="">Sem filiação</option>
                   {dentists.map(d => (
@@ -264,7 +267,7 @@ export const Patients: React.FC = () => {
                 </button>
                 <button 
                   type="submit" 
-                  className="bg-indigo-600 text-white px-8 py-2.5 rounded-2xl hover:bg-indigo-700 active:scale-[0.98] transition-all shadow-lg dark:shadow-none font-medium flex items-center gap-2"
+                  className="bg-indigo-600 text-white px-8 py-2.5 rounded-2xl hover:bg-indigo-700 active:scale-[0.98] transition-colors shadow-lg dark:shadow-none font-medium flex items-center gap-2"
                 >
                   Cadastrar Paciente
                 </button>
@@ -299,12 +302,12 @@ export const Patients: React.FC = () => {
               >
                 <div className="flex justify-between items-start mb-6">
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 bg-accent/10 rounded-2xl flex items-center justify-center text-accent font-black text-2xl shadow-inner border border-accent/5">
+                    <div className="w-14 h-14 bg-accent/10 rounded-2xl flex items-center justify-center text-accent font-semibold text-2xl shadow-inner border border-accent/5">
                       {patient.name.charAt(0).toUpperCase()}
                     </div>
                     <div>
-                      <h3 className="font-black text-text-primary group-hover:text-accent transition-colors line-clamp-1 text-lg tracking-tight">{patient.name}</h3>
-                      <span className={`inline-flex items-center px-3 py-1 rounded-xl text-[10px] font-black uppercase tracking-widest mt-1.5 ${
+                      <h3 className="font-semibold text-text-primary group-hover:text-accent transition-colors line-clamp-1 text-lg tracking-tight">{patient.name}</h3>
+                      <span className={`inline-flex items-center px-3 py-1 rounded-xl text-[10px] font-semibold uppercase tracking-normal mt-1.5 ${
                         patient.status === 'Inativo' 
                           ? 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
                           : patient.status === 'Em Tratamento'
@@ -317,7 +320,7 @@ export const Patients: React.FC = () => {
                   </div>
                   <button 
                     onClick={(e) => handleDelete(e, patient)}
-                    className="p-2 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all md:opacity-0 md:group-hover:opacity-100"
+                    className="p-2 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-colors md:opacity-0 md:group-hover:opacity-100"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -347,7 +350,7 @@ export const Patients: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="absolute right-4 bottom-4 opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-all">
+                <div className="absolute right-4 bottom-4 opacity-0 group-hover:opacity-100 group-hover:translate-x-1 transition-colors">
                   <ChevronRight className="w-5 h-5 text-indigo-500" />
                 </div>
               </motion.div>

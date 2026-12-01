@@ -1,3 +1,4 @@
+import { auth } from '../firebase';
 import { ClinicalDrug, ClinicalProtocol } from '../data/clinicalProtocols';
 import { Patient } from '../types';
 import { generateContentStream, getApiUrl, getCustomApiKey } from './gemini';
@@ -288,6 +289,10 @@ async function runGroundedJsonSearch(
   const searchHeaders: Record<string, string> = {};
   if (customKey) {
     searchHeaders['x-gemini-api-key'] = customKey;
+  }
+  const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+  if (idToken) {
+    searchHeaders['Authorization'] = `Bearer ${idToken}`;
   }
 
   let webSnippets = '';

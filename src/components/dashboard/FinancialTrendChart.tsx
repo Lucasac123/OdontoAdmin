@@ -9,6 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ArrowRight, BarChart3, EyeOff } from 'lucide-react';
+import { useTheme } from '../../context/ThemeContext';
 import { formatCurrency, MonthlyTrendPoint } from '../../utils/dashboardMetrics';
 
 interface FinancialTrendChartProps {
@@ -22,28 +23,33 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
   hideFinancialValues,
   onOpenFinancial,
 }) => {
+  const { resolvedTheme } = useTheme();
   const hasAnyValue = data.some((d) => d.income > 0 || d.expense > 0);
+  const expenseFill = resolvedTheme === 'dark' ? '#3f3f46' : '#cbd5e1';
 
   return (
-    <div className="lg:col-span-2 premium-card p-6 sm:p-8 !translate-y-0 hover:!shadow-premium flex flex-col">
+    <div className="lg:col-span-2 premium-card p-6 flex flex-col">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <div>
-          <h2 className="font-display text-lg font-bold text-text-primary">
-            Fluxo Financeiro (6 meses)
+          <h2 className="font-display text-lg font-semibold text-text-primary tracking-tight">
+            Fluxo financeiro
           </h2>
-          <p className="text-xs text-text-secondary mt-1">
-            Comparativo mensal de receitas recebidas e despesas
+          <p className="text-xs text-text-secondary mt-0.5">
+            Receitas recebidas e despesas nos últimos 6 meses
           </p>
         </div>
 
         <div className="flex items-center gap-4">
-          <div className="flex items-center gap-3 text-xs font-semibold text-text-secondary">
+          <div className="flex items-center gap-3 text-xs text-text-secondary">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <span className="w-2.5 h-2.5 rounded-xs bg-accent" />
               Receitas
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+              <span
+                className="w-2.5 h-2.5 rounded-xs"
+                style={{ backgroundColor: expenseFill }}
+              />
               Despesas
             </span>
           </div>
@@ -51,41 +57,41 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
           <button
             type="button"
             onClick={onOpenFinancial}
-            className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             <span>Detalhes</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} />
           </button>
         </div>
       </div>
 
-      <div className="h-64 w-full min-h-[256px] relative">
+      <div className="h-72 w-full min-h-[288px] relative">
         {hideFinancialValues ? (
-          <div className="h-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-dashed border-border-subtle flex flex-col items-center justify-center text-center p-6">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mb-3">
-              <EyeOff className="w-6 h-6" />
+          <div className="h-full rounded-xl bg-surface-raised/60 border border-dashed border-border-subtle flex flex-col items-center justify-center text-center p-6">
+            <div className="w-10 h-10 rounded-lg bg-surface border border-border-subtle text-text-muted flex items-center justify-center mb-3">
+              <EyeOff className="w-5 h-5" strokeWidth={1.5} />
             </div>
-            <p className="text-sm font-bold text-text-primary">
-              Gráfico oculto pelo Modo Privacidade
+            <p className="text-sm font-medium text-text-primary">
+              Gráfico oculto pelo modo privacidade
             </p>
             <p className="text-xs text-text-secondary mt-1">
-              Desative o modo privacidade no topo para visualizar os valores mensais.
+              Desative o modo privacidade no topo para visualizar os valores mensais
             </p>
           </div>
         ) : !hasAnyValue ? (
-          <div className="h-full rounded-2xl bg-zinc-50 dark:bg-zinc-900/50 border border-dashed border-border-subtle flex flex-col items-center justify-center text-center p-6">
-            <div className="w-12 h-12 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-400 flex items-center justify-center mb-3">
-              <BarChart3 className="w-6 h-6" />
+          <div className="h-full rounded-xl bg-surface-raised/60 border border-dashed border-border-subtle flex flex-col items-center justify-center text-center p-6">
+            <div className="w-10 h-10 rounded-lg bg-surface border border-border-subtle text-text-muted flex items-center justify-center mb-3">
+              <BarChart3 className="w-5 h-5" strokeWidth={1.5} />
             </div>
-            <p className="text-sm font-medium text-text-secondary">
-              Nenhuma movimentação financeira nos últimos 6 meses.
+            <p className="text-sm text-text-secondary">
+              Nenhuma movimentação financeira nos últimos 6 meses
             </p>
             <button
               type="button"
               onClick={onOpenFinancial}
-              className="mt-3 px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition-colors cursor-pointer"
+              className="mt-3 h-9 px-4 rounded-lg bg-accent text-white text-xs font-medium hover:bg-accent-hover transition-colors cursor-pointer"
             >
-              Lançar no Financeiro
+              Lançar no financeiro
             </button>
           </div>
         ) : (
@@ -98,18 +104,26 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
-                stroke="var(--border-subtle)"
+                stroke="var(--line)"
               />
               <XAxis
                 dataKey="label"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
+                tick={{
+                  fill: 'var(--text-muted)',
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono tabular-nums)',
+                }}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                tick={{
+                  fill: 'var(--text-muted)',
+                  fontSize: 11,
+                  fontFamily: 'var(--font-mono tabular-nums)',
+                }}
                 tickFormatter={(val: number) =>
                   formatCurrency(val, false, true)
                 }
@@ -118,15 +132,19 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
                 cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }}
                 contentStyle={{
                   backgroundColor: 'var(--surface)',
-                  borderRadius: '14px',
+                  borderRadius: '10px',
                   border: '1px solid var(--border-subtle)',
-                  boxShadow: '0 10px 20px -5px rgb(0 0 0 / 0.15)',
+                  boxShadow: '0 8px 20px -6px rgb(0 0 0 / 0.14)',
                   color: 'var(--text-primary)',
                 }}
-                itemStyle={{ color: 'var(--text-primary)', fontSize: '12px' }}
+                itemStyle={{
+                  color: 'var(--text-primary)',
+                  fontSize: '12px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
                 labelStyle={{
                   color: 'var(--text-secondary)',
-                  fontWeight: 700,
+                  fontWeight: 500,
                   marginBottom: '4px',
                 }}
                 formatter={(value: number, name: string) => [
@@ -137,15 +155,15 @@ export const FinancialTrendChart: React.FC<FinancialTrendChartProps> = ({
               <Bar
                 dataKey="income"
                 name="income"
-                fill="#10b981"
-                radius={[6, 6, 0, 0]}
+                fill="var(--accent)"
+                radius={[4, 4, 0, 0]}
                 maxBarSize={28}
               />
               <Bar
                 dataKey="expense"
                 name="expense"
-                fill="#f43f5e"
-                radius={[6, 6, 0, 0]}
+                fill={expenseFill}
+                radius={[4, 4, 0, 0]}
                 maxBarSize={28}
               />
             </BarChart>

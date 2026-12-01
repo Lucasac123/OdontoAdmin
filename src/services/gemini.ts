@@ -1,3 +1,5 @@
+import { auth } from '../firebase';
+
 /**
  * Service to handle all Gemini AI interactions.
  * Proxies calls through `/api/gemini` and checks backend readiness via `/api/health`.
@@ -133,6 +135,11 @@ export async function* generateContentStream(
 
   if (customKey) {
     headers['x-gemini-api-key'] = customKey;
+  }
+
+  const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+  if (idToken) {
+    headers['Authorization'] = `Bearer ${idToken}`;
   }
 
   const normalizedContents = normalizeClientContents(contents);

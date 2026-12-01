@@ -74,7 +74,7 @@ export const QuickAccessSettingsModal: React.FC<QuickAccessSettingsModalProps> =
                       key={link.id}
                       onClick={() => toggleLink(link.id)}
                       disabled={isDisabled}
-                      className={`w-full flex items-center justify-between p-4 rounded-2xl border transition-all ${
+                      className={`w-full flex items-center justify-between p-4 rounded-2xl border transition-colors ${
                         isSelected 
                           ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' 
                           : isDisabled

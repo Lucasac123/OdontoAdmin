@@ -6,6 +6,7 @@ import { Plus, Trash2, Edit2, Search, UserCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useSync } from '../context/SyncContext';
+import { useAuth } from '../context/AuthContext';
 
 export const Dentists: React.FC = () => {
   const [dentists, setDentists] = useState<Dentist[]>([]);
@@ -15,6 +16,7 @@ export const Dentists: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [dentistToDelete, setDentistToDelete] = useState<Dentist | null>(null);
   const { addSyncTask } = useSync();
+  const { user } = useAuth();
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
@@ -26,9 +28,10 @@ export const Dentists: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!auth.currentUser) return;
+    const uid = user?.uid;
+    if (!uid) return;
 
-    const q = query(collection(db, 'dentists'), where('dentistId', '==', auth.currentUser.uid));
+    const q = query(collection(db, 'dentists'), where('dentistId', '==', uid));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const dentistsData = snapshot.docs.map(doc => ({
         id: doc.id,
@@ -39,7 +42,7 @@ export const Dentists: React.FC = () => {
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'dentists'));
 
     return () => unsubscribe();
-  }, []);
+  }, [user?.uid]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +116,7 @@ export const Dentists: React.FC = () => {
             setEditingId(null);
             setIsAdding(!isAdding);
           }}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition-all shadow-md dark:shadow-none dark:shadow-none active:scale-[0.98] font-bold"
+          className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 transition-colors shadow-md dark:shadow-none dark:shadow-none active:scale-[0.98] font-bold"
         >
           <Plus className="w-5 h-5" />
           Novo Dentista
@@ -133,60 +136,60 @@ export const Dentists: React.FC = () => {
             </h2>
             <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               <div>
-                <label className="block text-xs font-bold text-text-secondary uppercase tracking-widest mb-1.5">Nome *</label>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-normal mb-1.5">Nome *</label>
                 <input
                   type="text"
                   required
                   disabled={isSaving}
                   value={formData.name}
                   onChange={e => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-colors disabled:opacity-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-text-secondary uppercase tracking-widest mb-1.5">CRO</label>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-normal mb-1.5">CRO</label>
                 <input
                   type="text"
                   disabled={isSaving}
                   value={formData.cro}
                   onChange={e => setFormData({ ...formData, cro: e.target.value })}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-colors disabled:opacity-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-text-secondary uppercase tracking-widest mb-1.5">Especialidade</label>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-normal mb-1.5">Especialidade</label>
                 <input
                   type="text"
                   disabled={isSaving}
                   value={formData.specialty}
                   onChange={e => setFormData({ ...formData, specialty: e.target.value })}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-colors disabled:opacity-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-text-secondary uppercase tracking-widest mb-1.5">Telefone</label>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-normal mb-1.5">Telefone</label>
                 <input
                   type="text"
                   disabled={isSaving}
                   value={formData.phone}
                   onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-colors disabled:opacity-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-text-secondary uppercase tracking-widest mb-1.5">E-mail</label>
+                <label className="block text-xs font-bold text-text-secondary uppercase tracking-normal mb-1.5">E-mail</label>
                 <input
                   type="email"
                   disabled={isSaving}
                   value={formData.email}
                   onChange={e => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all disabled:opacity-50"
+                  className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2.5 text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-colors disabled:opacity-50"
                 />
               </div>
               <div className="flex items-end gap-3 lg:col-span-3 pt-2">
                 <button
                   type="submit"
-                  className="flex-1 sm:flex-none bg-indigo-600 text-white px-8 py-2.5 rounded-xl hover:bg-indigo-700 transition-all font-bold shadow-md dark:shadow-none active:scale-95 flex items-center justify-center gap-2"
+                  className="flex-1 sm:flex-none bg-indigo-600 text-white px-8 py-2.5 rounded-xl hover:bg-indigo-700 transition-colors font-bold shadow-md dark:shadow-none active:scale-95 flex items-center justify-center gap-2"
                 >
                   {editingId ? 'Salvar Alterações' : 'Cadastrar'}
                 </button>
@@ -196,7 +199,7 @@ export const Dentists: React.FC = () => {
                     setIsAdding(false);
                     setEditingId(null);
                   }}
-                  className="flex-1 sm:flex-none px-8 py-2.5 rounded-xl text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-all font-bold"
+                  className="flex-1 sm:flex-none px-8 py-2.5 rounded-xl text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors font-bold"
                 >
                   Cancelar
                 </button>
@@ -215,7 +218,7 @@ export const Dentists: React.FC = () => {
               placeholder="Buscar por nome, CRO ou especialidade..."
               value={searchTerm}
               onChange={e => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/90 rounded-xl text-sm text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:focus:border-zinc-700 outline-none transition-all placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
+              className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800/90 rounded-xl text-sm text-text-primary focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 dark:focus:border-zinc-700 outline-none transition-colors placeholder:text-zinc-400 dark:placeholder:text-zinc-600"
             />
           </div>
         </div>
@@ -224,11 +227,11 @@ export const Dentists: React.FC = () => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-zinc-50/50 dark:bg-zinc-900/50 border-b border-zinc-200 dark:border-zinc-800">
-                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-widest">Nome</th>
-                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-widest">CRO</th>
-                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-widest">Especialidade</th>
-                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-widest">Contato</th>
-                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-widest text-right">Ações</th>
+                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-normal">Nome</th>
+                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-normal">CRO</th>
+                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-normal">Especialidade</th>
+                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-normal">Contato</th>
+                <th className="p-4 text-[10px] font-bold text-text-secondary uppercase tracking-normal text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
@@ -242,10 +245,10 @@ export const Dentists: React.FC = () => {
                       <span className="font-bold text-text-primary text-base">{dentist.name}</span>
                     </div>
                   </td>
-                  <td className="p-6 text-text-secondary font-mono text-sm">{dentist.cro || '-'}</td>
+                  <td className="p-6 text-text-secondary font-mono tabular-nums text-sm">{dentist.cro || '-'}</td>
                   <td className="p-6">
                     {dentist.specialty ? (
-                      <span className="inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-black uppercase tracking-tighter bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                      <span className="inline-flex items-center px-3 py-1.5 rounded-full text-[11px] font-semibold uppercase tracking-tighter bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
                         {dentist.specialty}
                       </span>
                     ) : '-'}
@@ -261,14 +264,14 @@ export const Dentists: React.FC = () => {
                     <div className="flex items-center justify-end gap-2">
                       <button
                         onClick={() => handleEdit(dentist)}
-                        className="p-3 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-all"
+                        className="p-3 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-colors"
                         title="Editar"
                       >
                         <Edit2 className="w-5 h-5" />
                       </button>
                       <button
                         onClick={() => setDentistToDelete(dentist)}
-                        className="p-3 text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all"
+                        className="p-3 text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-colors"
                         title="Excluir"
                       >
                         <Trash2 className="w-5 h-5" />
@@ -299,19 +302,19 @@ export const Dentists: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-bold text-text-primary truncate">{dentist.name}</h3>
-                    <p className="text-[10px] font-black uppercase tracking-tighter text-indigo-600 truncate">{dentist.specialty || 'Sem especialidade'}</p>
+                    <p className="text-[10px] font-semibold uppercase tracking-tighter text-indigo-600 truncate">{dentist.specialty || 'Sem especialidade'}</p>
                   </div>
                 </div>
                 <div className="flex gap-1 shrink-0">
                   <button
                     onClick={() => handleEdit(dentist)}
-                    className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-lg transition-all"
+                    className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-lg transition-colors"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setDentistToDelete(dentist)}
-                    className="p-2 text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-all"
+                    className="p-2 text-zinc-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -320,11 +323,11 @@ export const Dentists: React.FC = () => {
               
               <div className="grid grid-cols-2 gap-4 text-[11px]">
                 <div>
-                  <p className="text-text-secondary text-[9px] uppercase font-black tracking-widest opacity-40 mb-0.5">CRO</p>
-                  <p className="text-text-primary font-bold font-mono">{dentist.cro || '-'}</p>
+                  <p className="text-text-secondary text-[9px] uppercase font-semibold tracking-normal opacity-40 mb-0.5">CRO</p>
+                  <p className="text-text-primary font-bold font-mono tabular-nums">{dentist.cro || '-'}</p>
                 </div>
                 <div>
-                  <p className="text-text-secondary text-[9px] uppercase font-black tracking-widest opacity-40 mb-0.5">Contato</p>
+                  <p className="text-text-secondary text-[9px] uppercase font-semibold tracking-normal opacity-40 mb-0.5">Contato</p>
                   <div className="text-text-primary font-bold truncate">
                     {dentist.phone || dentist.email || '-'}
                   </div>

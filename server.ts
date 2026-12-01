@@ -6,6 +6,7 @@ import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai";
 import { buildGeminiRequestBody, normalizeModelName } from "./api/gemini";
 import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook";
+import { verifyFirebaseIdToken, sanitizeMimeHeader, escapeHtml } from "./api/_lib/verifyFirebaseAuth";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');
@@ -66,6 +67,16 @@ process.on('unhandledRejection', (reason, promise) => {
     }
 
     const customKey = ((req.headers['x-gemini-api-key'] as string) || '').trim();
+    const authHeader = req.headers.authorization;
+    if (!customKey) {
+      const authCheck = await verifyFirebaseIdToken(authHeader);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status).json({
+          error: { code: 'UNAUTHORIZED', message: authCheck.message }
+        });
+      }
+    }
+
     const serverKeys = [
       process.env.GEMINI_API_KEY,
       process.env.CUSTOM_GEMINI_API_KEY,
@@ -102,6 +113,15 @@ process.on('unhandledRejection', (reason, promise) => {
       const isCustomKeyAttempt = Boolean(customKey) && apiKey === customKey;
       const hasServerFallback = serverKeys.length > 0 && isCustomKeyAttempt;
       const usedServerFallback = Boolean(customKey) && !isCustomKeyAttempt;
+
+      if (usedServerFallback) {
+        const authCheck = await verifyFirebaseIdToken(authHeader);
+        if (!authCheck.ok) {
+          return res.status(authCheck.status).json({
+            error: { code: 'UNAUTHORIZED', message: authCheck.message }
+          });
+        }
+      }
 
       for (const currentModel of candidateModels) {
         const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
@@ -240,6 +260,10 @@ process.on('unhandledRejection', (reason, promise) => {
 
   // Unified AI endpoint
   app.post("/api/ai", async (req, res) => {
+    const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.message });
+    }
     const { action, prompt, audioBase64, imageBase64 } = req.body;
     try {
       if (action === "text") {
@@ -267,7 +291,13 @@ process.on('unhandledRejection', (reason, promise) => {
       if (!query) return res.status(400).json({ error: "Query is required" });
 
       const results: { title: string; url: string; snippet: string }[] = [];
-      const customKey = (req.headers["x-gemini-api-key"] as string) || "";
+      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
+      if (!customKey) {
+        const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
+        if (!authCheck.ok) {
+          return res.status(authCheck.status).json({ error: authCheck.message, results: [] });
+        }
+      }
       const serverKey = process.env.GEMINI_API_KEY || "";
       const apiKey = customKey || serverKey;
 
@@ -391,45 +421,9 @@ process.on('unhandledRejection', (reason, promise) => {
       const googleToken = req.headers['x-google-access-token'] as string;
 
       // 1. Verify Authentication
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        return res.status(401).json({ error: "Não autorizado. Token ausente." });
-      }
-      
-      const idToken = authHeader.split("Bearer ")[1];
-      const GEMINI_API_KEY = process.env.GEMINI_API_KEY || process.env.CUSTOM_GEMINI_API_KEY || "";
-      let firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY;
-      
-      if (!firebaseApiKey) {
-        try {
-          const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-          if (fs.existsSync(configPath)) {
-            const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-            firebaseApiKey = config.apiKey;
-          }
-        } catch (e) {
-          console.error("Failed to read firebase config", e);
-        }
-      }
-
-      if (!firebaseApiKey) {
-        console.error("Firebase API Key is missing for token verification.");
-        return res.status(500).json({ error: "Configuração do servidor incompleta (Firebase API Key ausente)." });
-      }
-
-      try {
-        const verifyRes = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseApiKey}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken })
-        });
-        
-        if (!verifyRes.ok) {
-          return res.status(401).json({ error: "Token inválido ou expirado." });
-        }
-      } catch (err) {
-        console.error("Token verification failed:", err);
-        return res.status(500).json({ error: "Erro ao verificar autenticação." });
+      const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status).json({ error: authCheck.message });
       }
 
       if (!googleToken) {
@@ -448,9 +442,9 @@ process.on('unhandledRejection', (reason, promise) => {
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({
-            names: [{ givenName: patient.name }],
-            emailAddresses: patient.email ? [{ value: patient.email, type: 'work' }] : [],
-            phoneNumbers: patient.phone ? [{ value: patient.phone, type: 'mobile' }] : []
+            names: [{ givenName: patient?.name || 'Paciente' }],
+            emailAddresses: patient?.email ? [{ value: patient.email, type: 'work' }] : [],
+            phoneNumbers: patient?.phone ? [{ value: patient.phone, type: 'mobile' }] : []
           })
         });
 
@@ -467,24 +461,30 @@ process.on('unhandledRejection', (reason, promise) => {
       }
 
       // 3. Gmail Integration (Send email from user's actual Gmail address)
-      const senderEmail = customSenderEmail || "me";
-      const senderName = customSenderName || "OdontoAdmin";
+      const senderEmail = sanitizeMimeHeader(customSenderEmail || 'me') || 'me';
+      const senderName = sanitizeMimeHeader(customSenderName || 'OdontoAdmin') || 'OdontoAdmin';
+      const safeRecipientEmail = sanitizeMimeHeader(patient?.email);
 
-      if ((type === 'email' || type === 'both' || type === 'all') && patient.email) {
+      if ((type === 'email' || type === 'both' || type === 'all') && safeRecipientEmail) {
         try {
+          const safePatientName = escapeHtml(patient?.name || 'Paciente');
+          const safeMessageHtml = escapeHtml(message || '').replace(/\r?\n/g, '<br/>');
+          const safeDate = escapeHtml(date || '');
+          const safeTime = escapeHtml(time || '');
+
           const rawMessage = [
             `From: ${senderName} <${senderEmail}>`,
-            `To: ${patient.email}`,
+            `To: ${safeRecipientEmail}`,
             `Subject: Lembrete de Consulta Odontológica`,
             `Content-Type: text/html; charset=utf-8`,
             `MIME-Version: 1.0`,
             ``,
             `<html><body><div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 12px; max-width: 500px; color: #27272a;">`,
-            `<h2 style="color: #4f46e5; margin-bottom: 16px;">Olá, ${patient.name}!</h2>`,
-            `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${message}</p>`,
+            `<h2 style="color: #9a4a17; margin-bottom: 16px;">Olá, ${safePatientName}</h2>`,
+            `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${safeMessageHtml}</p>`,
             `<div style="margin-top: 20px; padding: 12px; background: #f4f4f5; border-radius: 8px;">`,
-            `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${date}</p>`,
-            `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${time}</p>`,
+            `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${safeDate}</p>`,
+            `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${safeTime}</p>`,
             `</div>`,
             `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem automática enviada via OdontoAdmin integrada com seu Gmail.</p>`,
             `</div></body></html>`

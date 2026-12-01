@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
 import {
   Briefcase,
   CheckCircle,
@@ -45,38 +44,31 @@ export const BudgetFunnelSection: React.FC<BudgetFunnelSectionProps> = ({
     items: CRMDeal[];
     totalValue: number;
     icon: React.ReactNode;
-    titleClass: string;
-    badgeClass: string;
+    dotClass: string;
   }[] = [
     {
       key: 'negotiation',
-      title: 'Em Negociação',
+      title: 'Em negociação',
       items: summary.negotiation,
       totalValue: summary.negotiationValue,
-      icon: <Clock className="w-4 h-4" />,
-      titleClass: 'text-yellow-800 dark:text-yellow-400',
-      badgeClass:
-        'bg-yellow-100 dark:bg-yellow-500/15 text-yellow-700 dark:text-yellow-400',
+      icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" strokeWidth={1.5} />,
+      dotClass: 'bg-amber-500',
     },
     {
       key: 'approved',
       title: 'Aprovados',
       items: summary.approved,
       totalValue: summary.approvedValue,
-      icon: <CheckCircle className="w-4 h-4" />,
-      titleClass: 'text-emerald-800 dark:text-emerald-400',
-      badgeClass:
-        'bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400',
+      icon: <CheckCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.5} />,
+      dotClass: 'bg-emerald-500',
     },
     {
       key: 'rejected',
       title: 'Recusados',
       items: summary.rejected,
       totalValue: summary.rejectedValue,
-      icon: <XCircle className="w-4 h-4" />,
-      titleClass: 'text-red-800 dark:text-red-400',
-      badgeClass:
-        'bg-red-100 dark:bg-red-500/15 text-red-700 dark:text-red-400',
+      icon: <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" strokeWidth={1.5} />,
+      dotClass: 'bg-red-500',
     },
   ];
 
@@ -87,18 +79,17 @@ export const BudgetFunnelSection: React.FC<BudgetFunnelSectionProps> = ({
     const isUpdating = updatingDealId === deal.id;
 
     return (
-      <motion.div
-        whileHover={{ scale: 1.015 }}
+      <div
         key={deal.id}
         onClick={() => onOpenPatient(deal.patientId)}
-        className="bg-surface p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm cursor-pointer hover:border-indigo-500/50 transition-all group"
+        className="bg-surface p-3.5 rounded-xl border border-border-subtle cursor-pointer hover:border-accent/40 transition-colors group"
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="font-bold text-sm text-text-primary group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">
+            <p className="font-medium text-sm text-text-primary group-hover:text-accent transition-colors truncate">
               {deal.patientName}
             </p>
-            <p className="text-xs text-text-secondary mt-1 line-clamp-1">
+            <p className="text-xs text-text-secondary mt-0.5 line-clamp-1">
               {deal.title}
             </p>
           </div>
@@ -112,77 +103,77 @@ export const BudgetFunnelSection: React.FC<BudgetFunnelSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => onSendBudgetWhatsApp(deal, patient)}
-                  className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                  className="p-1 rounded-md text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
                   title="Acompanhar orçamento via WhatsApp"
                   aria-label="Acompanhar orçamento via WhatsApp"
                 >
-                  <MessageCircle className="w-3.5 h-3.5" />
+                  <MessageCircle className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </button>
               )}
               <button
                 type="button"
                 disabled={isUpdating}
                 onClick={() => onUpdateDealStatus(deal, 'approved')}
-                className="p-1.5 rounded-lg text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-40 cursor-pointer"
+                className="p-1 rounded-md text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 transition-colors disabled:opacity-40 cursor-pointer"
                 title="Marcar orçamento como aprovado"
                 aria-label="Aprovar orçamento"
               >
-                <CheckCircle className="w-3.5 h-3.5" />
+                <CheckCircle className="w-3.5 h-3.5" strokeWidth={1.5} />
               </button>
               <button
                 type="button"
                 disabled={isUpdating}
                 onClick={() => onUpdateDealStatus(deal, 'rejected')}
-                className="p-1.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-colors disabled:opacity-40 cursor-pointer"
+                className="p-1 rounded-md text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-40 cursor-pointer"
                 title="Marcar orçamento como recusado"
                 aria-label="Recusar orçamento"
               >
-                <XCircle className="w-3.5 h-3.5" />
+                <XCircle className="w-3.5 h-3.5" strokeWidth={1.5} />
               </button>
             </div>
           )}
         </div>
 
-        <div className="flex justify-between items-center mt-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
-          <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+        <div className="flex justify-between items-center mt-2.5 pt-2.5 border-t border-border-subtle">
+          <span className="font-mono text-xs font-medium text-text-primary tabular-nums">
             {formatCurrency(Number(deal.value) || 0, hideFinancialValues)}
           </span>
-          <span className="text-[10px] font-medium text-text-secondary">
+          <span className="font-mono text-[11px] text-text-muted tabular-nums">
             {dateObj ? dateObj.toLocaleDateString('pt-BR') : '--'}
           </span>
         </div>
-      </motion.div>
+      </div>
     );
   };
 
   return (
-    <div className="premium-card p-6 sm:p-8 !translate-y-0 hover:!shadow-premium">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+    <div className="premium-card p-6">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
         <div>
-          <h2 className="font-display text-xl font-bold text-text-primary flex items-center gap-2">
-            <Briefcase className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
-            Controle de Orçamentos
+          <h2 className="font-display text-lg font-semibold text-text-primary flex items-center gap-2 tracking-tight">
+            <Briefcase className="w-[18px] h-[18px] text-text-muted" strokeWidth={1.5} />
+            Controle de orçamentos
           </h2>
-          <p className="text-sm text-text-secondary mt-1">
-            Acompanhe o funil de negociações e aprove ou faça follow-up com um clique
+          <p className="text-xs text-text-secondary mt-0.5">
+            Funil de negociações e aprovações em acompanhamento
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="px-3 py-1.5 rounded-xl bg-yellow-500/10 border border-yellow-500/20 text-xs font-bold text-yellow-700 dark:text-yellow-400">
+        <div className="flex flex-wrap items-center gap-2 tabular-nums">
+          <span className="px-2.5 py-1 rounded-lg bg-surface-raised border border-border-subtle text-xs text-text-secondary font-mono tabular-nums">
             Negociando: {formatCurrency(summary.negotiationValue, hideFinancialValues)}
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-surface-raised border border-border-subtle text-xs text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
             Aprovados: {formatCurrency(summary.approvedValue, hideFinancialValues)}
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-accent/10 text-xs text-accent font-mono tabular-nums font-medium">
             Conversão: {summary.conversionRatePercent}%
-          </div>
+          </span>
         </div>
       </div>
 
       {/* Mobile Stage Tabs */}
-      <div className="flex md:hidden items-center gap-1.5 mb-4 p-1 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-border-subtle">
+      <div className="flex md:hidden items-center gap-1 mb-4 p-1 rounded-lg bg-surface-raised border border-border-subtle">
         {columns.map((col) => {
           const active = mobileStage === col.key;
           return (
@@ -190,9 +181,9 @@ export const BudgetFunnelSection: React.FC<BudgetFunnelSectionProps> = ({
               key={col.key}
               type="button"
               onClick={() => setMobileStage(col.key)}
-              className={`flex-1 py-2 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              className={`flex-1 py-1.5 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer tabular-nums ${
                 active
-                  ? 'bg-surface text-text-primary shadow-sm'
+                  ? 'bg-surface text-text-primary shadow-xs'
                   : 'text-text-secondary'
               }`}
             >
@@ -202,38 +193,32 @@ export const BudgetFunnelSection: React.FC<BudgetFunnelSectionProps> = ({
         })}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {columns.map((col) => (
           <div
             key={col.key}
             className={`${
               mobileStage === col.key ? 'block' : 'hidden md:block'
-            } bg-zinc-50/60 dark:bg-zinc-800/25 rounded-3xl p-5 border border-zinc-100 dark:border-zinc-800`}
+            } bg-surface-raised/50 rounded-xl p-4 border border-border-subtle`}
           >
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h3
-                className={`font-display font-semibold flex items-center gap-2 uppercase text-[10px] tracking-widest ${col.titleClass}`}
-              >
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h3 className="text-xs font-medium text-text-primary flex items-center gap-2">
                 {col.icon}
                 {col.title}
               </h3>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-text-secondary">
+              <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+                <span className="text-text-secondary">
                   {formatCurrency(col.totalValue, hideFinancialValues)}
                 </span>
-                <span
-                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold ${col.badgeClass}`}
-                >
-                  {col.items.length}
-                </span>
+                <span className="text-text-muted">({col.items.length})</span>
               </div>
             </div>
 
-            <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1 hide-scrollbar">
+            <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1 hide-scrollbar">
               {col.items.length === 0 ? (
                 <div className="text-center py-8">
-                  <p className="text-xs text-text-secondary italic">
-                    Nenhum orçamento.
+                  <p className="text-xs text-text-muted">
+                    Nenhum orçamento nesta etapa
                   </p>
                 </div>
               ) : (

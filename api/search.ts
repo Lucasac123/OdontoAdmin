@@ -1,5 +1,7 @@
 export const maxDuration = 30;
 
+import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth';
+
 interface SearchResult {
   title: string;
   url: string;
@@ -20,6 +22,17 @@ export async function GET(request: Request) {
 
     const results: SearchResult[] = [];
     const customKey = (request.headers.get('x-gemini-api-key') || '').trim();
+
+    if (!customKey) {
+      const authCheck = await verifyFirebaseIdToken(request.headers.get('authorization'));
+      if (!authCheck.ok) {
+        return new Response(JSON.stringify({ error: authCheck.message, results: [] }), {
+          status: authCheck.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
     const serverKey = (
       process.env.GEMINI_API_KEY ||
       process.env.CUSTOM_GEMINI_API_KEY ||

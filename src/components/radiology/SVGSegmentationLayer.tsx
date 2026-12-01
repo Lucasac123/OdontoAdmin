@@ -414,7 +414,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
           return (
             <g
               key={f.id}
-              className="cursor-pointer transition-all duration-150"
+              className="cursor-pointer transition-colors duration-150"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();

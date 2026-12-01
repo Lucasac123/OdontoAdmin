@@ -125,13 +125,13 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
                     type="text"
                     value={clinicName}
                     onChange={(e) => setClinicName(e.target.value)}
-                    className="text-lg font-extrabold tracking-tight bg-transparent border-b border-transparent hover:border-zinc-300 focus:border-indigo-500 focus:outline-none w-full max-w-md"
+                    className="text-lg font-semibold tracking-tight bg-transparent border-b border-transparent hover:border-zinc-300 focus:border-indigo-500 focus:outline-none w-full max-w-md"
                     placeholder="Nome do Consultório"
                   />
                 </div>
                 <p className="text-xs text-zinc-500 mt-1">Odontologia Especializada & Diagnóstico por Imagem</p>
               </div>
-              <div className="text-left sm:text-right font-mono text-xs text-zinc-500">
+              <div className="text-left sm:text-right font-mono tabular-nums text-xs text-zinc-500">
                 <p>Data do Parecer: {currentDate}</p>
                 <p>Modalidade: {defaultMode}</p>
               </div>
@@ -166,7 +166,7 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
                     type="text"
                     value={cro}
                     onChange={(e) => setCro(e.target.value)}
-                    className="text-xs font-mono text-zinc-500 bg-transparent border-b border-transparent hover:border-zinc-300 focus:border-indigo-500 focus:outline-none w-2/5"
+                    className="text-xs font-mono tabular-nums text-zinc-500 bg-transparent border-b border-transparent hover:border-zinc-300 focus:border-indigo-500 focus:outline-none w-2/5"
                     placeholder="CRO"
                   />
                 </div>
@@ -175,7 +175,7 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
 
             {/* Corpo do Laudo / Parecer */}
             <div className="space-y-3">
-              <h4 className="text-xs uppercase font-extrabold tracking-wider text-indigo-700 dark:text-indigo-400 border-b border-zinc-200 dark:border-zinc-800 pb-1.5 print:text-black print:border-black">
+              <h4 className="text-xs uppercase font-semibold tracking-wider text-indigo-700 dark:text-indigo-400 border-b border-zinc-200 dark:border-zinc-800 pb-1.5 print:text-black print:border-black">
                 Achados Clínicos, Diagnóstico & Conduta Recomendada
               </h4>
               <div className="text-sm leading-relaxed font-sans text-zinc-800 dark:text-zinc-200 print:text-black markdown-body">
@@ -191,7 +191,7 @@ export const ClinicalReportModal: React.FC<ClinicalReportModalProps> = ({
               <div className="text-center w-64">
                 <div className="border-b border-zinc-400 dark:border-zinc-600 mb-2 w-full" />
                 <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 print:text-black">{dentistName}</p>
-                <p className="text-[11px] font-mono text-zinc-500">{cro}</p>
+                <p className="text-[11px] font-mono tabular-nums text-zinc-500">{cro}</p>
               </div>
             </div>
 

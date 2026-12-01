@@ -42,6 +42,7 @@ import {
   getTodayYMD,
   parseLabDateLocal,
 } from '../../utils/labUtils';
+import { showToast } from '../../context/ToastContext';
 
 const getStatusIcon = (status: string) => {
   switch (status) {
@@ -138,7 +139,7 @@ export const LabJobsTab = ({ patient }: { patient: Patient }) => {
     const promise = updateDoc(doc(db, 'lab_jobs', job.id), updatePayload).catch((err) => {
       console.error('Error advancing status:', err);
       handleFirestoreError(err, OperationType.UPDATE, `lab_jobs/${job.id}`);
-      alert('Erro ao avançar status.');
+      showToast('Erro ao avançar status.');
     });
     addSyncTask(promise);
   };
@@ -180,7 +181,7 @@ export const LabJobsTab = ({ patient }: { patient: Patient }) => {
       addSyncTask(promise);
     } catch (err) {
       console.error('Error creating finance expense:', err);
-      alert('Erro ao lançar despesa no Financeiro.');
+      showToast('Erro ao lançar despesa no Financeiro.');
     } finally {
       setLaunchingFinanceId(null);
     }
@@ -259,7 +260,7 @@ export const LabJobsTab = ({ patient }: { patient: Patient }) => {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${getStatusBadgeClass(
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${getStatusBadgeClass(
                           job.status
                         )}`}
                       >
@@ -381,7 +382,7 @@ export const LabJobsTab = ({ patient }: { patient: Patient }) => {
                       <span className="block text-[10px] uppercase font-bold text-text-secondary mb-0.5">
                         Envio
                       </span>
-                      <span className="font-semibold font-mono text-text-primary">
+                      <span className="font-semibold font-mono tabular-nums text-text-primary">
                         {formatLabDateBR(job.sendDate)}
                       </span>
                     </div>
@@ -389,7 +390,7 @@ export const LabJobsTab = ({ patient }: { patient: Patient }) => {
                       <span className="block text-[10px] uppercase font-bold text-text-secondary mb-0.5">
                         Retorno
                       </span>
-                      <span className="font-semibold font-mono text-text-primary">
+                      <span className="font-semibold font-mono tabular-nums text-text-primary">
                         {formatLabDateBR(job.expectedDate)}
                       </span>
                     </div>
@@ -439,7 +440,7 @@ export const LabJobsTab = ({ patient }: { patient: Patient }) => {
                       <button
                         type="button"
                         onClick={() => handleAdvanceStatus(job)}
-                        className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-all active:scale-[0.98] ${getAdvanceStatusColor(
+                        className={`w-full flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl transition-colors active:scale-[0.98] ${getAdvanceStatusColor(
                           nextStatus
                         )}`}
                       >

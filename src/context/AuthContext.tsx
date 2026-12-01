@@ -5,6 +5,7 @@ import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { auth, googleProvider, getDocFromCache } from '../firebase';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { showToast } from './ToastContext';
 
 interface AuthContextType {
   user: User | null;
@@ -186,11 +187,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       
       if (error.code === 'auth/unauthorized-domain') {
         const currentDomain = window.location.hostname;
-        alert(`Erro de Autenticação: O domínio "${currentDomain}" não está autorizado no Console do Firebase.\n\nPor favor, adicione este domínio em: Console Firebase > Authentication > Settings > Authorized Domains.`);
+        showToast(`Erro de Autenticação: O domínio "${currentDomain}" não está autorizado no Console do Firebase.\n\nPor favor, adicione este domínio em: Console Firebase > Authentication > Settings > Authorized Domains.`);
       } else if (Capacitor.isNativePlatform()) {
-        alert(`Erro no Google Login (Android):\n${errorMsg}\n\nCódigo: ${errorCode}\n\nIsso geralmente acontece quando o SHA-1 não está cadastrado no Firebase ou o Web Client ID está incorreto.`);
+        showToast(`Erro no Google Login (Android):\n${errorMsg}\n\nCódigo: ${errorCode}\n\nIsso geralmente acontece quando o SHA-1 não está cadastrado no Firebase ou o Web Client ID está incorreto.`);
       } else {
-        alert(`Erro ao entrar: ${error.message}`);
+        showToast(`Erro ao entrar: ${error.message}`);
       }
     } finally {
       setIsSigningIn(false);
@@ -206,9 +207,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!userCred.user.emailVerified) {
         try {
           await sendEmailVerification(userCred.user);
-          alert('Seu e-mail ainda não foi verificado. Um novo link de verificação foi enviado para sua caixa de entrada (ou spam). Clique nele antes de entrar.');
+          showToast('Seu e-mail ainda não foi verificado. Um novo link de verificação foi enviado para sua caixa de entrada (ou spam). Clique nele antes de entrar.');
         } catch (verifyError) {
-          alert('Seu e-mail ainda não foi verificado. Por favor, acesse sua caixa de entrada (ou spam) e clique no link de verificação antes de entrar.');
+          showToast('Seu e-mail ainda não foi verificado. Por favor, acesse sua caixa de entrada (ou spam) e clique no link de verificação antes de entrar.');
         }
         await signOut(auth);
         return;
@@ -216,13 +217,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (error: any) {
       console.error("Error signing in with Email:", error);
       if (error.code === 'auth/operation-not-allowed') {
-        alert('O login com E-mail/Senha não está ativado no seu projeto Firebase.\n\nPara ativar:\n1. Acesse o Console do Firebase\n2. Vá em Authentication > Sign-in method\n3. Ative o provedor "E-mail/senha".');
+        showToast('O login com E-mail/Senha não está ativado no seu projeto Firebase.\n\nPara ativar:\n1. Acesse o Console do Firebase\n2. Vá em Authentication > Sign-in method\n3. Ative o provedor "E-mail/senha".');
       } else if (error.code === 'auth/invalid-credential' || error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
-        alert('O e-mail ou a senha estão incorretos.');
+        showToast('O e-mail ou a senha estão incorretos.');
       } else if (error.code === 'auth/invalid-email') {
-        alert('O formato do e-mail é inválido.');
+        showToast('O formato do e-mail é inválido.');
       } else {
-        alert(`Erro ao entrar: ${error.message}`);
+        showToast(`Erro ao entrar: ${error.message}`);
       }
     } finally {
       setIsSigningIn(false);
@@ -260,17 +261,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (error: any) {
       console.error("Error signing up with Email:", error);
       if (error.code === 'auth/operation-not-allowed') {
-        alert('O login com E-mail/Senha não está ativado no seu projeto Firebase.\n\nPara ativar:\n1. Acesse o Console do Firebase\n2. Vá em Authentication > Sign-in method\n3. Ative o provedor "E-mail/senha".');
+        showToast('O login com E-mail/Senha não está ativado no seu projeto Firebase.\n\nPara ativar:\n1. Acesse o Console do Firebase\n2. Vá em Authentication > Sign-in method\n3. Ative o provedor "E-mail/senha".');
       } else if (error.code === 'auth/email-already-in-use') {
-        alert('Este e-mail já está em uso por outra conta. Tente fazer login ou recupere sua senha.');
+        showToast('Este e-mail já está em uso por outra conta. Tente fazer login ou recupere sua senha.');
       } else if (error.code === 'auth/weak-password') {
-        alert('A senha é muito fraca. Escolha uma senha com pelo menos 6 caracteres.');
+        showToast('A senha é muito fraca. Escolha uma senha com pelo menos 6 caracteres.');
       } else if (error.code === 'auth/invalid-email') {
-        alert('O formato do e-mail é inválido.');
+        showToast('O formato do e-mail é inválido.');
       } else if (error.code === 'auth/error-code:-26') {
-        alert('Erro de segurança ou configuração no Firebase (código -26). Tente usar uma senha mais forte (com letras, números e símbolos) ou verifique as configurações de proteção do seu projeto Firebase.');
+        showToast('Erro de segurança ou configuração no Firebase (código -26). Tente usar uma senha mais forte (com letras, números e símbolos) ou verifique as configurações de proteção do seu projeto Firebase.');
       } else {
-        alert(`Erro ao criar conta: ${error.message}`);
+        showToast(`Erro ao criar conta: ${error.message}`);
       }
     } finally {
       setIsSigningIn(false);
@@ -289,15 +290,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       setIsSigningIn(true);
       await sendPasswordResetEmail(auth, email);
-      alert('E-mail de recuperação enviado! Verifique sua caixa de entrada.');
+      showToast('E-mail de recuperação enviado! Verifique sua caixa de entrada.');
     } catch (error: any) {
       console.error("Error resetting password:", error);
       if (error.code === 'auth/invalid-email') {
-        alert('O formato do e-mail é inválido.');
+        showToast('O formato do e-mail é inválido.');
       } else if (error.code === 'auth/user-not-found') {
-        alert('Não encontramos nenhuma conta com este e-mail.');
+        showToast('Não encontramos nenhuma conta com este e-mail.');
       } else {
-        alert(`Erro ao tentar recuperar a senha: ${error.message}`);
+        showToast(`Erro ao tentar recuperar a senha: ${error.message}`);
       }
     } finally {
       setIsSigningIn(false);

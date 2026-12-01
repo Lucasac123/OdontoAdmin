@@ -85,7 +85,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
           if (onOpenNew) onOpenNew();
           else setIsAdding(true);
         }}
-        className="flex items-center justify-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all font-bold shadow-md dark:shadow-none active:scale-95 w-full sm:w-auto max-w-full whitespace-nowrap"
+        className="flex items-center justify-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-2xl hover:bg-indigo-700 transition-colors font-bold shadow-md dark:shadow-none active:scale-95 w-full sm:w-auto max-w-full whitespace-nowrap"
       >
         <Plus className="w-5 h-5" />
         Novo Lançamento
@@ -132,7 +132,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
               <form onSubmit={handleAdd} className="p-8 space-y-5 overflow-y-auto">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       Tipo de Lançamento
                     </label>
                     <div className="flex bg-zinc-100 dark:bg-zinc-900 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-800">
@@ -145,7 +145,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                             category: FINANCE_INCOME_CATEGORIES[0],
                           }))
                         }
-                        className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${
+                        className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-semibold uppercase tracking-normal transition-colors ${
                           newFinance.type === 'income'
                             ? 'bg-surface text-emerald-600 shadow-sm'
                             : 'text-text-secondary hover:text-text-primary'
@@ -163,7 +163,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                             category: FINANCE_EXPENSE_CATEGORIES[0],
                           }))
                         }
-                        className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${
+                        className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-semibold uppercase tracking-normal transition-colors ${
                           newFinance.type === 'expense'
                             ? 'bg-surface text-red-600 shadow-sm'
                             : 'text-text-secondary hover:text-text-primary'
@@ -176,7 +176,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       Situação do Pagamento
                     </label>
                     <div className="flex bg-zinc-100 dark:bg-zinc-900 p-1.5 rounded-2xl border border-zinc-200 dark:border-zinc-800">
@@ -185,7 +185,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                         onClick={() =>
                           setNewFinance(prev => ({ ...prev, paymentStatus: 'pago' }))
                         }
-                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-normal transition-colors ${
                           newFinance.paymentStatus === 'pago'
                             ? 'bg-surface text-emerald-600 shadow-sm'
                             : 'text-text-secondary hover:text-text-primary'
@@ -199,7 +199,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                         onClick={() =>
                           setNewFinance(prev => ({ ...prev, paymentStatus: 'pendente' }))
                         }
-                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${
+                        className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold uppercase tracking-normal transition-colors ${
                           newFinance.paymentStatus === 'pendente'
                             ? 'bg-surface text-amber-600 shadow-sm'
                             : 'text-text-secondary hover:text-text-primary'
@@ -212,7 +212,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       Descrição
                     </label>
                     <input
@@ -227,16 +227,16 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                       onChange={e =>
                         setNewFinance(prev => ({ ...prev, description: e.target.value }))
                       }
-                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-5 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all placeholder:text-text-secondary/30"
+                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-5 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors placeholder:text-text-secondary/30"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       Valor
                     </label>
                     <div className="relative group">
-                      <span className="absolute left-5 top-1/2 -translate-y-1/2 text-text-secondary font-black text-sm group-focus-within:text-indigo-500 transition-colors">
+                      <span className="absolute left-5 top-1/2 -translate-y-1/2 text-text-secondary font-semibold text-sm group-focus-within:text-indigo-500 transition-colors">
                         R$
                       </span>
                       <input
@@ -249,13 +249,13 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                         onChange={e =>
                           setNewFinance(prev => ({ ...prev, amount: e.target.value }))
                         }
-                        className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl pl-12 pr-5 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all font-black text-lg"
+                        className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl pl-12 pr-5 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors font-semibold text-lg"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       {newFinance.paymentStatus === 'pendente'
                         ? 'Data de Emissão'
                         : 'Data do Pagamento'}
@@ -267,13 +267,13 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                       onChange={e =>
                         setNewFinance(prev => ({ ...prev, date: e.target.value }))
                       }
-                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-5 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all cursor-pointer"
+                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-5 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors cursor-pointer"
                     />
                   </div>
 
                   {newFinance.paymentStatus === 'pendente' && (
                     <div className="sm:col-span-2">
-                      <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                      <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                         Data de Vencimento
                       </label>
                       <input
@@ -283,13 +283,13 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                         onChange={e =>
                           setNewFinance(prev => ({ ...prev, dueDate: e.target.value }))
                         }
-                        className="w-full bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-2xl px-5 py-3.5 text-text-primary focus:ring-2 focus:ring-amber-500 outline-none transition-all cursor-pointer"
+                        className="w-full bg-amber-50/40 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/60 rounded-2xl px-5 py-3.5 text-text-primary focus:ring-2 focus:ring-amber-500 outline-none transition-colors cursor-pointer"
                       />
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       Categoria
                     </label>
                     <select
@@ -297,7 +297,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                       onChange={e =>
                         setNewFinance(prev => ({ ...prev, category: e.target.value }))
                       }
-                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all cursor-pointer font-semibold text-sm"
+                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors cursor-pointer font-semibold text-sm"
                     >
                       {categories.map(cat => (
                         <option key={cat} value={cat}>
@@ -308,7 +308,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                    <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                       Forma de Pagamento
                     </label>
                     <select
@@ -319,7 +319,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                           paymentMethod: e.target.value as any,
                         }))
                       }
-                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all cursor-pointer font-semibold text-sm"
+                      className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors cursor-pointer font-semibold text-sm"
                     >
                       <option value="pix">PIX</option>
                       <option value="money">Dinheiro</option>
@@ -336,7 +336,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                   {newFinance.type === 'income' && (
                     <>
                       <div>
-                        <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                        <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                           Taxa Maquininha (%)
                         </label>
                         <input
@@ -349,12 +349,12 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                           onChange={e =>
                             setNewFinance(prev => ({ ...prev, feePercent: e.target.value }))
                           }
-                          className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all text-sm font-semibold"
+                          className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors text-sm font-semibold"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                        <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                           Dentista Executor
                         </label>
                         <select
@@ -365,7 +365,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                               responsibleDentistId: e.target.value,
                             }))
                           }
-                          className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all cursor-pointer font-semibold text-sm"
+                          className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors cursor-pointer font-semibold text-sm"
                         >
                           <option value="">Titular / Padrão</option>
                           {dentists.map(d => (
@@ -377,13 +377,13 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="block text-[10px] font-black text-text-secondary uppercase tracking-[0.2em] mb-2 ml-1">
+                        <label className="block text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 ml-1">
                           Paciente (Opcional)
                         </label>
                         <select
                           value={newFinance.patientId}
                           onChange={e => handlePatientSelect(e.target.value)}
-                          className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all cursor-pointer font-bold text-sm"
+                          className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl px-4 py-3.5 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors cursor-pointer font-bold text-sm"
                         >
                           <option value="">Nenhum</option>
                           {Object.entries(patients).map(([id, entry]) => {
@@ -400,7 +400,7 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
 
                       {newFinance.patientId && (
                         <div className="sm:col-span-2 p-4 bg-zinc-50 dark:bg-zinc-900/60 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 space-y-3">
-                          <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                          <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-normal text-indigo-600 dark:text-indigo-400">
                             <UserCheck className="w-3.5 h-3.5" />
                             <span>Responsável Financeiro / Pagador (IRPF - Opcional)</span>
                           </div>
@@ -440,13 +440,13 @@ export const AddFinanceForm: React.FC<AddFinanceFormProps> = ({
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="flex-1 px-8 py-4 rounded-2xl text-text-secondary font-black uppercase tracking-widest text-[10px] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700"
+                    className="flex-1 px-8 py-4 rounded-2xl text-text-secondary font-semibold uppercase tracking-normal text-[10px] hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
-                    className="flex-[2] px-8 py-4 rounded-2xl bg-indigo-600 text-white font-black uppercase tracking-widest text-[10px] hover:bg-indigo-700 shadow-xl dark:shadow-none active:scale-95 transition-all flex items-center justify-center gap-2"
+                    className="flex-[2] px-8 py-4 rounded-2xl bg-indigo-600 text-white font-semibold uppercase tracking-normal text-[10px] hover:bg-indigo-700 shadow-xl dark:shadow-none active:scale-95 transition-colors flex items-center justify-center gap-2"
                   >
                     {editingFinance ? 'Salvar Alterações' : 'Salvar Lançamento'}
                   </button>

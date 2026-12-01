@@ -29,6 +29,7 @@ import {
   TRIAL_STAGES,
   VITA_SHADES,
 } from '../../utils/labUtils';
+import { showToast } from '../../context/ToastContext';
 
 interface LabJobModalProps {
   isOpen: boolean;
@@ -315,14 +316,14 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
           editingJob ? OperationType.UPDATE : OperationType.CREATE,
           'lab_jobs'
         );
-        alert('Erro ao salvar trabalho de laboratório.');
+        showToast('Erro ao salvar trabalho de laboratório.');
       });
 
       addSyncTask(savePromise);
       onClose();
     } catch (err) {
       console.error('Error submitting lab job:', err);
-      alert('Erro ao processar salvamento do trabalho.');
+      showToast('Erro ao processar salvamento do trabalho.');
     } finally {
       setIsSaving(false);
     }
@@ -358,7 +359,7 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-6 flex-1">
           {/* Seção 1: Paciente e Laboratório */}
           <div className="space-y-4">
-            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+            <h3 className="text-xs font-semibold uppercase tracking-normal text-indigo-600 dark:text-indigo-400">
               1. Paciente & Laboratório
             </h3>
 
@@ -477,7 +478,7 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
 
           {/* Seção 2: Ficha Técnica Odontológica */}
           <div className="space-y-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
-            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+            <h3 className="text-xs font-semibold uppercase tracking-normal text-indigo-600 dark:text-indigo-400">
               2. Ficha Técnica Odontológica
             </h3>
 
@@ -596,7 +597,7 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setFormData({ ...formData, deliveryMethod: 'fisico' })}
-                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors ${
                       formData.deliveryMethod === 'fisico'
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                         : 'bg-zinc-50 dark:bg-zinc-900 text-text-secondary border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -607,7 +608,7 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setFormData({ ...formData, deliveryMethod: 'digital' })}
-                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition-all ${
+                    className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors ${
                       formData.deliveryMethod === 'digital'
                         ? 'bg-cyan-600 text-white border-cyan-600 shadow-sm'
                         : 'bg-zinc-50 dark:bg-zinc-900 text-text-secondary border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -642,7 +643,7 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
 
           {/* Seção 3: Prazos e Status */}
           <div className="space-y-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
-            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+            <h3 className="text-xs font-semibold uppercase tracking-normal text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
               <Calendar size={13} /> 3. Prazos & Andamento
             </h3>
 
@@ -699,7 +700,7 @@ export const LabJobModal: React.FC<LabJobModalProps> = ({
 
           {/* Seção 4: Financeiro do Laboratório */}
           <div className="space-y-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
-            <h3 className="text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
+            <h3 className="text-xs font-semibold uppercase tracking-normal text-indigo-600 dark:text-indigo-400 flex items-center gap-1.5">
               <DollarSign size={13} /> 4. Custo & Pagamento ao Protético
             </h3>
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useSync } from '../../context/SyncContext';
+import { confirmDialog } from '../../context/ToastContext';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Wifi, WifiOff, RefreshCw, Trash2, CheckCircle2, AlertTriangle, 
@@ -58,7 +59,12 @@ export const SyncDiagnosticsModal: React.FC = () => {
   };
 
   const handleClearAll = async () => {
-    if (window.confirm('Tem certeza que deseja limpar toda a fila offline? Operações não salvas serão descartadas.')) {
+    if (await confirmDialog({
+      title: 'Limpar fila offline',
+      message: 'Tem certeza que deseja limpar toda a fila offline? Operações não salvas serão descartadas.',
+      confirmLabel: 'Limpar fila',
+      variant: 'danger',
+    })) {
       await clearOfflineQueue();
       setSyncFeedback('Fila offline limpa.');
     }
@@ -112,7 +118,7 @@ export const SyncDiagnosticsModal: React.FC = () => {
                   Status da Rede
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <div className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                  <div className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                   <span className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
                     {isOnline ? 'Online' : 'Desconectado'}
                   </span>

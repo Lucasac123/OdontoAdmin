@@ -18,7 +18,6 @@ export const SyncIndicator: React.FC<{ variant?: 'header' | 'floating' }> = ({ v
     prevSyncing.current = isSyncing;
   }, [isSyncing, isOnline, pendingCount]);
 
-  // Se estiver offline ou tiver itens pendentes na fila, sempre permanece acessível para o dentista
   const isAlwaysActive = !isOnline || pendingCount > 0;
   const isVisible = isAlwaysActive || isSyncing || showSaved;
 
@@ -29,47 +28,45 @@ export const SyncIndicator: React.FC<{ variant?: 'header' | 'floating' }> = ({ v
           <motion.button
             type="button"
             onClick={openDiagnostics}
-            initial={{ opacity: 0, y: variant === 'floating' ? -20 : 0, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: variant === 'floating' ? -20 : 0, scale: 0.9 }}
+            initial={{ opacity: 0, y: variant === 'floating' ? -8 : 0 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: variant === 'floating' ? -8 : 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className={`${
-              variant === 'floating' 
-                ? 'hidden md:flex fixed top-4 right-4 z-40' 
+              variant === 'floating'
+                ? 'hidden md:flex fixed top-4 right-4 z-40'
                 : 'flex items-center'
-            } flex items-center justify-center gap-2 px-3 py-1.5 rounded-full shadow-lg transition-all cursor-pointer text-xs font-bold ${
-              !isOnline
-                ? 'bg-amber-600 text-white hover:bg-amber-700'
-                : pendingCount > 0
-                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                : isSyncing
-                ? 'bg-indigo-600 text-white'
-                : 'bg-emerald-600 text-white'
-            }`}
-            title="Clique para abrir Diagnóstico de Conexão e Fila Offline"
+            } items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-surface border border-border-subtle text-text-primary shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors cursor-pointer text-xs font-medium tabular-nums`}
+            title="Abrir diagnóstico de conexão e fila offline"
           >
             {!isOnline ? (
               <>
-                <WifiOff className="w-3.5 h-3.5 animate-pulse" />
-                <span>Offline {pendingCount > 0 ? `(${pendingCount})` : ''}</span>
+                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" strokeWidth={1.5} />
+                <span>Offline{pendingCount > 0 ? ` (${pendingCount})` : ''}</span>
               </>
             ) : pendingCount > 0 ? (
               <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-accent" strokeWidth={1.5} />
                 <span>Sincronizando ({pendingCount})</span>
               </>
             ) : isSyncing ? (
               <>
-                <CloudUpload className="w-3.5 h-3.5 animate-bounce" />
-                <span>Salvando...</span>
+                <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                <CloudUpload className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
+                <span>Salvando</span>
               </>
             ) : showSaved ? (
               <>
-                <Check className="w-3.5 h-3.5" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.5} />
                 <span>Salvo</span>
               </>
             ) : (
               <>
-                <Cloud className="w-3.5 h-3.5" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <Cloud className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                 <span>Sincronizado</span>
               </>
             )}
@@ -77,7 +74,6 @@ export const SyncIndicator: React.FC<{ variant?: 'header' | 'floating' }> = ({ v
         )}
       </AnimatePresence>
 
-      {/* Modal global de diagnóstico */}
       <SyncDiagnosticsModal />
     </>
   );

@@ -464,7 +464,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
           <button
             type="button"
             onClick={() => setSubView('config')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
               subView === 'config'
                 ? 'bg-accent text-white shadow-sm'
                 : 'bg-bg text-text-secondary hover:text-text-primary border border-border-subtle'
@@ -476,7 +476,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
           <button
             type="button"
             onClick={() => setSubView('simulator')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
               subView === 'simulator'
                 ? 'bg-accent text-white shadow-sm'
                 : 'bg-bg text-text-secondary hover:text-text-primary border border-border-subtle'
@@ -488,7 +488,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
           <button
             type="button"
             onClick={() => setSubView('inbox')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
               subView === 'inbox'
                 ? 'bg-accent text-white shadow-sm'
                 : 'bg-bg text-text-secondary hover:text-text-primary border border-border-subtle'
@@ -497,7 +497,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
             <Inbox className="w-3.5 h-3.5" />
             Caixa de Conversas
             {handoffCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white">
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500 text-white">
                 {handoffCount}
               </span>
             )}
@@ -514,7 +514,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                draft.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-400'
+                draft.enabled ? 'bg-emerald-500' : 'bg-zinc-400'
               }`}
             />
             {draft.enabled ? 'Atendente IA Ativo' : 'Atendente IA Pausado'}
@@ -599,7 +599,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                       onClick={() =>
                         setDraft((prev) => ({ ...prev, provider: key }))
                       }
-                      className={`text-left p-3.5 rounded-2xl border transition-all ${
+                      className={`text-left p-3.5 rounded-2xl border transition-colors ${
                         selected
                           ? 'border-accent bg-accent/10 shadow-sm'
                           : 'border-border-subtle bg-bg hover:border-accent/40'
@@ -630,7 +630,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                       type="text"
                       readOnly
                       value={webhookUrl}
-                      className="flex-1 px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs font-mono text-text-primary outline-none"
+                      className="flex-1 px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs font-mono tabular-nums text-text-primary outline-none"
                     />
                     <button
                       type="button"
@@ -674,7 +674,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                     <label className="block text-[11px] font-bold text-text-secondary uppercase tracking-wider mb-1">
                       Variáveis necessárias na Vercel
                     </label>
-                    <p className="text-[11px] font-mono text-text-secondary bg-surface px-3 py-2 rounded-xl border border-border-subtle truncate">
+                    <p className="text-[11px] font-mono tabular-nums text-text-secondary bg-surface px-3 py-2 rounded-xl border border-border-subtle truncate">
                       {PROVIDER_DETAILS[draft.provider].envVars.join(', ')}
                     </p>
                   </div>
@@ -1000,7 +1000,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                 type="button"
                 disabled={isSavingConfig}
                 onClick={() => void handleSave()}
-                className="w-full py-3.5 rounded-2xl text-sm font-bold bg-accent hover:bg-accent-hover text-white shadow-md disabled:opacity-50 flex items-center justify-center gap-2 transition-all"
+                className="w-full py-3.5 rounded-2xl text-sm font-bold bg-accent hover:bg-accent-hover text-white shadow-md disabled:opacity-50 flex items-center justify-center gap-2 transition-colors"
               >
                 {isSavingConfig ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

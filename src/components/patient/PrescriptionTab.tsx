@@ -456,7 +456,7 @@ export const PrescriptionTab = ({
             <div className="flex bg-zinc-100 dark:bg-zinc-900 p-1 rounded-xl">
               <button
                 onClick={() => setNumCopies(1)}
-                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                   numCopies === 1
                     ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-sm'
                     : 'text-text-secondary hover:text-text-primary'
@@ -466,7 +466,7 @@ export const PrescriptionTab = ({
               </button>
               <button
                 onClick={() => setNumCopies(2)}
-                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                   numCopies === 2
                     ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-sm'
                     : 'text-text-secondary hover:text-text-primary'
@@ -511,7 +511,7 @@ export const PrescriptionTab = ({
           <textarea
             value={activeText}
             onChange={(e) => setActiveText(e.target.value)}
-            className="w-full h-[500px] bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl p-6 text-text-primary focus:ring-2 focus:ring-indigo-500 resize-none font-mono text-sm leading-relaxed"
+            className="w-full h-[500px] bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl p-6 text-text-primary focus:ring-2 focus:ring-indigo-500 resize-none font-mono tabular-nums text-sm leading-relaxed"
           />
         </div>
 

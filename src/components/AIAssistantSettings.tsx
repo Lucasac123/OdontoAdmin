@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
   Settings,
-  Sparkles,
+  ShieldCheck,
   AlignLeft,
   Eye,
   EyeOff,
@@ -226,7 +226,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             {testStatus.message}
           </span>
-          <span className="font-mono text-[10px] opacity-80">{testStatus.latencyMs}ms</span>
+          <span className="font-mono tabular-nums text-[10px] opacity-80">{testStatus.latencyMs}ms</span>
         </div>
       );
     }
@@ -311,7 +311,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
               <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
                 <div className="flex items-center gap-2">
                   <Settings className="w-4 h-4 text-indigo-500" />
-                  <span className="text-sm font-extrabold text-zinc-900 dark:text-zinc-100">
+                  <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     Ajustes da IA Assistente
                   </span>
                 </div>
@@ -409,7 +409,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                             value={customApiKey}
                             onChange={(e) => setCustomApiKey?.(e.target.value)}
                             placeholder={activeProvider.placeholder}
-                            className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 font-mono"
+                            className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 font-mono tabular-nums"
                           />
                           <button
                             type="button"
@@ -437,7 +437,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           value={activeProvider.value}
                           onChange={(e) => activeProvider.setValue?.(e.target.value)}
                           placeholder={activeProvider.placeholder}
-                          className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 font-mono"
+                          className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 text-zinc-800 dark:text-zinc-200 font-mono tabular-nums"
                         />
                         <button
                           type="button"
@@ -478,9 +478,9 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           key={len}
                           type="button"
                           onClick={() => setResponseLength?.(len)}
-                          className={`py-2 px-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                          className={`py-2 px-1.5 rounded-lg text-center transition-colors cursor-pointer ${
                             isSelected
-                              ? 'bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-extrabold shadow-xs border border-zinc-200/80 dark:border-zinc-700'
+                              ? 'bg-white dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400 font-semibold shadow-xs border border-zinc-200/80 dark:border-zinc-700'
                               : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-200/40 dark:hover:bg-zinc-900 font-medium'
                           }`}
                         >
@@ -501,29 +501,29 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                     <button
                       type="button"
                       onClick={() => setActionPermission('ask')}
-                      className={`p-3 text-center border rounded-xl transition-all cursor-pointer ${
+                      className={`p-3 text-center border rounded-xl transition-colors cursor-pointer ${
                         actionPermission === 'ask'
-                          ? 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
-                          : 'bg-zinc-50 dark:bg-zinc-950/40 border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                          ? 'bg-accent/10 border-accent text-accent font-semibold'
+                          : 'bg-surface-raised/50 border-border-subtle text-text-secondary hover:bg-surface-raised'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 mx-auto mb-1 text-indigo-500" />
-                      <span className="text-[11px] block font-bold">Confirmar ações</span>
-                      <span className="text-[10px] opacity-75 block mt-0.5 font-medium">Pede aprovação</span>
+                      <ShieldCheck className="w-4 h-4 mx-auto mb-1 text-accent" strokeWidth={1.5} />
+                      <span className="text-xs block font-medium">Confirmar ações</span>
+                      <span className="text-[11px] opacity-75 block mt-0.5">Pede aprovação</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setActionPermission('direct')}
-                      className={`p-3 text-center border rounded-xl transition-all cursor-pointer ${
+                      className={`p-3 text-center border rounded-xl transition-colors cursor-pointer ${
                         actionPermission === 'direct'
-                          ? 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-500 text-indigo-600 dark:text-indigo-400 shadow-xs font-bold'
-                          : 'bg-zinc-50 dark:bg-zinc-950/40 border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                          ? 'bg-accent/10 border-accent text-accent font-semibold'
+                          : 'bg-surface-raised/50 border-border-subtle text-text-secondary hover:bg-surface-raised'
                       }`}
                     >
-                      <Sparkles className="w-3.5 h-3.5 mx-auto mb-1 text-zinc-400" />
-                      <span className="text-[11px] block font-bold">Agir Direto</span>
-                      <span className="text-[10px] opacity-75 block mt-0.5 font-medium">Aplica na hora</span>
+                      <Zap className="w-4 h-4 mx-auto mb-1 text-text-muted" strokeWidth={1.5} />
+                      <span className="text-xs block font-medium">Agir direto</span>
+                      <span className="text-[11px] opacity-75 block mt-0.5">Aplica na hora</span>
                     </button>
                   </div>
                 </div>

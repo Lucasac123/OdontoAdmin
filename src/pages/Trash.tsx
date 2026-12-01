@@ -5,16 +5,19 @@ import { TrashItem } from '../types';
 import { Trash2, RotateCcw, Loader2, User, FileText, Calendar, RefreshCw, DollarSign, Package, Microscope, UserCircle, Activity, StickyNote, Clock } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
+import { useAuth } from '../context/AuthContext';
 
 export const Trash = () => {
+  const { user } = useAuth();
   const [trashItems, setTrashItems] = useState<TrashItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [itemToDelete, setItemToDelete] = useState<string | null>(null);
   const [processingItems, setProcessingItems] = useState<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = query(collection(db, 'trash'), where('dentistId', '==', auth.currentUser.uid));
+    const uid = user?.uid;
+    if (!uid) return;
+    const q = query(collection(db, 'trash'), where('dentistId', '==', uid));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const now = new Date();
       const fifteenDaysAgo = new Date(now.getTime() - 15 * 24 * 60 * 60 * 1000);
@@ -27,7 +30,7 @@ export const Trash = () => {
       handleFirestoreError(error, OperationType.LIST, 'trash');
     });
     return () => unsubscribe();
-  }, []);
+  }, [user?.uid]);
 
   const handleRestore = async (item: TrashItem) => {
     if (processingItems.has(item.id)) return;
@@ -135,7 +138,7 @@ export const Trash = () => {
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-[24px] sm:rounded-[32px] bg-zinc-50 dark:bg-zinc-900 flex items-center justify-center mx-auto mb-6 text-zinc-300 dark:text-zinc-700">
               <Trash2 className="w-8 h-8 sm:w-10 sm:h-10" />
             </div>
-            <h3 className="text-lg sm:text-xl font-black text-text-primary mb-2">Sua lixeira está vazia</h3>
+            <h3 className="text-lg sm:text-xl font-semibold text-text-primary mb-2">Sua lixeira está vazia</h3>
             <p className="text-sm text-text-secondary max-w-xs mx-auto">Itens excluídos aparecerão aqui por 15 dias antes de serem removidos permanentemente.</p>
           </motion.div>
         ) : (
@@ -148,7 +151,7 @@ export const Trash = () => {
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.95 }}
-                  className="group bg-surface rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="group bg-surface rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 p-4 sm:p-5 hover:shadow-md transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-zinc-50 dark:bg-zinc-800/50 flex items-center justify-center text-zinc-400 group-hover:text-indigo-500 transition-colors shrink-0">
@@ -159,7 +162,7 @@ export const Trash = () => {
                         {item.displayName || item.data?.name || item.data?.title || item.data?.patientName || item.data?.description || 'Item sem nome'}
                       </h3>
                       <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-1">
-                        <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-widest px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
+                        <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-normal px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500">
                           {getCollectionLabel(item.originalCollection)}
                         </span>
                         <span className="text-[10px] sm:text-xs text-text-secondary flex items-center gap-1">

@@ -321,7 +321,7 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
                   </button>
-                  <span className="px-2 font-mono font-medium text-text-primary">
+                  <span className="px-2 font-mono tabular-nums font-medium text-text-primary">
                     {zoomLevel}%
                   </span>
                   <button
@@ -388,7 +388,7 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
                         <button
                           key={mode.id}
                           onClick={() => setCopiesMode(mode.id as CopiesMode)}
-                          className={`p-2 rounded-xl border text-left transition-all text-[11px] ${
+                          className={`p-2 rounded-xl border text-left transition-colors text-[11px] ${
                             copiesMode === mode.id
                               ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-600 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
                               : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-secondary hover:text-text-primary'
@@ -571,7 +571,7 @@ export const PatientPrintModal: React.FC<PatientPrintModalProps> = ({
                   {customDocument && (
                     <button
                       onClick={() => setIncludeCustomDocument(!includeCustomDocument)}
-                      className={`flex items-start gap-2.5 w-full text-left p-3 rounded-xl border transition-all ${
+                      className={`flex items-start gap-2.5 w-full text-left p-3 rounded-xl border transition-colors ${
                         includeCustomDocument
                           ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-500 shadow-sm'
                           : 'bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-800'

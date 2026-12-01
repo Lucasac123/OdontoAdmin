@@ -45,7 +45,7 @@ export const STLStageViewer: React.FC<STLStageViewerProps> = ({
     return (
       <div className={`${className} flex flex-col items-center justify-center bg-zinc-100 dark:bg-zinc-950 text-rose-600 dark:text-rose-400 p-6 text-center`}>
         <Cuboid className="w-8 h-8 mb-2 opacity-60" />
-        <p className="text-xs font-mono">
+        <p className="text-xs font-mono tabular-nums">
           Não foi possível renderizar esta malha STL. Verifique se o arquivo é um STL válido.
         </p>
       </div>
@@ -56,7 +56,7 @@ export const STLStageViewer: React.FC<STLStageViewerProps> = ({
     return (
       <div className={`${className} flex flex-col items-center justify-center bg-zinc-100 dark:bg-zinc-950 text-zinc-500 dark:text-zinc-400 gap-2`}>
         <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
-        <span className="text-xs font-mono">Carregando malha 3D...</span>
+        <span className="text-xs font-mono tabular-nums">Carregando malha 3D...</span>
       </div>
     );
   }

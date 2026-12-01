@@ -4,6 +4,7 @@ import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, get
 import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { Patient, TreatmentProcedure } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
+import { showToast } from '../context/ToastContext';
 
 export interface ProposedProcedureItem {
   procedure: string;
@@ -104,11 +105,11 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
 
   const handleSaveToProntuario = async () => {
     if (!selectedPatientId) {
-      alert('Selecione um paciente para vincular o plano de tratamento.');
+      showToast('Selecione um paciente para vincular o plano de tratamento.');
       return;
     }
     if (procedures.length === 0) {
-      alert('Adicione pelo menos um procedimento ao plano de tratamento.');
+      showToast('Adicione pelo menos um procedimento ao plano de tratamento.');
       return;
     }
 
@@ -166,7 +167,7 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
       }, 1500);
     } catch (err: any) {
       console.error('Erro ao salvar plano no prontuário:', err);
-      alert('Não foi possível salvar o plano de tratamento no prontuário. Tente novamente.');
+      showToast('Não foi possível salvar o plano de tratamento no prontuário. Tente novamente.');
     } finally {
       setIsSaving(false);
     }
@@ -220,7 +221,7 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center justify-between">
                     <span>Selecionar Paciente:</span>
-                    <span className="text-[11px] font-mono text-zinc-400">{patients.length} cadastrados</span>
+                    <span className="text-[11px] font-mono tabular-nums text-zinc-400">{patients.length} cadastrados</span>
                   </label>
                   
                   {patients.length > 5 && (
@@ -306,7 +307,7 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
                             value={p.unitPrice || ''}
                             onChange={(e) => handleProcedureChange(index, 'unitPrice', e.target.value)}
                             placeholder="0"
-                            className="w-full px-2 py-1 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                            className="w-full px-2 py-1 text-xs rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono tabular-nums"
                           />
                         </div>
                         <button
@@ -324,7 +325,7 @@ export const TreatmentToRecordModal: React.FC<TreatmentToRecordModalProps> = ({
                   {/* Totalizador */}
                   <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs font-bold text-zinc-700 dark:text-zinc-300">
                     <span>Total Estimado:</span>
-                    <span className="font-mono text-indigo-600 dark:text-indigo-400">
+                    <span className="font-mono tabular-nums text-indigo-600 dark:text-indigo-400">
                       R$ {totalCalculated.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </span>
                   </div>

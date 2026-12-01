@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../../context/SyncContext';
+import { confirmDialog, showToast } from '../../context/ToastContext';
 import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
 import { googleSlidesService } from '../../services/googleSlidesService';
@@ -154,7 +155,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     if (!name) return;
 
     if (categories.some(c => c.name.toLowerCase() === name.toLowerCase())) {
-      alert('Já existe um tipo de tratamento com este nome!');
+      showToast('Já existe um tipo de tratamento com este nome!');
       return;
     }
 
@@ -191,7 +192,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     }
 
     if (!finalCategory) {
-      alert('Selecione ou crie um tipo de tratamento primeiro.');
+      showToast('Selecione ou crie um tipo de tratamento primeiro.');
       return;
     }
 
@@ -501,20 +502,20 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     }
 
     setApprovalProposal(null);
-    alert(
+    showToast(
       'Plano aprovado! Procedimentos adicionados à Evolução Clínica e parcelas geradas no Financeiro.'
     );
   };
 
   const handleGenerateSlides = async () => {
     if (selectedCategory === 'all') {
-      alert('Por favor, selecione um tipo de tratamento específico antes de gerar os slides.');
+      showToast('Por favor, selecione um tipo de tratamento específico antes de gerar os slides.');
       return;
     }
 
     const activeProposals = proposals.filter(p => p.category === selectedCategory);
     if (activeProposals.length === 0) {
-      alert(`Cadastre propostas de plano de tratamento para o tipo "${selectedCategory}" antes de gerar a apresentação de slides.`);
+      showToast(`Cadastre propostas de plano de tratamento para o tipo "${selectedCategory}" antes de gerar a apresentação de slides.`);
       return;
     }
 
@@ -540,13 +541,13 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       const url = `https://docs.google.com/presentation/d/${presentationId}/edit`;
       const win = window.open(url, '_blank');
       if (!win) {
-        alert(`Apresentação criada com sucesso! Você pode acessá-la em:\n${url}`);
+        showToast(`Apresentação criada com sucesso! Você pode acessá-la em:\n${url}`);
       } else {
-        alert('Apresentação de Slides criada com sucesso e aberta em uma nova aba!');
+        showToast('Apresentação de Slides criada com sucesso e aberta em uma nova aba!');
       }
     } catch (err: any) {
       console.error(err);
-      alert(`Erro ao gerar apresentação de Slides: ${err.message || err}`);
+      showToast(`Erro ao gerar apresentação de Slides: ${err.message || err}`);
     } finally {
       setIsGeneratingSlides(false);
     }
@@ -564,7 +565,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     const allFindings = [...odontogramFindings, ...periogramFindings];
 
     if (allFindings.length === 0) {
-      alert('Nenhum achado clínico (como cáries, canais ou bolsas periodontais) foi detectado no Odontograma ou Periograma deste paciente.');
+      showToast('Nenhum achado clínico (como cáries, canais ou bolsas periodontais) foi detectado no Odontograma ou Periograma deste paciente.');
       return;
     }
 
@@ -605,7 +606,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     saveProposals(updated);
     setSelectedProposalId(newProposal.id);
     setSelectedCategory('all');
-    alert(`${allFindings.length} achado(s) clínico(s) do Odontograma e Periograma foram convertidos em proposta de tratamento com sucesso!`);
+    showToast(`${allFindings.length} achado(s) clínico(s) do Odontograma e Periograma foram convertidos em proposta de tratamento com sucesso!`);
   };
 
   const currentProposal = proposals.find(p => p.id === selectedProposalId);
@@ -615,7 +616,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-black text-text-primary flex items-center gap-2">
+          <h2 className="text-2xl font-semibold text-text-primary flex items-center gap-2">
             <Layout className="w-7 h-7 text-indigo-600" />
             Planos de Tratamento
           </h2>
@@ -627,21 +628,21 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             <button
               onClick={handleSyncClinicalFindings}
               title="Detecta cáries, canais e bolsas periodontais no prontuário e gera um plano automaticamente"
-              className="flex justify-center items-center gap-1.5 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white px-4 py-2.5 rounded-2xl transition-all font-bold text-sm shadow-sm cursor-pointer"
+              className="flex justify-center items-center gap-1.5 bg-surface-raised hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-text-primary border border-border-subtle px-4 py-2 rounded-xl transition-colors font-medium text-sm cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-violet-200" />
-              Sincronizar Achados Clínicos
+              <CheckCircle2 className="w-4 h-4 text-accent" strokeWidth={1.5} />
+              Sincronizar achados clínicos
             </button>
             <button
               onClick={() => setIsAddingCategory(true)}
-              className="flex justify-center items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-5 py-2.5 rounded-2xl transition-all font-bold text-sm border border-zinc-200/40 dark:border-zinc-700 cursor-pointer"
+              className="flex justify-center items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-5 py-2.5 rounded-2xl transition-colors font-bold text-sm border border-zinc-200/40 dark:border-zinc-700 cursor-pointer"
             >
               <Plus className="w-4 h-4 text-indigo-500" />
               Novo Tipo / Fase
             </button>
             <button
               onClick={() => setIsAddingProposal(true)}
-              className="flex justify-center items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm cursor-pointer"
+              className="flex justify-center items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-2xl hover:bg-indigo-700 transition-colors shadow-md shadow-indigo-100 dark:shadow-none font-bold text-sm cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Nova Proposta
@@ -667,14 +668,14 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               onClick={handleSyncClinicalFindings}
-              className="inline-flex items-center gap-2 bg-gradient-to-r from-violet-600 to-indigo-600 text-white px-5 py-3 rounded-2xl hover:from-violet-500 hover:to-indigo-500 transition-all shadow-md font-bold text-sm cursor-pointer"
+              className="inline-flex items-center gap-2 bg-accent hover:bg-accent-hover text-white px-5 py-2.5 rounded-xl transition-colors font-medium text-sm cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-violet-200" />
-              Sincronizar Achados Clínicos
+              <CheckCircle2 className="w-4 h-4" strokeWidth={1.5} />
+              Sincronizar achados clínicos
             </button>
             <button
               onClick={() => setIsAddingCategory(true)}
-              className="inline-flex items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-6 py-3 rounded-2xl transition-all font-bold text-sm cursor-pointer"
+              className="inline-flex items-center gap-2 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-text-primary px-6 py-3 rounded-2xl transition-colors font-bold text-sm cursor-pointer"
             >
               <Plus className="w-5 h-5" />
               Criar Tipo de Tratamento
@@ -687,7 +688,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
           <div className="bg-zinc-50 dark:bg-zinc-900/40 p-4 rounded-3xl border border-zinc-100 dark:border-zinc-800 space-y-3">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-1">
               <div>
-                <p className="text-[10px] font-black text-text-secondary uppercase tracking-widest">
+                <p className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal">
                   Casos Clínicos / Fases de Tratamento
                 </p>
                 {selectedCategory !== 'all' ? (
@@ -712,7 +713,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                     onClick={handleGenerateSlides}
                     disabled={isGeneratingSlides}
                     title="Apresente estas opções em um Slide do Google extremamente polido e profissional"
-                    className="flex items-center gap-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-sm shadow-amber-100 dark:shadow-none transition-all disabled:opacity-75 disabled:cursor-not-allowed"
+                    className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-75 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {isGeneratingSlides ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -723,7 +724,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                     {!isGeneratingSlides && <ExternalLink className="w-3 h-3 text-amber-200" />}
                   </button>
                 )}
-                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 rounded-lg font-black uppercase tracking-widest self-start sm:self-auto">
+                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1.5 rounded-lg font-semibold uppercase tracking-normal self-start sm:self-auto">
                   {categories.length} {categories.length === 1 ? 'Tipo Cadastrado' : 'Tipos Cadastrados'}
                 </span>
               </div>
@@ -732,14 +733,14 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1 pt-1">
               <button
                 onClick={() => setSelectedCategory('all')}
-                className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all whitespace-nowrap relative flex items-center gap-2 border ${
+                className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-colors whitespace-nowrap relative flex items-center gap-2 border ${
                   selectedCategory === 'all' 
                     ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 border-transparent shadow-md' 
                     : 'text-text-secondary hover:text-text-primary bg-surface border-zinc-200/60 dark:border-zinc-850'
                 }`}
               >
                 <span>Todos os Casos</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                   selectedCategory === 'all' 
                     ? 'bg-white/20 text-white dark:bg-zinc-950/20 dark:text-zinc-950' 
                     : 'bg-zinc-100 dark:bg-zinc-900 text-text-secondary'
@@ -756,14 +757,14 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                     <button
                       onClick={() => setSelectedCategory(cat)}
                       title={`Criado em ${new Date(catObj.createdAt).toLocaleDateString('pt-BR')}`}
-                      className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all whitespace-nowrap relative flex items-center gap-2 border pr-8 ${
+                      className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-colors whitespace-nowrap relative flex items-center gap-2 border pr-8 ${
                         selectedCategory === cat
                           ? 'bg-indigo-600 text-white border-transparent shadow-md shadow-indigo-100' 
                           : 'text-text-secondary hover:text-text-primary bg-surface border-zinc-200/60 dark:border-zinc-800'
                       }`}
                     >
                       <span>{cat}</span>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                         selectedCategory === cat 
                           ? 'bg-white/20 text-white' 
                           : 'bg-zinc-100 dark:bg-zinc-900 text-text-secondary'
@@ -773,13 +774,18 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
                         if (hasProposals) {
-                          alert('Não é possível excluir um tipo de tratamento que já possui propostas associadas.');
+                          showToast('Não é possível excluir um tipo de tratamento que já possui propostas associadas.', 'warning');
                           return;
                         }
-                        if (confirm(`Deseja realmente excluir o tipo de tratamento "${cat}"?`)) {
+                        if (await confirmDialog({
+                          title: 'Excluir categoria',
+                          message: `Deseja realmente excluir o tipo de tratamento "${cat}"?`,
+                          confirmLabel: 'Excluir',
+                          variant: 'danger',
+                        })) {
                           const updated = categories.filter(c => c.name !== cat);
                           saveCategories(updated);
                           if (selectedCategory === cat) {
@@ -804,7 +810,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
               <motion.div
                 key={p.id}
                 whileHover={{ y: -4 }}
-                className={`premium-card p-6 border-2 transition-all ${
+                className={`premium-card p-6 border-2 transition-colors ${
                   selectedProposalId === p.id ? 'border-indigo-500 shadow-indigo-100 dark:shadow-none' : 
                   p.status === 'selected' ? 'border-emerald-500 shadow-emerald-100 dark:shadow-none' : 'border-transparent'
                 }`}
@@ -815,13 +821,13 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                   </div>
                   <div className="flex items-center gap-2">
                     {p.status === 'selected' && (
-                      <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase tracking-widest rounded-lg flex items-center gap-1">
+                      <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-[10px] font-semibold uppercase tracking-normal rounded-lg flex items-center gap-1">
                         <Check className="w-3 h-3" /> Escolhido
                       </span>
                     )}
                     <button 
                       onClick={(e) => { e.stopPropagation(); setSelectedProposalId(p.id === selectedProposalId ? null : p.id); }}
-                      className={`p-2 rounded-xl transition-all ${
+                      className={`p-2 rounded-xl transition-colors ${
                         selectedProposalId === p.id 
                           ? 'bg-indigo-600 text-white shadow-md' 
                           : 'text-zinc-500 bg-zinc-50 dark:bg-zinc-800 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-700'
@@ -839,7 +845,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                     </button>
                   </div>
                 </div>
-                <h3 className="font-black text-lg text-text-primary tracking-tight line-clamp-1">{p.title}</h3>
+                <h3 className="font-semibold text-lg text-text-primary tracking-tight line-clamp-1">{p.title}</h3>
                 
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   <span className="text-xs text-text-secondary font-medium uppercase tracking-wider">{p.procedures.length} procedimentos</span>
@@ -857,8 +863,8 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 
                 <div className="mt-6 flex items-center justify-between">
                   <div>
-                    <p className="text-[10px] font-black text-text-secondary uppercase tracking-widest">Total Estimado</p>
-                    <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
+                    <p className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal">Total Estimado</p>
+                    <p className="text-xl font-semibold text-indigo-600 dark:text-indigo-400">
                       {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(p.totalValue)}
                     </p>
                   </div>
@@ -878,7 +884,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                     setNewProposalCategory(selectedCategory === 'all' ? (categories[0]?.name || '') : selectedCategory);
                     setIsAddingProposal(true);
                   }}
-                  className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl hover:bg-indigo-700 transition-all shadow-sm"
+                  className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
                 >
                   Criar Novo Plano Aqui
                 </button>
@@ -891,13 +897,13 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       {isAddingCategory && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-surface rounded-3xl p-8 w-full max-w-md shadow-2xl">
-            <h3 className="text-xl font-black text-text-primary mb-2">Novo Tipo de Tratamento / Caso</h3>
+            <h3 className="text-xl font-semibold text-text-primary mb-2">Novo Tipo de Tratamento / Caso</h3>
             <p className="text-sm text-text-secondary mb-6">Cadastre uma nova pasta especial ou fase clínica para agrupar e isolar propostas de plano de tratamento.</p>
             
             <form onSubmit={handleAddCategorySubmit}>
               <div className="space-y-4 mb-6">
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5 ml-1">Nome do Caso / Categoria</label>
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5 ml-1">Nome do Caso / Categoria</label>
                   <input
                     type="text"
                     required
@@ -914,13 +920,13 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 <button 
                   type="button" 
                   onClick={() => { setIsAddingCategory(false); setCategoryInputName(''); }}
-                  className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-all"
+                  className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-colors"
                 >
                   Cancelar
                 </button>
                 <button 
                   type="submit" 
-                  className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-all shadow-md"
+                  className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-colors shadow-md"
                 >
                   Criar Tipo
                 </button>
@@ -933,12 +939,12 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       {isAddingProposal && categories.length > 0 && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="bg-surface rounded-3xl p-8 w-full max-w-md shadow-2xl">
-            <h3 className="text-xl font-black text-text-primary mb-2">Novo Plano de Tratamento</h3>
+            <h3 className="text-xl font-semibold text-text-primary mb-2">Novo Plano de Tratamento</h3>
             <p className="text-sm text-text-secondary mb-6">Cadastre uma proposta de orçamento e associe ao respectivo Tipo de Tratamento cadastrado.</p>
             
             <div className="space-y-4 mb-6">
               <div>
-                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5 ml-1">Título do Plano / Proposta</label>
+                <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5 ml-1">Título do Plano / Proposta</label>
                 <input
                   type="text"
                   autoFocus
@@ -951,7 +957,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
               </div>
 
               <div>
-                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5 ml-1">Tipo de Tratamento / Caso Clínico</label>
+                <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5 ml-1">Tipo de Tratamento / Caso Clínico</label>
                 <select
                   value={newProposalCategory}
                   onChange={e => setNewProposalCategory(e.target.value)}
@@ -965,8 +971,8 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             </div>
 
             <div className="flex gap-3">
-              <button onClick={() => { setIsAddingProposal(false); setNewProposalTitle(''); }} className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-all">Cancelar</button>
-              <button onClick={handleAddProposal} className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-all shadow-md">Criar Plano</button>
+              <button onClick={() => { setIsAddingProposal(false); setNewProposalTitle(''); }} className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-colors">Cancelar</button>
+              <button onClick={handleAddProposal} className="flex-1 bg-indigo-600 text-white font-bold py-3 rounded-2xl hover:bg-indigo-700 transition-colors shadow-md">Criar Plano</button>
             </div>
           </motion.div>
         </div>
@@ -978,7 +984,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
           <div className="bg-surface rounded-3xl border border-zinc-200 dark:border-zinc-800 p-8 shadow-sm">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
               <div>
-                <h3 className="text-xl font-black text-text-primary tracking-tight">Editando: {currentProposal.title}</h3>
+                <h3 className="text-xl font-semibold text-text-primary tracking-tight">Editando: {currentProposal.title}</h3>
                 <div className="flex items-center gap-2 mt-1.5">
                   <span className="text-xs text-text-secondary">Fase / Tipo de Atendimento:</span>
                   <select
@@ -993,7 +999,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                       });
                       saveProposals(updatedProposals);
                     }}
-                    className="bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-text-primary text-xs font-bold rounded-xl px-2.5 py-1 ease-out transition-all outline-none border border-transparent focus:border-indigo-500 cursor-pointer"
+                    className="bg-zinc-100/80 dark:bg-zinc-800/80 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-text-primary text-xs font-bold rounded-xl px-2.5 py-1 ease-out transition-colors outline-none border border-transparent focus:border-indigo-500 cursor-pointer"
                   >
                     {categories.map(catObj => (
                       <option key={catObj.name} value={catObj.name}>{catObj.name}</option>
@@ -1004,7 +1010,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
               {currentProposal.status !== 'selected' && (
                 <button
                   onClick={() => handleApproveProposal(currentProposal.id)}
-                  className="bg-emerald-600 text-white px-6 py-3 rounded-2xl hover:bg-emerald-700 transition-all shadow-md shadow-emerald-100 dark:shadow-none font-bold flex items-center gap-2"
+                  className="bg-emerald-600 text-white px-6 py-3 rounded-2xl hover:bg-emerald-700 transition-colors shadow-md shadow-emerald-100 dark:shadow-none font-bold flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-5 h-5" />
                   Aprovar este Plano
@@ -1015,7 +1021,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             {/* Add Procedure Form */}
             <form onSubmit={handleAddProcedure} className="grid grid-cols-1 md:grid-cols-5 gap-4 bg-zinc-50 dark:bg-zinc-900/50 p-6 rounded-3xl border border-zinc-100 dark:border-zinc-800 mb-8">
               <div className="md:col-span-2">
-                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest ml-1 mb-1.5 block">Procedimento</label>
+                <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal ml-1 mb-1.5 block">Procedimento</label>
                 <div className="space-y-2">
                   <select
                     value={selectedTemplateId}
@@ -1038,7 +1044,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
               </div>
               <div>
-                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest ml-1 mb-1.5 block">Dente/Região</label>
+                <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal ml-1 mb-1.5 block">Dente/Região</label>
                 <input
                   type="text"
                   value={newProcedure.tooth}
@@ -1048,7 +1054,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 />
               </div>
               <div>
-                <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest ml-1 mb-1.5 block">Valor Unitário</label>
+                <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal ml-1 mb-1.5 block">Valor Unitário</label>
                 <input
                   type="number"
                   required
@@ -1061,7 +1067,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
               <div className="flex items-end">
                 <button
                   type="submit"
-                  className="w-full bg-indigo-600 text-white p-2.5 rounded-xl hover:bg-indigo-700 transition-all shadow-sm flex items-center justify-center"
+                  className="w-full bg-indigo-600 text-white p-2.5 rounded-xl hover:bg-indigo-700 transition-colors shadow-sm flex items-center justify-center"
                 >
                   <Plus className="w-6 h-6" />
                 </button>
@@ -1073,12 +1079,12 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-zinc-100 dark:border-zinc-800">
-                    <th className="py-4 px-2 text-[10px] font-black text-text-secondary uppercase tracking-widest">Dente</th>
-                    <th className="py-4 px-2 text-[10px] font-black text-text-secondary uppercase tracking-widest">Procedimento</th>
-                    <th className="py-4 px-2 text-[10px] font-black text-text-secondary uppercase tracking-widest">Qtd</th>
-                    <th className="py-4 px-2 text-[10px] font-black text-text-secondary uppercase tracking-widest">Valor Unit.</th>
-                    <th className="py-4 px-2 text-[10px] font-black text-text-secondary uppercase tracking-widest">Total</th>
-                    <th className="py-4 px-2 text-[10px] font-black text-text-secondary uppercase tracking-widest text-right">Ações</th>
+                    <th className="py-4 px-2 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">Dente</th>
+                    <th className="py-4 px-2 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">Procedimento</th>
+                    <th className="py-4 px-2 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">Qtd</th>
+                    <th className="py-4 px-2 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">Valor Unit.</th>
+                    <th className="py-4 px-2 text-[10px] font-semibold text-text-secondary uppercase tracking-normal">Total</th>
+                    <th className="py-4 px-2 text-[10px] font-semibold text-text-secondary uppercase tracking-normal text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-50 dark:divide-zinc-900">
@@ -1088,7 +1094,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                       <td className="py-4 px-2 text-sm text-text-primary font-medium">{proc.name}</td>
                       <td className="py-4 px-2 text-sm text-text-secondary">{proc.quantity}</td>
                       <td className="py-4 px-2 text-sm text-text-secondary">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(proc.unitPrice)}</td>
-                      <td className="py-4 px-2 text-sm font-black text-text-primary">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(proc.totalPrice)}</td>
+                      <td className="py-4 px-2 text-sm font-semibold text-text-primary">{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(proc.totalPrice)}</td>
                       <td className="py-4 px-2 text-right">
                         <button onClick={() => handleRemoveProcedure(currentProposal.id, proc.id)} className="p-2 text-zinc-300 hover:text-red-500 transition-colors">
                           <Trash2 className="w-4 h-4" />
@@ -1107,8 +1113,8 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
 
             <div className="mt-8 flex justify-end items-center gap-8">
               <div className="text-right">
-                <p className="text-xs font-black text-text-secondary uppercase tracking-widest">Investimento Total</p>
-                <p className="text-4xl font-black text-indigo-600 dark:text-indigo-400">
+                <p className="text-xs font-semibold text-text-secondary uppercase tracking-normal">Investimento Total</p>
+                <p className="text-4xl font-semibold text-indigo-600 dark:text-indigo-400">
                   {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(currentProposal.totalValue)}
                 </p>
               </div>
@@ -1127,7 +1133,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
           >
             <div className="flex items-start justify-between gap-4 mb-6">
               <div>
-                <h3 className="text-xl font-black text-text-primary">
+                <h3 className="text-xl font-semibold text-text-primary">
                   Aprovar Plano & Condição de Pagamento
                 </h3>
                 <p className="text-xs text-text-secondary mt-1">
@@ -1151,7 +1157,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             <form onSubmit={confirmApproveProposal} className="space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2">
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Dentista Responsável pela Execução
                   </label>
                   <select
@@ -1171,7 +1177,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Tipo de Desconto
                   </label>
                   <select
@@ -1190,7 +1196,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Desconto ({approvalConfig.discountType === 'percent' ? '%' : 'R$'})
                   </label>
                   <input
@@ -1206,7 +1212,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Valor de Entrada (R$)
                   </label>
                   <input
@@ -1223,7 +1229,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Método da Entrada
                   </label>
                   <select
@@ -1272,7 +1278,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 )}
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Nº de Parcelas (Saldo Restante)
                   </label>
                   <select
@@ -1294,7 +1300,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Método das Parcelas
                   </label>
                   <select
@@ -1316,7 +1322,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     Taxa Maquininha (%)
                   </label>
                   <input
@@ -1333,7 +1339,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                  <label className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal block mb-1.5">
                     1º Vencimento
                   </label>
                   <input

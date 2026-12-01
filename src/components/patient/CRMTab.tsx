@@ -6,6 +6,7 @@ import { Plus, Edit2, Trash2, DollarSign, CheckCircle, XCircle, Clock } from 'lu
 import { ConfirmModal } from '../ConfirmModal';
 import { motion } from 'motion/react';
 import { useSync } from '../../context/SyncContext';
+import { showToast } from '../../context/ToastContext';
 
 export const CRMTab = ({ patient }: { patient: Patient }) => {
   const [deals, setDeals] = useState<CRMDeal[]>([]);
@@ -84,7 +85,7 @@ export const CRMTab = ({ patient }: { patient: Patient }) => {
     
     savePromise.catch(error => {
       console.error('Error saving deal:', error);
-      alert('Erro ao salvar orçamento.');
+      showToast('Erro ao salvar orçamento.');
     });
 
     addSyncTask(savePromise);
@@ -115,7 +116,7 @@ export const CRMTab = ({ patient }: { patient: Patient }) => {
       });
     } catch (error) {
       console.error('Error updating status:', error);
-      alert('Erro ao atualizar status.');
+      showToast('Erro ao atualizar status.');
     }
   };
 

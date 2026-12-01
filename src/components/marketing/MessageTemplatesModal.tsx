@@ -360,7 +360,7 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                 <button
                   type="button"
                   onClick={handleStartCreate}
-                  className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-all border ${
+                  className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors border ${
                     isCreating
                       ? 'bg-accent text-white border-accent shadow-sm'
                       : 'bg-surface text-accent border-accent/30 hover:bg-accent/10'
@@ -379,7 +379,7 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => loadTemplateIntoDraft(item)}
-                        className={`w-full text-left p-3.5 rounded-2xl border transition-all ${
+                        className={`w-full text-left p-3.5 rounded-2xl border transition-colors ${
                           isSelected
                             ? 'border-accent bg-accent/10 shadow-sm'
                             : 'border-border-subtle bg-surface hover:border-accent/40'

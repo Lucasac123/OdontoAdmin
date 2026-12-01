@@ -8,6 +8,7 @@ import { ConfirmModal } from '../ConfirmModal';
 import { useSync } from '../../context/SyncContext';
 import { usePrint } from '../../context/PrintContext';
 import { ClinicalEvolutionPrint } from '../print/templates/ClinicalEvolutionPrint';
+import { showToast } from '../../context/ToastContext';
 
 interface EvolutionNote {
   id: string;
@@ -161,9 +162,9 @@ export const ClinicalEvolutionTab = ({
     if (deductedItems.length > 0) {
       let msg = `Consumos de estoque registrados automaticamente:\n${deductedItems.join('\n')}`;
       if (lowStockAlerts.length > 0) {
-        msg += `\n\n⚠️ ESTOQUE BAIXO DETECTADO:\n${lowStockAlerts.join('\n')}`;
+        msg += `\n\nEstoque baixo detectado:\n${lowStockAlerts.join('\n')}`;
       }
-      alert(msg);
+      showToast(msg);
     }
   };
 
@@ -374,7 +375,7 @@ export const ClinicalEvolutionTab = ({
             <button
               type="submit"
               disabled={isSaving || !newNote.content.trim()}
-              className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none font-bold"
+              className="flex items-center gap-2 bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-sm shadow-indigo-200 dark:shadow-none font-bold"
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
               {isSaving ? 'Salvando...' : 'Adicionar Evolução'}
@@ -410,7 +411,7 @@ export const ClinicalEvolutionTab = ({
                     note.status === 'realizado' ? 'bg-indigo-600' : 'bg-zinc-300 dark:bg-zinc-700'
                   }`} />
                   
-                  <div className={`bg-surface rounded-2xl border p-5 shadow-sm hover:shadow-md transition-all ${
+                  <div className={`bg-surface rounded-2xl border p-5 shadow-sm hover:shadow-md transition-colors ${
                     note.status === 'realizado' ? 'border-zinc-200 dark:border-zinc-800' : 'border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50/50 dark:bg-zinc-900/50'
                   }`}>
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
@@ -424,12 +425,12 @@ export const ClinicalEvolutionTab = ({
                           <span>{note.authorName}</span>
                         </div>
                         {note.status === 'não_realizado' && (
-                          <span className="px-2 py-0.5 bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 text-[10px] font-black uppercase tracking-widest rounded-lg">
+                          <span className="px-2 py-0.5 bg-amber-100 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 text-[10px] font-semibold uppercase tracking-normal rounded-lg">
                             Planejado
                           </span>
                         )}
                         {note.status === 'realizado' && note.executionDate && (
-                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 text-[10px] font-black uppercase tracking-widest rounded-lg">
+                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 text-[10px] font-semibold uppercase tracking-normal rounded-lg">
                             Realizado em {new Date(note.executionDate).toLocaleDateString()}
                           </span>
                         )}
@@ -439,7 +440,7 @@ export const ClinicalEvolutionTab = ({
                         {note.status === 'não_realizado' && (
                           <button
                             onClick={() => handleMarkAsRealized(note.id)}
-                            className="flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-all text-xs font-bold shadow-sm"
+                            className="flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-colors text-xs font-bold shadow-sm"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             Marcar Realizado

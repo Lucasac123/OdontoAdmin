@@ -1,3 +1,9 @@
+import {
+  escapeHtml,
+  sanitizeMimeHeader,
+  verifyFirebaseIdToken,
+} from './_lib/verifyFirebaseAuth';
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -8,45 +14,9 @@ export default async function handler(req: any, res: any) {
     const googleToken = req.headers['x-google-access-token'] as string;
 
     // 1. Verify Authentication
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Não autorizado. Token ausente.' });
-    }
-
-    const idToken = authHeader.split('Bearer ')[1];
-    let firebaseApiKey = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY;
-
-    if (!firebaseApiKey) {
-      try {
-        const fs = await import('fs');
-        const path = await import('path');
-        const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-        if (fs.existsSync(configPath)) {
-          const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-          firebaseApiKey = config.apiKey;
-        }
-      } catch (e) {
-        console.error('Failed to read firebase config', e);
-      }
-    }
-
-    if (!firebaseApiKey) {
-      return res.status(500).json({ error: 'Configuração do servidor incompleta (Firebase API Key ausente).' });
-    }
-
-    try {
-      const verifyRes = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseApiKey}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken })
-      });
-
-      if (!verifyRes.ok) {
-        return res.status(401).json({ error: 'Token inválido ou expirado.' });
-      }
-    } catch (err) {
-      console.error('Token verification failed:', err);
-      return res.status(500).json({ error: 'Erro ao verificar autenticação.' });
+    const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.message });
     }
 
     if (!googleToken) {
@@ -77,24 +47,30 @@ export default async function handler(req: any, res: any) {
     }
 
     // 3. Gmail Integration
-    const senderEmail = customSenderEmail || 'me';
-    const senderName = customSenderName || 'OdontoAdmin';
+    const senderEmail = sanitizeMimeHeader(customSenderEmail || 'me') || 'me';
+    const senderName = sanitizeMimeHeader(customSenderName || 'OdontoAdmin') || 'OdontoAdmin';
+    const safeRecipientEmail = sanitizeMimeHeader(patient?.email);
 
-    if ((type === 'email' || type === 'both' || type === 'all') && patient?.email) {
+    if ((type === 'email' || type === 'both' || type === 'all') && safeRecipientEmail) {
       try {
+        const safePatientName = escapeHtml(patient?.name || 'Paciente');
+        const safeMessageHtml = escapeHtml(message || '').replace(/\r?\n/g, '<br/>');
+        const safeDate = escapeHtml(date || '');
+        const safeTime = escapeHtml(time || '');
+
         const rawMessage = [
           `From: ${senderName} <${senderEmail}>`,
-          `To: ${patient.email}`,
+          `To: ${safeRecipientEmail}`,
           `Subject: Lembrete de Consulta Odontológica`,
           `Content-Type: text/html; charset=utf-8`,
           `MIME-Version: 1.0`,
           ``,
           `<html><body><div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 12px; max-width: 500px; color: #27272a;">`,
-          `<h2 style="color: #4f46e5; margin-bottom: 16px;">Olá, ${patient.name}!</h2>`,
-          `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${message}</p>`,
+          `<h2 style="color: #9a4a17; margin-bottom: 16px;">Olá, ${safePatientName}</h2>`,
+          `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${safeMessageHtml}</p>`,
           `<div style="margin-top: 20px; padding: 12px; background: #f4f4f5; border-radius: 8px;">`,
-          `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${date}</p>`,
-          `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${time}</p>`,
+          `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${safeDate}</p>`,
+          `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${safeTime}</p>`,
           `</div>`,
           `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem automática enviada via OdontoAdmin integrada com seu Gmail.</p>`,
           `</div></body></html>`

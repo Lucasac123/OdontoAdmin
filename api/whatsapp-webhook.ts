@@ -44,7 +44,7 @@ export async function GET(request: Request) {
   // Meta WhatsApp Cloud API Webhook Verification Challenge
   if (mode === 'subscribe' && challenge) {
     const expectedToken = (process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
-    if (!expectedToken || token === expectedToken) {
+    if (expectedToken && token === expectedToken) {
       return new Response(challenge, {
         status: 200,
         headers: { 'Content-Type': 'text/plain' },

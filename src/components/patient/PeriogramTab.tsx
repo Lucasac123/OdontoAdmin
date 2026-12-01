@@ -35,6 +35,7 @@ import {
   UPPER_TEETH,
   LOWER_TEETH
 } from '../../services/voicePeriogramParser';
+import { showToast } from '../../context/ToastContext';
 
 interface SiteData {
   mg: string;
@@ -349,7 +350,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
 
     const surfaceLabel = nextSurface === 'v' ? 'Vestibular' : 'Palatina/Lingual';
     const feedbackMsg = `Dente ${nextTooth} (${surfaceLabel})`;
-    setRecentVoiceFeedback(isAuto ? `⚡ ${feedbackMsg}` : feedbackMsg);
+    setRecentVoiceFeedback(isAuto ? `Auto · ${feedbackMsg}` : feedbackMsg);
 
     triggerAudioFeedback(
       playVoiceNavChime,
@@ -395,7 +396,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   const startListening = async () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      alert('Seu navegador não possui suporte à API de Reconhecimento de Voz. Recomendamos o uso do Google Chrome ou Microsoft Edge.');
+      showToast('Seu navegador não possui suporte à API de Reconhecimento de Voz. Recomendamos o uso do Google Chrome ou Microsoft Edge.');
       return;
     }
 
@@ -406,9 +407,9 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
     } catch (e: any) {
       console.error('Microphone access denied', e);
       if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
-        alert('Acesso ao microfone negado. Por favor, permita o microfone nas permissões do navegador.');
+        showToast('Acesso ao microfone negado. Por favor, permita o microfone nas permissões do navegador.');
       } else {
-        alert('Não foi possível inicializar o microfone. Verifique as configurações de áudio.');
+        showToast('Não foi possível inicializar o microfone. Verifique as configurações de áudio.');
       }
       return;
     }
@@ -484,7 +485,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
           console.error('Speech recognition permission denied:', event.error);
           isListeningRef.current = false;
           setIsListening(false);
-          alert('Permissão de microfone negada ou indisponível.');
+          showToast('Permissão de microfone negada ou indisponível.');
         }
       };
 
@@ -898,7 +899,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                           triggerAudioFeedback(playVoiceNavChime, `Dente ${id}`);
                         }
                       }}
-                      className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-all duration-200 ${
+                      className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-colors duration-200 ${
                         isFocused 
                           ? 'bg-indigo-600 text-white ring-2 ring-indigo-500 scale-102 z-10 shadow-sm' 
                           : isMissing 
@@ -925,7 +926,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Mobilidade</th>
                     {arch.map(id => (
                       <td key={`m-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.mob || ''} onChange={e => updateTooth(id, 'mob', e.target.value)} />
+                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium" disabled={missingTeeth.has(id)} value={data[id]?.mob || ''} onChange={e => updateTooth(id, 'mob', e.target.value)} />
                       </td>
                     ))}
                   </tr>
@@ -941,7 +942,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                     <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Furca</th>
                     {arch.map(id => (
                       <td key={`f-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.furc || ''} onChange={e => updateTooth(id, 'furc', e.target.value)} />
+                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium" disabled={missingTeeth.has(id)} value={data[id]?.furc || ''} onChange={e => updateTooth(id, 'furc', e.target.value)} />
                       </td>
                     ))}
                   </tr>
@@ -981,7 +982,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">MG</th>
                 {arch.map(id => [0, 1, 2].map(idx => (
                   <td key={`mg-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono font-medium" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.mg || ''} onChange={e => updateSite(id, surface, idx, 'mg', e.target.value)} />
+                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono tabular-nums font-medium" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.mg || ''} onChange={e => updateSite(id, surface, idx, 'mg', e.target.value)} />
                   </td>
                 )))}
               </tr>
@@ -991,7 +992,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">PS</th>
                 {arch.map(id => [0, 1, 2].map(idx => (
                   <td key={`ps-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono font-semibold" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.ps || ''} onChange={e => updateSite(id, surface, idx, 'ps', e.target.value)} />
+                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono tabular-nums font-semibold" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.ps || ''} onChange={e => updateSite(id, surface, idx, 'ps', e.target.value)} />
                   </td>
                 )))}
               </tr>
@@ -1029,7 +1030,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <button
             onClick={toggleListen}
-            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all shadow-sm cursor-pointer ${
+            className={`flex-1 sm:flex-none flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors shadow-sm cursor-pointer ${
               isListening 
                 ? 'bg-rose-600 hover:bg-rose-700 text-white ring-4 ring-rose-200 dark:ring-rose-950 animate-pulse' 
                 : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-100 dark:shadow-none'
@@ -1050,7 +1051,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
           <button
             onClick={() => savePeriogram()}
             disabled={isSaving}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold transition-all shadow-sm shadow-emerald-200 dark:shadow-none disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold transition-colors shadow-sm shadow-emerald-200 dark:shadow-none disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>{isSaving ? 'Salvando...' : 'Salvar'}</span>
@@ -1060,7 +1061,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
 
       {/* Clinical Voice Control Console (Visible when listening is active) */}
       {isListening && (
-        <div className="bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 dark:from-indigo-950/40 dark:via-sky-950/30 dark:to-emerald-950/20 border-2 border-indigo-300 dark:border-indigo-800 p-4 sm:p-5 rounded-2xl flex flex-col gap-4 shadow-md transition-all">
+        <div className="bg-surface-raised border border-accent/30 p-4 sm:p-5 rounded-xl flex flex-col gap-4 transition-colors">
           {/* Header Row: Status, Current Tooth & Surface, Controls */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-200/80 dark:border-indigo-900/60 pb-3">
             <div className="flex items-center gap-3">
@@ -1087,7 +1088,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center bg-white dark:bg-zinc-800 border border-indigo-200 dark:border-indigo-700 rounded-xl px-3 py-1.5 shadow-xs">
                 <span className="text-xs text-zinc-500 dark:text-zinc-400 mr-2">Dente atual:</span>
-                <span className="font-bold text-base font-mono text-indigo-700 dark:text-indigo-300">
+                <span className="font-bold text-base font-mono tabular-nums text-indigo-700 dark:text-indigo-300">
                   {focusedTooth}
                 </span>
                 <span className="mx-2 text-zinc-300 dark:text-zinc-600">|</span>
@@ -1126,7 +1127,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
               <span className="text-zinc-500 dark:text-zinc-400 block font-semibold mb-1">
                 Transcrição em Tempo Real:
               </span>
-              <p className="font-mono text-sm text-zinc-800 dark:text-zinc-200 min-h-[22px] flex items-center">
+              <p className="font-mono tabular-nums text-sm text-zinc-800 dark:text-zinc-200 min-h-[22px] flex items-center">
                 {transcript ? (
                   <span className="text-indigo-600 dark:text-indigo-400 font-bold">"{transcript}"</span>
                 ) : (
@@ -1219,19 +1220,19 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
             </div>
 
             <div className="space-y-4 text-xs sm:text-sm text-zinc-700 dark:text-zinc-300">
-              <div className="bg-indigo-50 dark:bg-indigo-950/40 p-3 rounded-xl border border-indigo-200 dark:border-indigo-900/50">
-                <span className="font-bold text-indigo-900 dark:text-indigo-200 block mb-1">
-                  💡 Como funciona o fluxo clínico hands-free:
+              <div className="bg-surface-raised p-3 rounded-xl border border-border-subtle">
+                <span className="font-semibold text-text-primary block mb-1">
+                  Como funciona o fluxo clínico hands-free
                 </span>
                 <p>
-                  O assistente reconhece o padrão dental com zero latência. Você pode falar o número do dente, a face ou apenas a sequência de medidas (ex: <strong>"3 2 3"</strong>). Com o <em>Avanço Automático</em> ativado, ao ditar as 3 medidas o foco pula imediatamente para o próximo dente da arcada!
+                  O assistente reconhece o padrão dental com baixa latência. Você pode falar o número do dente, a face ou apenas a sequência de medidas (ex: <strong>"3 2 3"</strong>). Com o avanço automático ativado, ao ditar as 3 medidas o foco passa para o próximo dente da arcada.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
-                    📍 Seleção de Dente & Face
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    Seleção de dente e face
                   </span>
                   <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
                     <li><code>"Dente 16"</code> ou <code>"Dezesseis"</code></li>
@@ -1242,8 +1243,8 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 </div>
 
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
-                    📏 Medidas de Sondagem (PS)
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    Medidas de sondagem (PS)
                   </span>
                   <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
                     <li><code>"3 2 3"</code> (preenche os 3 sítios)</li>
@@ -1254,8 +1255,8 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 </div>
 
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
-                    🔴 Sangramento & Placa
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    Sangramento e placa
                   </span>
                   <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
                     <li><code>"Sangramento"</code> ou <code>"Sangrou"</code></li>
@@ -1267,8 +1268,8 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 </div>
 
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
-                    🔻 Margem Gengival / Recessão
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    Margem gengival / Recessão
                   </span>
                   <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
                     <li><code>"Margem 1 0 1"</code></li>
@@ -1278,8 +1279,8 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 </div>
 
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
-                    🦷 Mobilidade, Furca & Implante
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    Mobilidade, furca e implante
                   </span>
                   <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
                     <li><code>"Mobilidade 1"</code> ou <code>"grau 2"</code></li>
@@ -1290,8 +1291,8 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
                 </div>
 
                 <div className="border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 space-y-1.5">
-                  <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
-                    ⚡ Navegação & Controle
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    Navegação e controle
                   </span>
                   <ul className="list-disc list-inside space-y-1 text-zinc-600 dark:text-zinc-400">
                     <li><code>"Próximo"</code> ou <code>"Avançar"</code></li>

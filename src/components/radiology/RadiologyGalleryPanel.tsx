@@ -88,7 +88,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
             <div className="w-6 h-6 rounded-lg bg-indigo-600/30 text-indigo-400 border border-indigo-500/30 flex items-center justify-center">
               <ImageIcon className="w-3.5 h-3.5" />
             </div>
-            <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider font-mono">
+            <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider font-mono tabular-nums">
               Galeria de Exames
             </span>
           </div>
@@ -133,7 +133,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
-            className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+            className="w-full py-2.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white font-medium text-xs flex items-center justify-center gap-2 transition-colors active:scale-[0.99] disabled:opacity-50 cursor-pointer"
           >
             {isUploading ? (
               <>
@@ -246,7 +246,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
               <div
                 key={exam.id}
                 onClick={() => onSelectExam(exam)}
-                className={`group relative p-2 rounded-xl border transition-all cursor-pointer flex gap-2.5 ${
+                className={`group relative p-2 rounded-xl border transition-colors cursor-pointer flex gap-2.5 ${
                   isSelected 
                     ? 'bg-zinc-800/90 border-indigo-500 shadow-md ring-1 ring-indigo-500/30' 
                     : 'bg-zinc-950/60 border-zinc-800/80 hover:bg-zinc-800/50 hover:border-zinc-700'
@@ -270,7 +270,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
                     <h4 className="text-xs font-bold text-zinc-100 truncate group-hover:text-indigo-300 transition-colors">
                       {exam.title}
                     </h4>
-                    <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-400 font-mono">
+                    <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-400 font-mono tabular-nums">
                       <span>{exam.date}</span>
                       <span aria-hidden="true">·</span>
                       <span className="text-indigo-400 uppercase font-semibold">
@@ -280,7 +280,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
                   </div>
 
                   {/* Status Badges */}
-                  <div className="flex items-center gap-2 mt-1 text-[10px] font-mono">
+                  <div className="flex items-center gap-2 mt-1 text-[10px] font-mono tabular-nums">
                     {exam.findingsCount > 0 ? (
                       <span className="text-pink-400 flex items-center gap-1">
                         <span className="w-1.5 h-1.5 rounded-full bg-pink-500" />
@@ -306,7 +306,7 @@ export const RadiologyGalleryPanel: React.FC<RadiologyGalleryPanelProps> = ({
       </div>
 
       {/* Footer Meta */}
-      <div className="p-3 border-t border-zinc-800 bg-zinc-950/60 text-[10px] text-zinc-500 flex items-center justify-between font-mono">
+      <div className="p-3 border-t border-zinc-800 bg-zinc-950/60 text-[10px] text-zinc-500 flex items-center justify-between font-mono tabular-nums">
         <span>{filteredExams.length} exame(s)</span>
         <span className="text-emerald-400 flex items-center gap-1">
           <Sparkles className="w-3 h-3" /> IA Pronta

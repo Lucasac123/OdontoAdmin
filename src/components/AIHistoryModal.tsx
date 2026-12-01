@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Search, Image as ImageIcon, Calendar, Trash2, MessageSquare, History } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
+import { confirmDialog } from '../context/ToastContext';
 import { getDataService } from '../services/storageService';
 import Markdown from 'react-markdown';
 
@@ -57,7 +58,14 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
   }, [isOpen, user, storageLocation]);
 
   const clearHistory = async () => {
-    if (!user || !window.confirm('Tem certeza que deseja apagar o histórico desta aba?')) return;
+    if (!user) return;
+    const confirmed = await confirmDialog({
+      title: 'Limpar histórico',
+      message: 'Tem certeza que deseja apagar o histórico desta aba?',
+      confirmLabel: 'Apagar',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     
     try {
       const service = getDataService(storageLocation);
@@ -183,7 +191,7 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
                         )}
                       </div>
                     </div>
-                    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-relaxed prose-headings:mb-2 prose-p:mb-2 prose-ul:mb-2 text-text-secondary line-clamp-6 hover:line-clamp-none transition-all">
+                    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-relaxed prose-headings:mb-2 prose-p:mb-2 prose-ul:mb-2 text-text-secondary line-clamp-6 hover:line-clamp-none transition-colors">
                       <Markdown>{s.result}</Markdown>
                     </div>
                   </div>
@@ -227,7 +235,7 @@ export const AIHistoryModal: React.FC<AIHistoryModalProps> = ({
                         )}
                       </div>
                       <h4 className="font-medium text-text-primary text-sm mb-3">"{a.prompt}"</h4>
-                      <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-relaxed text-text-secondary line-clamp-4 hover:line-clamp-none transition-all">
+                      <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-relaxed text-text-secondary line-clamp-4 hover:line-clamp-none transition-colors">
                         <Markdown>{a.result}</Markdown>
                       </div>
                     </div>

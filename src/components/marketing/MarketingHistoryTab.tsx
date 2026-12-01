@@ -82,7 +82,7 @@ export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
               <Users className="w-4.5 h-4.5" />
             </div>
           </div>
-          <p className="text-2xl font-black text-text-primary">
+          <p className="text-2xl font-semibold text-text-primary">
             {metrics.contactsLast30Days}
           </p>
           <p className="text-xs text-text-secondary mt-1">
@@ -99,7 +99,7 @@ export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
               <CalendarCheck className="w-4.5 h-4.5" />
             </div>
           </div>
-          <p className="text-2xl font-black text-text-primary">
+          <p className="text-2xl font-semibold text-text-primary">
             {metrics.appointmentsConverted}
           </p>
           <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold mt-1 flex items-center gap-1">
@@ -117,7 +117,7 @@ export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
               <CheckCircle2 className="w-4.5 h-4.5" />
             </div>
           </div>
-          <p className="text-2xl font-black text-text-primary">
+          <p className="text-2xl font-semibold text-text-primary">
             {metrics.approvedDealsCount}
           </p>
           <p className="text-xs text-text-secondary mt-1">
@@ -134,7 +134,7 @@ export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
               <DollarSign className="w-4.5 h-4.5" />
             </div>
           </div>
-          <p className="text-2xl font-black text-text-primary">
+          <p className="text-2xl font-semibold text-text-primary">
             R${' '}
             {metrics.recoveredRevenue.toLocaleString('pt-BR', {
               minimumFractionDigits: 2,
@@ -178,7 +178,7 @@ export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
                       {item.sends} envio(s) • {item.conversions} retorno(s)
                     </p>
                   </div>
-                  <span className="text-xs font-black text-accent shrink-0">
+                  <span className="text-xs font-semibold text-accent shrink-0">
                     {pct}%
                   </span>
                 </div>

@@ -21,6 +21,7 @@ import { ConfirmModal } from '../ConfirmModal';
 import { formatPhoneNumber } from '../../utils/phoneUtils';
 import { formatCurrencyBRL } from '../../utils/printUtils';
 import { openWhatsAppWithMessage } from '../../utils/labUtils';
+import { showToast } from '../../context/ToastContext';
 
 interface LabPartnersModalProps {
   isOpen: boolean;
@@ -114,7 +115,7 @@ export const LabPartnersModal: React.FC<LabPartnersModalProps> = ({
       promise.catch((err) => {
         console.error('Error saving lab partner:', err);
         handleFirestoreError(err, editingPartner ? OperationType.UPDATE : OperationType.CREATE, 'labs');
-        alert('Erro ao salvar laboratório parceiro.');
+        showToast('Erro ao salvar laboratório parceiro.');
       });
 
       addSyncTask(promise);

@@ -62,7 +62,7 @@ const statusConfig: Record<ToothStatus, { label: string; color: string; bg: stri
   faceta: { label: 'Faceta', color: 'text-blue-500 dark:text-blue-400', bg: 'bg-blue-400', border: 'border-blue-500' },
   onlay: { label: 'Onlay', color: 'text-indigo-600 dark:text-indigo-400', bg: 'bg-indigo-500', border: 'border-indigo-600' },
   inlay: { label: 'Inlay', color: 'text-purple-600 dark:text-purple-400', bg: 'bg-purple-500', border: 'border-purple-600' },
-  pino: { label: 'Pinos Intraradiculares', color: 'text-amber-500 dark:text-amber-400', bg: 'bg-gradient-to-r from-amber-500 to-yellow-500', border: 'border-amber-500' }
+  pino: { label: 'Pinos Intraradiculares', color: 'text-amber-500 dark:text-amber-400', bg: 'bg-amber-500', border: 'border-amber-500' }
 };
 
 type ToothClass = 'molar' | 'premolar' | 'canine' | 'incisor';
@@ -238,7 +238,7 @@ const ToothIcon = ({
             <path d={crownPath} />
           </clipPath>
         </defs>
-        <g className="transition-all duration-300">
+        <g className="transition-colors duration-300">
           {/* Missing / Extracted state representation */}
           {activeStatuses.includes('missing') || activeStatuses.includes('extracted') ? (
             <g className="opacity-25 transition-opacity duration-300">
@@ -449,7 +449,7 @@ const ToothIcon = ({
                     opacity="0.9"
                   />
                   <circle cx="20" cy={isUpper ? 63 : 34} r="7" fill="#FFFFFF" stroke="#4F46E5" strokeWidth="1" />
-                  <text x="20" y={isUpper ? 66.5 : 37.5} textAnchor="middle" fontSize="9" fontWeight="900" fill="#4F46E5" className="font-sans font-black select-none pointer-events-none">O</text>
+                  <text x="20" y={isUpper ? 66.5 : 37.5} textAnchor="middle" fontSize="9" fontWeight="900" fill="#4F46E5" className="font-sans font-semibold select-none pointer-events-none">O</text>
                 </g>
               )}
 
@@ -464,7 +464,7 @@ const ToothIcon = ({
                     opacity="0.9"
                   />
                   <circle cx="20" cy={isUpper ? 63 : 34} r="7" fill="#FFFFFF" stroke="#9333EA" strokeWidth="1" />
-                  <text x="20" y={isUpper ? 66.5 : 37.5} textAnchor="middle" fontSize="9" fontWeight="900" fill="#9333EA" className="font-sans font-black select-none pointer-events-none">I</text>
+                  <text x="20" y={isUpper ? 66.5 : 37.5} textAnchor="middle" fontSize="9" fontWeight="900" fill="#9333EA" className="font-sans font-semibold select-none pointer-events-none">I</text>
                 </g>
               )}
 
@@ -481,7 +481,7 @@ const ToothIcon = ({
                 <path
                   d={crownPath}
                   fill="none"
-                  className={`transition-all duration-300 ${isSelectedBorder}`}
+                  className={`transition-colors duration-300 ${isSelectedBorder}`}
                 />
               )}
             </>
@@ -602,7 +602,7 @@ const FaceSelector = ({ id, faces, status, onToggle }: { id: number; faces: Reco
   return (
     <div className="flex flex-col items-center justify-center p-5 bg-zinc-50 dark:bg-zinc-900/40 rounded-3xl border border-zinc-200 dark:border-zinc-800 space-y-4">
       <div className="text-center space-y-1">
-        <p className="text-[10px] font-black tracking-widest text-text-secondary uppercase select-none">Faces do Dente {id}</p>
+        <p className="text-[10px] font-semibold tracking-normal text-text-secondary uppercase select-none">Faces do Dente {id}</p>
         <p className="text-[11px] text-text-secondary">Selecione as superfícies afetadas</p>
       </div>
       
@@ -643,7 +643,7 @@ const FaceSelector = ({ id, faces, status, onToggle }: { id: number; faces: Reco
             width="36"
             height="36"
             rx="5"
-            className={`cursor-pointer transition-all duration-200 ${getFaceColorClass(mapping.center)}`}
+            className={`cursor-pointer transition-colors duration-200 ${getFaceColorClass(mapping.center)}`}
             onClick={() => onToggle(mapping.center)}
           />
 
@@ -1432,7 +1432,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
             );
           })}
         </g>
-        <text x="400" y="12" textAnchor="middle" className="fill-zinc-400 dark:fill-zinc-500 text-[10px] uppercase tracking-[0.2em] font-black opacity-70 font-sans">Arcada Superior</text>
+        <text x="400" y="12" textAnchor="middle" className="fill-zinc-400 dark:fill-zinc-500 text-[10px] uppercase tracking-normal font-semibold opacity-70 font-sans">Arcada Superior</text>
 
         {/* Lower Arch */}
         <g transform={`translate(${offset}, 140)`}>
@@ -1476,7 +1476,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
             );
           })}
         </g>
-        <text x="400" y="262" textAnchor="middle" className="fill-zinc-400 dark:fill-zinc-500 text-[10px] uppercase tracking-[0.2em] font-black opacity-70 font-sans">Arcada Inferior</text>
+        <text x="400" y="262" textAnchor="middle" className="fill-zinc-400 dark:fill-zinc-500 text-[10px] uppercase tracking-normal font-semibold opacity-70 font-sans">Arcada Inferior</text>
       </svg>
     );
   };
@@ -1498,13 +1498,13 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
           <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl flex-1 sm:flex-none">
             <button
               onClick={() => setOdontogramMode('adult')}
-              className={`flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${odontogramMode === 'adult' ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+              className={`flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${odontogramMode === 'adult' ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
             >
               ADULTO
             </button>
             <button
               onClick={() => setOdontogramMode('pediatric')}
-              className={`flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${odontogramMode === 'pediatric' ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
+              className={`flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-xs font-bold transition-colors ${odontogramMode === 'pediatric' ? 'bg-white dark:bg-zinc-700 text-indigo-600 dark:text-indigo-400 shadow-sm' : 'text-text-secondary hover:text-text-primary'}`}
             >
               INFANTIL
             </button>
@@ -1512,7 +1512,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
 
           <button 
             onClick={() => handleSave()}
-            className="flex items-center justify-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-sm shadow-indigo-200 dark:shadow-none text-sm font-bold cursor-pointer"
+            className="flex items-center justify-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-sm shadow-indigo-200 dark:shadow-none text-sm font-bold cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span className="hidden sm:inline">Salvar</span>
@@ -1578,7 +1578,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                     <select
                       value={teethState[selectedTooth]?.status || 'healthy'}
                       onChange={(e) => updateToothStatus(e.target.value as ToothStatus)}
-                      className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                      className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-3 text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none transition-colors"
                     >
                       {(Object.keys(statusConfig) as ToothStatus[]).map(status => (
                         <option key={status} value={status}>
@@ -1590,7 +1590,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
 
                   {/* Co-existing statuses selections */}
                   <div>
-                    <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary uppercase tracking-widest mb-3">
+                    <label className="flex items-center gap-1.5 text-xs font-bold text-text-secondary uppercase tracking-normal mb-3">
                       <span>Condições Coexistentes</span>
                       <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-normal normal-case italic">(Selecione múltiplas)</span>
                     </label>
@@ -1604,7 +1604,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                             key={statusKey}
                             type="button"
                             onClick={() => toggleToothStatus(statusKey)}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all border cursor-pointer ${
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors border cursor-pointer ${
                               isSelectedStatus
                                 ? `${config.bg} text-white ${config.border} shadow-sm scale-102`
                                 : 'bg-white dark:bg-zinc-805 text-text-secondary border-zinc-200 dark:border-zinc-700/60 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -1622,7 +1622,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                   {(teethState[selectedTooth]?.statuses || [teethState[selectedTooth]?.status]).includes('protese') && (
                     <div className="space-y-4 p-4 bg-zinc-50 dark:bg-zinc-900/40 rounded-3xl border border-zinc-200 dark:border-zinc-800">
                       <div>
-                        <label className="block text-xs font-black tracking-wider text-text-secondary uppercase mb-2">Tipo de Prótese</label>
+                        <label className="block text-xs font-semibold tracking-wider text-text-secondary uppercase mb-2">Tipo de Prótese</label>
                         <select
                           value={teethState[selectedTooth]?.proteseType || 'coroa_unitaria'}
                           onChange={(e) => updateToothProteseType(e.target.value as any)}
@@ -1640,7 +1640,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                       {/* Linking Teeth Grid */}
                       {['provisorio', 'ponte', 'ppr', 'sobre_implante'].includes(teethState[selectedTooth]?.proteseType || '') && (
                         <div className="space-y-2">
-                          <label className="block text-[10px] font-black tracking-widest text-text-secondary uppercase">Linkar com Outros Dentes</label>
+                          <label className="block text-[10px] font-semibold tracking-normal text-text-secondary uppercase">Linkar com Outros Dentes</label>
                           <p className="text-[10px] text-text-secondary">Selecione os dentes para criar a conexão da prótese:</p>
                           
                           <div className="max-h-36 overflow-y-auto border border-zinc-200 dark:border-zinc-700/85 rounded-xl p-2 bg-white dark:bg-zinc-800 text-xs">
@@ -1657,7 +1657,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                                     key={tId}
                                     type="button"
                                     onClick={() => toggleLinkTooth(tId)}
-                                    className={`py-1 rounded-md text-[10px] font-bold transition-all border ${isLinked ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' : 'bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-750 text-text-primary border-zinc-200 dark:border-zinc-700'}`}
+                                    className={`py-1 rounded-md text-[10px] font-bold transition-colors border ${isLinked ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' : 'bg-zinc-50 dark:bg-zinc-850 hover:bg-zinc-100 dark:hover:bg-zinc-750 text-text-primary border-zinc-200 dark:border-zinc-700'}`}
                                   >
                                     {tId}
                                   </button>
@@ -1698,7 +1698,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                       value={teethState[selectedTooth]?.notes || ''}
                       onChange={(e) => updateToothNotes(e.target.value)}
                       placeholder="Descreva o estado, tratamentos realizados ou planejados para este dente..."
-                      className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-2xl p-4 text-sm text-text-primary focus:ring-2 focus:ring-indigo-500 resize-none h-40 transition-all"
+                      className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-2xl p-4 text-sm text-text-primary focus:ring-2 focus:ring-indigo-500 resize-none h-40 transition-colors"
                     />
                   </div>
                   
@@ -1718,7 +1718,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                         {aiAnalysis && !isAnalyzing && (
                           <button
                             onClick={copyAnalysisToNotes}
-                            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-all active:scale-95 shadow-sm"
+                            className="flex items-center gap-2 px-3.5 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors active:scale-95 shadow-sm"
                           >
                             <Wand2 className="w-3.5 h-3.5" />
                             <span>Aplicar</span>
@@ -1727,18 +1727,14 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                       </div>
                     </div>
 
-                    <div className="bg-gradient-to-br from-zinc-50 to-white dark:from-zinc-900/50 dark:to-zinc-900/30 rounded-3xl border border-zinc-200 dark:border-zinc-800 overflow-hidden shadow-inner">
+                    <div className="bg-surface-raised rounded-2xl border border-border-subtle overflow-hidden">
                       <div className="p-5">
                         {isAnalyzing ? (
-                          <div className="flex flex-col items-center justify-center py-8 text-center space-y-4">
-                            <div className="relative">
-                              <div className="absolute inset-0 bg-indigo-500/20 blur-xl rounded-full animate-pulse" />
-                              <Loader2 className="w-10 h-10 animate-spin text-indigo-600 dark:text-indigo-400 relative z-10" />
-                              <Sparkles className="w-4 h-4 text-indigo-400 absolute -top-1 -right-1 animate-bounce" />
-                            </div>
+                          <div className="flex flex-col items-center justify-center py-8 text-center space-y-3">
+                            <Loader2 className="w-8 h-8 animate-spin text-accent" strokeWidth={1.5} />
                             <div className="space-y-1">
-                              <p className="text-xs font-black text-text-primary uppercase tracking-[0.2em]">Processando</p>
-                              <p className="text-[10px] text-text-secondary font-medium">Analisando padrões clínicos...</p>
+                              <p className="text-xs font-semibold text-text-primary">Processando</p>
+                              <p className="text-xs text-text-secondary">Analisando padrões clínicos</p>
                             </div>
                           </div>
                         ) : aiAnalysis ? (
@@ -1757,7 +1753,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                               </div>
                               <button
                                 onClick={() => selectedTooth && analyzeTooth(selectedTooth)}
-                                className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-indigo-700 transition-all shadow-md shadow-indigo-100 dark:shadow-none active:scale-95"
+                                className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-2xl text-xs font-semibold uppercase tracking-normal hover:bg-indigo-700 transition-colors shadow-md shadow-indigo-100 dark:shadow-none active:scale-95"
                               >
                                 <Sparkles className="w-4 h-4" />
                                 Iniciar Análise
@@ -1769,7 +1765,7 @@ export const OdontogramTab = ({ patient }: { patient: Patient }) => {
                             <div className="w-12 h-12 rounded-2xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400">
                               <ImageIcon className="w-6 h-6" />
                             </div>
-                            <p className="text-[10px] font-black text-zinc-500 uppercase tracking-[0.2em]">Sem imagens para análise</p>
+                            <p className="text-[10px] font-semibold text-zinc-500 uppercase tracking-normal">Sem imagens para análise</p>
                           </div>
                         )}
                       </div>

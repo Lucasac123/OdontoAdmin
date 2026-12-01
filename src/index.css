@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -19,70 +18,69 @@
 
   --color-bg: var(--bg);
   --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
   --color-text-primary: var(--text-primary);
   --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
   --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
   --color-border-subtle: var(--border-subtle);
   --shadow-premium: var(--shadow-premium);
   --shadow-premium-hover: var(--shadow-premium-hover);
 
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Outfit", "SF Pro Display", "Google Sans", system-ui, sans-serif;
+  --font-display: "Outfit", "Inter", system-ui, sans-serif;
   --font-serif: "Source Serif 4", "Crimson Pro", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   
-  --default-transition-duration: 350ms;
-  --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  --default-transition-duration: 160ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #f8fafc;
+  --bg: #f7f7f5;
   --surface: #ffffff;
-  --text-primary: #0f172a;
-  --text-secondary: #64748b;
-  --accent: #af571b;
-  --accent-hover: #8a4415;
-  --accent-50: #fff7ed;
-  --accent-100: #ffedd5;
-  --accent-200: #fed7aa;
-  --accent-300: #fdba74;
-  --accent-400: #fb923c;
-  --accent-500: #ea580c;
-  --accent-600: #c2410c;
-  --accent-700: #9a3412;
-  --accent-800: #7c2d12;
-  --accent-900: #431407;
-  --border-subtle: rgba(0, 0, 0, 0.05);
-  --shadow-premium: 0 4px 20px -5px rgba(0, 0, 0, 0.04), 0 2px 4px -2px rgba(0, 0, 0, 0.01);
-  --shadow-premium-hover: 0 12px 35px -10px rgba(0, 0, 0, 0.08);
-  --line: rgba(0, 0, 0, 0.06);
+  --surface-raised: #f1f1ee;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent: #9a4a17;
+  --accent-hover: #7c3a11;
+  --accent-rgb: 154, 74, 23;
+  --accent-50: #fdf5ef;
+  --accent-100: #fae6d8;
+  --accent-200: #f3c8ac;
+  --accent-300: #e7a176;
+  --accent-400: #cf7740;
+  --accent-500: #9a4a17;
+  --accent-600: #853e13;
+  --accent-700: #6f3310;
+  --accent-800: #59280d;
+  --accent-900: #3d1b09;
+  --border-subtle: rgba(24, 24, 27, 0.08);
+  --shadow-premium: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-premium-hover: 0 4px 12px rgba(0, 0, 0, 0.06);
+  --line: rgba(24, 24, 27, 0.08);
 }
 
 .dark {
-  --bg: #09090b;
-  --surface: #121214;
-  --text-primary: #fafafa;
+  --bg: #111214;
+  --surface: #18191c;
+  --surface-raised: #222327;
+  --text-primary: #ededef;
   --text-secondary: #a1a1aa;
-  --accent: #e6ab3b;
-  --accent-hover: #d49a2a;
-  --border-subtle: rgba(255, 255, 255, 0.06);
-  --shadow-premium: 0 4px 24px -5px rgba(0, 0, 0, 0.6), 0 2px 4px -2px rgba(0, 0, 0, 0.4);
-  --shadow-premium-hover: 0 12px 45px -10px rgba(0, 0, 0, 0.85);
-  --line: rgba(255, 255, 255, 0.04);
+  --text-muted: #86868e;
+  --accent: #b4571c;
+  --accent-hover: #9a4a17;
+  --accent-rgb: 180, 87, 28;
+  --border-subtle: rgba(237, 237, 239, 0.08);
+  --shadow-premium: none;
+  --shadow-premium-hover: none;
+  --line: rgba(237, 237, 239, 0.06);
 }
 
-/* Harmonic transitions for theme switching with modern Apple-like ease-out-expo curve */
-body, 
-body *:not([class*="motion-"]):not([style*="transform-"]):not([style*="scale-"]) {
-  transition-property: background-color, border-color, color, fill, stroke, box-shadow, opacity;
-  transition-duration: 350ms;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* Explicitly disable transitions on elements that can break or should be instant */
-.logo-gradient, 
-.logo-gradient *,
 .no-transition,
 .no-transition * {
   transition: none !important;
@@ -96,16 +94,11 @@ body *:not([class*="motion-"]):not([style*="transform-"]):not([style*="scale-"])
 html {
   font-size: 14px;
   scroll-behavior: smooth;
+  scrollbar-gutter: stable;
 }
 
 main {
   overflow-y: scroll;
-  scrollbar-gutter: stable;
-}
-
-html {
-  font-size: 14px;
-  scroll-behavior: smooth;
   scrollbar-gutter: stable;
 }
 
@@ -115,72 +108,42 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 .glass {
-  background: rgba(255, 255, 255, 0.65);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-}
-
-.logo-gradient {
-  background-image: linear-gradient(to right, var(--accent-500), var(--accent-400), var(--accent-300));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent !important;
-  display: inline-block;
-  transition: opacity 0.3s ease;
-}
-
-.dark .logo-gradient {
-  background-image: linear-gradient(to right, var(--accent-600), var(--accent-500), var(--accent-400));
-  -webkit-background-clip: text;
-  background-clip: text;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
 }
 
 .dark .glass {
-  background: rgba(18, 18, 20, 0.75);
-  backdrop-filter: blur(24px);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(24, 25, 28, 0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
 }
 
 .premium-card {
   background-color: var(--surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 1.5rem;
+  border-radius: 1rem;
   box-shadow: var(--shadow-premium);
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.4s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (hover: hover) {
   .premium-card:hover:not([style*="transform"]) {
-    box-shadow: var(--shadow-premium-hover);
-    transform: translateY(-4px) scale(1.005);
-    border-color: rgba(var(--accent-rgb), 0.15);
-  }
-}
-
-@keyframes pulse-glow {
-  0%, 100% {
-    opacity: 0.25;
-    transform: scale(0.95);
-    filter: blur(24px);
-  }
-  50% {
-    opacity: 0.45;
-    transform: scale(1.1);
-    filter: blur(32px);
+    border-color: rgba(var(--accent-rgb), 0.22);
   }
 }
 
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-.pulse-glow-bg {
-  animation: pulse-glow 3s infinite cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Elegant Scrollbars mimicking macOS and modern mobiles */
@@ -219,6 +182,10 @@ body {
 .recharts-wrapper * {
   outline: none !important;
   -webkit-tap-highlight-color: transparent;
+}
+
+.recharts-wrapper text {
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Print Engine & Live Preview Sheets ──────────────────────────────────── */
@@ -454,13 +421,13 @@ body {
 }
 
 .markdown-body a {
-  color: var(--accent-600, #4f46e5);
+  color: var(--accent-600, #9a4a17);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .dark .markdown-body a {
-  color: var(--accent-400, #818cf8);
+  color: var(--accent-400, #e7a176);
 }
 
 .markdown-body ul,
@@ -491,14 +458,13 @@ body {
 .markdown-body blockquote {
   margin: 0.75em 0;
   padding: 0.55rem 0.9rem;
-  border-left: 3px solid var(--accent-500, #6366f1);
-  background-color: rgba(99, 102, 241, 0.06);
+  border-left: 3px solid var(--accent-500, #9a4a17);
+  background-color: rgba(var(--accent-rgb), 0.06);
   border-radius: 0 0.5rem 0.5rem 0;
-  font-style: italic;
 }
 
 .dark .markdown-body blockquote {
-  background-color: rgba(129, 140, 248, 0.08);
+  background-color: rgba(var(--accent-rgb), 0.1);
 }
 
 .markdown-body code {

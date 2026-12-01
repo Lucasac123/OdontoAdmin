@@ -1,21 +1,19 @@
 import React from 'react';
-import { Outlet, NavLink, useNavigate, useLocation, useOutlet } from 'react-router-dom';
+import { NavLink, useNavigate, useLocation, useOutlet } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { useStorage } from '../context/StorageContext';
 import { Logo } from './Logo';
 import { GlobalSearchTrigger, GlobalSearchModal } from './GlobalSearch';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SyncIndicator } from './SyncIndicator';
-import { 
-  LayoutDashboard, 
-  User,
-  Users, 
-  Calendar, 
-  DollarSign, 
-  BrainCircuit, 
-  LogOut, 
-  Sun, 
+import {
+  LayoutDashboard,
+  Users,
+  Calendar,
+  DollarSign,
+  BrainCircuit,
+  LogOut,
+  Sun,
   Moon,
   Menu,
   X,
@@ -29,271 +27,297 @@ import {
   Calculator,
   ChevronLeft,
   ChevronRight,
-  Database,
-  Cloud,
-  HardDrive
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-
 import { CalculatorPopup } from './CalculatorPopup';
 
-const SidebarContent = ({ 
-  user, 
-  theme, 
-  setTheme, 
-  handleLogout, 
+const SidebarContent = ({
+  user,
+  theme,
+  setTheme,
+  handleLogout,
   setIsMobileMenuOpen,
   navItems,
-  navigate,
   deferredPrompt,
   handleInstallPWA,
   isCollapsed,
-  setIsCollapsed,
   toggleCalculator,
   isCalculatorMinimized,
   calculatorButtonRef,
-  setIsSearchOpen
+  setIsSearchOpen,
 }: any) => {
   const [showSettings, setShowSettings] = React.useState(false);
-  const { storageLocation, setStorageLocation } = useStorage();
 
   return (
-  <motion.div 
-    initial={false}
-    animate={{ 
-      width: isCollapsed ? 80 : 256,
-    }}
-    transition={{ 
-      type: 'spring', 
-      stiffness: 400, 
-      damping: 40,
-      mass: 0.8
-    }}
-    className="flex flex-col h-full bg-surface border-r border-border-subtle overflow-hidden"
-  >
-    <div className={`p-4 md:p-6 pb-4 flex items-center justify-between gap-2 ${isCollapsed ? 'flex-col px-2 items-center' : ''}`}>
-      <div className={`${isCollapsed ? '' : 'flex-1 min-w-0'}`}>
-        {!isCollapsed ? (
-          <Logo />
-        ) : (
-          <Logo iconOnly />
-        )}
-      </div>
-      
-      {/* Mobile Close Button */}
-      <button 
-        onClick={() => setIsMobileMenuOpen(false)}
-        className="md:hidden p-2 text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl shrink-0"
-        aria-label="Fechar menu"
+    <aside
+      className={`flex flex-col h-full bg-surface border-r border-border-subtle overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isCollapsed ? 'w-16' : 'w-64'
+      }`}
+    >
+      <div
+        className={`h-16 px-4 flex items-center justify-between gap-2 border-b border-border-subtle shrink-0 ${
+          isCollapsed ? 'justify-center px-2' : ''
+        }`}
       >
-        <X className="w-6 h-6" />
-      </button>
-    </div>
-    
-    {/* Sidebar Search - Integrated */}
-    <div className={`px-4 mb-4 hidden md:block`}>
-       <GlobalSearchTrigger variant="sidebar" isCollapsed={isCollapsed} onClick={() => setIsSearchOpen(true)} />
-    </div>
-    
-    <div className="px-4 mb-2">
-      <NavLink
-        to="/ai-assistant"
-        onClick={() => setIsMobileMenuOpen(false)}
-        className={({ isActive }) =>
-          `flex items-center rounded-2xl relative ${
-            isActive 
-              ? 'text-indigo-600 dark:text-indigo-400 font-bold shadow-premium dark:shadow-none' 
-              : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white hover:bg-zinc-100/50 dark:hover:bg-white/5'
-          } ${isCollapsed ? 'w-10 h-10 justify-center mx-auto' : 'px-4 py-3.5 w-full gap-3'}`
-        }
-        title="IA Assistente"
-      >
-        {({ isActive }) => (
-          <>
-            {isActive && (
-              <div
-                className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
-              />
-            )}
-            <div className="w-5 h-5 flex items-center justify-center shrink-0 relative z-10">
-              <BrainCircuit className="w-5 h-5" />
-            </div>
-            {!isCollapsed && <span className="font-medium whitespace-nowrap relative z-10">IA Assistente</span>}
-          </>
-        )}
-      </NavLink>
-    </div>
+        <div className={isCollapsed ? '' : 'flex-1 min-w-0'}>
+          {!isCollapsed ? <Logo /> : <Logo iconOnly />}
+        </div>
 
-    <nav className="flex-1 px-4 space-y-2 mt-2 overflow-y-auto hide-scrollbar pb-4">
-      {navItems.map((item: any) => (
+        <button
+          type="button"
+          onClick={() => setIsMobileMenuOpen(false)}
+          className="md:hidden p-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-raised rounded-lg shrink-0 transition-colors"
+          aria-label="Fechar menu"
+        >
+          <X className="w-[18px] h-[18px]" strokeWidth={1.5} />
+        </button>
+      </div>
+
+      {/* Sidebar Search */}
+      <div className="px-3 pt-3 pb-2 hidden md:block">
+        <GlobalSearchTrigger
+          variant="sidebar"
+          isCollapsed={isCollapsed}
+          onClick={() => setIsSearchOpen(true)}
+        />
+      </div>
+
+      {/* Primary AI Assistant entry */}
+      <div className="px-3 pt-1 pb-2">
         <NavLink
-          key={item.to}
-          to={item.to}
+          to="/ai-assistant"
           onClick={() => setIsMobileMenuOpen(false)}
           className={({ isActive }) =>
-            `flex items-center rounded-2xl relative ${
-              isActive 
-                ? 'text-indigo-600 dark:text-indigo-400 font-bold shadow-premium dark:shadow-none' 
-                : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white hover:bg-zinc-100/50 dark:hover:bg-white/5'
-            } ${isCollapsed ? 'w-12 h-12 justify-center mx-auto' : 'px-4 py-3.5 w-full gap-3'}`
+            `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
+              isActive
+                ? 'bg-surface-raised text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/60 font-normal'
+            } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
           }
-          title={isCollapsed ? item.label : undefined}
+          title="Assistente IA"
         >
           {({ isActive }) => (
             <>
               {isActive && (
-                <div
-                  className="absolute inset-0 bg-indigo-50 dark:bg-indigo-500/10 rounded-2xl border-l-4 border-indigo-500"
-                />
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" />
               )}
-              <div className="w-5 h-5 flex items-center justify-center shrink-0 relative z-10">
-                <item.icon className="w-5 h-5" />
-              </div>
-              {!isCollapsed && <span className="whitespace-nowrap relative z-10">{item.label}</span>}
+              <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                <BrainCircuit
+                  className={`w-[18px] h-[18px] ${
+                    isActive ? 'text-accent' : 'text-text-muted'
+                  }`}
+                  strokeWidth={1.5}
+                />
+              </span>
+              {!isCollapsed && <span className="truncate">Assistente IA</span>}
             </>
           )}
         </NavLink>
-      ))}
-    </nav>
+      </div>
 
-    <div className="p-4 border-t border-border-subtle">
-      <div className={`flex gap-3 ${isCollapsed ? 'flex-col items-center' : 'flex-col'}`}>
-        {/* Row 1: Theme & Utils */}
-        <div className={`flex items-center gap-2 ${isCollapsed ? 'flex-col' : 'flex-row px-2'}`}>
-          {/* Theme Toggle (Segmented Control) */}
-          <div className={`bg-zinc-100 dark:bg-black/20 p-1 rounded-xl relative flex ${isCollapsed ? 'flex-col w-10' : 'flex-1 flex-row'}`}>
-            {!isCollapsed && (
-              <motion.div 
-                className="absolute top-1 bottom-1 w-[calc(50%-4px)] bg-white dark:bg-zinc-800 rounded-lg shadow-sm"
-                initial={false}
-                animate={{
-                  x: theme === 'light' ? '0%' : '100%'
-                }}
-                transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              />
+      {!isCollapsed && (
+        <div className="px-6 pt-3 pb-1.5">
+          <span className="text-xs font-medium text-text-muted">Clínica e gestão</span>
+        </div>
+      )}
+
+      <nav className="flex-1 px-3 space-y-1 overflow-y-auto hide-scrollbar pb-3">
+        {navItems.map((item: any) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === '/'}
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={({ isActive }) =>
+              `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
+                isActive
+                  ? 'bg-surface-raised text-text-primary font-medium'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/60 font-normal'
+              } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
+            }
+            title={isCollapsed ? item.label : undefined}
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && (
+                  <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" />
+                )}
+                <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <item.icon
+                    className={`w-[18px] h-[18px] ${
+                      isActive ? 'text-accent' : 'text-text-muted'
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                </span>
+                {!isCollapsed && <span className="truncate">{item.label}</span>}
+              </>
             )}
-            <button 
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="p-3 border-t border-border-subtle space-y-2.5 shrink-0">
+        {/* Row 1: Theme & Utils */}
+        <div className={`flex items-center gap-1.5 ${isCollapsed ? 'flex-col' : 'flex-row'}`}>
+          <div
+            className={`bg-surface-raised p-0.5 rounded-lg border border-border-subtle relative flex ${
+              isCollapsed ? 'flex-col w-9' : 'flex-1 flex-row'
+            }`}
+          >
+            <button
+              type="button"
               onClick={() => setTheme('light')}
-              className={`flex-1 flex items-center justify-center p-1.5 rounded-lg transition-colors relative z-10 ${theme === 'light' ? 'text-indigo-600 dark:text-white bg-white dark:bg-zinc-800 shadow-sm md:bg-transparent md:shadow-none' : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white'}`}
-              title="Modo Claro"
+              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors ${
+                theme === 'light'
+                  ? 'bg-surface text-text-primary shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Modo claro"
               aria-label="Ativar modo claro"
             >
-              <Sun className="w-3.5 h-3.5" />
+              <Sun className="w-3.5 h-3.5" strokeWidth={1.5} />
             </button>
-            <button 
+            <button
+              type="button"
               onClick={() => setTheme('dark')}
-              className={`flex-1 flex items-center justify-center p-1.5 rounded-lg transition-colors relative z-10 ${theme === 'dark' ? 'text-indigo-600 dark:text-white bg-white dark:bg-zinc-800 shadow-sm md:bg-transparent md:shadow-none' : 'text-text-secondary hover:text-indigo-600 dark:hover:text-white'}`}
-              title="Modo Escuro"
+              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors ${
+                theme === 'dark'
+                  ? 'bg-surface text-text-primary shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Modo escuro"
               aria-label="Ativar modo escuro"
             >
-              <Moon className="w-3.5 h-3.5" />
+              <Moon className="w-3.5 h-3.5" strokeWidth={1.5} />
             </button>
           </div>
-  
-          {/* Individual Round Buttons */}
-          <button 
+
+          <button
             ref={calculatorButtonRef}
+            type="button"
             onClick={toggleCalculator}
-            className={`flex items-center justify-center rounded-full bg-zinc-100 dark:bg-zinc-900 text-text-secondary hover:text-indigo-600 dark:hover:text-indigo-400 transition-all border shrink-0 ${
-              isCollapsed ? 'w-8 h-8' : 'w-10 h-10'
-            } ${
-              isCalculatorMinimized 
-                ? 'ring-2 ring-indigo-300 ring-offset-2 dark:ring-offset-zinc-950 border-indigo-300 shadow-[0_0_12px_rgba(var(--accent-rgb),0.2)]' 
-                : 'border-border-subtle'
+            className={`h-8 w-8 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+              isCalculatorMinimized
+                ? 'bg-accent/10 border-accent/40 text-accent'
+                : 'bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
             }`}
             title="Calculadora"
             aria-label="Abrir calculadora"
           >
-            <Calculator className={isCollapsed ? "w-3.5 h-3.5" : "w-4.5 h-4.5"} />
+            <Calculator className="w-4 h-4" strokeWidth={1.5} />
           </button>
-          <NavLink 
+
+          <NavLink
             to="/trash"
             onClick={() => setIsMobileMenuOpen(false)}
-            className={`flex items-center justify-center rounded-full bg-zinc-100 dark:bg-zinc-900 text-text-secondary hover:text-indigo-600 dark:hover:text-indigo-400 transition-all border border-border-subtle shrink-0 ${
-              isCollapsed ? 'w-8 h-8' : 'w-10 h-10'
-            }`}
+            className={({ isActive }) =>
+              `h-8 w-8 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                isActive
+                  ? 'bg-surface-raised border-accent/40 text-accent'
+                  : 'bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
+              }`
+            }
             title="Lixeira"
+            aria-label="Lixeira"
           >
-            <Trash2 className={isCollapsed ? "w-3.5 h-3.5" : "w-4.5 h-4.5"} />
+            <Trash2 className="w-4 h-4" strokeWidth={1.5} />
           </NavLink>
         </div>
-  
+
         {/* Row 2: Account & Settings */}
-        <div className={`flex items-center gap-2 ${isCollapsed ? 'flex-col' : 'flex-row'}`}>
-          <NavLink 
+        <div className={`flex items-center gap-1.5 ${isCollapsed ? 'flex-col' : 'flex-row'}`}>
+          <NavLink
             to="/profile"
             onClick={() => setIsMobileMenuOpen(false)}
-            className={`flex items-center justify-center rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-secondary ${isCollapsed ? 'w-10 h-10' : 'p-2.5'}`}
+            className={({ isActive }) =>
+              `h-9 w-9 flex items-center justify-center rounded-lg transition-colors shrink-0 ${
+                isActive
+                  ? 'bg-surface-raised text-accent'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised'
+              }`
+            }
             title="Configurações"
+            aria-label="Configurações"
           >
-            <Settings className={isCollapsed ? "w-4 h-4" : "w-5 h-5"} />
+            <Settings className="w-[18px] h-[18px]" strokeWidth={1.5} />
           </NavLink>
-  
-          <div 
+
+          <div
             onClick={() => setShowSettings(!showSettings)}
-            className={`flex items-center gap-3 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 relative cursor-pointer ${isCollapsed ? 'w-10 h-10 justify-center' : 'flex-1 p-2 min-w-0'}`}
+            className={`flex items-center gap-2.5 h-9 rounded-lg hover:bg-surface-raised relative cursor-pointer transition-colors ${
+              isCollapsed ? 'w-9 justify-center' : 'flex-1 px-2 min-w-0'
+            }`}
             aria-label="Menu do usuário"
             aria-expanded={showSettings}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === 'Space') {
+              if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 setShowSettings(!showSettings);
               }
             }}
           >
-            {user?.photoURL && (
-              <img 
-                src={user.photoURL} 
-                alt="" 
-                className="w-8 h-8 rounded-full border border-zinc-200 dark:border-white/10 shrink-0 object-cover"
+            {user?.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt=""
+                className="w-7 h-7 rounded-full border border-border-subtle shrink-0 object-cover"
                 referrerPolicy="no-referrer"
               />
+            ) : (
+              <span className="w-7 h-7 rounded-full bg-surface-raised border border-border-subtle text-xs font-medium text-text-secondary flex items-center justify-center shrink-0">
+                {(user?.displayName || user?.email || 'D').charAt(0).toUpperCase()}
+              </span>
             )}
             {!isCollapsed && (
-              <span className="text-sm font-medium text-text-primary truncate flex-1 text-left select-none">
+              <span className="text-xs font-medium text-text-primary truncate flex-1 text-left select-none">
                 {user?.displayName || user?.email}
               </span>
             )}
-            
+
             <AnimatePresence>
               {showSettings && (
-                <motion.div 
-                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                  className={`absolute bottom-full mb-2 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-lg overflow-hidden z-50 p-1 min-w-[160px] ${isCollapsed ? 'left-full ml-4 bottom-0' : 'left-0 right-0'}`}
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 6 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className={`absolute bottom-full mb-2 bg-surface border border-border-subtle rounded-xl shadow-lg overflow-hidden z-50 p-1 min-w-[160px] ${
+                    isCollapsed ? 'left-full ml-3 bottom-0' : 'left-0 right-0'
+                  }`}
                 >
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleLogout();
                     }}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors text-sm font-medium"
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors text-xs font-medium cursor-pointer"
                   >
-                    <LogOut className="w-4 h-4" />
+                    <LogOut className="w-4 h-4" strokeWidth={1.5} />
                     Sair da conta
                   </button>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-          
+
           {deferredPrompt && (
             <button
+              type="button"
               onClick={handleInstallPWA}
-              className={`rounded-xl bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-600/20 transition-all border border-indigo-500/20 flex items-center justify-center shrink-0 ${isCollapsed ? 'w-10 h-10' : 'w-10 h-10 ml-auto'}`}
-              title="Instalar App"
+              className="h-9 w-9 rounded-lg bg-accent/10 text-accent hover:bg-accent/15 transition-colors border border-accent/20 flex items-center justify-center shrink-0"
+              title="Instalar aplicativo"
               aria-label="Instalar aplicativo"
             >
-              <Download className={isCollapsed ? "w-4 h-4" : "w-5 h-5"} />
+              <Download className="w-4 h-4" strokeWidth={1.5} />
             </button>
           )}
         </div>
       </div>
-    </div>
-  </motion.div>
+    </aside>
   );
 };
 
@@ -355,18 +379,16 @@ export const Layout: React.FC = () => {
     <div className="flex h-[100dvh] bg-bg overflow-hidden font-sans">
       {/* Desktop Sidebar */}
       <div className="hidden md:flex h-full shrink-0 relative no-print">
-        <SidebarContent 
+        <SidebarContent
           user={user}
           theme={theme}
           setTheme={setTheme}
           handleLogout={handleLogout}
           setIsMobileMenuOpen={setIsMobileMenuOpen}
           navItems={navItems}
-          navigate={navigate}
           deferredPrompt={deferredPrompt}
           handleInstallPWA={handleInstallPWA}
           isCollapsed={isCollapsed}
-          setIsCollapsed={setIsCollapsed}
           toggleCalculator={() => {
             if (!isCalculatorOpen) {
               setIsCalculatorOpen(true);
@@ -379,37 +401,44 @@ export const Layout: React.FC = () => {
           calculatorButtonRef={calculatorButtonRef}
           setIsSearchOpen={setIsSearchOpen}
         />
-        
-        {/* Floating Collapse Button - Increased touch area */}
+
         <button
+          type="button"
           onClick={() => setIsCollapsed(!isCollapsed)}
           disabled={isSearchOpen}
-          className={`absolute right-0 translate-x-1/2 top-12 z-50 w-8 h-16 rounded-[24px] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm flex items-center justify-center text-zinc-900 dark:text-zinc-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition-all hover:scale-105 active:scale-95 group ${isSearchOpen ? 'opacity-50 cursor-not-allowed' : ''}`}
-          title={isCollapsed ? "Expandir" : "Recolher"}
-          aria-label={isCollapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
+          className={`absolute right-0 translate-x-1/2 top-5 z-50 w-6 h-8 rounded-lg bg-surface border border-border-subtle shadow-xs flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors ${
+            isSearchOpen ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+          }`}
+          title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
+          aria-label={isCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
         >
           {isCollapsed ? (
-            <ChevronRight className="w-5 h-5 transition-transform group-hover:translate-x-0.5" strokeWidth={3} />
+            <ChevronRight className="w-3.5 h-3.5" strokeWidth={1.5} />
           ) : (
-            <ChevronLeft className="w-5 h-5 transition-transform group-hover:-translate-x-0.5" strokeWidth={3} />
+            <ChevronLeft className="w-3.5 h-3.5" strokeWidth={1.5} />
           )}
         </button>
       </div>
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
-        {/* Mobile Header only */}
-        <header className="md:hidden h-20 bg-surface border-b border-border-subtle z-40 flex items-center justify-between px-4 shrink-0">
+        {/* Mobile Header */}
+        <header className="md:hidden h-16 bg-surface border-b border-border-subtle z-40 flex items-center justify-between px-4 shrink-0">
           <Logo />
           <div className="flex items-center gap-2">
             <SyncIndicator variant="header" />
             <GlobalSearchTrigger variant="header" onClick={() => setIsSearchOpen(true)} />
-            <button 
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 
-              className="p-2 text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
-              aria-label={isMobileMenuOpen ? "Fechar menu" : "Abrir menu"}
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="p-2 text-text-secondary hover:text-text-primary hover:bg-surface-raised rounded-lg transition-colors"
+              aria-label={isMobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
               aria-expanded={isMobileMenuOpen}
             >
-              {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {isMobileMenuOpen ? (
+                <X className="w-5 h-5" strokeWidth={1.5} />
+              ) : (
+                <Menu className="w-5 h-5" strokeWidth={1.5} />
+              )}
             </button>
           </div>
         </header>
@@ -417,29 +446,29 @@ export const Layout: React.FC = () => {
         <AnimatePresence>
           {isMobileMenuOpen && (
             <>
-              <motion.div 
+              <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="fixed inset-0 bg-black/20 dark:bg-black/50 backdrop-blur-sm z-[60] md:hidden"
+                className="fixed inset-0 bg-black/30 dark:bg-black/55 backdrop-blur-xs z-[60] md:hidden"
               />
-              <motion.div 
+              <motion.div
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
-                transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
-                className="fixed top-0 bottom-0 left-0 z-[70] md:hidden w-72"
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                className="fixed top-0 bottom-0 left-0 z-[70] md:hidden w-64"
               >
                 <div className="h-full">
-                  <SidebarContent 
+                  <SidebarContent
                     user={user}
                     theme={theme}
                     setTheme={setTheme}
                     handleLogout={handleLogout}
                     setIsMobileMenuOpen={setIsMobileMenuOpen}
                     navItems={navItems}
-                    navigate={navigate}
                     deferredPrompt={deferredPrompt}
                     handleInstallPWA={handleInstallPWA}
                     toggleCalculator={() => {
@@ -458,14 +487,14 @@ export const Layout: React.FC = () => {
         <GlobalSearchModal
           isOpen={isSearchOpen}
           onClose={() => setIsSearchOpen(false)}
-          onToggle={() => setIsSearchOpen(prev => !prev)}
+          onToggle={() => setIsSearchOpen((prev) => !prev)}
           onOpenCalculator={() => {
             setIsCalculatorOpen(true);
             setIsCalculatorMinimized(false);
           }}
         />
-        <CalculatorPopup 
-          isOpen={isCalculatorOpen} 
+        <CalculatorPopup
+          isOpen={isCalculatorOpen}
           onClose={() => {
             setIsCalculatorOpen(false);
             setIsCalculatorMinimized(false);
@@ -474,33 +503,40 @@ export const Layout: React.FC = () => {
           onMinimize={() => setIsCalculatorMinimized(true)}
           triggerRef={calculatorButtonRef}
         />
-        <main className={`flex-1 relative bg-bg ${isFullBleedPage ? 'overflow-hidden' : 'overflow-y-scroll overflow-x-hidden scroll-smooth'}`}>
+        <main
+          className={`flex-1 relative bg-bg ${
+            isFullBleedPage
+              ? 'overflow-hidden'
+              : 'overflow-y-scroll overflow-x-hidden scroll-smooth'
+          }`}
+        >
           {!isFullBleedPage && (
-            <div className="absolute top-4 right-4 z-[45] flex items-start gap-2 flex-col items-end">
+            <div className="absolute top-4 right-4 z-[45] flex flex-col items-end gap-2">
               <SyncIndicator variant="floating" />
             </div>
           )}
           {firestoreError && (
-            <div className="sticky top-0 z-30 bg-red-500 text-white px-4 py-2 text-sm text-center font-medium shadow-md">
+            <div className="sticky top-0 z-30 bg-red-600 text-white px-4 py-2 text-xs text-center font-medium">
               {firestoreError}
             </div>
           )}
-          <div className={isFullBleedPage ? 'p-0 w-full h-full flex flex-col overflow-hidden' : 'pt-6 p-4 md:pt-10 md:p-8 w-full min-h-full flex flex-col'}>
-            <motion.div 
+          <div
+            className={
+              isFullBleedPage
+                ? 'p-0 w-full h-full flex flex-col overflow-hidden'
+                : 'p-4 pt-6 md:p-8 md:pt-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
+            }
+          >
+            <motion.div
               key={location.pathname}
-              initial={{ opacity: 0, y: 15 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{
-                type: 'spring',
-                stiffness: 400,
-                damping: 30,
-                opacity: { duration: 0.2 }
-              }}
-              className={`flex-1 flex flex-col ${isFullBleedPage ? 'min-h-0 overflow-hidden' : ''}`}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className={`flex-1 flex flex-col ${
+                isFullBleedPage ? 'min-h-0 overflow-hidden' : ''
+              }`}
             >
-              <ErrorBoundary>
-                {outlet}
-              </ErrorBoundary>
+              <ErrorBoundary>{outlet}</ErrorBoundary>
             </motion.div>
           </div>
         </main>

@@ -138,7 +138,7 @@ export const QuickTemplatesList: React.FC<QuickTemplatesListProps> = ({ currentT
       <div className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar">
         {standardTemplates.length > 0 && (
           <div>
-            <h4 className="text-[10px] font-black text-text-secondary uppercase tracking-widest mb-2 px-1">Padrões do Sistema</h4>
+            <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 px-1">Padrões do Sistema</h4>
             <div className="space-y-2">
               {standardTemplates.map((template) => (
                 <button
@@ -155,7 +155,7 @@ export const QuickTemplatesList: React.FC<QuickTemplatesListProps> = ({ currentT
         )}
 
         <div>
-          <h4 className="text-[10px] font-black text-text-secondary uppercase tracking-widest mb-2 px-1">Meus Modelos</h4>
+          <h4 className="text-[10px] font-semibold text-text-secondary uppercase tracking-normal mb-2 px-1">Meus Modelos</h4>
           {filteredTemplates.length === 0 ? (
             <p className="text-xs text-text-secondary text-center py-4 bg-zinc-50 dark:bg-zinc-800/20 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-800">
               Nenhum modelo salvo.
@@ -173,7 +173,7 @@ export const QuickTemplatesList: React.FC<QuickTemplatesListProps> = ({ currentT
                   </button>
                   <button 
                     onClick={() => handleDelete(template.id)} 
-                    className="p-1.5 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg opacity-0 group-hover:opacity-100 transition-all shrink-0 ml-2"
+                    className="p-1.5 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg opacity-0 group-hover:opacity-100 transition-colors shrink-0 ml-2"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

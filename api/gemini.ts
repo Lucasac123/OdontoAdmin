@@ -5,6 +5,8 @@
 
 export const maxDuration = 60;
 
+import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth';
+
 const ALLOWED_GENERATION_CONFIG_KEYS = new Set([
   'temperature',
   'topP',
@@ -180,6 +182,18 @@ export async function POST(request: Request) {
   }
 
   const customKey = (request.headers.get('x-gemini-api-key') || '').trim();
+  const authHeader = request.headers.get('authorization');
+
+  if (!customKey) {
+    const authCheck = await verifyFirebaseIdToken(authHeader);
+    if (!authCheck.ok) {
+      return jsonResponse(
+        { error: { code: 'UNAUTHORIZED', message: authCheck.message } },
+        authCheck.status
+      );
+    }
+  }
+
   const serverKeys = [
     process.env.GEMINI_API_KEY,
     process.env.CUSTOM_GEMINI_API_KEY,
@@ -229,6 +243,16 @@ export async function POST(request: Request) {
     const isCustomKeyAttempt = Boolean(customKey) && apiKey === customKey;
     const hasServerFallback = serverKeys.length > 0 && isCustomKeyAttempt;
     const usedServerFallback = Boolean(customKey) && !isCustomKeyAttempt;
+
+    if (usedServerFallback) {
+      const authCheck = await verifyFirebaseIdToken(authHeader);
+      if (!authCheck.ok) {
+        return jsonResponse(
+          { error: { code: 'UNAUTHORIZED', message: authCheck.message } },
+          authCheck.status
+        );
+      }
+    }
 
     for (const currentModel of candidateModels) {
       if (request.signal.aborted) {

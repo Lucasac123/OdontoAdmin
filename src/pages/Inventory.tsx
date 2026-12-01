@@ -10,8 +10,10 @@ import {
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../context/SyncContext';
+import { useAuth } from '../context/AuthContext';
 import { DENTAL_BRANDS, INVENTORY_UNITS } from '../data/inventoryCatalog';
 import { SmartInventoryPanel, SmartSaveSummary } from '../components/inventory/SmartInventoryPanel';
+import { showToast } from '../context/ToastContext';
 
 const CATEGORIES = [
   { id: 'Implantodontia', icon: <Package className="w-4 h-4" /> },
@@ -40,6 +42,7 @@ const Inventory = () => {
   const [selectedKitId, setSelectedKitId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const { addSyncTask } = useSync();
+  const { user } = useAuth();
   const [searchTerm, setSearchTerm] = useState('');
   const [showQuickFill, setShowQuickFill] = useState(false);
   const [smartSaveToast, setSmartSaveToast] = useState<string | null>(null);
@@ -69,18 +72,19 @@ const Inventory = () => {
 
   const [kitFormData, setKitFormData] = useState({
     name: '',
-    icon: '📦',
-    color: '#4f46e5',
+    icon: '',
+    color: '#9a4a17',
     description: ''
   });
 
   useEffect(() => {
-    if (!auth.currentUser) return;
+    const uid = user?.uid;
+    if (!uid) return;
 
     // Fetch Items
     const qItems = query(
       collection(db, 'inventory'),
-      where('dentistId', '==', auth.currentUser.uid)
+      where('dentistId', '==', uid)
     );
 
     const unsubItems = onSnapshot(qItems, (snapshot) => {
@@ -94,7 +98,7 @@ const Inventory = () => {
     // Fetch Kits
     const qKits = query(
       collection(db, 'inventoryKits'),
-      where('dentistId', '==', auth.currentUser.uid)
+      where('dentistId', '==', uid)
     );
 
     const unsubKits = onSnapshot(qKits, (snapshot) => {
@@ -109,7 +113,7 @@ const Inventory = () => {
       unsubItems();
       unsubKits();
     };
-  }, []);
+  }, [user?.uid]);
 
   const handleOpenModal = (item?: InventoryItem) => {
     if (item) {
@@ -194,8 +198,8 @@ const Inventory = () => {
       setEditingKit(null);
       setKitFormData({
         name: '',
-        icon: '📦',
-        color: '#4f46e5',
+        icon: '',
+        color: '#9a4a17',
         description: ''
       });
     }
@@ -223,7 +227,7 @@ const Inventory = () => {
       setIsModalOpen(false);
     } catch (error) {
       console.error('Error saving inventory item:', error);
-      alert('Erro ao salvar item.');
+      showToast('Erro ao salvar item.');
     } finally {
       setIsSaving(false);
     }
@@ -309,25 +313,25 @@ const Inventory = () => {
         <div className="flex flex-wrap items-center justify-center xl:justify-end gap-2 w-full xl:w-auto">
           <button
             onClick={() => setShowQuickFill(!showQuickFill)}
-            className={`flex-auto sm:flex-initial px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-all font-bold border text-sm whitespace-nowrap ${
+            className={`flex-auto sm:flex-initial px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 transition-colors font-bold border text-sm whitespace-nowrap ${
               showQuickFill 
                 ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-500/10 dark:border-indigo-500/30 dark:text-indigo-400' 
                 : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-text-primary hover:bg-zinc-50 dark:hover:bg-zinc-700 shadow-sm'
             }`}
           >
-            <Zap size={18} className={showQuickFill ? 'fill-indigo-500 text-indigo-500 animate-pulse' : 'text-zinc-400'} />
+            <Zap size={18} className={showQuickFill ? 'fill-accent text-accent' : 'text-zinc-400'} />
             Preenchimento Inteligente
           </button>
           <button
             onClick={() => handleOpenKitModal()}
-            className="flex-auto sm:flex-initial border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-all text-sm shadow-sm whitespace-nowrap"
+            className="flex-auto sm:flex-initial border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition-colors text-sm shadow-sm whitespace-nowrap"
           >
-            <Folder size={18} className="text-indigo-500" />
+            <Folder size={18} className="text-accent" />
             Novo Kit
           </button>
           <button
             onClick={() => handleOpenModal()}
-            className="flex-auto sm:flex-initial bg-indigo-600 text-white px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all shadow-md text-sm active:scale-95 font-bold whitespace-nowrap"
+            className="flex-auto sm:flex-initial bg-accent text-white px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 hover:bg-accent-hover transition-colors shadow-sm text-sm active:scale-95 font-semibold whitespace-nowrap"
           >
             <Plus size={18} />
             Novo Item
@@ -337,11 +341,11 @@ const Inventory = () => {
 
       {smartSaveToast && (
         <motion.div
-          initial={{ scale: 0.97, opacity: 0 }}
+          initial={{ scale: 0.98, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          className="p-3.5 bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-2xl text-xs font-semibold flex items-center justify-between gap-2"
+          className="p-3.5 bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-xl text-xs font-medium flex items-center justify-between gap-2"
         >
-          <span>✅ {smartSaveToast}</span>
+          <span>{smartSaveToast}</span>
           <button
             type="button"
             onClick={() => setSmartSaveToast(null)}
@@ -382,7 +386,7 @@ const Inventory = () => {
             <div className="flex flex-wrap gap-1.5">
               <button
                 onClick={() => { setActiveCategory('All'); setSelectedKitId(null); }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
                   activeCategory === 'All' && !selectedKitId
                     ? 'bg-indigo-500 text-white dark:bg-indigo-500 shadow-sm' 
                     : 'bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-text-primary'
@@ -395,7 +399,7 @@ const Inventory = () => {
                 <button
                   key={`cat-${cat.id}`}
                   onClick={() => { setActiveCategory(cat.id); setSelectedKitId(null); }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
                     activeCategory === cat.id 
                       ? 'bg-indigo-500 text-white shadow-sm' 
                       : 'bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-text-primary'
@@ -423,7 +427,7 @@ const Inventory = () => {
                   <button
                     key={`kit-${kit.id}`}
                     onClick={() => { setSelectedKitId(kit.id); setActiveCategory('All'); }}
-                    className={`w-full text-left px-4 py-2.5 rounded-xl transition-all flex items-center justify-between group ${
+                    className={`w-full text-left px-4 py-2.5 rounded-xl transition-colors flex items-center justify-between group ${
                       selectedKitId === kit.id 
                         ? 'bg-zinc-100 dark:bg-zinc-800 text-text-primary font-semibold ring-1 ring-zinc-200 dark:ring-zinc-700' 
                         : 'text-text-secondary hover:bg-zinc-50 dark:hover:bg-zinc-800/50 hover:text-text-primary'
@@ -472,7 +476,7 @@ const Inventory = () => {
               placeholder="Buscar por nome, marca ou referência..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-12 pr-4 py-3.5 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-text-primary transition-all shadow-sm"
+              className="w-full pl-12 pr-4 py-3.5 bg-surface border border-zinc-200 dark:border-zinc-800 rounded-2xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-text-primary transition-colors shadow-sm"
             />
           </div>
 
@@ -484,7 +488,7 @@ const Inventory = () => {
                 <motion.div
                   layout
                   key={`item-${item.id}`}
-                  className={`bg-surface p-5 rounded-3xl border ${isLowStock ? 'border-red-200 dark:border-red-900/50 bg-red-50/10' : 'border-zinc-200 dark:border-zinc-800'} shadow-sm hover:shadow-md transition-all group`}
+                  className={`bg-surface p-5 rounded-3xl border ${isLowStock ? 'border-red-200 dark:border-red-900/50 bg-red-50/10' : 'border-zinc-200 dark:border-zinc-800'} shadow-sm hover:shadow-md transition-colors group`}
                 >
                   <div className="flex justify-between items-start mb-3">
                     <div className="flex-1 pr-2 min-w-0">
@@ -499,7 +503,7 @@ const Inventory = () => {
                         )}
                       </div>
                       <h3 className="font-bold text-text-primary text-base truncate" title={item.name}>{item.name}</h3>
-                      {item.reference && <p className="text-[10px] text-text-secondary font-mono">REF: {item.reference}</p>}
+                      {item.reference && <p className="text-[10px] text-text-secondary font-mono tabular-nums">REF: {item.reference}</p>}
                     </div>
                     <div className="flex gap-1 flex-shrink-0">
                       <button onClick={() => handleOpenModal(item)} className="p-1.5 text-text-secondary hover:text-indigo-500 transition-colors"><Edit2 size={16} /></button>
@@ -510,7 +514,7 @@ const Inventory = () => {
                   {/* Specific Specs display */}
                   <div className="flex flex-wrap gap-1.5 mb-4">
                     {item.isReusable && (
-                      <span className="text-[9px] font-black bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded uppercase tracking-wider">
+                      <span className="text-[9px] font-semibold bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded uppercase tracking-wider">
                         Reutilizável
                       </span>
                     )}
@@ -550,25 +554,25 @@ const Inventory = () => {
                     <div className="flex items-center gap-2">
                       <button 
                         onClick={() => handleUpdateQuantity(item.id, -1)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-primary transition-all active:scale-90"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-primary transition-colors active:scale-90"
                       >
                         <Minus size={14} />
                       </button>
                       <div className="flex flex-col items-center min-w-[40px]">
-                        <span className={`text-xl font-black ${isLowStock ? 'text-red-500' : 'text-text-primary'}`}>
+                        <span className={`text-xl font-semibold ${isLowStock ? 'text-red-500' : 'text-text-primary'}`}>
                           {item.quantity}
                         </span>
                         <span className="text-[8px] uppercase tracking-tighter text-text-secondary -mt-1">{item.unit}</span>
                       </div>
                       <button 
                         onClick={() => handleUpdateQuantity(item.id, 1)}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-500 hover:bg-indigo-600 text-white transition-all active:scale-90 shadow-sm"
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-indigo-500 hover:bg-indigo-600 text-white transition-colors active:scale-90 shadow-sm"
                       >
                         <Plus size={14} />
                       </button>
                     </div>
                     <div className="text-right">
-                      <p className="text-[10px] text-text-secondary uppercase font-bold tracking-widest">Valor</p>
+                      <p className="text-[10px] text-text-secondary uppercase font-bold tracking-normal">Valor</p>
                       <p className="text-sm font-bold text-text-primary">
                         {item.price ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(item.price) : '-'}
                       </p>
@@ -686,7 +690,7 @@ const Inventory = () => {
 
                   {/* Specialized Fields */}
                   <div className="space-y-4 bg-zinc-50 dark:bg-zinc-900/50 p-6 rounded-3xl border border-zinc-100 dark:border-zinc-800">
-                    <h3 className="text-xs font-black text-indigo-500 uppercase tracking-[0.2em] mb-4">Especificações Técnicas</h3>
+                    <h3 className="text-xs font-semibold text-indigo-500 uppercase tracking-normal mb-4">Especificações Técnicas</h3>
                     
                     {/* isReusable Checkbox */}
                     <div className="flex items-center gap-2 mb-4 p-3 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800/80 rounded-xl">
@@ -915,8 +919,8 @@ const Inventory = () => {
                 </div>
 
                 <div className="flex gap-3 pt-4">
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-3.5 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-all">Cancelar</button>
-                  <button type="submit" disabled={isSaving} className="flex-[2] bg-indigo-600 text-white font-bold py-3.5 rounded-2xl hover:bg-indigo-700 transition-all shadow-md active:scale-95 disabled:opacity-50">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-3.5 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-2xl transition-colors">Cancelar</button>
+                  <button type="submit" disabled={isSaving} className="flex-[2] bg-indigo-600 text-white font-bold py-3.5 rounded-2xl hover:bg-indigo-700 transition-colors shadow-md active:scale-95 disabled:opacity-50">
                     {isSaving ? 'Salvando...' : 'Salvar Material'}
                   </button>
                 </div>
@@ -957,8 +961,8 @@ const Inventory = () => {
                 </div>
 
                 <div className="flex gap-3 pt-4">
-                  <button type="button" onClick={() => setIsKitModalOpen(false)} className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-all">Cancelar</button>
-                  <button type="submit" disabled={isSaving} className="flex-[2] bg-indigo-600 text-white font-bold py-3 rounded-xl hover:bg-indigo-700 transition-all disabled:opacity-50">
+                  <button type="button" onClick={() => setIsKitModalOpen(false)} className="flex-1 py-3 text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors">Cancelar</button>
+                  <button type="submit" disabled={isSaving} className="flex-[2] bg-indigo-600 text-white font-bold py-3 rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50">
                     {editingKit ? 'Salvar Alterações' : 'Criar Kit'}
                   </button>
                 </div>

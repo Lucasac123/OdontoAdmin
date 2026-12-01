@@ -206,7 +206,7 @@ export const ClinicalProtocolsModal: React.FC<ClinicalProtocolsModalProps> = ({
     return (
       <div
         key={protocol.id}
-        className={`rounded-2xl border transition-all p-4 sm:p-5 space-y-3 ${
+        className={`rounded-2xl border transition-colors p-4 sm:p-5 space-y-3 ${
           hasAllergyWarning
             ? 'border-rose-300 dark:border-rose-900/60 bg-rose-50/20 dark:bg-rose-950/20'
             : isOnline

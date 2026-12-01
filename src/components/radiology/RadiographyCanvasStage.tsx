@@ -186,7 +186,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
             {isUploading ? <Loader2 className="w-8 h-8 animate-spin" /> : <Scan className="w-8 h-8" />}
           </div>
 
-          <h3 className="text-base sm:text-lg font-extrabold text-zinc-900 dark:text-zinc-100 mb-2">
+          <h3 className="text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100 mb-2">
             {isUploading ? 'Analisando exame com IA...' : 'Diagnóstico Visual Inteligente'}
           </h3>
           <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mb-6 leading-relaxed">
@@ -198,7 +198,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               type="button"
               onClick={onQuickUpload}
               disabled={isUploading}
-              className="px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg transition-all cursor-pointer disabled:opacity-50"
+              className="px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 shadow-lg transition-colors cursor-pointer disabled:opacity-50"
             >
               <Upload className="w-4 h-4" />
               <span>{isUploading ? 'Processando...' : 'Enviar Exame ou Imagem'}</span>
@@ -300,7 +300,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => onSelectExam(item)}
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-semibold transition-all shrink-0 cursor-pointer backdrop-blur-md ${
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-semibold transition-colors shrink-0 cursor-pointer backdrop-blur-md ${
                       isActive
                         ? 'bg-indigo-600/95 border-indigo-500 dark:border-indigo-400 text-white shadow-md'
                         : 'bg-white/85 dark:bg-zinc-900/80 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
@@ -335,7 +335,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
-              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center">
+              <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center">
                 {Math.round(zoom * 100)}%
               </span>
               <button
@@ -452,7 +452,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       {exam.aiError && (
         <div className="absolute top-16 left-4 right-4 z-20 max-w-xl mx-auto bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="flex-1 min-w-[180px] font-medium">
-            ⚠️ Análise IA indisponível: {exam.aiError}
+            Análise IA indisponível: {exam.aiError}
           </span>
           {onRetryAnalysis && (
             <button
@@ -484,7 +484,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           </div>
 
           <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
               <span className="flex items-center gap-1">
                 <Sun className="w-3 h-3" /> Brilho
               </span>
@@ -501,7 +501,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           </div>
 
           <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
               <span className="flex items-center gap-1">
                 <Contrast className="w-3 h-3" /> Contraste
               </span>
@@ -518,7 +518,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           </div>
 
           <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
               <span className="flex items-center gap-1">
                 <Layers className="w-3 h-3" /> Opacidade das Máscaras IA
               </span>
@@ -536,7 +536,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           </div>
 
           <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
-            <span className="text-[10px] font-mono uppercase text-zinc-500 dark:text-zinc-400 font-bold block">
+            <span className="text-[10px] font-mono tabular-nums uppercase text-zinc-500 dark:text-zinc-400 font-bold block">
               Camadas Anatômicas
             </span>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -670,7 +670,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
             </div>
           )}
 
-          <div className="absolute bottom-2 left-3 text-[10px] font-mono text-zinc-500/80 pointer-events-none flex items-center gap-1.5">
+          <div className="absolute bottom-2 left-3 text-[10px] font-mono tabular-nums text-zinc-500/80 pointer-events-none flex items-center gap-1.5">
             <Move className="w-3 h-3" />
             <span>Scroll: Zoom · Arraste: Mover</span>
           </div>

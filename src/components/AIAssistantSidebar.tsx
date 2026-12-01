@@ -6,7 +6,7 @@ import {
   MessageSquare,
   Trash2,
   X,
-  Sparkles,
+  BrainCircuit,
   Image as ImageIcon,
   FileText,
   Globe,
@@ -117,14 +117,14 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
             onNewChat();
             onClose();
           }}
-          className="flex-1 py-2.5 px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+          className="flex-1 py-2.5 px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
         >
           <Plus className="w-4 h-4" /> Nova Conversa
         </button>
         <button
           type="button"
           onClick={onClose}
-          className="md:hidden p-2.5 bg-zinc-200/70 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 rounded-xl transition-all shrink-0 cursor-pointer flex items-center justify-center border border-zinc-200 dark:border-zinc-700"
+          className="md:hidden p-2.5 bg-zinc-200/70 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-600 dark:text-zinc-300 rounded-xl transition-colors shrink-0 cursor-pointer flex items-center justify-center border border-zinc-200 dark:border-zinc-700"
           title="Fechar painel"
           aria-label="Fechar histórico"
         >
@@ -173,7 +173,7 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
                         onSelectSession(session.id);
                         onClose();
                       }}
-                      className={`w-full text-left p-2.5 rounded-xl transition-all flex items-start gap-2.5 select-none cursor-pointer ${
+                      className={`w-full text-left p-2.5 rounded-xl transition-colors flex items-start gap-2.5 select-none cursor-pointer ${
                         isActive
                           ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 shadow-xs'
                           : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/60 text-zinc-600 dark:text-zinc-300 border border-transparent'
@@ -245,7 +245,7 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
                           e.stopPropagation();
                           setConfirmDeleteId(session.id);
                         }}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 dark:hover:text-rose-400 rounded-lg text-zinc-400 opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-all shrink-0 cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 dark:hover:text-rose-400 rounded-lg text-zinc-400 opacity-80 md:opacity-0 md:group-hover:opacity-100 transition-colors shrink-0 cursor-pointer"
                         title="Excluir conversa"
                         aria-label="Excluir conversa"
                       >
@@ -261,9 +261,9 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
       </div>
 
       {/* Sidebar Footer */}
-      <div className="p-3 border-t border-zinc-200 dark:border-zinc-800 shrink-0 bg-zinc-100/60 dark:bg-zinc-950/40 text-center flex items-center justify-center gap-1.5 text-[10px] text-zinc-500 dark:text-zinc-400">
-        <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-        <span className="font-semibold tracking-wider uppercase">OdontoAdmin IA Copilot</span>
+      <div className="p-3 border-t border-border-subtle shrink-0 bg-surface-raised/50 text-center flex items-center justify-center gap-1.5 text-xs text-text-muted">
+        <BrainCircuit className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
+        <span className="font-medium">Assistente clínico</span>
       </div>
     </div>
   );

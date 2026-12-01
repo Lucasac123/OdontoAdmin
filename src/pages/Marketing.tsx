@@ -855,7 +855,7 @@ const Marketing = () => {
             <button
               type="button"
               onClick={() => setActiveTab('campaigns')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
                 activeTab === 'campaigns'
                   ? 'bg-accent text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary'
@@ -867,7 +867,7 @@ const Marketing = () => {
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
                 activeTab === 'history'
                   ? 'bg-accent text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary'
@@ -877,7 +877,7 @@ const Marketing = () => {
               Histórico e Métricas
               {metrics.contactsLast30Days > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-black ${
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
                     activeTab === 'history'
                       ? 'bg-white/20 text-white'
                       : 'bg-bg text-text-secondary'
@@ -890,7 +890,7 @@ const Marketing = () => {
             <button
               type="button"
               onClick={() => setActiveTab('whatsapp_bot')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
                 activeTab === 'whatsapp_bot'
                   ? 'bg-accent text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary'
@@ -902,8 +902,8 @@ const Marketing = () => {
                 <span
                   className={`w-2 h-2 rounded-full ${
                     activeTab === 'whatsapp_bot'
-                      ? 'bg-white animate-pulse'
-                      : 'bg-emerald-500 animate-pulse'
+                      ? 'bg-white'
+                      : 'bg-emerald-500'
                   }`}
                 />
               )}
@@ -913,7 +913,7 @@ const Marketing = () => {
           <button
             type="button"
             onClick={() => setIsConfigModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold bg-surface hover:bg-bg text-text-primary border border-border-subtle shadow-sm transition-all"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold bg-surface hover:bg-bg text-text-primary border border-border-subtle shadow-sm transition-colors"
           >
             <Settings2 className="w-4 h-4 text-accent" />
             Configurar Mensagens
@@ -965,7 +965,7 @@ const Marketing = () => {
                   placeholder="Buscar paciente por nome..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-11 pr-4 py-2.5 bg-bg border border-border-subtle rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none text-sm text-text-primary"
+                  className="w-full pl-11 pr-4 py-2.5 bg-bg border border-border-subtle rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors outline-none text-sm text-text-primary"
                 />
               </div>
 
@@ -979,7 +979,7 @@ const Marketing = () => {
                       key={pill.id}
                       type="button"
                       onClick={() => toggleFilter(pill.id)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
                         isActive
                           ? pill.activeClass
                           : 'bg-surface text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-border-subtle'
@@ -1004,7 +1004,7 @@ const Marketing = () => {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="px-3 py-2 rounded-xl text-xs font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all uppercase tracking-tight"
+                    className="px-3 py-2 rounded-xl text-xs font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors uppercase tracking-tight"
                   >
                     Limpar
                   </button>
@@ -1146,7 +1146,7 @@ const Marketing = () => {
                       return (
                         <label
                           key={patient.id}
-                          className={`flex items-start gap-3 p-3 rounded-xl transition-all ${
+                          className={`flex items-start gap-3 p-3 rounded-xl transition-colors ${
                             isOptOut
                               ? 'opacity-60 bg-bg/50 cursor-not-allowed border border-transparent'
                               : isChecked
@@ -1160,7 +1160,7 @@ const Marketing = () => {
                               disabled={isOptOut}
                               checked={isChecked}
                               onChange={() => togglePatientSelection(patient)}
-                              className="w-4.5 h-4.5 text-accent rounded-lg border-border-subtle focus:ring-accent/10 transition-all cursor-pointer bg-bg disabled:cursor-not-allowed"
+                              className="w-4.5 h-4.5 text-accent rounded-lg border-border-subtle focus:ring-accent/10 transition-colors cursor-pointer bg-bg disabled:cursor-not-allowed"
                             />
                           </div>
                           <div className="flex-1 min-w-0">
@@ -1179,10 +1179,10 @@ const Marketing = () => {
                                 </span>
                               )}
                               {insight?.birthdayInfo?.isThisMonth && (
-                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-pink-500/10 text-pink-600 dark:text-pink-400">
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-accent/10 text-accent tabular-nums">
                                   {insight.birthdayInfo.isToday
-                                    ? '🎂 HOJE'
-                                    : `🎂 ${pad2(insight.birthdayInfo.day)}/${pad2(
+                                    ? 'Aniversário hoje'
+                                    : `Aniv. ${pad2(insight.birthdayInfo.day)}/${pad2(
                                         insight.birthdayInfo.month
                                       )}`}
                                 </span>
@@ -1236,7 +1236,7 @@ const Marketing = () => {
                 <button
                   type="button"
                   onClick={() => setIsAiPanelOpen((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
                     isAiPanelOpen
                       ? 'bg-accent text-white border-accent shadow-sm'
                       : 'bg-accent/10 text-accent border-accent/20 hover:bg-accent/20'
@@ -1273,7 +1273,7 @@ const Marketing = () => {
                           key={template.id}
                           type="button"
                           onClick={() => selectTemplate(template)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all border flex items-center gap-2 ${
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border flex items-center gap-2 ${
                             isActive
                               ? 'bg-accent text-white border-accent shadow-sm'
                               : 'bg-bg text-text-primary hover:border-accent/50 border-border-subtle'
@@ -1357,7 +1357,7 @@ const Marketing = () => {
                               setMessageTemplate(variation);
                               setAiVariations([]);
                             }}
-                            className="text-left p-3.5 rounded-xl bg-surface hover:border-accent border border-border-subtle transition-all group"
+                            className="text-left p-3.5 rounded-xl bg-surface hover:border-accent border border-border-subtle transition-colors group"
                           >
                             <div className="flex items-center justify-between mb-1">
                               <span className="text-[11px] font-bold text-accent uppercase">
@@ -1411,7 +1411,7 @@ const Marketing = () => {
                     ref={composerRef}
                     value={messageTemplate}
                     onChange={(e) => setMessageTemplate(e.target.value)}
-                    className="w-full h-44 p-4 md:p-5 bg-bg border border-border-subtle rounded-2xl focus:ring-4 focus:ring-accent/5 focus:border-accent transition-all outline-none text-text-primary leading-relaxed resize-none text-sm md:text-base"
+                    className="w-full h-44 p-4 md:p-5 bg-bg border border-border-subtle rounded-2xl focus:ring-4 focus:ring-accent/5 focus:border-accent transition-colors outline-none text-text-primary leading-relaxed resize-none text-sm md:text-base"
                     placeholder="Escreva sua mensagem aqui ou selecione uma mensagem pronta acima..."
                   />
 
@@ -1510,13 +1510,13 @@ const Marketing = () => {
                       <span className="text-xs text-text-secondary font-medium">
                         Pacientes Selecionados:
                       </span>
-                      <span className="text-lg font-black text-accent">
+                      <span className="text-lg font-semibold text-accent">
                         {selectedPatientObjects.length}
                       </span>
                     </div>
                     <div className="mt-2 h-1.5 bg-accent/10 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-accent transition-all duration-500"
+                        className="h-full bg-accent transition-colors duration-500"
                         style={{
                           width: `${Math.min(
                             (selectedPatientObjects.length /
@@ -1556,7 +1556,7 @@ const Marketing = () => {
                       type="button"
                       onClick={handleCopyMessage}
                       disabled={!messageTemplate.trim()}
-                      className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold bg-bg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-primary border border-border-subtle transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold bg-bg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-primary border border-border-subtle transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       {copied ? (
                         <>
@@ -1577,7 +1577,7 @@ const Marketing = () => {
                         selectedPatientObjects.length === 0 ||
                         !messageTemplate.trim()
                       }
-                      className="flex-1 sm:flex-initial flex items-center justify-center gap-2.5 bg-accent text-white px-8 py-3.5 rounded-2xl font-bold hover:bg-accent-hover transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-md active:scale-[0.98]"
+                      className="flex-1 sm:flex-initial flex items-center justify-center gap-2.5 bg-accent text-white px-8 py-3.5 rounded-2xl font-bold hover:bg-accent-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-md active:scale-[0.98]"
                     >
                       <Send className="w-4.5 h-4.5" />
                       {selectedPatientObjects.length > 1

@@ -73,7 +73,7 @@ export const CidTable: React.FC<CidTableProps> = ({ isOpen, onClose }) => {
             <div className="space-y-2">
               {filteredData.map((item, index) => (
                 <div key={index} className="flex items-start gap-4 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 rounded-lg transition-colors border border-transparent hover:border-zinc-200 dark:hover:border-zinc-700">
-                  <div className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono font-bold px-3 py-1 rounded-md text-sm shrink-0">
+                  <div className="bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono tabular-nums font-bold px-3 py-1 rounded-md text-sm shrink-0">
                     {item.code}
                   </div>
                   <p className="text-sm text-text-primary mt-1">{item.description}</p>

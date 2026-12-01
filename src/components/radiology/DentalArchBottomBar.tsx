@@ -183,7 +183,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
         key={toothNumber}
         type="button"
         onClick={() => onSelectTooth(toothNumber)}
-        className={`group relative flex flex-col items-center justify-between p-1.5 min-w-[38px] sm:min-w-[44px] h-[58px] sm:h-[64px] rounded-lg border transition-all duration-150 shrink-0 select-none cursor-pointer ${
+        className={`group relative flex flex-col items-center justify-between p-1.5 min-w-[38px] sm:min-w-[44px] h-[58px] sm:h-[64px] rounded-lg border transition-colors duration-150 shrink-0 select-none cursor-pointer ${
           isSelected
             ? 'ring-2 ring-indigo-500 dark:ring-indigo-400 ring-offset-2 ring-offset-white dark:ring-offset-zinc-950 scale-105 z-10 bg-indigo-50 dark:bg-zinc-800 border-indigo-500 dark:border-indigo-400 text-indigo-900 dark:text-zinc-100 shadow-lg'
             : `${color} hover:brightness-95 dark:hover:brightness-125 hover:border-zinc-400 dark:hover:border-zinc-500`
@@ -191,12 +191,12 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
         title={`Dente ${toothNumber}: ${tooltip}`}
       >
         {extraCount > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 px-1 min-w-[16px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-[9px] font-mono font-bold flex items-center justify-center shadow">
+          <span className="absolute -top-1.5 -right-1.5 px-1 min-w-[16px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-[9px] font-mono tabular-nums font-bold flex items-center justify-center shadow">
             +{extraCount}
           </span>
         )}
 
-        <span className="text-[11px] font-mono font-bold leading-none tracking-tight">
+        <span className="text-[11px] font-mono tabular-nums font-bold leading-none tracking-tight">
           {toothNumber}
         </span>
 
@@ -215,7 +215,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
               </svg>
               {(status === 'caries' || status === 'periapical') && (
                 <span
-                  className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-white animate-pulse ${
+                  className={`absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-white ${
                     status === 'periapical' ? 'bg-red-500' : 'bg-pink-500'
                   }`}
                 />
@@ -229,7 +229,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
         <div className="flex items-center gap-0.5 h-3">
           {shortTag ? (
-            <span className={`text-[9px] font-extrabold font-mono leading-none ${tagColor}`}>
+            <span className={`text-[9px] font-semibold font-mono tabular-nums leading-none ${tagColor}`}>
               {shortTag}
             </span>
           ) : (
@@ -257,7 +257,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           <span className="text-[11px]">Clique em um dente para focalizar na radiografia</span>
         </div>
 
-        <div className="hidden md:flex items-center gap-2.5 text-[10px] font-mono">
+        <div className="hidden md:flex items-center gap-2.5 text-[10px] font-mono tabular-nums">
           <span className="flex items-center gap-1 text-pink-600 dark:text-pink-400">
             <span className="w-2 h-2 rounded-full bg-pink-500" /> Cárie
           </span>
@@ -284,7 +284,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
       <div className="flex flex-col gap-1.5 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 scrollbar-track-transparent">
         <div className="flex items-center gap-1 min-w-max">
-          <span className="text-[9px] font-mono uppercase text-zinc-400 dark:text-zinc-500 w-7 shrink-0 text-right pr-1">
+          <span className="text-[9px] font-mono tabular-nums uppercase text-zinc-400 dark:text-zinc-500 w-7 shrink-0 text-right pr-1">
             Sup:
           </span>
           {upperTeeth.map(renderToothCard)}
@@ -292,7 +292,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
         {hasDeciduous && (
           <div className="flex items-center gap-1 min-w-max">
-            <span className="text-[9px] font-mono uppercase text-amber-600 dark:text-amber-400/80 w-7 shrink-0 text-right pr-1">
+            <span className="text-[9px] font-mono tabular-nums uppercase text-amber-600 dark:text-amber-400/80 w-7 shrink-0 text-right pr-1">
               Dec:
             </span>
             {upperDeciduous.map(renderToothCard)}
@@ -302,7 +302,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
         )}
 
         <div className="flex items-center gap-1 min-w-max">
-          <span className="text-[9px] font-mono uppercase text-zinc-400 dark:text-zinc-500 w-7 shrink-0 text-right pr-1">
+          <span className="text-[9px] font-mono tabular-nums uppercase text-zinc-400 dark:text-zinc-500 w-7 shrink-0 text-right pr-1">
             Inf:
           </span>
           {lowerTeeth.map(renderToothCard)}

@@ -45,6 +45,7 @@ import {
   stripUndefined,
   toLocalDateString,
 } from '../../utils/financeUtils';
+import { showToast } from '../../context/ToastContext';
 
 const paymentMethodConfig: Record<
   string,
@@ -298,7 +299,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
 
   const handlePrintReceipt = async (payment: Finance) => {
     if (!isFinancePaid(payment)) {
-      alert('Este lançamento está pendente. Dê baixa como Pago antes de emitir o recibo.');
+      showToast('Este lançamento está pendente. Dê baixa como Pago antes de emitir o recibo.');
       return;
     }
 
@@ -639,7 +640,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-all flex items-center justify-center gap-2 font-bold"
+                  className="bg-indigo-600 text-white px-6 py-2.5 rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors flex items-center justify-center gap-2 font-bold"
                 >
                   {isSaving ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -705,7 +706,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                     >
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-widest ${
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold uppercase tracking-normal ${
                             overdue
                               ? 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-300'
                               : isPending
@@ -738,7 +739,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                             {payment.description}
                           </p>
                           {payment.receiptNumber && (
-                            <span className="text-[10px] font-mono text-text-secondary">
+                            <span className="text-[10px] font-mono tabular-nums text-text-secondary">
                               {payment.receiptNumber}
                             </span>
                           )}
@@ -764,7 +765,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span
-                          className={`text-sm font-black ${
+                          className={`text-sm font-semibold ${
                             overdue
                               ? 'text-red-600'
                               : isPending
@@ -783,7 +784,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                           {isPending && (
                             <button
                               onClick={() => handleMarkAsPaid(payment)}
-                              className="flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-all text-xs font-bold shadow-sm"
+                              className="flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition-colors text-xs font-bold shadow-sm"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               Baixar
@@ -792,7 +793,7 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                           {!isPending && (
                             <button
                               onClick={() => handlePrintReceipt(payment)}
-                              className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-all"
+                              className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-colors"
                               title="Emitir Recibo"
                             >
                               <Printer className="w-4 h-4" />
@@ -800,14 +801,14 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
                           )}
                           <button
                             onClick={() => handleEdit(payment)}
-                            className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-all"
+                            className="p-2 text-zinc-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 rounded-xl transition-colors"
                             title="Editar"
                           >
                             <Edit2 className="w-4 h-4" />
                           </button>
                           <button
                             onClick={() => handleDelete(payment.id)}
-                            className="p-2 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all"
+                            className="p-2 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-colors"
                             title="Excluir"
                           >
                             <Trash2 className="w-4 h-4" />

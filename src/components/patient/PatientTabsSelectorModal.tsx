@@ -105,7 +105,7 @@ export const PatientTabsSelectorModal: React.FC<PatientTabsSelectorModalProps> =
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Buscar aba (ex: Odontograma, Receitas, Pagamentos)..."
-                className="w-full pl-9 pr-3 py-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl text-xs sm:text-sm text-text-primary placeholder:text-zinc-400 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-all"
+                className="w-full pl-9 pr-3 py-2 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl text-xs sm:text-sm text-text-primary placeholder:text-zinc-400 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 focus:outline-none transition-colors"
                 autoFocus
               />
               {searchTerm && (
@@ -133,7 +133,7 @@ export const PatientTabsSelectorModal: React.FC<PatientTabsSelectorModalProps> =
                     <span className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
                       {meta.title}
                     </span>
-                    <span className="text-[10px] text-zinc-400 font-mono">
+                    <span className="text-[10px] text-zinc-400 font-mono tabular-nums">
                       {catTabs.length} {catTabs.length === 1 ? 'aba' : 'abas'}
                     </span>
                   </div>
@@ -150,7 +150,7 @@ export const PatientTabsSelectorModal: React.FC<PatientTabsSelectorModalProps> =
                             onSelectTab(tab.id);
                             onClose();
                           }}
-                          className={`w-full min-h-[48px] p-2.5 sm:p-3 rounded-xl flex items-center justify-between text-left transition-all cursor-pointer ${
+                          className={`w-full min-h-[48px] p-2.5 sm:p-3 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
                             isActive
                               ? 'bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 ring-1 ring-indigo-500/30 font-bold'
                               : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/70 text-text-primary'
