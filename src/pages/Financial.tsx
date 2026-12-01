@@ -635,19 +635,19 @@ export const Financial: React.FC = () => {
         </div>
 
         <div className="premium-card p-8 !translate-y-0 hover:!shadow-premium flex flex-col h-full border-indigo-500/10">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-            <div className="flex items-center gap-4">
+          <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8 ${isEditingValuationDate ? 'flex-wrap' : ''}`}>
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-12 h-12 shrink-0 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
                 <Building className="w-6 h-6" />
               </div>
-              <div>
-                <h3 className="text-xl font-black text-text-primary tracking-tight">Avaliação do Consultório</h3>
+              <div className="min-w-0">
+                <h3 className="text-xl font-black text-text-primary tracking-tight leading-tight">Avaliação do Consultório</h3>
                 <p className="text-xs text-text-secondary font-bold uppercase tracking-widest">Valor estimado</p>
               </div>
             </div>
-            <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-nowrap">
               {isEditingValuationDate ? (
-                <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-lg">
+                <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800 p-1 rounded-lg h-8">
                   <input
                     type="month"
                     value={tempValuationDate}
@@ -664,7 +664,7 @@ export const Financial: React.FC = () => {
               ) : (
                 <button
                   onClick={() => { setTempValuationDate(valuationStartDate || new Date().toISOString().substring(0, 7)); setIsEditingValuationDate(true); }}
-                  className="p-2 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-text-secondary hover:text-indigo-600 transition-colors"
+                  className="h-8 w-8 shrink-0 flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 rounded-lg text-text-secondary hover:text-indigo-600 transition-colors"
                   title="Configurar data de início para média"
                 >
                   <Calendar className="w-4 h-4" />
@@ -672,7 +672,7 @@ export const Financial: React.FC = () => {
               )}
               <button
                 onClick={() => setValuationMode(valuationMode === 'monthly' ? 'yearly' : 'monthly')}
-                className="px-3 py-1.5 bg-zinc-100 dark:bg-zinc-800 rounded-lg text-[10px] font-black uppercase tracking-widest text-text-secondary hover:text-text-primary transition-colors"
+                className="h-8 px-3 shrink-0 whitespace-nowrap flex items-center justify-center bg-zinc-100 dark:bg-zinc-800 rounded-lg text-[10px] font-black uppercase tracking-widest text-text-secondary hover:text-text-primary transition-colors"
               >
                 {valuationMode === 'monthly' ? 'Mensal' : 'Anual'}
               </button>
