@@ -7,8 +7,15 @@ interface CalculatorPopupProps {
   onClose: () => void;
   isMinimized: boolean;
   onMinimize: () => void;
-  triggerRef: React.RefObject<HTMLButtonElement>;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
 }
+
+const DEFAULT_SIZE = { width: 256, height: 320 };
+
+const getDefaultPosition = () => ({
+  x: Math.max(0, window.innerWidth / 2 - DEFAULT_SIZE.width / 2),
+  y: Math.max(0, window.innerHeight / 2 - DEFAULT_SIZE.height / 2),
+});
 
 export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({ 
   isOpen, 
@@ -19,9 +26,9 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
 }) => {
   const [display, setDisplay] = useState('0');
   const [equation, setEquation] = useState('');
-  const [size, setSize] = useState({ width: 256, height: 320 });
+  const [size, setSize] = useState(DEFAULT_SIZE);
   const [showResizeHint, setShowResizeHint] = useState(true);
-  const [position, setPosition] = useState({ x: window.innerWidth / 2 - 128, y: window.innerHeight / 2 - 160 });
+  const [position, setPosition] = useState(getDefaultPosition);
 
   // Ensure position is within bounds when opening or maximizing
   useEffect(() => {
@@ -55,17 +62,28 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
 
 
   useEffect(() => {
+    if (!isOpen) {
+      setDisplay('0');
+      setEquation('');
+      setSize(DEFAULT_SIZE);
+      setShowResizeHint(true);
+      setPosition(getDefaultPosition());
+      return;
+    }
+
     const timer = setTimeout(() => setShowResizeHint(false), 3000);
     return () => clearTimeout(timer);
-  }, []);
+  }, [isOpen]);
 
   const getTriggerPosition = () => {
     if (triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect();
-      return {
-        x: rect.left + rect.width / 2,
-        y: rect.top + rect.height / 2
-      };
+      if (rect.width > 0 || rect.height > 0) {
+        return {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2
+        };
+      }
     }
     return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   };
@@ -138,16 +156,35 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (!isOpen || isMinimized) return;
-      if (/[0-9]/.test(e.key)) handleNumber(e.key);
-      if (['+', '-', '*', '/'].includes(e.key)) handleOperator(e.key === '/' ? '÷' : e.key);
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (/^[0-9]$/.test(e.key) || e.key === '.') handleNumber(e.key);
+      if (['+', '-', '*', '/'].includes(e.key)) handleOperator(e.key);
       if (e.key === '%') handlePercent();
-      if (e.key === 'Enter') calculate();
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'Backspace') setDisplay(prev => prev.length > 1 ? prev.slice(0, -1) : '0');
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        calculate();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+      if (e.key === 'Backspace') backspace();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isMinimized, display, equation]);
+  }, [isOpen, isMinimized, display, equation, onClose]);
 
   if (!isOpen) return null;
 
@@ -213,18 +250,28 @@ export const CalculatorPopup: React.FC<CalculatorPopupProps> = ({
             </div>
             <div className="flex items-center gap-1.5">
               <button 
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   onMinimize();
                 }} 
-                className="p-1.5 hover:bg-white/10 dark:hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors active:scale-90"
+                className="p-1.5 hover:bg-white/10 dark:hover:bg-zinc-800 rounded-lg text-zinc-400 hover:text-white transition-colors active:scale-90 cursor-pointer"
                 title="Minimizar para o menu"
+                aria-label="Minimizar calculadora"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
               <button 
-                onClick={onClose} 
-                className="p-1.5 hover:bg-red-500 rounded-lg text-zinc-400 hover:text-white transition-colors active:scale-90"
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClose();
+                }} 
+                className="p-1.5 hover:bg-red-500 rounded-lg text-zinc-400 hover:text-white transition-colors active:scale-90 cursor-pointer"
+                title="Fechar"
+                aria-label="Fechar calculadora"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

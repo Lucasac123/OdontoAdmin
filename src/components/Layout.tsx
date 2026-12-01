@@ -381,6 +381,15 @@ export const Layout: React.FC = () => {
     { to: '/laboratory', icon: Microscope, label: 'Laboratório' },
   ];
 
+  const handleToggleCalculator = () => {
+    if (!isCalculatorOpen) {
+      setIsCalculatorOpen(true);
+      setIsCalculatorMinimized(false);
+    } else {
+      setIsCalculatorMinimized((prev) => !prev);
+    }
+  };
+
   const handleLogout = async () => {
     await logOut();
     navigate('/');
@@ -400,14 +409,7 @@ export const Layout: React.FC = () => {
           deferredPrompt={deferredPrompt}
           handleInstallPWA={handleInstallPWA}
           isCollapsed={isCollapsed}
-          toggleCalculator={() => {
-            if (!isCalculatorOpen) {
-              setIsCalculatorOpen(true);
-              setIsCalculatorMinimized(false);
-            } else {
-              setIsCalculatorMinimized(!isCalculatorMinimized);
-            }
-          }}
+          toggleCalculator={handleToggleCalculator}
           isCalculatorMinimized={isCalculatorMinimized}
           calculatorButtonRef={calculatorButtonRef}
           setIsSearchOpen={setIsSearchOpen}
@@ -484,9 +486,10 @@ export const Layout: React.FC = () => {
                     deferredPrompt={deferredPrompt}
                     handleInstallPWA={handleInstallPWA}
                     toggleCalculator={() => {
-                      setIsCalculatorOpen(!isCalculatorOpen);
-                      if (!isCalculatorOpen) setIsCalculatorMinimized(false);
+                      handleToggleCalculator();
+                      setIsMobileMenuOpen(false);
                     }}
+                    isCalculatorMinimized={isCalculatorMinimized}
                     setIsSearchOpen={setIsSearchOpen}
                     navGroupId="mobile-nav"
                   />
@@ -506,16 +509,18 @@ export const Layout: React.FC = () => {
             setIsCalculatorMinimized(false);
           }}
         />
-        <CalculatorPopup
-          isOpen={isCalculatorOpen}
-          onClose={() => {
-            setIsCalculatorOpen(false);
-            setIsCalculatorMinimized(false);
-          }}
-          isMinimized={isCalculatorMinimized}
-          onMinimize={() => setIsCalculatorMinimized(true)}
-          triggerRef={calculatorButtonRef}
-        />
+        {isCalculatorOpen && (
+          <CalculatorPopup
+            isOpen={isCalculatorOpen}
+            onClose={() => {
+              setIsCalculatorOpen(false);
+              setIsCalculatorMinimized(false);
+            }}
+            isMinimized={isCalculatorMinimized}
+            onMinimize={() => setIsCalculatorMinimized(true)}
+            triggerRef={calculatorButtonRef}
+          />
+        )}
         <main
           className={`flex-1 relative bg-bg ${
             isFullBleedPage
