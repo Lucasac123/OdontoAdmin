@@ -10,9 +10,11 @@ export interface SuggestedTreatment {
 }
 
 export interface DetectedTooth {
-  toothNumber: number; // 11..48 (FDI)
+  id?: string; // Identificador único por instância (ex.: "dt-16-0" em radiodônticas)
+  toothNumber: number; // 11..48 ou 51..85 (FDI)
   box2d: [number, number, number, number]; // [ymin, xmin, ymax, xmax] normalizado 0..1000
   polygon?: { x: number; y: number }[];
+  maskDataUrl?: string;
   status?: RadiographicFinding['type'];
 }
 
@@ -34,7 +36,14 @@ export interface RadiographicFinding {
   anatomicalProximityAlert?: string; // 'Aviso: Proximidade íntima ao canal do nervo alveolar inferior (1.2mm) e invasão da câmara pulpar'
   suggestedTreatments: SuggestedTreatment[];
   box2d?: [number, number, number, number]; // [ymin, xmin, ymax, xmax] normalizado 0..1000
-  lesionOverlay?: RadiographicFinding['overlay'];
+  maskDataUrl?: string;
+  lesionOverlay?: {
+    type?: 'polygon' | 'ellipse' | 'circle';
+    box2d?: [number, number, number, number];
+    points?: { x: number; y: number }[];
+    strokeColor: string;
+    fillColor?: string;
+  };
   // Coordenadas normalizadas (base 0 a 1000) para responsividade perfeita
   overlay: {
     type: 'polygon' | 'path' | 'rect' | 'circle';
@@ -53,7 +62,7 @@ export interface RadiographicExam {
   patientName: string;
   date: string;
   title: string;
-  modality: 'panoramica' | 'periapical' | 'tomografia' | 'intraoral' | 'extraoral' | 'escaneamento' | 'teleradiografia';
+  modality: 'panoramica' | 'periapical' | 'radiodontica' | 'tomografia' | 'intraoral' | 'extraoral' | 'escaneamento' | 'teleradiografia';
   modalityLabel: string;
   imageUrl: string;
   imageBase64?: string;
@@ -71,16 +80,28 @@ export interface RadiographicExam {
   qaHistory?: { role: 'user' | 'model'; text: string }[];
   archGeometry?: ArchGeometry;
   detectedTeeth?: DetectedTooth[];
+  dentitionType?: 'permanent' | 'mixed' | 'deciduous';
   modelUsed?: string;
   wasRefined?: boolean;
 }
 
-// Dentes no padrão FDI
+// Dentes no padrão FDI (Permanentes)
 export const DENTAL_ELEMENTS = [
   // Arcada Superior: 18 a 11 e 21 a 28
   18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28,
   // Arcada Inferior: 48 a 41 e 31 a 38
-  48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38
+  48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38,
+];
+
+// Dentes decíduos no padrão FDI
+export const DECIDUOUS_DENTAL_ELEMENTS = [
+  55, 54, 53, 52, 51, 61, 62, 63, 64, 65,
+  85, 84, 83, 82, 81, 71, 72, 73, 74, 75,
+];
+
+export const ALL_DENTAL_ELEMENTS = [
+  ...DENTAL_ELEMENTS,
+  ...DECIDUOUS_DENTAL_ELEMENTS,
 ];
 
 export const INITIAL_RADIOLOGY_EXAMS: RadiographicExam[] = [];

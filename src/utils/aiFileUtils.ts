@@ -241,3 +241,206 @@ export function analyzeStlBuffer(arrayBuffer: ArrayBuffer, fileName = 'modelo.st
     dimensionsMm,
   };
 }
+
+export interface CropRectNormalized {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface LetterboxCropResult {
+  base64: string;
+  segBase64: string;
+  highResSegBase64: string;
+  dataUrl: string;
+  cropRect: CropRectNormalized;
+  wasCropped: boolean;
+}
+
+function buildScaledJpegBase64(
+  sourceCanvas: HTMLCanvasElement,
+  maxDim: number,
+  quality: number
+): string {
+  const sw = sourceCanvas.width;
+  const sh = sourceCanvas.height;
+  let tw = sw;
+  let th = sh;
+  if (tw > maxDim || th > maxDim) {
+    const scale = maxDim / Math.max(tw, th);
+    tw = Math.max(1, Math.round(tw * scale));
+    th = Math.max(1, Math.round(th * scale));
+  }
+  const c = document.createElement('canvas');
+  c.width = tw;
+  c.height = th;
+  const ctx = c.getContext('2d');
+  if (!ctx) return '';
+  ctx.drawImage(sourceCanvas, 0, 0, tw, th);
+  const url = c.toDataURL('image/jpeg', quality);
+  return url.split(',')[1] || '';
+}
+
+/**
+ * Detects uniform dark/black letterbox bars around radiographs and crops to the active imaging region
+ * so Gemini segmentation focuses maximum resolution on the dental arches.
+ */
+export async function detectAndCropLetterbox(
+  dataUrl: string,
+  fallbackBase64 = ''
+): Promise<LetterboxCropResult> {
+  const defaultCrop: CropRectNormalized = { x: 0, y: 0, w: 1, h: 1 };
+  const cleanFallback = fallbackBase64 || (dataUrl.includes(',') ? dataUrl.split(',')[1] : '');
+
+  const defaultResult = (cropped = false): LetterboxCropResult => ({
+    base64: cleanFallback,
+    segBase64: cleanFallback,
+    highResSegBase64: cleanFallback,
+    dataUrl,
+    cropRect: defaultCrop,
+    wasCropped: cropped,
+  });
+
+  if (typeof document === 'undefined' || !dataUrl || !dataUrl.startsWith('data:image/')) {
+    return defaultResult();
+  }
+
+  try {
+    const img = await loadImageElement(dataUrl);
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (w < 64 || h < 64) {
+      return defaultResult();
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return defaultResult();
+    }
+
+    ctx.drawImage(img, 0, 0, w, h);
+    const pixels = ctx.getImageData(0, 0, w, h).data;
+
+    const isBorderLine = (
+      count: number,
+      getPixelOffset: (i: number) => number
+    ): boolean => {
+      let darkCount = 0;
+      let lightCount = 0;
+      let minL = 255;
+      let maxL = 0;
+      for (let i = 0; i < count; i++) {
+        const idx = getPixelOffset(i);
+        const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+        if (lum < 26) darkCount++;
+        if (lum > 244) lightCount++;
+        if (lum < minL) minL = lum;
+        if (lum > maxL) maxL = lum;
+      }
+      if (count <= 0) return false;
+      const spread = maxL - minL;
+      const isDarkBorder = darkCount / count >= 0.96 && spread < 30;
+      const isLightBorder = lightCount / count >= 0.97 && spread < 16;
+      return isDarkBorder || isLightBorder;
+    };
+
+    const rowStep = Math.max(1, Math.floor(w / 120));
+    const rowSamples = Math.ceil(w / rowStep);
+    const isBorderRow = (y: number): boolean =>
+      isBorderLine(rowSamples, (i) => (y * w + Math.min(w - 1, i * rowStep)) * 4);
+
+    const isBorderCol = (x: number, topY: number, botY: number): boolean => {
+      const span = Math.max(1, botY - topY);
+      const colStep = Math.max(1, Math.floor(span / 100));
+      const colSamples = Math.ceil((span + 1) / colStep);
+      return isBorderLine(colSamples, (i) => (Math.min(botY, topY + i * colStep) * w + x) * 4);
+    };
+
+    let top = 0;
+    while (top < Math.floor(h * 0.42) && isBorderRow(top)) top++;
+    let bottom = h - 1;
+    while (bottom > Math.floor(h * 0.58) && bottom > top + 40 && isBorderRow(bottom)) bottom--;
+
+    let left = 0;
+    while (left < Math.floor(w * 0.35) && isBorderCol(left, top, bottom)) left++;
+    let right = w - 1;
+    while (right > Math.floor(w * 0.65) && right > left + 40 && isBorderCol(right, top, bottom)) right--;
+
+    // Add 1% safety margin
+    const padX = Math.round(w * 0.01);
+    const padY = Math.round(h * 0.01);
+    left = Math.max(0, left - padX);
+    right = Math.min(w - 1, right + padX);
+    top = Math.max(0, top - padY);
+    bottom = Math.min(h - 1, bottom + padY);
+
+    const cropW = (right - left + 1) / w;
+    const cropH = (bottom - top + 1) / h;
+
+    if (cropW >= 0.94 && cropH >= 0.94) {
+      const segBase64 = buildScaledJpegBase64(canvas, 1024, 0.86) || cleanFallback;
+      const highResSegBase64 = buildScaledJpegBase64(canvas, 1536, 0.88) || segBase64;
+      return {
+        base64: cleanFallback,
+        segBase64,
+        highResSegBase64,
+        dataUrl,
+        cropRect: defaultCrop,
+        wasCropped: false,
+      };
+    }
+
+    const cw = Math.max(32, right - left + 1);
+    const ch = Math.max(32, bottom - top + 1);
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = cw;
+    cropCanvas.height = ch;
+    const cropCtx = cropCanvas.getContext('2d');
+    if (!cropCtx) {
+      return defaultResult();
+    }
+
+    cropCtx.drawImage(canvas, left, top, cw, ch, 0, 0, cw, ch);
+    const croppedDataUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
+    const croppedBase64 = croppedDataUrl.split(',')[1] || cleanFallback;
+    const segBase64 = buildScaledJpegBase64(cropCanvas, 1024, 0.86) || croppedBase64;
+    const highResSegBase64 = buildScaledJpegBase64(cropCanvas, 1536, 0.88) || segBase64;
+
+    return {
+      base64: croppedBase64,
+      segBase64,
+      highResSegBase64,
+      dataUrl: croppedDataUrl,
+      cropRect: {
+        x: left / w,
+        y: top / h,
+        w: cw / w,
+        h: ch / h,
+      },
+      wasCropped: true,
+    };
+  } catch {
+    return defaultResult();
+  }
+}
+
+export function remapBoxFromCrop(
+  box2d: [number, number, number, number],
+  cropRect: CropRectNormalized
+): [number, number, number, number] {
+  const clamp = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
+  const y1 = clamp(cropRect.y * 1000 + (box2d[0] / 1000) * (cropRect.h * 1000));
+  const x1 = clamp(cropRect.x * 1000 + (box2d[1] / 1000) * (cropRect.w * 1000));
+  const y2 = clamp(cropRect.y * 1000 + (box2d[2] / 1000) * (cropRect.h * 1000));
+  const x2 = clamp(cropRect.x * 1000 + (box2d[3] / 1000) * (cropRect.w * 1000));
+  return [
+    Math.min(y1, y2),
+    Math.min(x1, x2),
+    Math.max(y1, y2),
+    Math.max(x1, x2),
+  ];
+}

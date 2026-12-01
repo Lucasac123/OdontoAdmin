@@ -5,6 +5,7 @@ import { XCircle } from 'lucide-react';
 interface DentalArchBottomBarProps {
   findings: RadiographicFinding[];
   detectedTeeth?: DetectedTooth[];
+  dentitionType?: 'permanent' | 'mixed' | 'deciduous';
   selectedTooth: number | null;
   onSelectTooth: (toothNumber: number) => void;
 }
@@ -24,11 +25,20 @@ const STATUS_PRIORITY: Record<RadiographicFinding['type'], number> = {
 export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
   findings = [],
   detectedTeeth = [],
+  dentitionType,
   selectedTooth,
   onSelectTooth,
 }) => {
   const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
   const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+  const upperDeciduous = [55, 54, 53, 52, 51, 61, 62, 63, 64, 65];
+  const lowerDeciduous = [85, 84, 83, 82, 81, 71, 72, 73, 74, 75];
+
+  const hasDeciduous =
+    dentitionType === 'mixed' ||
+    dentitionType === 'deciduous' ||
+    findings.some((f) => typeof f.toothNumber === 'number' && f.toothNumber >= 51) ||
+    detectedTeeth.some((t) => t.toothNumber >= 51);
 
   const detectedSet = new Set(detectedTeeth.map((t) => t.toothNumber));
 
@@ -53,9 +63,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: '',
           tooltip: fullTooltip,
           extraCount: 0,
-          color: 'text-zinc-300 bg-zinc-900/70 border-emerald-500/35',
-          iconColor: 'text-emerald-400/80',
-          tagColor: 'text-emerald-400',
+          color:
+            'text-zinc-700 dark:text-zinc-300 bg-emerald-50/60 dark:bg-zinc-900/70 border-emerald-300 dark:border-emerald-500/35',
+          iconColor: 'text-emerald-600/80 dark:text-emerald-400/80',
+          tagColor: 'text-emerald-600 dark:text-emerald-400',
         };
       }
       return {
@@ -63,9 +74,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
         shortTag: '',
         tooltip: fullTooltip,
         extraCount: 0,
-        color: 'text-zinc-400 bg-zinc-800/40 border-zinc-700/60',
-        iconColor: 'text-zinc-400 opacity-70',
-        tagColor: 'text-zinc-500',
+        color:
+          'text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-700/60',
+        iconColor: 'text-zinc-400 opacity-75',
+        tagColor: 'text-zinc-400 dark:text-zinc-500',
       };
     }
 
@@ -76,9 +88,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'PERI',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-red-300 bg-red-950/80 border-red-500 shadow-sm shadow-red-500/20',
-          iconColor: 'text-red-400',
-          tagColor: 'text-red-400',
+          color:
+            'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/80 border-red-300 dark:border-red-500 shadow-xs dark:shadow-sm dark:shadow-red-500/20',
+          iconColor: 'text-red-500 dark:text-red-400',
+          tagColor: 'text-red-600 dark:text-red-400',
         };
       case 'caries':
         return {
@@ -86,9 +99,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'CÁRIE',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-pink-300 bg-pink-950/80 border-pink-500 shadow-sm shadow-pink-500/20',
-          iconColor: 'text-pink-400',
-          tagColor: 'text-pink-400',
+          color:
+            'text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-950/80 border-pink-300 dark:border-pink-500 shadow-xs dark:shadow-sm dark:shadow-pink-500/20',
+          iconColor: 'text-pink-500 dark:text-pink-400',
+          tagColor: 'text-pink-600 dark:text-pink-400',
         };
       case 'bone_loss':
         return {
@@ -96,9 +110,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'ÓSSEA',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-amber-300 bg-amber-950/80 border-amber-500',
-          iconColor: 'text-amber-400',
-          tagColor: 'text-amber-300',
+          color:
+            'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/80 border-amber-300 dark:border-amber-500',
+          iconColor: 'text-amber-500 dark:text-amber-400',
+          tagColor: 'text-amber-600 dark:text-amber-300',
         };
       case 'impacted':
         return {
@@ -106,9 +121,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'INCL',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-purple-300 bg-purple-950/80 border-purple-500',
-          iconColor: 'text-purple-400',
-          tagColor: 'text-purple-300',
+          color:
+            'text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/80 border-purple-300 dark:border-purple-500',
+          iconColor: 'text-purple-500 dark:text-purple-400',
+          tagColor: 'text-purple-600 dark:text-purple-300',
         };
       case 'endodontic':
         return {
@@ -116,9 +132,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'ENDO',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-cyan-300 bg-cyan-950/80 border-cyan-500',
-          iconColor: 'text-cyan-400',
-          tagColor: 'text-cyan-300',
+          color:
+            'text-cyan-700 dark:text-cyan-300 bg-cyan-50 dark:bg-cyan-950/80 border-cyan-300 dark:border-cyan-500',
+          iconColor: 'text-cyan-600 dark:text-cyan-400',
+          tagColor: 'text-cyan-700 dark:text-cyan-300',
         };
       case 'restoration':
         return {
@@ -126,9 +143,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'REST',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-blue-300 bg-blue-950/80 border-blue-500',
-          iconColor: 'text-blue-400',
-          tagColor: 'text-blue-300',
+          color:
+            'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/80 border-blue-300 dark:border-blue-500',
+          iconColor: 'text-blue-500 dark:text-blue-400',
+          tagColor: 'text-blue-600 dark:text-blue-300',
         };
       case 'missing':
         return {
@@ -136,9 +154,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: 'AUS',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-rose-400 bg-rose-950/50 border-rose-500/50',
-          iconColor: 'text-rose-400',
-          tagColor: 'text-rose-400',
+          color:
+            'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/50',
+          iconColor: 'text-rose-500 dark:text-rose-400',
+          tagColor: 'text-rose-600 dark:text-rose-400',
         };
       default:
         return {
@@ -146,9 +165,10 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
           shortTag: '',
           tooltip: fullTooltip,
           extraCount,
-          color: 'text-emerald-300 bg-emerald-950/60 border-emerald-500/40',
-          iconColor: 'text-emerald-400',
-          tagColor: 'text-emerald-400',
+          color:
+            'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-500/40',
+          iconColor: 'text-emerald-600 dark:text-emerald-400',
+          tagColor: 'text-emerald-600 dark:text-emerald-400',
         };
     }
   };
@@ -165,13 +185,13 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
         onClick={() => onSelectTooth(toothNumber)}
         className={`group relative flex flex-col items-center justify-between p-1.5 min-w-[38px] sm:min-w-[44px] h-[58px] sm:h-[64px] rounded-lg border transition-all duration-150 shrink-0 select-none cursor-pointer ${
           isSelected
-            ? 'ring-2 ring-indigo-400 ring-offset-2 ring-offset-zinc-950 scale-105 z-10 bg-zinc-800 border-indigo-400 shadow-lg'
-            : `${color} hover:brightness-125 hover:border-zinc-500`
+            ? 'ring-2 ring-indigo-500 dark:ring-indigo-400 ring-offset-2 ring-offset-white dark:ring-offset-zinc-950 scale-105 z-10 bg-indigo-50 dark:bg-zinc-800 border-indigo-500 dark:border-indigo-400 text-indigo-900 dark:text-zinc-100 shadow-lg'
+            : `${color} hover:brightness-95 dark:hover:brightness-125 hover:border-zinc-400 dark:hover:border-zinc-500`
         }`}
         title={`Dente ${toothNumber}: ${tooltip}`}
       >
         {extraCount > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 px-1 min-w-[16px] h-4 rounded-full bg-indigo-500 text-white text-[9px] font-mono font-bold flex items-center justify-center shadow">
+          <span className="absolute -top-1.5 -right-1.5 px-1 min-w-[16px] h-4 rounded-full bg-indigo-600 dark:bg-indigo-500 text-white text-[9px] font-mono font-bold flex items-center justify-center shadow">
             +{extraCount}
           </span>
         )}
@@ -182,13 +202,13 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
         <div className="w-5 h-6 flex items-center justify-center my-0.5">
           {status === 'missing' ? (
-            <XCircle className="w-4 h-4 text-rose-400" />
+            <XCircle className="w-4 h-4 text-rose-500 dark:text-rose-400" />
           ) : (
             <div className="relative">
               <svg
                 className={`w-4 h-5 fill-current ${iconColor} ${
                   status === 'impacted' ? 'transform rotate-45' : ''
-                } ${status === 'neutral' ? 'group-hover:text-zinc-200' : ''}`}
+                } ${status === 'neutral' ? 'group-hover:text-zinc-600 dark:group-hover:text-zinc-200' : ''}`}
                 viewBox="0 0 24 24"
               >
                 <path d="M12 2C8 2 6 5 6 9c0 5 2 13 6 13s6-8 6-13c0-4-2-7-6-7z" />
@@ -201,7 +221,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
                 />
               )}
               {status === 'endodontic' && (
-                <span className="absolute inset-y-1 left-1/2 -translate-x-1/2 w-[2px] bg-white/90 rounded-full" />
+                <span className="absolute inset-y-1 left-1/2 -translate-x-1/2 w-[2px] bg-white/95 rounded-full" />
               )}
             </div>
           )}
@@ -217,7 +237,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
               className={`w-1.5 h-1.5 rounded-full ${
                 status === 'healthy'
                   ? 'bg-emerald-500/80'
-                  : 'bg-zinc-600 group-hover:bg-zinc-400'
+                  : 'bg-zinc-300 dark:bg-zinc-600 group-hover:bg-zinc-400'
               }`}
             />
           )}
@@ -227,51 +247,62 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
   };
 
   return (
-    <div className="bg-zinc-950/95 backdrop-blur-md border-t border-zinc-800/80 px-3 py-2 flex flex-col gap-2 w-full shrink-0 select-none">
-      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-zinc-400 gap-2 flex-wrap">
+    <div className="bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800/80 px-3 py-2 flex flex-col gap-2 w-full shrink-0 select-none">
+      <div className="flex items-center justify-between px-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-zinc-200 uppercase tracking-wider text-[10px]">
+          <span className="font-semibold text-zinc-800 dark:text-zinc-200 uppercase tracking-wider text-[10px]">
             Régua Odontograma
           </span>
-          <span className="text-zinc-600">|</span>
+          <span className="text-zinc-300 dark:text-zinc-600">|</span>
           <span className="text-[11px]">Clique em um dente para focalizar na radiografia</span>
         </div>
 
         <div className="hidden md:flex items-center gap-2.5 text-[10px] font-mono">
-          <span className="flex items-center gap-1 text-pink-400">
+          <span className="flex items-center gap-1 text-pink-600 dark:text-pink-400">
             <span className="w-2 h-2 rounded-full bg-pink-500" /> Cárie
           </span>
-          <span className="flex items-center gap-1 text-cyan-400">
+          <span className="flex items-center gap-1 text-cyan-600 dark:text-cyan-400">
             <span className="w-2 h-2 rounded-full bg-cyan-500" /> Endo
           </span>
-          <span className="flex items-center gap-1 text-red-400">
+          <span className="flex items-center gap-1 text-red-600 dark:text-red-400">
             <span className="w-2 h-2 rounded-full bg-red-500" /> Periapical
           </span>
-          <span className="flex items-center gap-1 text-purple-400">
+          <span className="flex items-center gap-1 text-purple-600 dark:text-purple-400">
             <span className="w-2 h-2 rounded-full bg-purple-500" /> Incluso
           </span>
-          <span className="flex items-center gap-1 text-blue-400">
+          <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
             <span className="w-2 h-2 rounded-full bg-blue-500" /> Restaurado
           </span>
-          <span className="flex items-center gap-1 text-amber-400">
+          <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400">
             <span className="w-2 h-2 rounded-full bg-amber-500" /> Óssea
           </span>
-          <span className="flex items-center gap-1 text-emerald-400">
+          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
             <span className="w-2 h-2 rounded-full bg-emerald-500" /> Hígido
           </span>
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent">
+      <div className="flex flex-col gap-1.5 overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 scrollbar-track-transparent">
         <div className="flex items-center gap-1 min-w-max">
-          <span className="text-[9px] font-mono uppercase text-zinc-500 w-7 shrink-0 text-right pr-1">
+          <span className="text-[9px] font-mono uppercase text-zinc-400 dark:text-zinc-500 w-7 shrink-0 text-right pr-1">
             Sup:
           </span>
           {upperTeeth.map(renderToothCard)}
         </div>
 
+        {hasDeciduous && (
+          <div className="flex items-center gap-1 min-w-max">
+            <span className="text-[9px] font-mono uppercase text-amber-600 dark:text-amber-400/80 w-7 shrink-0 text-right pr-1">
+              Dec:
+            </span>
+            {upperDeciduous.map(renderToothCard)}
+            <span className="w-3 shrink-0" />
+            {lowerDeciduous.map(renderToothCard)}
+          </div>
+        )}
+
         <div className="flex items-center gap-1 min-w-max">
-          <span className="text-[9px] font-mono uppercase text-zinc-500 w-7 shrink-0 text-right pr-1">
+          <span className="text-[9px] font-mono uppercase text-zinc-400 dark:text-zinc-500 w-7 shrink-0 text-right pr-1">
             Inf:
           </span>
           {lowerTeeth.map(renderToothCard)}

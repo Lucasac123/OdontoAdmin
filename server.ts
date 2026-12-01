@@ -84,8 +84,9 @@ process.on('unhandledRejection', (reason, promise) => {
     const normalizedModel = normalizeModelName(String(model));
     const candidateModels = Array.from(new Set([
       normalizedModel,
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite'
+      'gemini-3.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash'
     ]));
 
     const requestBody = buildGeminiRequestBody(contents, genConfig, systemInstruction, tools);

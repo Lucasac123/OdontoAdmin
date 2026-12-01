@@ -98,8 +98,6 @@ export function buildGeminiRequestBody(
 }
 
 export function normalizeModelName(model: string): string {
-  if (model === 'gemini-3-flash-preview') return 'gemini-2.5-flash';
-  if (model === 'gemini-3.1-pro-preview') return 'gemini-2.5-pro';
   return model;
 }
 
@@ -207,7 +205,7 @@ export async function POST(request: Request) {
 
   const normalizedModel = normalizeModelName(String(body.model));
   const candidateModels = Array.from(
-    new Set([normalizedModel, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'])
+    new Set([normalizedModel, 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash'])
   );
 
   const requestBody = buildGeminiRequestBody(

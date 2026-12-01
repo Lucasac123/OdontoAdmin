@@ -92,6 +92,7 @@ export const AIAssistantSidebar: React.FC<AIAssistantSidebarProps> = ({
         return <FileText className="w-4 h-4 text-amber-500" />;
       case 'panoramica':
       case 'periapical':
+      case 'radiodontica':
       case 'tomografia':
       case 'escaneamento':
         return <ImageIcon className="w-4 h-4 text-blue-500" />;

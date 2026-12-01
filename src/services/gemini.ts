@@ -124,12 +124,7 @@ export async function* generateContentStream(
     );
   }
 
-  let normalizedModel = model;
-  if (model === 'gemini-3-flash-preview') {
-    normalizedModel = 'gemini-2.5-flash';
-  } else if (model === 'gemini-3.1-pro-preview') {
-    normalizedModel = 'gemini-2.5-pro';
-  }
+  const normalizedModel = model;
 
   const customKey = getCustomApiKey();
   const headers: Record<string, string> = {

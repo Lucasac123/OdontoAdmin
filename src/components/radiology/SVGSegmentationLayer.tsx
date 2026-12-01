@@ -1,6 +1,10 @@
-import React, { useRef, useState } from 'react';
-import { DetectedTooth, RadiographicFinding } from '../../data/radiologyMockData';
+import React, { useEffect, useRef, useState } from 'react';
+import { DetectedTooth, RadiographicExam, RadiographicFinding } from '../../data/radiologyMockData';
 import { getFindingVisualStyle } from '../../services/visualDiagnosticService';
+import {
+  extractRadiographToothMaskDataUrl,
+  renderContourMaskDataUrl,
+} from '../../utils/maskRenderer';
 
 interface SVGSegmentationLayerProps {
   findings: RadiographicFinding[];
@@ -16,6 +20,8 @@ interface SVGSegmentationLayerProps {
   };
   overlayOpacity: number;
   imageSize?: { width: number; height: number };
+  imageUrl?: string;
+  modality?: RadiographicExam['modality'];
   detectedTeeth?: DetectedTooth[];
   showToothMap?: boolean;
   selectedTooth?: number | null;
@@ -45,6 +51,95 @@ function isSimpleRect(points: { x: number; y: number }[]): boolean {
   return xs.size <= 2 && ys.size <= 2;
 }
 
+const RADIOGRAPH_MODALITIES = new Set<RadiographicExam['modality']>([
+  'panoramica',
+  'periapical',
+  'radiodontica',
+  'tomografia',
+  'teleradiografia',
+]);
+
+interface AnatomicalOverlayImageProps {
+  maskDataUrl?: string;
+  imageUrl?: string;
+  box2d?: [number, number, number, number];
+  isRadiograph: boolean;
+  strokeColor: string;
+  fillAlpha: number;
+  isHighlighted: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fallback: React.ReactNode;
+}
+
+const AnatomicalOverlayImage: React.FC<AnatomicalOverlayImageProps> = ({
+  maskDataUrl,
+  imageUrl,
+  box2d,
+  isRadiograph,
+  strokeColor,
+  fillAlpha,
+  isHighlighted,
+  x,
+  y,
+  width,
+  height,
+  fallback,
+}) => {
+  const [renderedUrl, setRenderedUrl] = useState<string | null>(null);
+  const boxKey = box2d ? box2d.join(',') : '';
+
+  useEffect(() => {
+    let active = true;
+    const run = async () => {
+      if (maskDataUrl) {
+        const url = await renderContourMaskDataUrl(
+          maskDataUrl,
+          strokeColor,
+          fillAlpha,
+          isHighlighted
+        );
+        if (active) setRenderedUrl(url);
+        return;
+      }
+      if (isRadiograph && imageUrl && box2d) {
+        const url = await extractRadiographToothMaskDataUrl(
+          imageUrl,
+          box2d,
+          strokeColor,
+          fillAlpha,
+          isHighlighted
+        );
+        if (active) setRenderedUrl(url);
+        return;
+      }
+      if (active) setRenderedUrl(null);
+    };
+    run();
+    return () => {
+      active = false;
+    };
+  }, [maskDataUrl, imageUrl, boxKey, isRadiograph, strokeColor, fillAlpha, isHighlighted]);
+
+  if (!renderedUrl) {
+    return <>{fallback}</>;
+  }
+
+  return (
+    <image
+      href={renderedUrl}
+      x={x}
+      y={y}
+      width={width}
+      height={height}
+      preserveAspectRatio="none"
+      className="pointer-events-none"
+    />
+  );
+};
+
 export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
   findings = [],
   selectedFindingId,
@@ -54,6 +149,8 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
   visibleLayers,
   overlayOpacity,
   imageSize = { width: 1000, height: 500 },
+  imageUrl,
+  modality = 'panoramica',
   detectedTeeth = [],
   showToothMap = false,
   selectedTooth = null,
@@ -61,6 +158,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
   isEditMode = false,
   onUpdateFindingBox,
 }) => {
+  const isRadiograph = RADIOGRAPH_MODALITIES.has(modality);
   const svgRef = useRef<SVGSVGElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
@@ -178,7 +276,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
       ref={svgRef}
       className="absolute inset-0 w-full h-full pointer-events-auto select-none"
       viewBox={`0 0 ${vw} ${vh}`}
-      preserveAspectRatio="xMidYMid meet"
+      preserveAspectRatio="none"
       style={{ opacity: overlayOpacity }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -196,31 +294,50 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
         </linearGradient>
       </defs>
 
-      {/* Layer 1: Optional FDI Tooth Map */}
+      {/* Layer 1: Anatomical Tooth Contours (FDI Tooth Map) */}
       {showToothMap &&
         visibleLayers.teeth &&
-        detectedTeeth.map((tooth) => {
+        detectedTeeth.map((tooth, idx) => {
           const [ty1, tx1, ty2, tx2] = tooth.box2d;
           const sx1 = toSvgX(tx1);
           const sy1 = toSvgY(ty1);
           const sw = Math.max(4, toSvgX(tx2) - sx1);
           const sh = Math.max(4, toSvgY(ty2) - sy1);
           const isToothSelected = selectedTooth === tooth.toothNumber;
-          const isUpper = tooth.toothNumber < 30;
+          const isUpper = tooth.toothNumber < 30 || (tooth.toothNumber >= 50 && tooth.toothNumber < 70);
           const hasActiveFinding = findingTeethSet.has(tooth.toothNumber);
           const style = getFindingVisualStyle(tooth.status || 'healthy');
-          const stroke = tooth.status && tooth.status !== 'healthy' ? style.strokeColor : '#a1a1aa';
+          const stroke =
+            tooth.status && tooth.status !== 'healthy' ? style.strokeColor : '#34d399';
 
-          const badgeW = 24;
-          const badgeH = 14;
+          const isCompact = modality === 'radiodontica' || sw < 28;
+          const badgeW = isCompact ? 17 : 22;
+          const badgeH = isCompact ? 11 : 13;
+          const badgeFont = isCompact ? '7.2' : '8.5';
+          const badgeTextY = isCompact ? 8.1 : 9.5;
           const badgeX = clamp(sx1 + sw / 2 - badgeW / 2, 2, vw - badgeW - 2);
           const badgeY = isUpper
             ? clamp(sy1 - badgeH - 2, 2, vh - badgeH - 2)
             : clamp(sy1 + sh + 2, 2, vh - badgeH - 2);
 
+          const rectFallback = (
+            <rect
+              x={sx1}
+              y={sy1}
+              width={sw}
+              height={sh}
+              rx={4}
+              fill={isToothSelected ? 'rgba(99, 102, 241, 0.14)' : 'transparent'}
+              stroke={isToothSelected ? '#818cf8' : stroke}
+              strokeWidth={isToothSelected ? 1.8 : 1}
+              strokeDasharray={isToothSelected ? undefined : '3 3'}
+              opacity={hasActiveFinding && !isToothSelected ? 0.35 : 0.72}
+            />
+          );
+
           return (
             <g
-              key={`tooth-map-${tooth.toothNumber}`}
+              key={tooth.id || `tooth-map-${tooth.toothNumber}-${idx}`}
               className="cursor-pointer"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -228,18 +345,30 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
                 onSelectTooth?.(tooth.toothNumber);
               }}
             >
-              <rect
-                x={sx1}
-                y={sy1}
-                width={sw}
-                height={sh}
-                rx={4}
-                fill={isToothSelected ? 'rgba(99, 102, 241, 0.14)' : 'transparent'}
-                stroke={isToothSelected ? '#818cf8' : stroke}
-                strokeWidth={isToothSelected ? 2 : 1}
-                strokeDasharray={isToothSelected ? undefined : '3 3'}
-                opacity={hasActiveFinding && !isToothSelected ? 0.35 : 0.78}
-              />
+              {/* Transparent hit-target over the tooth */}
+              <rect x={sx1} y={sy1} width={sw} height={sh} fill="transparent" />
+
+              {tooth.maskDataUrl || (isRadiograph && imageUrl) ? (
+                <g opacity={hasActiveFinding && !isToothSelected ? 0.35 : 0.88}>
+                  <AnatomicalOverlayImage
+                    maskDataUrl={tooth.maskDataUrl}
+                    imageUrl={imageUrl}
+                    box2d={tooth.box2d}
+                    isRadiograph={isRadiograph}
+                    strokeColor={isToothSelected ? '#818cf8' : stroke}
+                    fillAlpha={isToothSelected ? 0.22 : 0.08}
+                    isHighlighted={isToothSelected}
+                    x={sx1}
+                    y={sy1}
+                    width={sw}
+                    height={sh}
+                    fallback={rectFallback}
+                  />
+                </g>
+              ) : (
+                rectFallback
+              )}
+
               {(!hasActiveFinding || isToothSelected) && (
                 <g className="pointer-events-none">
                   <rect
@@ -247,16 +376,16 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
                     y={badgeY}
                     width={badgeW}
                     height={badgeH}
-                    rx={4}
-                    fill="rgba(9, 9, 11, 0.85)"
+                    rx={3}
+                    fill="rgba(9, 9, 11, 0.82)"
                     stroke={isToothSelected ? '#818cf8' : stroke}
-                    strokeWidth={0.9}
+                    strokeWidth={0.85}
                   />
                   <text
                     x={badgeX + badgeW / 2}
-                    y={badgeY + 10}
+                    y={badgeY + badgeTextY}
                     fill={isToothSelected ? '#c7d2fe' : '#e4e4e7'}
-                    fontSize="9"
+                    fontSize={badgeFont}
                     fontWeight="bold"
                     fontFamily="monospace"
                     textAnchor="middle"
@@ -280,7 +409,6 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
         const fillColor = f.overlay?.fillColor || style.fillColor;
         const { overlay } = f;
 
-        // Path rendering (e.g. mandibular canal / bone contour)
         if (overlay.type === 'path' && overlay.pathD) {
           const isNerve = f.id.includes('nerve');
           return (
@@ -314,7 +442,6 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
           );
         }
 
-        // Polygon / Box rendering
         if (overlay.type === 'polygon' && overlay.points && overlay.points.length > 2) {
           const svgPoints = overlay.points.map((p) => ({
             x: toSvgX(p.x),
@@ -337,22 +464,53 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
 
           const activeFill =
             isSelected || isHovered
-              ? fillColor.replace(/[\d.]+\)$/, '0.38)')
+              ? fillColor.replace(/[\d.]+\)$/, '0.36)')
               : fillColor;
 
-          // Build clean badge label: "36 · ENDO" or "CÁRIE · 92%"
           const tagText = f.toothNumber
             ? `${f.toothNumber} · ${style.shortTag}`
             : `${style.shortTag} ${Math.round(f.probability)}%`;
-          const badgeWidth = Math.max(48, tagText.length * 6.4 + 12);
-          const badgeHeight = 17;
-          const placeAbove = f.toothNumber ? f.toothNumber < 30 : centerY < vh * 0.5;
+          const isCompactFinding = modality === 'radiodontica';
+          const badgeWidth = isCompactFinding
+            ? Math.max(36, tagText.length * 5.2 + 9)
+            : Math.max(48, tagText.length * 6.3 + 12);
+          const badgeHeight = isCompactFinding ? 13 : 16;
+          const badgeFont = isCompactFinding ? '7.5' : '9';
+          const badgeTextOffsetY = isCompactFinding ? 9.2 : 11;
+          const isUpperTooth = f.toothNumber
+            ? f.toothNumber < 30 || (f.toothNumber >= 50 && f.toothNumber < 70)
+            : centerY < vh * 0.5;
           const badgeX = clamp(centerX - badgeWidth / 2, 2, vw - badgeWidth - 2);
-          const badgeY = placeAbove
+          const badgeY = isUpperTooth
             ? clamp(minY - badgeHeight - 4, 2, vh - badgeHeight - 2)
             : clamp(maxY + 4, 2, vh - badgeHeight - 2);
 
           const isEditableSelected = isEditMode && isSelected && Boolean(f.box2d);
+
+          const vectorShapeFallback = simpleRect ? (
+            <rect
+              x={minX}
+              y={minY}
+              width={boxW}
+              height={boxH}
+              rx={5}
+              fill={activeFill}
+              stroke={isSelected ? '#ffffff' : strokeColor}
+              strokeWidth={isSelected || isHovered ? 2.4 : overlay.strokeWidth || 2}
+              strokeDasharray={isEditableSelected ? '5 3' : undefined}
+              filter={isSelected || isHovered ? 'url(#glow-finding)' : undefined}
+            />
+          ) : (
+            <polygon
+              points={pointsStr}
+              fill={activeFill}
+              stroke={isSelected ? '#ffffff' : strokeColor}
+              strokeWidth={isSelected || isHovered ? 2.4 : overlay.strokeWidth || 2}
+              strokeLinejoin="round"
+              strokeDasharray={isEditableSelected ? '5 3' : undefined}
+              filter={isSelected || isHovered ? 'url(#glow-finding)' : undefined}
+            />
+          );
 
           return (
             <g
@@ -371,58 +529,81 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
               onMouseEnter={() => onHoverFinding(f.id)}
               onMouseLeave={() => onHoverFinding(null)}
             >
-              {simpleRect ? (
+              {/* Clickable hit area over the tooth/finding */}
+              <rect x={minX} y={minY} width={boxW} height={boxH} fill="transparent" />
+
+              {(f.maskDataUrl || (isRadiograph && imageUrl && f.box2d && f.type !== 'anatomical')) &&
+              !isEditableSelected ? (
+                <AnatomicalOverlayImage
+                  maskDataUrl={f.maskDataUrl}
+                  imageUrl={imageUrl}
+                  box2d={f.box2d}
+                  isRadiograph={isRadiograph}
+                  strokeColor={strokeColor}
+                  fillAlpha={isSelected || isHovered ? 0.32 : 0.18}
+                  isHighlighted={isSelected || isHovered}
+                  x={minX}
+                  y={minY}
+                  width={boxW}
+                  height={boxH}
+                  fallback={vectorShapeFallback}
+                />
+              ) : (
+                vectorShapeFallback
+              )}
+
+              {/* Dashed edit outline when in manual adjust mode */}
+              {isEditableSelected && (
                 <rect
                   x={minX}
                   y={minY}
                   width={boxW}
                   height={boxH}
-                  rx={5}
-                  fill={activeFill}
-                  stroke={isSelected ? '#ffffff' : strokeColor}
-                  strokeWidth={isSelected || isHovered ? 2.5 : overlay.strokeWidth || 2}
-                  strokeDasharray={isEditableSelected ? '5 3' : undefined}
-                  filter={isSelected || isHovered ? 'url(#glow-finding)' : undefined}
-                />
-              ) : (
-                <polygon
-                  points={pointsStr}
-                  fill={activeFill}
-                  stroke={isSelected ? '#ffffff' : strokeColor}
-                  strokeWidth={isSelected || isHovered ? 2.5 : overlay.strokeWidth || 2}
-                  strokeLinejoin="round"
-                  strokeDasharray={isEditableSelected ? '5 3' : undefined}
-                  filter={isSelected || isHovered ? 'url(#glow-finding)' : undefined}
-                />
-              )}
-
-              {/* Inner color outline when selected so category color stays obvious */}
-              {isSelected && simpleRect && (
-                <rect
-                  x={minX + 1.5}
-                  y={minY + 1.5}
-                  width={Math.max(2, boxW - 3)}
-                  height={Math.max(2, boxH - 3)}
                   rx={4}
                   fill="none"
-                  stroke={strokeColor}
-                  strokeWidth={1.6}
+                  stroke="#ffffff"
+                  strokeWidth={1.8}
+                  strokeDasharray="4 3"
                   className="pointer-events-none"
                 />
               )}
 
-              {/* Optional focal lesion highlight inside tooth */}
-              {f.lesionOverlay?.points && f.lesionOverlay.points.length > 2 && (
-                <polygon
-                  points={f.lesionOverlay.points
-                    .map((p) => `${toSvgX(p.x).toFixed(1)},${toSvgY(p.y).toFixed(1)}`)
-                    .join(' ')}
-                  fill={style.fillColor}
-                  stroke={strokeColor}
-                  strokeWidth={1.8}
-                  strokeDasharray="3 2"
-                  className="pointer-events-none"
-                />
+              {/* Optional focal lesion highlight inside/around tooth */}
+              {f.lesionOverlay?.box2d ? (
+                (() => {
+                  const [ly1, lx1, ly2, lx2] = f.lesionOverlay.box2d;
+                  const rx = Math.max(4, (toSvgX(lx2) - toSvgX(lx1)) / 2);
+                  const ry = Math.max(4, (toSvgY(ly2) - toSvgY(ly1)) / 2);
+                  const lcx = toSvgX(lx1) + rx;
+                  const lcy = toSvgY(ly1) + ry;
+                  return (
+                    <ellipse
+                      cx={lcx}
+                      cy={lcy}
+                      rx={rx}
+                      ry={ry}
+                      fill={style.fillColor}
+                      stroke={strokeColor}
+                      strokeWidth={1.8}
+                      strokeDasharray="3 2"
+                      className="pointer-events-none"
+                    />
+                  );
+                })()
+              ) : (
+                f.lesionOverlay?.points &&
+                f.lesionOverlay.points.length > 2 && (
+                  <polygon
+                    points={f.lesionOverlay.points
+                      .map((p) => `${toSvgX(p.x).toFixed(1)},${toSvgY(p.y).toFixed(1)}`)
+                      .join(' ')}
+                    fill={style.fillColor}
+                    stroke={strokeColor}
+                    strokeWidth={1.8}
+                    strokeDasharray="3 2"
+                    className="pointer-events-none"
+                  />
+                )
               )}
 
               {/* Clean FDI + Category pill badge */}
@@ -432,16 +613,16 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
                   y={badgeY}
                   width={badgeWidth}
                   height={badgeHeight}
-                  rx={5}
+                  rx={4}
                   fill="rgba(9, 9, 11, 0.90)"
                   stroke={isSelected ? '#ffffff' : strokeColor}
-                  strokeWidth={isSelected ? 1.4 : 1.1}
+                  strokeWidth={isSelected ? 1.4 : 1.05}
                 />
                 <text
                   x={badgeX + badgeWidth / 2}
-                  y={badgeY + 11.5}
+                  y={badgeY + badgeTextOffsetY}
                   fill="#f4f4f5"
-                  fontSize="9.5"
+                  fontSize={badgeFont}
                   fontWeight="bold"
                   fontFamily="monospace"
                   textAnchor="middle"

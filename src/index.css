@@ -43,6 +43,16 @@
   --text-secondary: #64748b;
   --accent: #af571b;
   --accent-hover: #8a4415;
+  --accent-50: #fff7ed;
+  --accent-100: #ffedd5;
+  --accent-200: #fed7aa;
+  --accent-300: #fdba74;
+  --accent-400: #fb923c;
+  --accent-500: #ea580c;
+  --accent-600: #c2410c;
+  --accent-700: #9a3412;
+  --accent-800: #7c2d12;
+  --accent-900: #431407;
   --border-subtle: rgba(0, 0, 0, 0.05);
   --shadow-premium: 0 4px 20px -5px rgba(0, 0, 0, 0.04), 0 2px 4px -2px rgba(0, 0, 0, 0.01);
   --shadow-premium-hover: 0 12px 35px -10px rgba(0, 0, 0, 0.08);

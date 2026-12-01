@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  DENTAL_ELEMENTS,
+  ALL_DENTAL_ELEMENTS,
   INITIAL_RADIOLOGY_EXAMS,
   RadiographicExam,
   RadiographicFinding,
@@ -647,7 +647,11 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 <div className="flex items-center gap-1.5">
                   {activeExam.modelUsed && (
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                      {activeExam.modelUsed.includes('pro') ? '2.5 Pro' : '2.5 Flash'}
+                      {activeExam.modelUsed.includes('pro')
+                        ? '2.5 Pro'
+                        : activeExam.modelUsed.includes('3.5')
+                          ? '3.5 Flash'
+                          : '2.5 Flash'}
                     </span>
                   )}
                   {activeExam.wasRefined && (
@@ -756,7 +760,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                                 className="w-full px-2 py-1 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 font-mono"
                               >
                                 <option value="">Estrutura</option>
-                                {DENTAL_ELEMENTS.map((num) => (
+                                {ALL_DENTAL_ELEMENTS.map((num) => (
                                   <option key={num} value={num}>
                                     Dente {num}
                                   </option>
@@ -935,7 +939,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   );
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row h-full min-w-0 bg-zinc-950 overflow-hidden relative">
+    <div className="flex-1 flex flex-col lg:flex-row h-full min-w-0 bg-zinc-100 dark:bg-zinc-950 overflow-hidden relative">
       {/* Hidden Upload Input */}
       <input
         ref={uploadInputRef}
@@ -954,22 +958,22 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         <div
           className={`fixed bottom-16 right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
             toastMessage.type === 'success'
-              ? 'bg-emerald-950/95 text-emerald-200 border-emerald-500/40'
+              ? 'bg-emerald-50/95 dark:bg-emerald-950/95 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/40'
               : toastMessage.type === 'error'
-                ? 'bg-rose-950/95 text-rose-200 border-rose-500/40'
-                : 'bg-zinc-900/95 text-indigo-200 border-indigo-500/40'
+                ? 'bg-rose-50/95 dark:bg-rose-950/95 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-500/40'
+                : 'bg-white/95 dark:bg-zinc-900/95 text-indigo-800 dark:text-indigo-200 border-indigo-200 dark:border-indigo-500/40'
           }`}
         >
           {toastMessage.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0" />
           )}
           <span>{toastMessage.text}</span>
           <button
             type="button"
             onClick={() => setToastMessage(null)}
-            className="ml-2 text-zinc-400 hover:text-white cursor-pointer"
+            className="ml-2 text-zinc-400 hover:text-zinc-700 dark:hover:text-white cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1018,12 +1022,14 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           </div>
 
           {/* Clean 2-Tab Mobile Switch */}
-          <div className="h-14 bg-zinc-900 border-t border-zinc-800 grid grid-cols-2 shrink-0 z-40 select-none">
+          <div className="h-14 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-2 shrink-0 z-40 select-none">
             <button
               type="button"
               onClick={() => setMobileTab('canvas')}
               className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold relative cursor-pointer ${
-                mobileTab === 'canvas' ? 'text-indigo-400 bg-zinc-800/60 font-bold' : 'text-zinc-400'
+                mobileTab === 'canvas'
+                  ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-zinc-800/60 font-bold'
+                  : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
               <Scan className="w-4 h-4" />
@@ -1038,8 +1044,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
               onClick={() => setMobileTab('inspector')}
               className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold relative cursor-pointer ${
                 mobileTab === 'inspector'
-                  ? 'text-indigo-400 bg-zinc-800/60 font-bold'
-                  : 'text-zinc-400'
+                  ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-zinc-800/60 font-bold'
+                  : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
               <div className="relative">

@@ -87,20 +87,30 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   });
 
   const [hoveredFindingId, setHoveredFindingId] = useState<string | null>(null);
+  const prevToothExamIdRef = useRef<string | null>(null);
+  const prevFindingExamIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setIsEditMode(false);
-    setImageSize({ width: 1000, height: 500 });
+    const imgEl = imgRef.current;
+    if (imgEl && imgEl.complete && imgEl.naturalWidth && imgEl.naturalHeight) {
+      setImageSize({ width: imgEl.naturalWidth, height: imgEl.naturalHeight });
+    }
     const hasToothFindings = Boolean(exam?.findings?.some((f) => typeof f.toothNumber === 'number'));
     const hasDetectedTeeth = Boolean(exam?.detectedTeeth && exam.detectedTeeth.length > 0);
     setShowOdontogramBar(Boolean(exam && !exam.isStl && (hasToothFindings || hasDetectedTeeth)));
     setShowToothMap(hasDetectedTeeth);
-  }, [exam?.id]);
+  }, [exam?.id, exam?.imageUrl]);
 
   const focusOnNormPoint = (cx: number, cy: number) => {
-    const targetZoom = 1.6;
+    const targetZoom =
+      exam?.modality === 'radiodontica'
+        ? 2.2
+        : exam?.modality === 'periapical'
+          ? 1.3
+          : 1.6;
     const imgW = imgRef.current?.clientWidth || 700;
     const imgH = imgRef.current?.clientHeight || 360;
     setZoom(targetZoom);
@@ -111,7 +121,12 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   };
 
   useEffect(() => {
-    if (isEditMode || !selectedTooth || !exam) return;
+    if (!exam) return;
+    if (prevToothExamIdRef.current !== exam.id) {
+      prevToothExamIdRef.current = exam.id;
+      return;
+    }
+    if (isEditMode || !selectedTooth) return;
     const toothFinding = exam.findings?.find((f) => f.toothNumber === selectedTooth);
     const centroid = getCentroid(toothFinding?.overlay?.points);
     if (centroid) {
@@ -126,12 +141,17 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   }, [selectedTooth, exam?.id, isEditMode]);
 
   useEffect(() => {
+    if (!exam) return;
+    if (prevFindingExamIdRef.current !== exam.id) {
+      prevFindingExamIdRef.current = exam.id;
+      return;
+    }
     if (isEditMode || !selectedFinding) return;
     const centroid = getCentroid(selectedFinding.overlay?.points);
     if (centroid) {
       focusOnNormPoint(centroid.x, centroid.y);
     }
-  }, [selectedFinding?.id, isEditMode]);
+  }, [selectedFinding?.id, exam?.id, isEditMode]);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (!onDropFile) return;
@@ -157,19 +177,19 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`flex-1 flex flex-col items-center justify-center h-full bg-zinc-950 text-zinc-300 p-6 sm:p-10 text-center select-none relative transition-colors ${
-          isFileDragging ? 'bg-indigo-950/30 ring-2 ring-inset ring-indigo-500' : ''
+        className={`flex-1 flex flex-col items-center justify-center h-full bg-zinc-100/80 dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 p-6 sm:p-10 text-center select-none relative transition-colors ${
+          isFileDragging ? 'bg-indigo-50 dark:bg-indigo-950/30 ring-2 ring-inset ring-indigo-500' : ''
         }`}
       >
-        <div className="max-w-md w-full border border-dashed border-zinc-800 hover:border-indigo-500/60 rounded-3xl p-8 sm:p-10 bg-zinc-900/40 flex flex-col items-center transition-colors">
-          <div className="w-16 h-16 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 mb-5 shadow-inner">
+        <div className="max-w-md w-full border border-dashed border-zinc-300 dark:border-zinc-800 hover:border-indigo-400 dark:hover:border-indigo-500/60 rounded-3xl p-8 sm:p-10 bg-white/90 dark:bg-zinc-900/40 shadow-sm dark:shadow-none flex flex-col items-center transition-colors">
+          <div className="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-5 shadow-inner">
             {isUploading ? <Loader2 className="w-8 h-8 animate-spin" /> : <Scan className="w-8 h-8" />}
           </div>
 
-          <h3 className="text-base sm:text-lg font-extrabold text-zinc-100 mb-2">
+          <h3 className="text-base sm:text-lg font-extrabold text-zinc-900 dark:text-zinc-100 mb-2">
             {isUploading ? 'Analisando exame com IA...' : 'Diagnóstico Visual Inteligente'}
           </h3>
-          <p className="text-xs sm:text-sm text-zinc-400 mb-6 leading-relaxed">
+          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mb-6 leading-relaxed">
             Arraste ou envie uma radiografia, fotografia intraoral/extraoral, DICOM (.dcm) ou escaneamento 3D (.stl). A IA identifica o tipo de exame automaticamente.
           </p>
 
@@ -241,12 +261,12 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="flex-1 flex flex-col h-full bg-zinc-950 overflow-hidden relative select-none"
+      className="flex-1 flex flex-col h-full bg-zinc-100/90 dark:bg-zinc-950 overflow-hidden relative select-none"
     >
       {/* Drag overlay */}
       {isFileDragging && (
-        <div className="absolute inset-0 z-40 bg-indigo-600/20 backdrop-blur-xs border-2 border-dashed border-indigo-400 flex items-center justify-center pointer-events-none">
-          <div className="bg-zinc-900 border border-indigo-500/40 px-5 py-3 rounded-2xl text-xs font-bold text-zinc-100 shadow-2xl">
+        <div className="absolute inset-0 z-40 bg-indigo-500/15 dark:bg-indigo-600/20 backdrop-blur-xs border-2 border-dashed border-indigo-400 flex items-center justify-center pointer-events-none">
+          <div className="bg-white dark:bg-zinc-900 border border-indigo-300 dark:border-indigo-500/40 px-5 py-3 rounded-2xl text-xs font-bold text-zinc-800 dark:text-zinc-100 shadow-2xl">
             Solte para adicionar novo exame ao Diagnóstico Visual
           </div>
         </div>
@@ -256,16 +276,16 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         {/* Left: Exam Title + Auto-detected Modality + Multi-exam switcher */}
         <div className="flex flex-col gap-1.5 pointer-events-auto max-w-full">
-          <div className="bg-zinc-900/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-800 flex items-center gap-2 shadow-lg min-w-0">
+          <div className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 flex items-center gap-2 shadow-lg min-w-0">
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
-                exam.aiError ? 'bg-rose-400' : exam.isAiAnalyzed ? 'bg-emerald-400' : 'bg-amber-400'
+                exam.aiError ? 'bg-rose-500 dark:bg-rose-400' : exam.isAiAnalyzed ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'
               }`}
             />
-            <span className="text-xs font-bold text-zinc-100 truncate max-w-[120px] sm:max-w-[200px]">
+            <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate max-w-[120px] sm:max-w-[200px]">
               {exam.title}
             </span>
-            <span className="text-[10px] font-semibold bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-500/30 shrink-0">
+            <span className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0">
               {exam.modalityLabel}
             </span>
           </div>
@@ -282,8 +302,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                     onClick={() => onSelectExam(item)}
                     className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-semibold transition-all shrink-0 cursor-pointer backdrop-blur-md ${
                       isActive
-                        ? 'bg-indigo-600/90 border-indigo-400 text-white shadow-md'
-                        : 'bg-zinc-900/80 border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                        ? 'bg-indigo-600/95 border-indigo-500 dark:border-indigo-400 text-white shadow-md'
+                        : 'bg-white/85 dark:bg-zinc-900/80 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
                     }`}
                   >
                     {item.isStl ? (
@@ -304,24 +324,24 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
         </div>
 
         {/* Right: Minimalist Floating Controls Pill */}
-        <div className="pointer-events-auto flex items-center gap-1 bg-zinc-900/90 backdrop-blur-md p-1 rounded-full border border-zinc-800 shadow-lg">
+        <div className="pointer-events-auto flex items-center gap-1 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md p-1 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-lg">
           {!exam.isStl && (
             <>
               <button
                 type="button"
                 onClick={() => setZoom((prev) => Math.min(prev + 0.2, 3.5))}
-                className="p-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 title="Aproximar Zoom"
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
-              <span className="text-[10px] font-mono text-zinc-400 px-1 min-w-[34px] text-center">
+              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center">
                 {Math.round(zoom * 100)}%
               </span>
               <button
                 type="button"
                 onClick={() => setZoom((prev) => Math.max(prev - 0.2, 0.7))}
-                className="p-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 title="Afastar Zoom"
               >
                 <ZoomOut className="w-4 h-4" />
@@ -329,13 +349,13 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               <button
                 type="button"
                 onClick={handleResetView}
-                className="p-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                 title="Redefinir visualização"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
 
-              <div className="w-px h-4 bg-zinc-700/80 mx-0.5" />
+              <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
 
               <button
                 type="button"
@@ -343,7 +363,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                   isInverted
                     ? 'bg-indigo-600 text-white'
-                    : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
                 title="Inverter negatoscópio"
               >
@@ -355,8 +375,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 onClick={() => setShowFilterControls(!showFilterControls)}
                 className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                   showFilterControls
-                    ? 'bg-zinc-800 text-indigo-400'
-                    : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                    ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
                 title="Brilho, contraste e camadas IA"
               >
@@ -368,8 +388,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 onClick={() => setShowOdontogramBar((v) => !v)}
                 className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                   showOdontogramBar
-                    ? 'bg-zinc-800 text-emerald-400'
-                    : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                    ? 'bg-emerald-50 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
                 }`}
                 title="Alternar régua dental FDI"
               >
@@ -382,8 +402,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   onClick={() => setShowToothMap((v) => !v)}
                   className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                     showToothMap
-                      ? 'bg-zinc-800 text-indigo-400'
-                      : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                      ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
                   }`}
                   title="Alternar mapa de numeração FDI sobre os dentes"
                 >
@@ -398,7 +418,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   className={`px-2 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                     isEditMode
                       ? 'bg-amber-500 text-zinc-950 font-bold'
-                      : 'text-zinc-300 hover:text-white hover:bg-zinc-800'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
                   }`}
                   title="Ajustar manualmente a delimitação do achado selecionado"
                 >
@@ -430,7 +450,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
       {/* Honest AI Error Banner */}
       {exam.aiError && (
-        <div className="absolute top-16 left-4 right-4 z-20 max-w-xl mx-auto bg-rose-950/90 border border-rose-500/50 backdrop-blur-md text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="absolute top-16 left-4 right-4 z-20 max-w-xl mx-auto bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="flex-1 min-w-[180px] font-medium">
             ⚠️ Análise IA indisponível: {exam.aiError}
           </span>
@@ -449,22 +469,22 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
       {/* Filter & Layer Customizer Popover */}
       {showFilterControls && !exam.isStl && (
-        <div className="absolute top-16 right-4 z-30 w-72 bg-zinc-900/95 backdrop-blur-md border border-zinc-800 p-4 rounded-2xl shadow-2xl space-y-3.5 text-xs text-zinc-200">
-          <div className="flex items-center justify-between pb-2 border-b border-zinc-800">
-            <span className="font-bold text-zinc-100 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-indigo-400" /> Ajustes Visuais
+        <div className="absolute top-16 right-4 z-30 w-72 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200 dark:border-zinc-800 p-4 rounded-2xl shadow-2xl space-y-3.5 text-xs text-zinc-700 dark:text-zinc-200">
+          <div className="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-800">
+            <span className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" /> Ajustes Visuais
             </span>
             <button
               type="button"
               onClick={() => setShowFilterControls(false)}
-              className="text-zinc-400 hover:text-white text-xs cursor-pointer"
+              className="text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white text-xs cursor-pointer"
             >
               Fechar
             </button>
           </div>
 
           <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
               <span className="flex items-center gap-1">
                 <Sun className="w-3 h-3" /> Brilho
               </span>
@@ -476,12 +496,12 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               max="180"
               value={brightness}
               onChange={(e) => setBrightness(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-zinc-800 rounded-lg"
+              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
             />
           </div>
 
           <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
               <span className="flex items-center gap-1">
                 <Contrast className="w-3 h-3" /> Contraste
               </span>
@@ -493,12 +513,12 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               max="200"
               value={contrast}
               onChange={(e) => setContrast(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-zinc-800 rounded-lg"
+              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
             />
           </div>
 
           <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
               <span className="flex items-center gap-1">
                 <Layers className="w-3 h-3" /> Opacidade das Máscaras IA
               </span>
@@ -511,12 +531,12 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               step="0.05"
               value={overlayOpacity}
               onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-              className="w-full accent-pink-500 h-1.5 bg-zinc-800 rounded-lg"
+              className="w-full accent-pink-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
             />
           </div>
 
-          <div className="pt-2 border-t border-zinc-800 space-y-1.5">
-            <span className="text-[10px] font-mono uppercase text-zinc-400 font-bold block">
+          <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+            <span className="text-[10px] font-mono uppercase text-zinc-500 dark:text-zinc-400 font-bold block">
               Camadas Anatômicas
             </span>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -525,9 +545,9 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   type="checkbox"
                   checked={visibleLayers.caries}
                   onChange={(e) => setVisibleLayers((v) => ({ ...v, caries: e.target.checked }))}
-                  className="rounded text-pink-500 focus:ring-0 bg-zinc-800 border-zinc-700"
+                  className="rounded text-pink-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
                 />
-                <span className="text-pink-300">Lesões / Cáries</span>
+                <span className="text-pink-600 dark:text-pink-300">Lesões / Cáries</span>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -535,9 +555,9 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   type="checkbox"
                   checked={visibleLayers.nerve}
                   onChange={(e) => setVisibleLayers((v) => ({ ...v, nerve: e.target.checked }))}
-                  className="rounded text-emerald-500 focus:ring-0 bg-zinc-800 border-zinc-700"
+                  className="rounded text-emerald-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
                 />
-                <span className="text-emerald-300">Estruturas</span>
+                <span className="text-emerald-600 dark:text-emerald-300">Estruturas</span>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -545,9 +565,9 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   type="checkbox"
                   checked={visibleLayers.bone}
                   onChange={(e) => setVisibleLayers((v) => ({ ...v, bone: e.target.checked }))}
-                  className="rounded text-cyan-500 focus:ring-0 bg-zinc-800 border-zinc-700"
+                  className="rounded text-cyan-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
                 />
-                <span className="text-cyan-300">Tecido Ósseo</span>
+                <span className="text-cyan-600 dark:text-cyan-300">Tecido Ósseo</span>
               </label>
 
               <label className="flex items-center gap-2 cursor-pointer">
@@ -555,10 +575,22 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   type="checkbox"
                   checked={visibleLayers.teeth}
                   onChange={(e) => setVisibleLayers((v) => ({ ...v, teeth: e.target.checked }))}
-                  className="rounded text-purple-500 focus:ring-0 bg-zinc-800 border-zinc-700"
+                  className="rounded text-purple-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
                 />
-                <span className="text-purple-300">Dentes</span>
+                <span className="text-purple-600 dark:text-purple-300">Dentes</span>
               </label>
+
+              {exam.detectedTeeth && exam.detectedTeeth.length > 0 && (
+                <label className="flex items-center gap-2 cursor-pointer col-span-2 pt-1 border-t border-zinc-200 dark:border-zinc-800/80">
+                  <input
+                    type="checkbox"
+                    checked={showToothMap}
+                    onChange={(e) => setShowToothMap(e.target.checked)}
+                    className="rounded text-indigo-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
+                  />
+                  <span className="text-indigo-600 dark:text-indigo-300">Contorno de Todos os Dentes (Mapa FDI)</span>
+                </label>
+              )}
             </div>
           </div>
         </div>
@@ -609,7 +641,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   isInverted ? 'invert(1)' : ''
                 }`,
               }}
-              className="block w-auto h-auto max-h-[calc(100vh-220px)] max-w-[calc(100vw-460px)] lg:max-w-full rounded-lg shadow-2xl pointer-events-none select-none"
+              className="block w-auto h-auto max-h-[calc(100vh-220px)] max-w-[calc(100vw-460px)] lg:max-w-full rounded-lg shadow-xl dark:shadow-2xl ring-1 ring-black/10 dark:ring-white/5 pointer-events-none select-none"
             />
 
             <SVGSegmentationLayer
@@ -621,6 +653,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               visibleLayers={visibleLayers}
               overlayOpacity={overlayOpacity}
               imageSize={imageSize}
+              imageUrl={exam.imageUrl}
+              modality={exam.modality}
               detectedTeeth={exam.detectedTeeth}
               showToothMap={showToothMap}
               selectedTooth={selectedTooth}
@@ -648,6 +682,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
         <DentalArchBottomBar
           findings={exam.findings}
           detectedTeeth={exam.detectedTeeth}
+          dentitionType={exam.dentitionType}
           selectedTooth={selectedTooth}
           onSelectTooth={onSelectTooth}
         />
