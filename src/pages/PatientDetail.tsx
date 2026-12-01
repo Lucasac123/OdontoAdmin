@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { Patient, Dentist } from '../types';
@@ -21,19 +21,45 @@ import { PaymentsTab } from '../components/patient/PaymentsTab';
 import { ClinicalEvolutionTab } from '../components/patient/ClinicalEvolutionTab';
 import { ConsentFormsTab } from '../components/patient/ConsentFormsTab';
 import { LabJobsTab } from '../components/patient/LabJobsTab';
+import { PatientClinicalBanner } from '../components/patient/PatientClinicalBanner';
 import { PatientPrintModal } from '../components/patient/PatientPrintModal';
 import { PatientTabsSelectorModal, PatientTabItem } from '../components/patient/PatientTabsSelectorModal';
+
+const VALID_TAB_IDS = new Set([
+  'personal',
+  'anamnesis',
+  'evolution',
+  'odontogram',
+  'periogram',
+  'prescription',
+  'consent',
+  'files',
+  'treatment',
+  'lab',
+  'payments',
+]);
 
 export const PatientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [patient, setPatient] = useState<Patient | null>(null);
   const [dentist, setDentist] = useState<Dentist | null>(null);
-  const [activeTab, setActiveTab] = useState('personal');
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const tabParam = searchParams.get('tab');
+    return tabParam && VALID_TAB_IDS.has(tabParam) ? tabParam : 'personal';
+  });
   const [direction, setDirection] = useState(0);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isTabModalOpen, setIsTabModalOpen] = useState(false);
   const [customDocumentToPrint, setCustomDocumentToPrint] = useState<{title: string, content: string, type: string} | undefined>(undefined);
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam && VALID_TAB_IDS.has(tabParam) && tabParam !== activeTab) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams, activeTab]);
 
   useEffect(() => {
     if (!id) return;
@@ -133,7 +159,7 @@ export const PatientDetail: React.FC = () => {
     { id: 'odontogram', label: 'Odontograma', icon: ClipboardList, category: 'clinical', component: OdontogramTab },
     { id: 'periogram', label: 'Periograma', icon: Ruler, category: 'clinical', component: PeriogramTab },
     { id: 'prescription', label: 'Receituário', icon: Pill, category: 'docs', component: PrescriptionTab },
-    { id: 'consent', label: 'Termos (TCLE)', icon: FileSignature, category: 'docs', component: ConsentFormsTab },
+    { id: 'consent', label: 'Termos', icon: FileSignature, category: 'docs', component: ConsentFormsTab },
     { id: 'files', label: 'Arquivos', icon: FileImage, category: 'docs', component: FilesTab },
     { id: 'treatment', label: 'Plano de Tratamento', icon: ClipboardList, category: 'financial', component: TreatmentPlanTab },
     { id: 'lab', label: 'Laboratório', icon: Microscope, category: 'financial', component: LabJobsTab },
@@ -145,6 +171,14 @@ export const PatientDetail: React.FC = () => {
     const nextIndex = tabs.findIndex(t => t.id === tabId);
     setDirection(nextIndex > currentIndex ? 1 : -1);
     setActiveTab(tabId);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', tabId);
+        return next;
+      },
+      { replace: true }
+    );
     setTimeout(() => {
       const tabEl = document.getElementById(`tab-btn-${tabId}`);
       tabEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
@@ -195,15 +229,6 @@ export const PatientDetail: React.FC = () => {
         {/* Action Buttons: Responsive & Harmonious Palette */}
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
           <button
-            onClick={() => setIsTabModalOpen(true)}
-            className="flex items-center gap-1.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 px-3 py-2 rounded-xl transition-all font-medium text-xs sm:text-sm border border-zinc-200 dark:border-zinc-700/80 shadow-xs cursor-pointer"
-            title="Ver todas as abas e seções do prontuário"
-          >
-            <LayoutGrid className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
-            <span>Seções</span>
-          </button>
-
-          <button
             onClick={() => {
               setCustomDocumentToPrint(undefined);
               setIsPrintModalOpen(true);
@@ -216,6 +241,9 @@ export const PatientDetail: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Subtle Clinical Alerts Banner */}
+      <PatientClinicalBanner patient={patient} onNavigateTab={handleTabChange} />
 
       {/* Tabs Bar com Controles de Scroll e Navegação Clara */}
       <div className="bg-surface rounded-2xl shadow-premium border border-zinc-200 dark:border-zinc-800 overflow-hidden text-sm">
@@ -279,10 +307,10 @@ export const PatientDetail: React.FC = () => {
             type="button"
             onClick={() => setIsTabModalOpen(true)}
             className="p-3 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors shrink-0 border-l border-zinc-200/60 dark:border-zinc-800 flex items-center gap-1.5 text-xs font-semibold"
-            title="Abrir seletor de todas as seções"
+            title="Ver todas as seções do prontuário"
           >
             <LayoutGrid className="w-4 h-4" />
-            <span className="hidden xl:inline">Todas as Seções</span>
+            <span className="hidden sm:inline">Seções</span>
           </button>
         </div>
         

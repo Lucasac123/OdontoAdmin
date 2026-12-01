@@ -94,7 +94,8 @@ export const QuickTemplatesList: React.FC<QuickTemplatesListProps> = ({ currentT
       if (currentType === 'image-release') return key === 'registroImagens';
       return false;
     })
-    .map(([key, value]) => ({ id: key, title: value.title, content: value.content }));
+    .map(([key, value]) => ({ id: key, title: value.title, content: value.content }))
+    .filter(t => t.title.toLowerCase().includes(searchTerm.toLowerCase()));
 
   const filteredTemplates = templates.filter(t => t.title.toLowerCase().includes(searchTerm.toLowerCase()));
 
@@ -102,7 +103,7 @@ export const QuickTemplatesList: React.FC<QuickTemplatesListProps> = ({ currentT
     <div className="bg-surface rounded-3xl border border-zinc-200 dark:border-zinc-800 p-6 shadow-sm flex flex-col h-[500px]">
       <h3 className="text-lg font-bold text-text-primary mb-4 flex items-center gap-2">
         <FileText className="w-5 h-5 text-indigo-600" />
-        Modelos Rápidos
+        Modelos
       </h3>
 
       <div className="flex gap-2 mb-4 shrink-0">

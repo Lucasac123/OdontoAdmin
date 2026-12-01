@@ -1,32 +1,66 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Patient, Dentist } from '../../types';
-import { 
-  FileSignature, Printer, Search, CheckCircle2, 
-  RotateCcw, Save, ShieldCheck, PenTool, Check, 
-  Sparkles, FileText, Calendar, UserCheck, AlertCircle
+import { Patient, Dentist, DocumentTemplate } from '../../types';
+import {
+  FileSignature,
+  Printer,
+  Search,
+  CheckCircle2,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  PenTool,
+  Check,
+  Copy,
+  MessageCircle,
+  Trash2,
+  Loader2,
 } from 'lucide-react';
-import { doc, updateDoc, onSnapshot } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../../firebase';
+import {
+  doc,
+  updateDoc,
+  onSnapshot,
+  collection,
+  query,
+  where,
+  addDoc,
+} from 'firebase/firestore';
+import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../../firebase';
 import { useSync } from '../../context/SyncContext';
-import { CONSENT_TEMPLATES, ConsentTemplate } from '../../data/consentTemplates';
+import { CONSENT_TEMPLATES } from '../../data/consentTemplates';
 import { useClinicProfile } from '../../hooks/useClinicProfile';
 import { usePrint } from '../../context/PrintContext';
 import { ConsentTermPrint } from '../print/templates/ConsentTermPrint';
+import { ConsentTermsModal } from './ConsentTermsModal';
+import { ConfirmModal } from '../ConfirmModal';
+import { buildWhatsAppUrl } from '../../services/protocolSearchService';
 
-export const ConsentFormsTab = ({ 
+export const ConsentFormsTab = ({
   patient,
-  onOpenPrintModal
-}: { 
+  onOpenPrintModal,
+}: {
   patient: Patient;
   onOpenPrintModal?: (customDocument?: { title: string; content: string; type: string }) => void;
 }) => {
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('tcle-geral');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>('tcle-geral');
+  const [customTermMeta, setCustomTermMeta] = useState<{
+    title: string;
+    shortDesc: string;
+    savedId?: string;
+  } | null>(null);
   const [customText, setCustomText] = useState('');
   const [dentist, setDentist] = useState<Dentist | null>(null);
   const [teethInput, setTeethInput] = useState('');
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [showSignaturePad, setShowSignaturePad] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Saved terms (Meus Termos)
+  const [savedTerms, setSavedTerms] = useState<DocumentTemplate[]>([]);
+  const [saveTermTitle, setSaveTermTitle] = useState('');
+  const [isSavingTerm, setIsSavingTerm] = useState(false);
+  const [termToDelete, setTermToDelete] = useState<string | null>(null);
+  const [copiedText, setCopiedText] = useState(false);
+
   const { addSyncTask } = useSync();
   const clinicProfile = useClinicProfile();
   const { printDocument } = usePrint();
@@ -50,9 +84,33 @@ export const ConsentFormsTab = ({
     return () => unsub();
   }, [patient.responsibleDentistId]);
 
-  // Generate initial template text
+  // Fetch saved terms (type: 'tcle') from Firestore
   useEffect(() => {
-    const template = CONSENT_TEMPLATES.find(t => t.id === selectedTemplateId) || CONSENT_TEMPLATES[0];
+    if (!auth.currentUser) return;
+
+    const q = query(
+      collection(db, 'documentTemplates'),
+      where('dentistId', '==', auth.currentUser.uid),
+      where('type', '==', 'tcle')
+    );
+
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const data = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as DocumentTemplate));
+        data.sort((a, b) => a.title.localeCompare(b.title));
+        setSavedTerms(data);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'documentTemplates')
+    );
+
+    return () => unsubscribe();
+  }, []);
+
+  // Generate built-in template text ONLY when a built-in template is active
+  useEffect(() => {
+    if (!selectedTemplateId) return;
+    const template = CONSENT_TEMPLATES.find((t) => t.id === selectedTemplateId) || CONSENT_TEMPLATES[0];
     const generated = template.generateText(
       patient.name,
       patient.cpf || '',
@@ -62,25 +120,109 @@ export const ConsentFormsTab = ({
       teethInput
     );
     setCustomText(generated);
-  }, [selectedTemplateId, patient.name, patient.cpf, patient.rg, dentist?.name, clinicProfile.dentistName, clinicProfile.clinicName, teethInput]);
+  }, [
+    selectedTemplateId,
+    patient.name,
+    patient.cpf,
+    patient.rg,
+    dentist?.name,
+    clinicProfile.dentistName,
+    clinicProfile.clinicName,
+    teethInput,
+  ]);
 
-  const activeTemplate = CONSENT_TEMPLATES.find(t => t.id === selectedTemplateId) || CONSENT_TEMPLATES[0];
+  const activeBuiltInTemplate =
+    CONSENT_TEMPLATES.find((t) => t.id === selectedTemplateId) || CONSENT_TEMPLATES[0];
+  const activeTitle = customTermMeta?.title || activeBuiltInTemplate.title;
+  const activeShortDesc = customTermMeta?.shortDesc || activeBuiltInTemplate.shortDesc;
+
+  const handleSelectBuiltIn = (templateId: string) => {
+    setCustomTermMeta(null);
+    setSelectedTemplateId(templateId);
+  };
+
+  const handleSelectCustomTerm = (term: {
+    title: string;
+    shortDesc: string;
+    content: string;
+    savedId?: string;
+  }) => {
+    setSelectedTemplateId(null);
+    setCustomTermMeta({
+      title: term.title,
+      shortDesc: term.shortDesc,
+      savedId: term.savedId,
+    });
+    setCustomText(term.content);
+  };
+
+  const handleSaveTerm = async (title: string, content: string) => {
+    if (!auth.currentUser || !title.trim() || !content.trim()) return;
+    const savePromise = addDoc(collection(db, 'documentTemplates'), {
+      dentistId: auth.currentUser.uid,
+      title: title.trim(),
+      type: 'tcle',
+      content,
+      createdAt: new Date().toISOString(),
+    });
+    addSyncTask(savePromise);
+    await savePromise;
+  };
+
+  const handleSaveCurrentTerm = async () => {
+    if (!saveTermTitle.trim() || !customText.trim() || isSavingTerm) return;
+    setIsSavingTerm(true);
+    try {
+      await handleSaveTerm(saveTermTitle, customText);
+      setSaveTermTitle('');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'documentTemplates');
+    } finally {
+      setIsSavingTerm(false);
+    }
+  };
+
+  const handleConfirmDeleteTerm = async () => {
+    if (!termToDelete) return;
+    try {
+      const deletePromise = moveToTrash('documentTemplates', termToDelete);
+      addSyncTask(deletePromise);
+      await deletePromise;
+      if (customTermMeta?.savedId === termToDelete) {
+        setCustomTermMeta(null);
+        setSelectedTemplateId('tcle-geral');
+      }
+      setTermToDelete(null);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `documentTemplates/${termToDelete}`);
+    }
+  };
+
+  const handleCopyText = () => {
+    navigator.clipboard.writeText(customText);
+    setCopiedText(true);
+    setTimeout(() => setCopiedText(false), 2000);
+  };
+
+  const handleSendWhatsApp = () => {
+    window.open(buildWhatsAppUrl(patient.phone, customText), '_blank', 'noopener,noreferrer');
+  };
 
   const handlePrint = () => {
     if (onOpenPrintModal) {
       onOpenPrintModal({
-        title: activeTemplate.title,
+        title: activeTitle,
         content: customText,
-        type: 'tcle'
+        type: 'tcle',
       });
     } else {
       printDocument({
         orientation: 'portrait',
-        documentTitle: `${activeTemplate.title} - ${patient.name}`,
+        documentTitle: `${activeTitle} - ${patient.name}`,
         content: (
           <ConsentTermPrint
             patient={patient}
-            title={activeTemplate.title}
+            title={activeTitle}
             content={customText}
           />
         ),
@@ -144,13 +286,15 @@ export const ConsentFormsTab = ({
       tcleStatus: 'assinado',
       tcleSignedAt: new Date().toISOString(),
       tcleSignatureUrl: signatureDataUrl,
-      updatedAt: new Date().toISOString()
-    }).catch(err => {
-      handleFirestoreError(err, OperationType.UPDATE, `patients/${patient.id}`);
-    }).finally(() => {
-      setIsSaving(false);
-      setShowSignaturePad(false);
-    });
+      updatedAt: new Date().toISOString(),
+    })
+      .catch((err) => {
+        handleFirestoreError(err, OperationType.UPDATE, `patients/${patient.id}`);
+      })
+      .finally(() => {
+        setIsSaving(false);
+        setShowSignaturePad(false);
+      });
 
     addSyncTask(savePromise);
   };
@@ -164,7 +308,7 @@ export const ConsentFormsTab = ({
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-base sm:text-lg font-bold text-text-primary flex items-center gap-2">
                 <FileSignature className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                <span>Termos de Consentimento (TCLE)</span>
+                <span>Termos</span>
               </h2>
               {patient.tcleStatus === 'assinado' ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap shrink-0">
@@ -189,7 +333,7 @@ export const ConsentFormsTab = ({
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-3.5 py-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors text-sm font-semibold shadow-sm"
             >
               <Search className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <span>Explorar Protocolos de TCLE</span>
+              <span>Termos</span>
             </button>
 
             <button
@@ -200,7 +344,7 @@ export const ConsentFormsTab = ({
               <span>Coletar Assinatura</span>
             </button>
 
-            <button 
+            <button
               onClick={handlePrint}
               className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl text-sm font-bold transition-colors shadow-sm"
             >
@@ -218,9 +362,9 @@ export const ConsentFormsTab = ({
             </span>
             <span className="text-base font-bold text-text-primary flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-indigo-600" />
-              {activeTemplate.title}
+              {activeTitle}
             </span>
-            <p className="text-xs text-text-secondary">{activeTemplate.shortDesc}</p>
+            <p className="text-xs text-text-secondary">{activeShortDesc}</p>
           </div>
 
           <div className="w-full md:w-72">
@@ -239,26 +383,104 @@ export const ConsentFormsTab = ({
 
         {/* Main Editor & Signature Status */}
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-          {/* Left Column: Quick Template list */}
-          <div className="lg:col-span-1 space-y-2">
-            <span className="text-xs font-bold text-text-secondary uppercase tracking-wider block px-1">
-              Modelos Frequentes:
-            </span>
-            <div className="space-y-1.5">
-              {CONSENT_TEMPLATES.map((tmpl) => (
+          {/* Left Column: Save + Saved + Quick Template list */}
+          <div className="lg:col-span-1 space-y-4">
+            {/* Save current term */}
+            <div className="p-3 bg-surface rounded-2xl border border-zinc-200 dark:border-zinc-800 space-y-2">
+              <span className="text-[11px] font-bold text-text-secondary uppercase tracking-wider block">
+                Salvar como Meu Termo
+              </span>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={saveTermTitle}
+                  onChange={(e) => setSaveTermTitle(e.target.value)}
+                  placeholder="Nome do termo..."
+                  className="flex-1 min-w-0 px-2.5 py-1.5 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-xs text-text-primary focus:ring-2 focus:ring-indigo-500 outline-none"
+                />
                 <button
-                  key={tmpl.id}
-                  onClick={() => setSelectedTemplateId(tmpl.id)}
-                  className={`w-full text-left p-3 rounded-xl border text-xs font-medium transition-all ${
-                    selectedTemplateId === tmpl.id
-                      ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
-                      : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-primary hover:border-zinc-300'
-                  }`}
+                  type="button"
+                  onClick={handleSaveCurrentTerm}
+                  disabled={!saveTermTitle.trim() || !customText.trim() || isSavingTerm}
+                  className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold disabled:opacity-50 flex items-center justify-center shrink-0"
+                  title="Salvar texto atual em Meus Termos"
                 >
-                  <span className="block truncate">{tmpl.title}</span>
-                  <span className="text-[11px] text-text-secondary block mt-0.5">{tmpl.category}</span>
+                  {isSavingTerm ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 </button>
-              ))}
+              </div>
+            </div>
+
+            {/* Saved custom terms */}
+            {savedTerms.length > 0 && (
+              <div className="space-y-2">
+                <span className="text-xs font-bold text-text-secondary uppercase tracking-wider block px-1">
+                  Meus Termos:
+                </span>
+                <div className="space-y-1.5">
+                  {savedTerms.map((tmpl) => {
+                    const isActiveSaved = customTermMeta?.savedId === tmpl.id;
+                    return (
+                      <div
+                        key={tmpl.id}
+                        className={`flex items-center justify-between gap-1.5 p-2.5 rounded-xl border text-xs transition-all group ${
+                          isActiveSaved
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
+                            : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-primary hover:border-zinc-300'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSelectCustomTerm({
+                              title: tmpl.title,
+                              shortDesc: 'Modelo personalizado salvo em Meus Termos',
+                              content: tmpl.content,
+                              savedId: tmpl.id,
+                            })
+                          }
+                          className="flex-1 text-left min-w-0"
+                        >
+                          <span className="block truncate font-medium">{tmpl.title}</span>
+                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                            Salvo
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTermToDelete(tmpl.id)}
+                          className="p-1 text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all shrink-0"
+                          title="Excluir termo"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Quick Template list */}
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-text-secondary uppercase tracking-wider block px-1">
+                Modelos Frequentes:
+              </span>
+              <div className="space-y-1.5">
+                {CONSENT_TEMPLATES.map((tmpl) => (
+                  <button
+                    key={tmpl.id}
+                    onClick={() => handleSelectBuiltIn(tmpl.id)}
+                    className={`w-full text-left p-3 rounded-xl border text-xs font-medium transition-all ${
+                      selectedTemplateId === tmpl.id
+                        ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-500 text-indigo-700 dark:text-indigo-300 font-bold shadow-sm'
+                        : 'bg-surface border-zinc-200 dark:border-zinc-800 text-text-primary hover:border-zinc-300'
+                    }`}
+                  >
+                    <span className="block truncate">{tmpl.title}</span>
+                    <span className="text-[11px] text-text-secondary block mt-0.5">{tmpl.category}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Display Saved Signature if already captured */}
@@ -268,9 +490,9 @@ export const ConsentFormsTab = ({
                   <CheckCircle2 className="w-3.5 h-3.5" /> Assinatura Registrada
                 </span>
                 <div className="bg-white p-2 rounded-xl border border-zinc-200 dark:border-zinc-700 flex justify-center">
-                  <img 
-                    src={patient.tcleSignatureUrl} 
-                    alt="Assinatura do Paciente" 
+                  <img
+                    src={patient.tcleSignatureUrl}
+                    alt="Assinatura do Paciente"
                     className="max-h-20 object-contain"
                   />
                 </div>
@@ -283,16 +505,42 @@ export const ConsentFormsTab = ({
             )}
           </div>
 
-          {/* Right Column: Editable TCLE Document */}
+          {/* Right Column: Editable Term Document */}
           <div className="lg:col-span-3">
             <div className="bg-surface rounded-2xl border border-zinc-200 dark:border-zinc-800 p-4 sm:p-6 shadow-sm space-y-3">
-              <div className="flex items-center justify-between border-b border-zinc-150 dark:border-zinc-800 pb-2">
-                <span className="text-xs font-bold text-text-secondary uppercase">
-                  Texto do Termo Editável
-                </span>
-                <span className="text-[11px] text-zinc-400">
-                  Você pode personalizar livremente o texto antes de imprimir ou assinar.
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-150 dark:border-zinc-800 pb-2">
+                <div>
+                  <span className="text-xs font-bold text-text-secondary uppercase block">
+                    Texto do Termo Editável
+                  </span>
+                  <span className="text-[11px] text-zinc-400">
+                    Você pode personalizar livremente o texto antes de imprimir ou assinar.
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyText}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-text-primary hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                    title="Copiar texto do termo"
+                  >
+                    {copiedText ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedText ? 'Copiado!' : 'Copiar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendWhatsApp}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
+                    title={patient.phone ? `Enviar por WhatsApp (${patient.phone})` : 'Abrir WhatsApp com o texto'}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </button>
+                </div>
               </div>
               <textarea
                 value={customText}
@@ -313,7 +561,7 @@ export const ConsentFormsTab = ({
                 <PenTool className="w-5 h-5 text-indigo-600" />
                 <h3 className="font-bold text-text-primary text-base">Coleta de Assinatura Digital</h3>
               </div>
-              <button 
+              <button
                 onClick={() => setShowSignaturePad(false)}
                 className="text-zinc-400 hover:text-zinc-600"
               >
@@ -373,39 +621,28 @@ export const ConsentFormsTab = ({
         </div>
       )}
 
-      {/* Explorer Modal for TCLEs */}
-      {showSearchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-text-primary flex items-center gap-2">
-                <Search className="w-5 h-5 text-indigo-600" />
-                Catálogo de Termos de Consentimento (TCLE)
-              </h3>
-              <button onClick={() => setShowSearchModal(false)} className="text-zinc-400 hover:text-zinc-600">✕</button>
-            </div>
+      {/* Terms Library & Online Search Modal */}
+      <ConsentTermsModal
+        isOpen={showSearchModal}
+        onClose={() => setShowSearchModal(false)}
+        patient={patient}
+        dentistName={dentist?.name || clinicProfile.dentistName || ''}
+        clinicName={clinicProfile.clinicName || ''}
+        teethInput={teethInput}
+        savedTerms={savedTerms}
+        onSelectBuiltIn={handleSelectBuiltIn}
+        onSelectCustomTerm={handleSelectCustomTerm}
+        onSaveTerm={handleSaveTerm}
+        onDeleteSavedTerm={(id) => setTermToDelete(id)}
+      />
 
-            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-              {CONSENT_TEMPLATES.map((tmpl) => (
-                <div
-                  key={tmpl.id}
-                  onClick={() => {
-                    setSelectedTemplateId(tmpl.id);
-                    setShowSearchModal(false);
-                  }}
-                  className="p-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:border-indigo-500 cursor-pointer transition-colors bg-zinc-50 dark:bg-zinc-800/40 space-y-1"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-text-primary">{tmpl.title}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-semibold">{tmpl.category}</span>
-                  </div>
-                  <p className="text-xs text-text-secondary">{tmpl.shortDesc}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        isOpen={Boolean(termToDelete)}
+        onCancel={() => setTermToDelete(null)}
+        onConfirm={handleConfirmDeleteTerm}
+        title="Excluir Termo"
+        message="Tem certeza que deseja excluir este termo salvo? Ele será movido para a lixeira."
+      />
     </>
   );
 };

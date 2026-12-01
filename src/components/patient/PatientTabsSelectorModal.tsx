@@ -31,7 +31,7 @@ const CATEGORY_NAMES: Record<string, { title: string; subtitle: string; color: s
   },
   docs: {
     title: 'Prescrições & Documentos',
-    subtitle: 'Receitas, termos TCLE e anexos',
+    subtitle: 'Receitas, termos e anexos',
     color: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10'
   },
   financial: {
