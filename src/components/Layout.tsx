@@ -5,6 +5,7 @@ import { useTheme } from '../context/ThemeContext';
 import { Logo } from './Logo';
 import { GlobalSearchTrigger, GlobalSearchModal } from './GlobalSearch';
 import { ErrorBoundary } from './ErrorBoundary';
+import { LoadingScreen } from './LoadingScreen';
 import { SyncIndicator } from './SyncIndicator';
 import {
   LayoutDashboard,
@@ -46,8 +47,95 @@ const SidebarContent = ({
   calculatorButtonRef,
   setIsSearchOpen,
   navGroupId,
+  animateIndicator = true,
 }: any) => {
   const [showSettings, setShowSettings] = React.useState(false);
+
+  const renderActiveIndicator = () =>
+    animateIndicator ? (
+      <motion.span
+        layoutId="sidebar-active-indicator"
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent"
+      />
+    ) : (
+      <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent" />
+    );
+
+  const navContent = (
+    <>
+      {/* Primary AI Assistant entry */}
+      <div className="px-3 pt-1 pb-2">
+        <NavLink
+          to="/ai-assistant"
+          onClick={() => setIsMobileMenuOpen(false)}
+          className={({ isActive }) =>
+            `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
+              isActive
+                ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
+                : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/70 font-normal'
+            } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
+          }
+          title="Assistente IA"
+        >
+          {({ isActive }) => (
+            <>
+              {isActive && renderActiveIndicator()}
+              <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                <BrainCircuit
+                  className={`w-[18px] h-[18px] ${
+                    isActive ? 'text-accent' : 'text-accent/80'
+                  }`}
+                  strokeWidth={1.5}
+                />
+              </span>
+              {!isCollapsed && <span className="truncate">Assistente IA</span>}
+            </>
+          )}
+        </NavLink>
+      </div>
+
+      {!isCollapsed && (
+        <div className="px-6 pt-3 pb-1.5">
+          <span className="text-xs font-medium text-text-muted">Clínica e gestão</span>
+        </div>
+      )}
+
+      <nav className="flex-1 px-3 space-y-1 overflow-y-auto hide-scrollbar pb-3">
+        {navItems.map((item: any) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === '/'}
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={({ isActive }) =>
+              `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
+                isActive
+                  ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
+                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/70 font-normal'
+              } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
+            }
+            title={isCollapsed ? item.label : undefined}
+          >
+            {({ isActive }) => (
+              <>
+                {isActive && renderActiveIndicator()}
+                <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <item.icon
+                    className={`w-[18px] h-[18px] ${
+                      isActive ? 'text-accent' : 'text-text-muted'
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                </span>
+                {!isCollapsed && <span className="truncate">{item.label}</span>}
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+    </>
+  );
 
   return (
     <aside
@@ -83,90 +171,7 @@ const SidebarContent = ({
         />
       </div>
 
-      <LayoutGroup id={navGroupId}>
-        {/* Primary AI Assistant entry */}
-        <div className="px-3 pt-1 pb-2">
-          <NavLink
-            to="/ai-assistant"
-            onClick={() => setIsMobileMenuOpen(false)}
-            className={({ isActive }) =>
-              `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
-                isActive
-                  ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/70 font-normal'
-              } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
-            }
-            title="Assistente IA"
-          >
-            {({ isActive }) => (
-              <>
-                {isActive && (
-                  <motion.span
-                    layoutId="sidebar-active-indicator"
-                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent"
-                  />
-                )}
-                <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                  <BrainCircuit
-                    className={`w-[18px] h-[18px] ${
-                      isActive ? 'text-accent' : 'text-accent/80'
-                    }`}
-                    strokeWidth={1.5}
-                  />
-                </span>
-                {!isCollapsed && <span className="truncate">Assistente IA</span>}
-              </>
-            )}
-          </NavLink>
-        </div>
-
-        {!isCollapsed && (
-          <div className="px-6 pt-3 pb-1.5">
-            <span className="text-xs font-medium text-text-muted">Clínica e gestão</span>
-          </div>
-        )}
-
-        <nav className="flex-1 px-3 space-y-1 overflow-y-auto hide-scrollbar pb-3">
-          {navItems.map((item: any) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              onClick={() => setIsMobileMenuOpen(false)}
-              className={({ isActive }) =>
-                `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
-                  isActive
-                    ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
-                    : 'text-text-secondary hover:text-text-primary hover:bg-surface-raised/70 font-normal'
-                } ${isCollapsed ? 'w-9 justify-center mx-auto' : 'px-3 w-full gap-2.5'}`
-              }
-              title={isCollapsed ? item.label : undefined}
-            >
-              {({ isActive }) => (
-                <>
-                  {isActive && (
-                    <motion.span
-                      layoutId="sidebar-active-indicator"
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-accent"
-                    />
-                  )}
-                  <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                    <item.icon
-                      className={`w-[18px] h-[18px] ${
-                        isActive ? 'text-accent' : 'text-text-muted'
-                      }`}
-                      strokeWidth={1.5}
-                    />
-                  </span>
-                  {!isCollapsed && <span className="truncate">{item.label}</span>}
-                </>
-              )}
-            </NavLink>
-          ))}
-        </nav>
-      </LayoutGroup>
+      {animateIndicator ? <LayoutGroup id={navGroupId}>{navContent}</LayoutGroup> : navContent}
 
       <div className="p-3 border-t border-border-subtle space-y-2.5 shrink-0">
         {/* Row 1: Theme & Utils */}
@@ -348,6 +353,10 @@ export const Layout: React.FC = () => {
   const isFullBleedPage = location.pathname.startsWith('/ai-assistant');
 
   React.useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  React.useEffect(() => {
     const handleBeforeInstallPrompt = (e: any) => {
       e.preventDefault();
       setDeferredPrompt(e);
@@ -459,43 +468,46 @@ export const Layout: React.FC = () => {
 
         <AnimatePresence>
           {isMobileMenuOpen && (
-            <>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.16 }}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="fixed inset-0 bg-black/30 dark:bg-black/55 backdrop-blur-xs z-[60] md:hidden"
-              />
-              <motion.div
-                initial={{ x: '-100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '-100%' }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="fixed top-0 bottom-0 left-0 z-[70] md:hidden w-64"
-              >
-                <div className="h-full">
-                  <SidebarContent
-                    user={user}
-                    theme={theme}
-                    setTheme={setTheme}
-                    handleLogout={handleLogout}
-                    setIsMobileMenuOpen={setIsMobileMenuOpen}
-                    navItems={navItems}
-                    deferredPrompt={deferredPrompt}
-                    handleInstallPWA={handleInstallPWA}
-                    toggleCalculator={() => {
-                      handleToggleCalculator();
-                      setIsMobileMenuOpen(false);
-                    }}
-                    isCalculatorMinimized={isCalculatorMinimized}
-                    setIsSearchOpen={setIsSearchOpen}
-                    navGroupId="mobile-nav"
-                  />
-                </div>
-              </motion.div>
-            </>
+            <motion.div
+              key="mobile-menu-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, pointerEvents: 'none' }}
+              transition={{ duration: 0.16 }}
+              onClick={() => setIsMobileMenuOpen(false)}
+              className="fixed inset-0 bg-black/30 dark:bg-black/55 backdrop-blur-xs z-[60] md:hidden"
+            />
+          )}
+          {isMobileMenuOpen && (
+            <motion.div
+              key="mobile-menu-drawer"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%', pointerEvents: 'none' }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed top-0 bottom-0 left-0 z-[70] md:hidden w-64"
+            >
+              <div className="h-full">
+                <SidebarContent
+                  user={user}
+                  theme={theme}
+                  setTheme={setTheme}
+                  handleLogout={handleLogout}
+                  setIsMobileMenuOpen={setIsMobileMenuOpen}
+                  navItems={navItems}
+                  deferredPrompt={deferredPrompt}
+                  handleInstallPWA={handleInstallPWA}
+                  toggleCalculator={() => {
+                    handleToggleCalculator();
+                    setIsMobileMenuOpen(false);
+                  }}
+                  isCalculatorMinimized={isCalculatorMinimized}
+                  setIsSearchOpen={setIsSearchOpen}
+                  navGroupId="mobile-nav"
+                  animateIndicator={false}
+                />
+              </div>
+            </motion.div>
           )}
         </AnimatePresence>
 
@@ -545,20 +557,19 @@ export const Layout: React.FC = () => {
                 : 'p-4 pt-6 md:p-8 md:pt-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
             }
           >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={location.pathname}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className={`flex-1 flex flex-col ${
-                  isFullBleedPage ? 'min-h-0 overflow-hidden' : ''
-                }`}
-              >
-                <ErrorBoundary>{outlet}</ErrorBoundary>
-              </motion.div>
-            </AnimatePresence>
+            <motion.div
+              key={location.pathname}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className={`flex-1 flex flex-col ${
+                isFullBleedPage ? 'min-h-0 overflow-hidden' : ''
+              }`}
+            >
+              <ErrorBoundary>
+                <React.Suspense fallback={<LoadingScreen />}>{outlet}</React.Suspense>
+              </ErrorBoundary>
+            </motion.div>
           </div>
         </main>
       </div>
