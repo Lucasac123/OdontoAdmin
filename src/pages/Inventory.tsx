@@ -52,6 +52,7 @@ const Inventory = () => {
     minQuantity: 0,
     unit: 'unidade',
     price: '' as number | '',
+    dosesPerUnit: 1 as number | '',
     category: 'Dentística',
     kitId: '',
     notes: '',
@@ -121,6 +122,7 @@ const Inventory = () => {
         minQuantity: item.minQuantity,
         unit: item.unit,
         price: item.price || '',
+        dosesPerUnit: item.dosesPerUnit ?? 1,
         category: item.category,
         kitId: item.kitId || '',
         notes: item.notes || '',
@@ -207,6 +209,7 @@ const Inventory = () => {
 
     const itemData = {
       ...formData,
+      dosesPerUnit: Math.max(1, Number(formData.dosesPerUnit) || 1),
       dentistId: auth.currentUser.uid,
       updatedAt: new Date().toISOString()
     };
@@ -569,6 +572,11 @@ const Inventory = () => {
                       <p className="text-sm font-bold text-text-primary">
                         {item.price ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(item.price) : '-'}
                       </p>
+                      {item.price && item.dosesPerUnit && item.dosesPerUnit > 1 && (
+                        <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold">
+                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(item.price / item.dosesPerUnit)}/dose ({item.dosesPerUnit}x)
+                        </p>
+                      )}
                     </div>
                   </div>
                 </motion.div>
@@ -648,6 +656,30 @@ const Inventory = () => {
                         <select value={formData.unit} onChange={e => setFormData({ ...formData, unit: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-text-primary outline-none focus:ring-2 focus:ring-indigo-500">
                           {INVENTORY_UNITS.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}
                         </select>
+                      </div>
+                      <div className="col-span-2">
+                        <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1.5 ml-1">
+                          Rendimento por Embalagem (Doses / Usos)
+                        </label>
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={formData.dosesPerUnit}
+                            onChange={e => setFormData({ ...formData, dosesPerUnit: e.target.value === '' ? '' : Number(e.target.value) })}
+                            className="w-32 px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-text-primary outline-none focus:ring-2 focus:ring-indigo-500"
+                            placeholder="1"
+                          />
+                          {Number(formData.price) > 0 && Number(formData.dosesPerUnit) > 1 && (
+                            <span className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                              Custo por dose/uso:{' '}
+                              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                                Number(formData.price) / Number(formData.dosesPerUnit)
+                              )}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>

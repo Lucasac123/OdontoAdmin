@@ -15,6 +15,8 @@ export interface ReceiptPrintProps {
   receiptNumber?: string;
   patientName: string;
   patientCpf?: string;
+  payerName?: string;
+  payerCpf?: string;
   amount: number;
   date: unknown;
   description?: string;
@@ -27,6 +29,8 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
   receiptNumber,
   patientName,
   patientCpf,
+  payerName,
+  payerCpf,
   amount,
   date,
   description = 'Serviços odontológicos prestados',
@@ -71,13 +75,26 @@ export const ReceiptPrint: React.FC<ReceiptPrintProps> = ({
           compact ? 'text-[11px] leading-[1.6]' : 'text-[14px] leading-[1.85]'
         }`}
       >
-        <p className="indent-6">
-          Recebi de <strong>{patientName || 'Paciente não identificado'}</strong>, inscrito(a) no
-          CPF sob o nº <strong>{patientCpf || '___________________'}</strong>, a importância de{' '}
-          <strong>{amountBRL}</strong> (<em>{amountWords}</em>), referente à prestação de serviços
-          odontológicos: <strong>{description}</strong>, realizados na data de{' '}
-          <strong>{dateFormatted}</strong>.
-        </p>
+        {(payerName && payerName.trim() !== '' && payerName.trim() !== (patientName || '').trim()) ||
+        (payerCpf && payerCpf.trim() !== '' && payerCpf.trim() !== (patientCpf || '').trim()) ? (
+          <p className="indent-6">
+            Recebi de <strong>{payerName || patientName || 'Responsável não identificado'}</strong>,
+            inscrito(a) no CPF sob o nº <strong>{payerCpf || patientCpf || '___________________'}</strong>, a
+            importância de <strong>{amountBRL}</strong> (<em>{amountWords}</em>), referente à
+            prestação de serviços odontológicos ao(à) paciente{' '}
+            <strong>{patientName || 'Paciente não identificado'}</strong>
+            {patientCpf ? ` (CPF ${patientCpf})` : ''}: <strong>{description}</strong>, realizados na
+            data de <strong>{dateFormatted}</strong>.
+          </p>
+        ) : (
+          <p className="indent-6">
+            Recebi de <strong>{patientName || 'Paciente não identificado'}</strong>, inscrito(a) no
+            CPF sob o nº <strong>{patientCpf || '___________________'}</strong>, a importância de{' '}
+            <strong>{amountBRL}</strong> (<em>{amountWords}</em>), referente à prestação de serviços
+            odontológicos: <strong>{description}</strong>, realizados na data de{' '}
+            <strong>{dateFormatted}</strong>.
+          </p>
+        )}
         <p className="mt-2">
           Pelo presente instrumento, dou plena, geral e irrevogável quitação da quantia acima
           especificada.

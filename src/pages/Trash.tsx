@@ -81,7 +81,8 @@ export const Trash = () => {
       case 'financial': return <DollarSign className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'inventory': return <Package className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'laboratory':
-      case 'lab_jobs': return <Microscope className="w-5 h-5 sm:w-6 sm:h-6" />;
+      case 'lab_jobs':
+      case 'labs': return <Microscope className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'dentists': return <UserCircle className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'clinical_evolutions': return <Activity className="w-5 h-5 sm:w-6 sm:h-6" />;
       case 'quick_notes': return <StickyNote className="w-5 h-5 sm:w-6 sm:h-6" />;
@@ -97,6 +98,7 @@ export const Trash = () => {
       case 'inventory': return 'Estoque';
       case 'laboratory':
       case 'lab_jobs': return 'Laboratório';
+      case 'labs': return 'Laboratório Parceiro';
       case 'dentists': return 'Dentista';
       case 'clinical_evolutions': return 'Evolução';
       case 'quick_notes': return 'Nota';

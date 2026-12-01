@@ -51,6 +51,8 @@ export const PersonalInfoTab: React.FC<{ patient: Patient }> = ({ patient }) => 
     referenceDoctor: patient.referenceDoctor || JSON.stringify({ name: '', phone: '' }),
     previousDentist: patient.previousDentist || JSON.stringify({ name: '', date: '' }),
     appointmentPreference: patient.appointmentPreference || JSON.stringify({ date: '', period: '' }),
+    marketingOptOut: Boolean(patient.marketingOptOut),
+    marketingOptOutAt: patient.marketingOptOutAt || '',
   });
 
   const [legalRep, setLegalRep] = useState(JSON.parse(patient.legalRepDetails || '{"name":"","relation":"","cpf":"","rg":"","issuingBody":"","maritalStatus":""}'));
@@ -761,6 +763,36 @@ export const PersonalInfoTab: React.FC<{ patient: Patient }> = ({ patient }) => 
                 </select>
               </div>
             </div>
+          </div>
+
+          {/* LGPD Communication Preference */}
+          <div className="md:col-span-2 pt-3 border-t border-zinc-150 dark:border-zinc-800">
+            <h3 className="text-xs font-semibold text-text-secondary uppercase tracking-wider flex items-center gap-1.5 mb-3">
+              <ShieldCheck className="w-3.5 h-3.5" /> Comunicação e Privacidade (LGPD)
+            </h3>
+            <label className="flex items-start gap-3 p-3.5 rounded-xl bg-surface border border-zinc-200 dark:border-zinc-800 cursor-pointer hover:border-indigo-400 transition-colors">
+              <input
+                type="checkbox"
+                checked={!formData.marketingOptOut}
+                onChange={(e) => {
+                  const optOut = !e.target.checked;
+                  setFormData((prev) => ({
+                    ...prev,
+                    marketingOptOut: optOut,
+                    marketingOptOutAt: optOut ? new Date().toISOString() : '',
+                  }));
+                }}
+                className="mt-0.5 w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
+              />
+              <div>
+                <span className="text-sm font-semibold text-text-primary block">
+                  Aceita receber mensagens de relacionamento e lembretes (WhatsApp)
+                </span>
+                <span className="text-xs text-text-secondary block mt-0.5">
+                  Quando desmarcado, o paciente é ocultado das campanhas de Marketing e Relacionamento em conformidade com a LGPD.
+                </span>
+              </div>
+            </label>
           </div>
         </div>
       </div>

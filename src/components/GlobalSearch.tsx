@@ -528,7 +528,17 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         badgeLabel: 'Lab',
         title,
         meta: meta || undefined,
-        searchText: [job.prosthesisType, job.patientName, job.labName, job.status, job.notes]
+        searchText: [
+          job.prosthesisType,
+          job.patientName,
+          job.labName,
+          job.status,
+          job.category,
+          job.teeth,
+          job.material,
+          job.shade,
+          job.notes,
+        ]
           .filter(Boolean)
           .join(' '),
         icon: Microscope,

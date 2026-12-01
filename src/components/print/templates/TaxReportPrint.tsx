@@ -14,6 +14,8 @@ export interface TaxReportIncomeRow {
   date: unknown;
   patientName: string;
   patientCpf?: string;
+  payerName?: string;
+  payerCpf?: string;
   description?: string;
   amount: number;
 }
@@ -110,35 +112,48 @@ export const TaxReportPrint: React.FC<TaxReportPrintProps> = ({
               <thead>
                 <tr className="bg-slate-50 border-b-[1.5px] border-slate-800 text-[8.5px] uppercase tracking-wider text-slate-600">
                   <th className="py-1.5 px-2 font-bold w-20">Data</th>
-                  <th className="py-1.5 px-2 font-bold">Paciente</th>
-                  <th className="py-1.5 px-2 font-bold w-28">CPF</th>
+                  <th className="py-1.5 px-2 font-bold">Pagador / Paciente</th>
+                  <th className="py-1.5 px-2 font-bold w-28">CPF Pagador</th>
                   <th className="py-1.5 px-2 font-bold">Descrição</th>
                   <th className="py-1.5 px-2 font-bold w-24 text-right">Valor</th>
                 </tr>
               </thead>
               <tbody>
-                {incomes.map((inc, idx) => (
-                  <tr
-                    key={`${inc.id || 'inc'}-${idx}`}
-                    className="border-b border-slate-200 avoid-break"
-                  >
-                    <td className="py-[3px] px-2 font-mono text-[9px] text-slate-600 whitespace-nowrap">
-                      {formatDateBR(inc.date)}
-                    </td>
-                    <td className="py-[3px] px-2 font-semibold text-slate-900">
-                      {inc.patientName}
-                    </td>
-                    <td className="py-[3px] px-2 font-mono text-[9px] text-slate-700 whitespace-nowrap">
-                      {inc.patientCpf || 'Não cadastrado'}
-                    </td>
-                    <td className="py-[3px] px-2 text-slate-600">
-                      {inc.description || 'Consulta Odontológica'}
-                    </td>
-                    <td className="py-[3px] px-2 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
-                      + {formatCurrencyBRL(inc.amount)}
-                    </td>
-                  </tr>
-                ))}
+                {incomes.map((inc, idx) => {
+                  const effectivePayer = inc.payerName?.trim() || inc.patientName;
+                  const effectiveCpf = inc.payerCpf?.trim() || inc.patientCpf;
+                  const hasDistinctPatient =
+                    Boolean(inc.payerName?.trim()) &&
+                    inc.payerName!.trim() !== inc.patientName.trim();
+                  return (
+                    <tr
+                      key={`${inc.id || 'inc'}-${idx}`}
+                      className="border-b border-slate-200 avoid-break"
+                    >
+                      <td className="py-[3px] px-2 font-mono text-[9px] text-slate-600 whitespace-nowrap">
+                        {formatDateBR(inc.date)}
+                      </td>
+                      <td className="py-[3px] px-2 font-semibold text-slate-900">
+                        {effectivePayer}
+                        {hasDistinctPatient && (
+                          <span className="block text-[8px] font-normal text-slate-500">
+                            Beneficiário: {inc.patientName}
+                            {inc.patientCpf ? ` (${inc.patientCpf})` : ''}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-[3px] px-2 font-mono text-[9px] text-slate-700 whitespace-nowrap">
+                        {effectiveCpf || 'Não cadastrado'}
+                      </td>
+                      <td className="py-[3px] px-2 text-slate-600">
+                        {inc.description || 'Consulta Odontológica'}
+                      </td>
+                      <td className="py-[3px] px-2 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
+                        + {formatCurrencyBRL(inc.amount)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot>
                 <tr className="border-t-[1.5px] border-slate-800 bg-slate-50">

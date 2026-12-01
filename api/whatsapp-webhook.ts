@@ -1,0 +1,319 @@
+import {
+  Appointment,
+  Patient,
+  WhatsAppBotConfig,
+  WhatsAppConversation,
+  WhatsAppConversationMessage,
+  WhatsAppProviderType,
+} from '../src/types';
+import {
+  matchesHandoffKeyword,
+  mergeWhatsAppBotConfig,
+  phonesMatch,
+} from '../src/utils/whatsappScheduling';
+import {
+  fsGetDoc,
+  fsQueryByField,
+  fsSetDoc,
+  isFirestoreAdminConfigured,
+} from './_lib/firestoreRest';
+import {
+  parseIncomingWebhook,
+  sendWhatsAppReply,
+} from './_lib/whatsappProvider';
+import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent';
+
+export const maxDuration = 60;
+
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const mode = url.searchParams.get('hub.mode');
+  const token = url.searchParams.get('hub.verify_token');
+  const challenge = url.searchParams.get('hub.challenge');
+
+  // Meta WhatsApp Cloud API Webhook Verification Challenge
+  if (mode === 'subscribe' && challenge) {
+    const expectedToken = (process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+    if (!expectedToken || token === expectedToken) {
+      return new Response(challenge, {
+        status: 200,
+        headers: { 'Content-Type': 'text/plain' },
+      });
+    }
+    return new Response('Forbidden: invalid verify token', { status: 403 });
+  }
+
+  const geminiReady = Boolean(
+    (
+      process.env.GEMINI_API_KEY ||
+      process.env.CUSTOM_GEMINI_API_KEY ||
+      process.env.VITE_GEMINI_API_KEY ||
+      ''
+    ).trim()
+  );
+
+  return jsonResponse({
+    status: 'ok',
+    service: 'OdontoAdmin WhatsApp Webhook',
+    firestoreAdminReady: isFirestoreAdminConfigured(),
+    geminiReady,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+export async function POST(request: Request) {
+  try {
+    const url = new URL(request.url);
+    const body = await request.json().catch(() => null);
+    if (!body) {
+      return jsonResponse({ error: 'Payload JSON inválido.' }, 400);
+    }
+
+    const providerHint = (url.searchParams.get('provider') || undefined) as
+      | WhatsAppProviderType
+      | undefined;
+
+    const incoming = parseIncomingWebhook(body, providerHint);
+    if (!incoming || incoming.isFromMe) {
+      return jsonResponse({ ok: true, ignored: true });
+    }
+
+    if (!isFirestoreAdminConfigured()) {
+      return jsonResponse(
+        {
+          error:
+            'Firestore Admin não configurado (defina FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL e FIREBASE_PRIVATE_KEY).',
+        },
+        503
+      );
+    }
+
+    const dentistId = (
+      url.searchParams.get('dentistId') ||
+      process.env.WHATSAPP_DEFAULT_DENTIST_ID ||
+      ''
+    ).trim();
+
+    if (!dentistId) {
+      return jsonResponse(
+        {
+          error:
+            'Parâmetro dentistId ausente na URL do webhook e WHATSAPP_DEFAULT_DENTIST_ID não definido.',
+        },
+        400
+      );
+    }
+
+    const userDoc = await fsGetDoc<Record<string, any>>('users', dentistId);
+    const botConfig: WhatsAppBotConfig = mergeWhatsAppBotConfig(
+      userDoc?.whatsappBotConfig
+    );
+
+    // Optional shared secret validation
+    const suppliedSecret = (
+      url.searchParams.get('secret') ||
+      request.headers.get('x-webhook-secret') ||
+      ''
+    ).trim();
+    const expectedSecret = (
+      botConfig.webhookSecret ||
+      process.env.WHATSAPP_WEBHOOK_SECRET ||
+      ''
+    ).trim();
+    if (expectedSecret && suppliedSecret !== expectedSecret) {
+      return jsonResponse({ error: 'Webhook secret inválido.' }, 401);
+    }
+
+    const convId = `${dentistId}_${incoming.fromPhone}`;
+    const existingConv = await fsGetDoc<WhatsAppConversation>(
+      'whatsapp_conversations',
+      convId
+    );
+    const nowIso = new Date().toISOString();
+
+    const patientMsg: WhatsAppConversationMessage = {
+      id: `msg_${Date.now()}_in`,
+      role: 'patient',
+      text: incoming.text,
+      timestamp: nowIso,
+    };
+
+    const existingMessages = Array.isArray(existingConv?.messages)
+      ? existingConv.messages
+      : [];
+
+    // If bot is disabled or conversation is under human handoff, just record message
+    if (!botConfig.enabled || existingConv?.status === 'human_handoff') {
+      const updatedMessages = [...existingMessages, patientMsg].slice(-40);
+      await fsSetDoc('whatsapp_conversations', convId, {
+        dentistId,
+        phone: incoming.fromPhone,
+        patientId: existingConv?.patientId || '',
+        patientName:
+          existingConv?.patientName ||
+          incoming.senderName ||
+          `Paciente ${incoming.fromPhone.slice(-4)}`,
+        status: existingConv?.status || 'human_handoff',
+        lastMessageText: incoming.text,
+        lastMessageAt: nowIso,
+        messages: updatedMessages,
+        updatedAt: nowIso,
+      });
+
+      return jsonResponse({
+        ok: true,
+        replied: false,
+        reason: !botConfig.enabled ? 'bot_disabled' : 'human_handoff',
+      });
+    }
+
+    // Check explicit handoff keywords before calling AI
+    const matchedKeyword = matchesHandoffKeyword(
+      incoming.text,
+      botConfig.handoffKeywords
+    );
+    if (matchedKeyword) {
+      const handoffReply =
+        'Entendi! Para cuidar disso com toda atenção, encaminhei sua mensagem para nossa equipe de atendimento. Em instantes alguém da clínica continuará por aqui.';
+      const activeProvider = botConfig.provider || incoming.provider;
+      const sendRes = await sendWhatsAppReply(
+        activeProvider,
+        incoming.fromPhone,
+        handoffReply
+      );
+
+      const botMsg: WhatsAppConversationMessage = {
+        id: `msg_${Date.now()}_out`,
+        role: 'assistant',
+        text: handoffReply,
+        timestamp: new Date().toISOString(),
+        toolUsed: `handoff_keyword:${matchedKeyword}`,
+      };
+
+      const updatedMessages = [...existingMessages, patientMsg, botMsg].slice(
+        -40
+      );
+      await fsSetDoc('whatsapp_conversations', convId, {
+        dentistId,
+        phone: incoming.fromPhone,
+        patientId: existingConv?.patientId || '',
+        patientName:
+          existingConv?.patientName ||
+          incoming.senderName ||
+          `Paciente ${incoming.fromPhone.slice(-4)}`,
+        status: 'human_handoff',
+        handoffReason: `Palavra-chave: "${matchedKeyword}"`,
+        lastMessageText: handoffReply,
+        lastMessageAt: botMsg.timestamp,
+        messages: updatedMessages,
+        updatedAt: botMsg.timestamp,
+      });
+
+      return jsonResponse({
+        ok: true,
+        replied: sendRes.ok,
+        status: 'human_handoff',
+        sendError: sendRes.error,
+      });
+    }
+
+    // Load clinic patients & appointments for real availability and booking
+    const [patients, appointments] = await Promise.all([
+      fsQueryByField<Patient>('patients', 'dentistId', dentistId),
+      fsQueryByField<Appointment>('appointments', 'dentistId', dentistId),
+    ]);
+
+    const matchedPatient =
+      patients.find((p) => phonesMatch(p.phone, incoming.fromPhone)) || null;
+
+    const clinicName =
+      String(userDoc?.clinicName || '').trim() || 'Clínica Odontológica';
+    const dentistName =
+      String(userDoc?.name || '').trim() || 'Cirurgião(ã)-Dentista';
+
+    const agentResult = await runWhatsAppAiAgent({
+      dentistId,
+      clinicName,
+      dentistName,
+      fromPhone: incoming.fromPhone,
+      senderName: incoming.senderName,
+      patientText: incoming.text,
+      history: existingMessages,
+      config: botConfig,
+      patients,
+      appointments,
+      matchedPatient,
+    });
+
+    const activeProvider = botConfig.provider || incoming.provider;
+    const sendRes = await sendWhatsAppReply(
+      activeProvider,
+      incoming.fromPhone,
+      agentResult.replyText
+    );
+
+    const replyIso = new Date().toISOString();
+    const botMsg: WhatsAppConversationMessage = {
+      id: `msg_${Date.now()}_out`,
+      role: 'assistant',
+      text: agentResult.replyText,
+      timestamp: replyIso,
+      ...(agentResult.toolUsed ? { toolUsed: agentResult.toolUsed } : {}),
+    };
+
+    const nextStatus = agentResult.handoffTriggered
+      ? 'human_handoff'
+      : agentResult.scheduledNow
+        ? 'scheduled'
+        : existingConv?.status === 'scheduled'
+          ? 'scheduled'
+          : 'ai_active';
+
+    const updatedMessages = [...existingMessages, patientMsg, botMsg].slice(
+      -40
+    );
+
+    await fsSetDoc('whatsapp_conversations', convId, {
+      dentistId,
+      phone: incoming.fromPhone,
+      patientId: agentResult.patientId || existingConv?.patientId || '',
+      patientName: agentResult.patientName,
+      status: nextStatus,
+      ...(agentResult.handoffReason
+        ? { handoffReason: agentResult.handoffReason }
+        : {}),
+      ...(agentResult.appointmentId
+        ? { lastAppointmentId: agentResult.appointmentId }
+        : {}),
+      lastMessageText: agentResult.replyText,
+      lastMessageAt: replyIso,
+      messages: updatedMessages,
+      updatedAt: replyIso,
+    });
+
+    return jsonResponse({
+      ok: true,
+      replied: sendRes.ok,
+      sendError: sendRes.error,
+      status: nextStatus,
+      scheduledNow: agentResult.scheduledNow,
+      appointmentId: agentResult.appointmentId,
+    });
+  } catch (error: any) {
+    console.error('Erro no /api/whatsapp-webhook:', error);
+    return jsonResponse(
+      { error: error?.message || 'Erro interno no webhook do WhatsApp.' },
+      500
+    );
+  }
+}

@@ -1,0 +1,425 @@
+import {
+  Appointment,
+  WhatsAppBotConfig,
+  WhatsAppDaySchedule,
+} from '../types';
+
+export type WeekdayKey = '0' | '1' | '2' | '3' | '4' | '5' | '6';
+
+export const WEEKDAY_LABELS: Record<WeekdayKey, string> = {
+  '0': 'Domingo',
+  '1': 'Segunda-feira',
+  '2': 'Terça-feira',
+  '3': 'Quarta-feira',
+  '4': 'Quinta-feira',
+  '5': 'Sexta-feira',
+  '6': 'Sábado',
+};
+
+const DEFAULT_WORKING_HOURS: Record<WeekdayKey, WhatsAppDaySchedule> = {
+  '0': { enabled: false, start: '08:00', end: '12:00' },
+  '1': {
+    enabled: true,
+    start: '08:00',
+    end: '18:00',
+    lunchStart: '12:00',
+    lunchEnd: '13:30',
+  },
+  '2': {
+    enabled: true,
+    start: '08:00',
+    end: '18:00',
+    lunchStart: '12:00',
+    lunchEnd: '13:30',
+  },
+  '3': {
+    enabled: true,
+    start: '08:00',
+    end: '18:00',
+    lunchStart: '12:00',
+    lunchEnd: '13:30',
+  },
+  '4': {
+    enabled: true,
+    start: '08:00',
+    end: '18:00',
+    lunchStart: '12:00',
+    lunchEnd: '13:30',
+  },
+  '5': {
+    enabled: true,
+    start: '08:00',
+    end: '18:00',
+    lunchStart: '12:00',
+    lunchEnd: '13:30',
+  },
+  '6': { enabled: true, start: '08:00', end: '12:00' },
+};
+
+export const DEFAULT_WHATSAPP_BOT_CONFIG: WhatsAppBotConfig = {
+  enabled: false,
+  provider: 'meta',
+  bookingMode: 'auto_schedule',
+  defaultDentistId: '',
+  appointmentDurationMinutes: 45,
+  slotIntervalMinutes: 30,
+  advanceBookingDays: 14,
+  timezone: 'America/Sao_Paulo',
+  workingHours: DEFAULT_WORKING_HOURS,
+  welcomeMessage:
+    'Olá! Sou o assistente virtual da clínica. Posso ajudar a verificar horários disponíveis e agendar ou remarcar sua consulta odontológica.',
+  clinicInfo:
+    'Atendimento odontológico completo mediante avaliação clínica. Consulte horários disponíveis de segunda a sábado.',
+  handoffKeywords: [
+    'dor',
+    'urgência',
+    'urgencia',
+    'emergência',
+    'emergencia',
+    'atendente',
+    'humano',
+    'orçamento',
+    'orcamento',
+    'preço',
+    'preco',
+    'valor',
+  ],
+  webhookSecret: '',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+};
+
+export function mergeWhatsAppBotConfig(
+  saved?: Partial<WhatsAppBotConfig> | null
+): WhatsAppBotConfig {
+  if (!saved || typeof saved !== 'object') {
+    return {
+      ...DEFAULT_WHATSAPP_BOT_CONFIG,
+      workingHours: { ...DEFAULT_WORKING_HOURS },
+      handoffKeywords: [...DEFAULT_WHATSAPP_BOT_CONFIG.handoffKeywords],
+    };
+  }
+
+  const mergedHours: Record<WeekdayKey, WhatsAppDaySchedule> = {
+    ...DEFAULT_WORKING_HOURS,
+  };
+  if (saved.workingHours && typeof saved.workingHours === 'object') {
+    (['0', '1', '2', '3', '4', '5', '6'] as WeekdayKey[]).forEach((day) => {
+      const custom = saved.workingHours?.[day];
+      if (custom && typeof custom === 'object') {
+        mergedHours[day] = {
+          ...DEFAULT_WORKING_HOURS[day],
+          ...custom,
+        };
+      }
+    });
+  }
+
+  return {
+    ...DEFAULT_WHATSAPP_BOT_CONFIG,
+    ...saved,
+    appointmentDurationMinutes:
+      Number(saved.appointmentDurationMinutes) > 0
+        ? Number(saved.appointmentDurationMinutes)
+        : DEFAULT_WHATSAPP_BOT_CONFIG.appointmentDurationMinutes,
+    slotIntervalMinutes:
+      Number(saved.slotIntervalMinutes) > 0
+        ? Number(saved.slotIntervalMinutes)
+        : DEFAULT_WHATSAPP_BOT_CONFIG.slotIntervalMinutes,
+    advanceBookingDays:
+      Number(saved.advanceBookingDays) > 0
+        ? Number(saved.advanceBookingDays)
+        : DEFAULT_WHATSAPP_BOT_CONFIG.advanceBookingDays,
+    workingHours: mergedHours,
+    handoffKeywords: Array.isArray(saved.handoffKeywords)
+      ? saved.handoffKeywords.filter(
+          (k): k is string => typeof k === 'string' && k.trim().length > 0
+        )
+      : [...DEFAULT_WHATSAPP_BOT_CONFIG.handoffKeywords],
+  };
+}
+
+function parseTimeToMinutes(hhmm?: string): number | null {
+  if (!hhmm) return null;
+  const match = hhmm.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return hours * 60 + minutes;
+}
+
+function formatMinutesToHHMM(totalMinutes: number): string {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function getSaoPauloNowParts(now: Date = new Date()): {
+  dateStr: string;
+  weekday: WeekdayKey;
+  minutesOfDay: number;
+} {
+  // Always convert to America/Sao_Paulo (-03:00 standard time) cleanly via Intl
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+      weekday: 'short',
+    });
+    const parts = formatter.formatToParts(now);
+    const get = (type: string) =>
+      parts.find((p) => p.type === type)?.value || '';
+    const year = get('year');
+    const month = get('month');
+    const day = get('day');
+    const hour = Number(get('hour')) % 24;
+    const minute = Number(get('minute'));
+    const dateStr = `${year}-${month}-${day}`;
+    const weekdayDate = new Date(`${dateStr}T12:00:00-03:00`);
+    const weekday = String(weekdayDate.getDay()) as WeekdayKey;
+    return {
+      dateStr,
+      weekday,
+      minutesOfDay: hour * 60 + minute,
+    };
+  } catch {
+    const spMs = now.getTime() - 3 * 60 * 60 * 1000;
+    const sp = new Date(spMs);
+    const dateStr = sp.toISOString().slice(0, 10);
+    const weekday = String(sp.getUTCDay()) as WeekdayKey;
+    return {
+      dateStr,
+      weekday,
+      minutesOfDay: sp.getUTCHours() * 60 + sp.getUTCMinutes(),
+    };
+  }
+}
+
+export function parseLocalDateTimeISO(
+  dateYYYYMMDD: string,
+  timeHHMM: string,
+  offsetStr = '-03:00'
+): Date {
+  return new Date(`${dateYYYYMMDD}T${timeHHMM}:00${offsetStr}`);
+}
+
+export function addDaysToDateStr(dateYYYYMMDD: string, days: number): string {
+  const base = new Date(`${dateYYYYMMDD}T12:00:00-03:00`);
+  base.setUTCDate(base.getUTCDate() + days);
+  return getSaoPauloNowParts(base).dateStr;
+}
+
+export function formatDateBR(dateYYYYMMDD: string): string {
+  const match = dateYYYYMMDD.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return dateYYYYMMDD;
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+export interface DayAvailabilityResult {
+  date: string;
+  dateBR: string;
+  weekdayLabel: string;
+  slots: string[];
+  closedReason?: string;
+}
+
+export function getAvailableSlotsForDate(
+  dateYYYYMMDD: string,
+  config: WhatsAppBotConfig,
+  existingAppointments: Pick<Appointment, 'date' | 'duration' | 'status'>[],
+  now: Date = new Date()
+): DayAvailabilityResult {
+  const spNow = getSaoPauloNowParts(now);
+  const targetMidday = new Date(`${dateYYYYMMDD}T12:00:00-03:00`);
+
+  if (Number.isNaN(targetMidday.getTime())) {
+    return {
+      date: dateYYYYMMDD,
+      dateBR: dateYYYYMMDD,
+      weekdayLabel: '',
+      slots: [],
+      closedReason: 'Data inválida. Informe no formato AAAA-MM-DD.',
+    };
+  }
+
+  const weekday = String(targetMidday.getDay()) as WeekdayKey;
+  const weekdayLabel = WEEKDAY_LABELS[weekday];
+  const dateBR = formatDateBR(dateYYYYMMDD);
+
+  if (dateYYYYMMDD < spNow.dateStr) {
+    return {
+      date: dateYYYYMMDD,
+      dateBR,
+      weekdayLabel,
+      slots: [],
+      closedReason: 'Esta data já passou.',
+    };
+  }
+
+  const maxDateStr = addDaysToDateStr(
+    spNow.dateStr,
+    config.advanceBookingDays || 14
+  );
+  if (dateYYYYMMDD > maxDateStr) {
+    return {
+      date: dateYYYYMMDD,
+      dateBR,
+      weekdayLabel,
+      slots: [],
+      closedReason: `Agendamentos automáticos disponíveis para os próximos ${config.advanceBookingDays} dias.`,
+    };
+  }
+
+  const schedule = config.workingHours[weekday];
+  if (!schedule || !schedule.enabled) {
+    return {
+      date: dateYYYYMMDD,
+      dateBR,
+      weekdayLabel,
+      slots: [],
+      closedReason: `Não há expediente configurado para ${weekdayLabel}.`,
+    };
+  }
+
+  const startMin = parseTimeToMinutes(schedule.start);
+  const endMin = parseTimeToMinutes(schedule.end);
+  if (startMin === null || endMin === null || startMin >= endMin) {
+    return {
+      date: dateYYYYMMDD,
+      dateBR,
+      weekdayLabel,
+      slots: [],
+      closedReason: 'Horário de funcionamento não configurado corretamente.',
+    };
+  }
+
+  const lunchStartMin = parseTimeToMinutes(schedule.lunchStart);
+  const lunchEndMin = parseTimeToMinutes(schedule.lunchEnd);
+  const duration = Math.max(15, config.appointmentDurationMinutes || 45);
+  const interval = Math.max(15, config.slotIntervalMinutes || 30);
+
+  // Collect busy intervals [startMs, endMs] for the clinic
+  const busyIntervals: { startMs: number; endMs: number }[] = [];
+  for (const appt of existingAppointments) {
+    if (!appt.date || appt.status === 'cancelled') continue;
+    const apptStart = new Date(appt.date).getTime();
+    if (!Number.isFinite(apptStart)) continue;
+    const apptDuration = Math.max(15, Number(appt.duration) || duration);
+    busyIntervals.push({
+      startMs: apptStart,
+      endMs: apptStart + apptDuration * 60 * 1000,
+    });
+  }
+
+  const isToday = dateYYYYMMDD === spNow.dateStr;
+  const minTodayMinutes = spNow.minutesOfDay + 30; // 30-min lead time
+
+  const slots: string[] = [];
+  for (let t = startMin; t + duration <= endMin; t += interval) {
+    if (isToday && t < minTodayMinutes) continue;
+
+    // Skip lunch overlap
+    if (
+      lunchStartMin !== null &&
+      lunchEndMin !== null &&
+      lunchStartMin < lunchEndMin
+    ) {
+      const overlapsLunch = t < lunchEndMin && t + duration > lunchStartMin;
+      if (overlapsLunch) continue;
+    }
+
+    const timeStr = formatMinutesToHHMM(t);
+    const slotStartMs = parseLocalDateTimeISO(dateYYYYMMDD, timeStr).getTime();
+    const slotEndMs = slotStartMs + duration * 60 * 1000;
+
+    const hasConflict = busyIntervals.some(
+      (b) => slotStartMs < b.endMs && slotEndMs > b.startMs
+    );
+    if (!hasConflict) {
+      slots.push(timeStr);
+    }
+  }
+
+  return {
+    date: dateYYYYMMDD,
+    dateBR,
+    weekdayLabel,
+    slots,
+  };
+}
+
+export function getUpcomingAvailabilitySummary(
+  daysAhead: number,
+  config: WhatsAppBotConfig,
+  existingAppointments: Pick<Appointment, 'date' | 'duration' | 'status'>[],
+  now: Date = new Date()
+): DayAvailabilityResult[] {
+  const spNow = getSaoPauloNowParts(now);
+  const limit = Math.min(Math.max(1, daysAhead), config.advanceBookingDays || 14);
+  const results: DayAvailabilityResult[] = [];
+
+  for (let i = 0; i <= limit; i++) {
+    const dateStr = addDaysToDateStr(spNow.dateStr, i);
+    const dayRes = getAvailableSlotsForDate(
+      dateStr,
+      config,
+      existingAppointments,
+      now
+    );
+    if (dayRes.slots.length > 0) {
+      results.push(dayRes);
+      if (results.length >= 5) break;
+    }
+  }
+
+  return results;
+}
+
+export function isSlotAvailable(
+  dateYYYYMMDD: string,
+  timeHHMM: string,
+  config: WhatsAppBotConfig,
+  existingAppointments: Pick<Appointment, 'date' | 'duration' | 'status'>[],
+  now: Date = new Date()
+): boolean {
+  const res = getAvailableSlotsForDate(
+    dateYYYYMMDD,
+    config,
+    existingAppointments,
+    now
+  );
+  return res.slots.includes(timeHHMM);
+}
+
+export function matchesHandoffKeyword(
+  text: string,
+  keywords: string[]
+): string | null {
+  if (!text.trim() || !Array.isArray(keywords) || keywords.length === 0) {
+    return null;
+  }
+  const normalized = text.toLowerCase();
+  for (const kw of keywords) {
+    const clean = kw.trim().toLowerCase();
+    if (clean && normalized.includes(clean)) {
+      return kw.trim();
+    }
+  }
+  return null;
+}
+
+export function normalizeDigitsPhone(phone?: string): string {
+  return (phone || '').replace(/\D/g, '');
+}
+
+export function phonesMatch(a?: string, b?: string): boolean {
+  const da = normalizeDigitsPhone(a);
+  const db = normalizeDigitsPhone(b);
+  if (da.length < 8 || db.length < 8) return false;
+  return da.slice(-8) === db.slice(-8);
+}

@@ -207,10 +207,18 @@ export function translatePaymentMethod(method?: string): string {
       return 'PIX';
     case 'card':
       return 'Cartão';
+    case 'credit_card':
+      return 'Cartão de Crédito';
+    case 'debit_card':
+      return 'Cartão de Débito';
     case 'money':
       return 'Dinheiro';
+    case 'boleto':
+      return 'Boleto';
     case 'transfer':
       return 'Transferência';
+    case 'insurance':
+      return 'Convênio';
     case 'other':
       return 'Outro';
     default:

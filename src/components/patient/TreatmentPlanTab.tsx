@@ -1,18 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { doc, updateDoc, collection, onSnapshot, query, where, addDoc, serverTimestamp, setDoc, deleteDoc } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from '../../firebase';
-import { Patient, ProcedureTemplate, TreatmentProposal, TreatmentProcedure } from '../../types';
+import { Patient, ProcedureTemplate, TreatmentProposal, TreatmentProcedure, Dentist, Finance } from '../../types';
 import { 
   Save, Loader2, Plus, Trash2, Printer, DollarSign, 
   CheckCircle2, AlertCircle, ChevronRight, Layout, List,
-  Copy, FileText, Check, Edit2, Calendar, Clock, Presentation, ExternalLink, Sparkles
+  Copy, FileText, Check, Edit2, Calendar, Clock, Presentation, ExternalLink, Sparkles, X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../../context/SyncContext';
 import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
 import { googleSlidesService } from '../../services/googleSlidesService';
-import { extractFindingsFromOdontogram, extractFindingsFromPeriogram } from '../../services/clinicalSyncService';
+import { extractFindingsFromOdontogram, extractFindingsFromPeriogram, matchFindingWithTemplates } from '../../services/clinicalSyncService';
+import { addMonthsLocal, extractPatientLegalPayer, stripUndefined, toLocalDateString } from '../../utils/financeUtils';
 
 export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
   const [proposals, setProposals] = useState<TreatmentProposal[]>([]);
@@ -32,6 +33,21 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
 
   const [newProcedure, setNewProcedure] = useState({ name: '', tooth: '', quantity: '1', unitPrice: '' });
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [dentists, setDentists] = useState<Dentist[]>([]);
+  const [approvalProposal, setApprovalProposal] = useState<TreatmentProposal | null>(null);
+  const [approvalConfig, setApprovalConfig] = useState({
+    responsibleDentistId: patient.responsibleDentistId || '',
+    discountType: 'percent' as 'percent' | 'fixed',
+    discountValue: '0',
+    downPaymentAmount: '0',
+    downPaymentMethod: 'pix' as NonNullable<Finance['paymentMethod']>,
+    downPaymentPaidNow: true,
+    downPaymentDate: toLocalDateString(),
+    installmentsCount: 1,
+    installmentMethod: 'credit_card' as NonNullable<Finance['paymentMethod']>,
+    feePercent: '0',
+    firstDueDate: toLocalDateString(),
+  });
   
   const { addSyncTask } = useSync();
 
@@ -105,7 +121,19 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
     }, (error) => {
       handleFirestoreError(error, OperationType.LIST, 'procedure_templates');
     });
-    return () => unsubscribe();
+
+    const unsubDentists = onSnapshot(
+      query(collection(db, 'dentists'), where('dentistId', '==', auth.currentUser.uid)),
+      (snapshot) => {
+        const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Dentist));
+        setDentists(list.sort((a, b) => a.name.localeCompare(b.name)));
+      }
+    );
+
+    return () => {
+      unsubscribe();
+      unsubDentists();
+    };
   }, []);
 
   const saveCategories = (updatedCategories: { name: string; createdAt: string }[]) => {
@@ -283,71 +311,199 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       setNewProcedure(prev => ({
         ...prev,
         name: template.name,
-        unitPrice: template.finalPrice.toString()
+        unitPrice: String(template.chargedPrice ?? template.finalPrice)
       }));
     }
   };
 
-  const handleApproveProposal = async (proposalId: string) => {
+  const handleApproveProposal = (proposalId: string) => {
     const proposal = proposals.find(p => p.id === proposalId);
     if (!proposal || !auth.currentUser) return;
+    setApprovalConfig({
+      responsibleDentistId: patient.responsibleDentistId || '',
+      discountType: 'percent',
+      discountValue: '0',
+      downPaymentAmount: '0',
+      downPaymentMethod: 'pix',
+      downPaymentPaidNow: true,
+      downPaymentDate: toLocalDateString(),
+      installmentsCount: 1,
+      installmentMethod: 'credit_card',
+      feePercent: '0',
+      firstDueDate: toLocalDateString(),
+    });
+    setApprovalProposal(proposal);
+  };
 
+  const approvalTotals = React.useMemo(() => {
+    if (!approvalProposal) {
+      return { subtotal: 0, discount: 0, finalTotal: 0, downPayment: 0, financed: 0, installments: [] as Array<{ number: number; dueDate: string; amount: number }> };
+    }
+    const subtotal = approvalProposal.totalValue;
+    const rawDiscount = Math.max(0, parseFloat(approvalConfig.discountValue || '0') || 0);
+    const discount =
+      approvalConfig.discountType === 'percent'
+        ? Math.min(subtotal, (subtotal * Math.min(100, rawDiscount)) / 100)
+        : Math.min(subtotal, rawDiscount);
+    const finalTotal = Number(Math.max(0, subtotal - discount).toFixed(2));
+    const downPayment = Number(
+      Math.min(finalTotal, Math.max(0, parseFloat(approvalConfig.downPaymentAmount || '0') || 0)).toFixed(2)
+    );
+    const financed = Number(Math.max(0, finalTotal - downPayment).toFixed(2));
+    const n = Math.min(24, Math.max(1, Number(approvalConfig.installmentsCount) || 1));
+
+    const installments: Array<{ number: number; dueDate: string; amount: number }> = [];
+    if (financed > 0) {
+      const baseParcel = Math.floor((financed / n) * 100) / 100;
+      let accumulated = 0;
+      for (let i = 1; i <= n; i++) {
+        const amt = i === n ? Number((financed - accumulated).toFixed(2)) : baseParcel;
+        accumulated = Number((accumulated + amt).toFixed(2));
+        installments.push({
+          number: i,
+          dueDate: addMonthsLocal(approvalConfig.firstDueDate || toLocalDateString(), i - 1),
+          amount: amt,
+        });
+      }
+    }
+    return { subtotal, discount, finalTotal, downPayment, financed, installments };
+  }, [approvalProposal, approvalConfig]);
+
+  const confirmApproveProposal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!approvalProposal || !auth.currentUser) return;
+    const proposal = approvalProposal;
     const proposalCategory = proposal.category || 'Geral';
+    const { finalTotal, downPayment, installments } = approvalTotals;
+    const legalPayer = extractPatientLegalPayer(patient);
 
-    // 1. Mark as selected in proposals and update CRM
+    // 1. Mark as selected in proposals and update CRM with negotiated value
     const updatedProposals = proposals.map(p => {
       const sameCategory = (p.category || 'Geral') === proposalCategory;
-      if (!sameCategory) {
-        return p;
-      }
-      const newStatus = p.id === proposalId ? 'selected' : 'rejected' as any;
-      const crmStatus = p.id === proposalId ? 'approved' : 'rejected';
+      if (!sameCategory) return p;
+      const newStatus = p.id === proposal.id ? 'selected' : ('rejected' as any);
+      const crmStatus = p.id === proposal.id ? 'approved' : 'rejected';
 
       const dealRef = doc(db, 'crm_deals', p.id);
-      addSyncTask(updateDoc(dealRef, { status: crmStatus, updatedAt: new Date().toISOString() }).catch(console.error));
+      addSyncTask(
+        updateDoc(dealRef, {
+          status: crmStatus,
+          ...(p.id === proposal.id ? { value: finalTotal } : {}),
+          updatedAt: new Date().toISOString(),
+        }).catch(console.error)
+      );
 
-      return {
-        ...p,
-        status: newStatus
-      };
+      return { ...p, status: newStatus };
     });
     saveProposals(updatedProposals);
 
-    // 2. Add to Evolution and Payments
+    // 2. Add to Clinical Evolution
     for (const proc of proposal.procedures) {
-      // Add to Evolution
-      const evolutionPromise = addDoc(collection(db, 'clinical_evolutions'), {
-        patientId: patient.id,
-        dentistId: auth.currentUser.uid,
-        content: `Procedimento planejado: ${proc.name}`,
-        procedure: proc.name,
-        tooth: proc.tooth || '',
-        status: 'não_realizado',
-        procedureId: proc.id, // Link to the procedure in the proposal
-        proposalId: proposal.id,
-        templateId: proc.templateId || '',
-        createdAt: serverTimestamp(),
-        authorName: auth.currentUser.displayName || 'Dentista'
-      });
+      const evolutionPromise = addDoc(
+        collection(db, 'clinical_evolutions'),
+        stripUndefined({
+          patientId: patient.id,
+          dentistId: auth.currentUser.uid,
+          responsibleDentistId: approvalConfig.responsibleDentistId || null,
+          content: `Procedimento planejado: ${proc.name}`,
+          procedure: proc.name,
+          tooth: proc.tooth || '',
+          status: 'não_realizado',
+          procedureId: proc.id,
+          proposalId: proposal.id,
+          templateId: proc.templateId || '',
+          createdAt: serverTimestamp(),
+          authorName: auth.currentUser.displayName || 'Dentista',
+        })
+      );
       addSyncTask(evolutionPromise);
-
-      // Add to Finances (Pending Payment)
-      const financePromise = addDoc(collection(db, 'finances'), {
-        dentistId: auth.currentUser.uid,
-        patientId: patient.id,
-        amount: proc.totalPrice,
-        date: new Date().toISOString().split('T')[0],
-        description: `Procedimento: ${proc.name}${proc.tooth ? ` (Dente ${proc.tooth})` : ''}`,
-        type: 'income',
-        paymentStatus: 'pendente',
-        procedureId: proc.id,
-        proposalId: proposal.id,
-        createdAt: new Date().toISOString()
-      });
-      addSyncTask(financePromise);
     }
-    
-    alert('Plano de tratamento aprovado! Os procedimentos foram adicionados à Evolução Clínica e ao Histórico de Pagamentos.');
+
+    // 3. Create down payment + installment plan entries in finances
+    const groupId = `inst_${proposal.id}_${Date.now()}`;
+    const feePct = Math.max(0, parseFloat(approvalConfig.feePercent || '0') || 0);
+
+    if (downPayment > 0) {
+      const downFeePct =
+        approvalConfig.downPaymentMethod === 'credit_card' ||
+        approvalConfig.downPaymentMethod === 'debit_card' ||
+        approvalConfig.downPaymentMethod === 'card'
+          ? feePct
+          : 0;
+      const downFeeAmt = Number(((downPayment * downFeePct) / 100).toFixed(2));
+      const downNet = Number((downPayment - downFeeAmt).toFixed(2));
+      const paidNow = approvalConfig.downPaymentPaidNow;
+      const downDate = approvalConfig.downPaymentDate || toLocalDateString();
+
+      addSyncTask(
+        addDoc(
+          collection(db, 'finances'),
+          stripUndefined({
+            dentistId: auth.currentUser.uid,
+            patientId: patient.id,
+            responsibleDentistId: approvalConfig.responsibleDentistId || null,
+            amount: downPayment,
+            grossAmount: downPayment,
+            feePercent: downFeePct,
+            feeAmount: downFeeAmt,
+            netAmount: downNet,
+            date: downDate,
+            dueDate: downDate,
+            paidAt: paidNow ? downDate : null,
+            description: `Entrada — ${proposal.title}`,
+            type: 'income',
+            category: 'Procedimento Clínico',
+            paymentMethod: approvalConfig.downPaymentMethod,
+            paymentStatus: paidNow ? 'pago' : 'pendente',
+            payerName: legalPayer.payerName || null,
+            payerCpf: legalPayer.payerCpf || null,
+            proposalId: proposal.id,
+            installmentGroupId: groupId,
+            createdAt: new Date().toISOString(),
+          })
+        )
+      );
+    }
+
+    for (const inst of installments) {
+      const feeAmt = Number(((inst.amount * feePct) / 100).toFixed(2));
+      const netAmt = Number((inst.amount - feeAmt).toFixed(2));
+      addSyncTask(
+        addDoc(
+          collection(db, 'finances'),
+          stripUndefined({
+            dentistId: auth.currentUser.uid,
+            patientId: patient.id,
+            responsibleDentistId: approvalConfig.responsibleDentistId || null,
+            amount: inst.amount,
+            grossAmount: inst.amount,
+            feePercent: feePct,
+            feeAmount: feeAmt,
+            netAmount: netAmt,
+            date: inst.dueDate,
+            dueDate: inst.dueDate,
+            paidAt: null,
+            description: `${proposal.title} (${inst.number}/${installments.length})`,
+            type: 'income',
+            category: 'Procedimento Clínico',
+            paymentMethod: approvalConfig.installmentMethod,
+            paymentStatus: 'pendente',
+            payerName: legalPayer.payerName || null,
+            payerCpf: legalPayer.payerCpf || null,
+            proposalId: proposal.id,
+            installmentNumber: inst.number,
+            totalInstallments: installments.length,
+            installmentGroupId: groupId,
+            createdAt: new Date().toISOString(),
+          })
+        )
+      );
+    }
+
+    setApprovalProposal(null);
+    alert(
+      'Plano aprovado! Procedimentos adicionados à Evolução Clínica e parcelas geradas no Financeiro.'
+    );
   };
 
   const handleGenerateSlides = async () => {
@@ -418,16 +574,20 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       saveCategories(currentCategories);
     }
 
-    const procedures: TreatmentProcedure[] = allFindings.map((f, idx) => ({
-      id: `proc_sync_${Date.now()}_${idx}`,
-      name: f.suggestedProcedure,
-      tooth: f.tooth ? String(f.tooth) : undefined,
-      quantity: 1,
-      unitPrice: f.defaultPrice,
-      totalPrice: f.defaultPrice,
-      status: 'não_realizado' as const,
-      paymentStatus: 'pendente' as const
-    }));
+    const procedures: TreatmentProcedure[] = allFindings.map((f, idx) => {
+      const matched = matchFindingWithTemplates(f, templates);
+      return {
+        id: `proc_sync_${Date.now()}_${idx}`,
+        name: f.suggestedProcedure,
+        tooth: f.tooth ? String(f.tooth) : undefined,
+        quantity: 1,
+        unitPrice: matched.unitPrice,
+        totalPrice: matched.unitPrice,
+        status: 'não_realizado' as const,
+        paymentStatus: 'pendente' as const,
+        templateId: matched.templateId || '',
+      };
+    });
 
     const totalVal = procedures.reduce((acc, p) => acc + p.totalPrice, 0);
 
@@ -864,7 +1024,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
                   >
                     <option value="">-- Usar Tabela de Preços --</option>
                     {templates.map(t => (
-                      <option key={t.id} value={t.id}>{t.name} ({new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(t.finalPrice)})</option>
+                      <option key={t.id} value={t.id}>{t.name} ({new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(t.chargedPrice ?? t.finalPrice)})</option>
                     ))}
                   </select>
                   <input
@@ -955,6 +1115,290 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             </div>
           </div>
         </motion.div>
+      )}
+
+      {/* Modal de Condição de Pagamento & Parcelamento */}
+      {approvalProposal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-surface rounded-3xl p-6 sm:p-8 w-full max-w-2xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-4 mb-6">
+              <div>
+                <h3 className="text-xl font-black text-text-primary">
+                  Aprovar Plano & Condição de Pagamento
+                </h3>
+                <p className="text-xs text-text-secondary mt-1">
+                  {approvalProposal.title} · Subtotal original:{' '}
+                  <strong>
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                      approvalTotals.subtotal
+                    )}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApprovalProposal(null)}
+                className="p-2 rounded-full hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-secondary"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={confirmApproveProposal} className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Dentista Responsável pela Execução
+                  </label>
+                  <select
+                    value={approvalConfig.responsibleDentistId}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({ ...prev, responsibleDentistId: e.target.value }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary"
+                  >
+                    <option value="">Titular / Padrão</option>
+                    {dentists.map(d => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Tipo de Desconto
+                  </label>
+                  <select
+                    value={approvalConfig.discountType}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({
+                        ...prev,
+                        discountType: e.target.value as 'percent' | 'fixed',
+                      }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary"
+                  >
+                    <option value="percent">Percentual (%)</option>
+                    <option value="fixed">Valor Fixo (R$)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Desconto ({approvalConfig.discountType === 'percent' ? '%' : 'R$'})
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={approvalConfig.discountValue}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({ ...prev, discountValue: e.target.value }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Valor de Entrada (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max={approvalTotals.finalTotal}
+                    value={approvalConfig.downPaymentAmount}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({ ...prev, downPaymentAmount: e.target.value }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Método da Entrada
+                  </label>
+                  <select
+                    value={approvalConfig.downPaymentMethod}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({
+                        ...prev,
+                        downPaymentMethod: e.target.value as any,
+                      }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary"
+                  >
+                    <option value="pix">PIX</option>
+                    <option value="money">Dinheiro</option>
+                    <option value="debit_card">Cartão Débito</option>
+                    <option value="credit_card">Cartão Crédito</option>
+                    <option value="transfer">Transferência</option>
+                  </select>
+                </div>
+
+                {Number(approvalConfig.downPaymentAmount) > 0 && (
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800/40">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-text-primary cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={approvalConfig.downPaymentPaidNow}
+                        onChange={e =>
+                          setApprovalConfig(prev => ({
+                            ...prev,
+                            downPaymentPaidNow: e.target.checked,
+                          }))
+                        }
+                        className="rounded text-emerald-600"
+                      />
+                      Entrada recebida hoje (lançar já como Pago)
+                    </label>
+                    <input
+                      type="date"
+                      value={approvalConfig.downPaymentDate}
+                      onChange={e =>
+                        setApprovalConfig(prev => ({ ...prev, downPaymentDate: e.target.value }))
+                      }
+                      className="bg-surface border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Nº de Parcelas (Saldo Restante)
+                  </label>
+                  <select
+                    value={approvalConfig.installmentsCount}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({
+                        ...prev,
+                        installmentsCount: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary font-bold"
+                  >
+                    {Array.from({ length: 24 }, (_, i) => i + 1).map(n => (
+                      <option key={n} value={n}>
+                        {n}x
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Método das Parcelas
+                  </label>
+                  <select
+                    value={approvalConfig.installmentMethod}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({
+                        ...prev,
+                        installmentMethod: e.target.value as any,
+                      }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary"
+                  >
+                    <option value="credit_card">Cartão de Crédito</option>
+                    <option value="pix">PIX Mensal</option>
+                    <option value="boleto">Boleto</option>
+                    <option value="money">Dinheiro</option>
+                    <option value="transfer">Transferência</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    Taxa Maquininha (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="40"
+                    value={approvalConfig.feePercent}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({ ...prev, feePercent: e.target.value }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] font-black text-text-secondary uppercase tracking-widest block mb-1.5">
+                    1º Vencimento
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={approvalConfig.firstDueDate}
+                    onChange={e =>
+                      setApprovalConfig(prev => ({ ...prev, firstDueDate: e.target.value }))
+                    }
+                    className="w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-2.5 text-sm text-text-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 rounded-2xl p-4 space-y-2">
+                <div className="flex justify-between text-xs text-text-secondary">
+                  <span>Valor Final Negociado:</span>
+                  <strong className="text-sm text-indigo-700 dark:text-indigo-300">
+                    {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                      approvalTotals.finalTotal
+                    )}
+                  </strong>
+                </div>
+                {approvalTotals.installments.length > 0 && (
+                  <div className="max-h-36 overflow-y-auto divide-y divide-indigo-200/50 dark:divide-indigo-800/40 pt-2 border-t border-indigo-200/60 dark:border-indigo-800/50">
+                    {approvalTotals.installments.map(inst => (
+                      <div
+                        key={inst.number}
+                        className="flex justify-between py-1 text-xs text-text-primary"
+                      >
+                        <span>
+                          Parcela {inst.number}/{approvalTotals.installments.length} (venc.{' '}
+                          {new Date(inst.dueDate + 'T12:00:00').toLocaleDateString('pt-BR')})
+                        </span>
+                        <span className="font-bold">
+                          {new Intl.NumberFormat('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          }).format(inst.amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setApprovalProposal(null)}
+                  className="flex-1 py-3 rounded-2xl text-text-secondary font-bold hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="flex-[2] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  Confirmar Aprovação e Gerar Financeiro
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </div>
       )}
     </div>
   );

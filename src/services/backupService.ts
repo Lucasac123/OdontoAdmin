@@ -13,6 +13,7 @@ export const BACKUP_COLLECTIONS = [
   'quickNotes',
   'crm_deals',
   'lab_jobs',
+  'labs',
   'files',
   'clinical_evolutions',
   'procedure_templates',

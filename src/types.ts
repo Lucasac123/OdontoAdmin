@@ -45,6 +45,8 @@ export interface Patient {
   periograms?: string; // JSON string of { id: string; date: string; data: Record<number, ToothData> }[]
   treatmentProposals?: string; // JSON string of TreatmentProposal[]
   treatmentCategories?: string; // JSON string of { name: string; createdAt: string }[]
+  marketingOptOut?: boolean;
+  marketingOptOutAt?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -101,14 +103,44 @@ export interface Finance {
   dentistId: string;
   patientId?: string; // Optional, only for patient-related income
   date: string;
+  dueDate?: string;
+  paidAt?: string;
   description: string;
   amount: number;
   type: 'income' | 'expense';
-  paymentMethod?: 'money' | 'card' | 'pix' | 'transfer' | 'other';
+  category?: string;
+  paymentMethod?:
+    | 'money'
+    | 'card'
+    | 'credit_card'
+    | 'debit_card'
+    | 'pix'
+    | 'boleto'
+    | 'transfer'
+    | 'insurance'
+    | 'other';
   percentages?: string; // JSON string
   receiptUrl?: string;
+  receiptNumber?: string;
+  payerName?: string;
+  payerCpf?: string;
   paymentStatus?: 'pago' | 'pendente';
+  responsibleDentistId?: string;
+  grossAmount?: number;
+  feePercent?: number;
+  feeAmount?: number;
+  netAmount?: number;
+  labCostDeduction?: number;
+  installmentNumber?: number;
+  totalInstallments?: number;
+  installmentGroupId?: string;
+  proposalId?: string;
+  procedureId?: string;
+  labJobId?: string;
+  fixedExpenseId?: string;
+  commissionSettled?: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface FileRecord {
@@ -174,6 +206,7 @@ export interface InventoryItem {
   minQuantity: number;
   unit: string;
   price?: number;
+  dosesPerUnit?: number;
   category: string;
   kitId?: string;
   notes?: string;
@@ -228,20 +261,61 @@ export interface InventoryKit {
   createdAt: string;
 }
 
+export type LabJobStatus = 'Planejado' | 'Em Confecção' | 'Em Prova' | 'Recebido' | 'Instalado';
+
+export interface LabJobStatusEvent {
+  status: LabJobStatus;
+  date: string;
+  note?: string;
+}
+
 export interface LabJob {
   id: string;
   dentistId: string;
   patientId: string;
   patientName: string;
+  patientPhone?: string;
   prosthesisType: string;
+  category?: string;
+  teeth?: string;
+  material?: string;
+  shade?: string;
+  substrateShade?: string;
+  deliveryMethod?: 'fisico' | 'digital';
+  trialStage?: string;
+  labId?: string;
   labName: string;
   labPhone?: string;
   sendDate: string;
   expectedDate: string;
-  status: 'Planejado' | 'Em Confecção' | 'Recebido' | 'Instalado';
+  receivedDate?: string;
+  installedDate?: string;
+  status: LabJobStatus;
+  statusHistory?: LabJobStatusEvent[];
   cost: number;
+  paymentStatus?: 'pendente' | 'pago';
+  paidAt?: string;
+  dueDate?: string;
+  paymentMethod?: Finance['paymentMethod'];
+  financeId?: string;
+  financeExpenseId?: string;
   notes?: string;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface LabPartner {
+  id: string;
+  dentistId: string;
+  name: string;
+  technicianName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  defaultTurnaroundDays?: number;
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface CRMDeal {
@@ -264,6 +338,7 @@ export interface FixedExpense {
   minValue: number;
   maxValue: number;
   periodicity: 'monthly' | 'yearly' | 'weekly' | 'one-time';
+  history?: { date: string; value: number }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -272,16 +347,35 @@ export interface ProcedureTemplate {
   id: string;
   dentistId: string;
   name: string;
-  materials: { inventoryItemId: string; name: string; quantity: number; unitCost: number }[];
+  materials: {
+    inventoryItemId: string;
+    name: string;
+    quantity: number;
+    unitCost: number;
+    dosesPerUnit?: number;
+    packageCost?: number;
+  }[];
   durationMinutes: number;
+  sessionsCount?: number;
+  biosafetyKitId?: string;
+  biosafetyCostPerSession?: number;
+  labCost?: number;
+  commissionPercent?: number;
   taxesPercent: number;
   cardFeePercent: number;
   profitMarginPercent: number;
   difficultyPercent: number;
   finalPrice: number;
   finalPriceWithDifficulty: number;
+  chargedPrice?: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SplitCategory {
+  id: string;
+  name: string;
+  percentage: number;
 }
 
 export interface ClinicSettings {
@@ -295,6 +389,118 @@ export interface ClinicSettings {
   responsibleTechnician?: string; // only if clinical
   workHoursPerDay: number;
   workDaysPerWeek: number;
+  occupancyRate?: number;
+  numberOfChairs?: number;
+  includeEquipmentDepreciation?: boolean;
+  equipmentLifespanYears?: number;
+  includeVacationReserve?: boolean;
+  defaultBiosafetyKitId?: string;
+  defaultBiosafetyCostPerSession?: number;
   assetsValue?: number;
+  valuationStartDate?: string;
+  valuationMultiple?: number;
+  splits?: SplitCategory[];
+  commissionMode?: 'production' | 'global_split';
+  nextReceiptNumber?: number;
+  receiptYear?: number;
+  updatedAt: string;
+}
+
+export type MarketingTemplateCategory =
+  | 'birthdays'
+  | 'preventive'
+  | 'inactive'
+  | 'confirmation'
+  | 'reschedule'
+  | 'postop'
+  | 'budget'
+  | 'custom';
+
+export type MarketingSegmentFilter =
+  | 'birthdays'
+  | 'preventive'
+  | 'inactive'
+  | 'budget'
+  | 'cancelled'
+  | 'postop';
+
+export interface MarketingMessageTemplate {
+  id: string;
+  name: string;
+  category: MarketingTemplateCategory;
+  content: string;
+  isSystem?: boolean;
+  updatedAt: string;
+}
+
+export interface MarketingContactLog {
+  id: string;
+  patientId: string;
+  patientName: string;
+  templateId?: string;
+  templateName?: string;
+  category: MarketingTemplateCategory;
+  channel: 'whatsapp' | 'copy';
+  messagePreview: string;
+  sentAt: string;
+}
+
+export type WhatsAppProviderType = 'meta' | 'evolution' | 'zapi';
+
+export type WhatsAppBotBookingMode =
+  | 'auto_schedule'
+  | 'pending_confirmation'
+  | 'info_only';
+
+export interface WhatsAppDaySchedule {
+  enabled: boolean;
+  start: string;
+  end: string;
+  lunchStart?: string;
+  lunchEnd?: string;
+}
+
+export interface WhatsAppBotConfig {
+  enabled: boolean;
+  provider: WhatsAppProviderType;
+  bookingMode: WhatsAppBotBookingMode;
+  defaultDentistId?: string;
+  appointmentDurationMinutes: number;
+  slotIntervalMinutes: number;
+  advanceBookingDays: number;
+  timezone: string;
+  workingHours: Record<'0' | '1' | '2' | '3' | '4' | '5' | '6', WhatsAppDaySchedule>;
+  welcomeMessage: string;
+  clinicInfo: string;
+  handoffKeywords: string[];
+  webhookSecret?: string;
+  updatedAt: string;
+}
+
+export interface WhatsAppConversationMessage {
+  id: string;
+  role: 'patient' | 'assistant' | 'human';
+  text: string;
+  timestamp: string;
+  toolUsed?: string;
+}
+
+export type WhatsAppConversationStatus =
+  | 'ai_active'
+  | 'human_handoff'
+  | 'scheduled';
+
+export interface WhatsAppConversation {
+  id: string;
+  dentistId: string;
+  phone: string;
+  patientId?: string;
+  patientName: string;
+  status: WhatsAppConversationStatus;
+  handoffReason?: string;
+  lastAppointmentId?: string;
+  lastMessageText: string;
+  lastMessageAt: string;
+  messages: WhatsAppConversationMessage[];
   updatedAt: string;
 }

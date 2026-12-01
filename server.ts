@@ -5,6 +5,7 @@ import fs from "fs";
 import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai";
 import { buildGeminiRequestBody, normalizeModelName } from "./api/gemini";
+import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');
@@ -563,6 +564,44 @@ process.on('unhandledRejection', (reason, promise) => {
     } catch (error) {
       console.error("Error in /api/send-reminder:", error);
       res.status(500).json({ error: "Erro interno no servidor ao processar lembretes." });
+    }
+  });
+
+  app.get("/api/whatsapp-webhook", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const webReq = new Request(fullUrl, { method: 'GET' });
+      const webRes = await whatsappWebhookGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/whatsapp-webhook:", error);
+      res.status(500).json({ error: "Erro interno no webhook GET." });
+    }
+  });
+
+  app.post("/api/whatsapp-webhook", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await whatsappWebhookPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/whatsapp-webhook:", error);
+      res.status(500).json({ error: "Erro interno no webhook POST." });
     }
   });
 

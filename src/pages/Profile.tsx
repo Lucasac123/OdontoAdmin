@@ -3,7 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
 import { useTheme } from '../context/ThemeContext';
 import { db, OperationType, handleFirestoreError, storage } from '../firebase';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc, setDoc } from 'firebase/firestore';
+import { stripUndefined } from '../utils/financeUtils';
 import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthProvider } from 'firebase/auth';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { motion, AnimatePresence } from 'motion/react';
@@ -225,6 +226,20 @@ export const Profile: React.FC = () => {
         responsibleTechnician: formData.responsibleTechnician,
         clinicName: formData.clinicName
       });
+      await setDoc(
+        doc(db, 'clinic_settings', user.uid),
+        stripUndefined({
+          dentistId: user.uid,
+          clinicName: formData.clinicName,
+          type: (formData.type === 'clinica' ? 'clinica' : 'consultorio') as 'clinica' | 'consultorio',
+          address: formData.address,
+          cro: formData.cro,
+          epao: formData.epao,
+          responsibleTechnician: formData.responsibleTechnician,
+          updatedAt: new Date().toISOString(),
+        }),
+        { merge: true }
+      );
       alert('Perfil atualizado com sucesso!');
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);

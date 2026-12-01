@@ -4,12 +4,22 @@ import { formatCurrencyBRL } from '../../../utils/printUtils';
 import { PrintSheet } from '../PrintSheet';
 import { PrintHeader } from '../PrintHeader';
 import { PrintFooter } from '../PrintFooter';
+import {
+  calculateProcedurePricing,
+  computeActualMarginPercent,
+} from '../../../utils/pricingUtils';
 
 export interface PricingReportPrintProps {
   workHoursPerDay: number;
   workDaysPerWeek: number;
+  numberOfChairs?: number;
+  occupancyRate?: number;
+  availableHoursPerMonth?: number;
   hoursPerMonth: number;
   clinicalHourValue: number;
+  baseMonthlyExpenses?: number;
+  monthlyDepreciation?: number;
+  monthlyVacationReserve?: number;
   monthlyExpenses: number;
   expenses: Array<{
     id: string;
@@ -23,10 +33,18 @@ export interface PricingReportPrintProps {
     id: string;
     name: string;
     durationMinutes: number;
+    sessionsCount?: number;
+    biosafetyCostPerSession?: number;
+    labCost?: number;
+    commissionPercent?: number;
+    taxesPercent: number;
+    cardFeePercent: number;
+    profitMarginPercent: number;
+    difficultyPercent: number;
     materials: any[];
     finalPrice: number;
-    difficultyPercent: number;
     finalPriceWithDifficulty: number;
+    chargedPrice?: number;
   }>;
   clinicOverride?: Partial<ClinicProfile>;
 }
@@ -36,18 +54,27 @@ const PERIODICITY_LABELS: Record<string, string> = {
   yearly: 'Anual',
   weekly: 'Semanal',
   once: 'Pontual',
+  'one-time': 'Pontual',
 };
 
 export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
   workHoursPerDay,
   workDaysPerWeek,
+  numberOfChairs = 1,
+  occupancyRate = 75,
+  availableHoursPerMonth,
   hoursPerMonth,
   clinicalHourValue,
+  baseMonthlyExpenses,
+  monthlyDepreciation = 0,
+  monthlyVacationReserve = 0,
   monthlyExpenses,
   expenses,
   procedures,
   clinicOverride,
 }) => {
+  const effectiveBaseExpenses = baseMonthlyExpenses ?? monthlyExpenses;
+
   return (
     <>
       {/* Página 1: Hora Clínica & Custos */}
@@ -62,23 +89,37 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
           <div className="grid grid-cols-2 gap-4 avoid-break">
             <div className="p-4 rounded-lg border border-slate-300 bg-slate-50">
               <p className="text-[9px] font-black uppercase tracking-widest text-slate-500 mb-1">
-                Capacidade Operativa
+                Capacidade Produtiva Real
               </p>
               <p className="text-xs text-slate-700 font-medium">
-                Jornada: {workHoursPerDay}h/dia · {workDaysPerWeek} dias/semana
+                {workHoursPerDay}h/dia · {workDaysPerWeek} dias/sem · {numberOfChairs}{' '}
+                {numberOfChairs === 1 ? 'cadeira' : 'cadeiras'} · Ocupação {occupancyRate}%
               </p>
               <p className="text-2xl font-serif font-bold text-slate-900 mt-1.5">
-                {Math.round(hoursPerMonth)} horas / mês
+                {Math.round(hoursPerMonth)} horas produtivas / mês
               </p>
+              {availableHoursPerMonth !== undefined && (
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  De {Math.round(availableHoursPerMonth)}h totais disponíveis no mês
+                </p>
+              )}
             </div>
             <div className="p-4 rounded-lg border-2 border-slate-900 bg-white">
               <p className="text-[9px] font-black uppercase tracking-widest text-slate-500 mb-1">
-                Valor da Hora Clínica (Ponto de Equilíbrio)
+                Valor da Hora Clínica Produtiva
               </p>
-              <p className="text-xs text-slate-600 font-medium">Custo Operacional Mínimo / Hora</p>
+              <p className="text-xs text-slate-600 font-medium">
+                Custo Fixo + Provisões / Hora Ocupada
+              </p>
               <p className="text-2xl font-serif font-bold text-slate-900 mt-1.5 font-mono">
                 {formatCurrencyBRL(clinicalHourValue)}
               </p>
+              {(monthlyDepreciation > 0 || monthlyVacationReserve > 0) && (
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Inclui depreciação ({formatCurrencyBRL(monthlyDepreciation)}) e férias (
+                  {formatCurrencyBRL(monthlyVacationReserve)})
+                </p>
+              )}
             </div>
           </div>
 
@@ -128,12 +169,23 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                 )}
               </tbody>
               <tfoot>
+                <tr className="border-t border-slate-300 bg-slate-50/70">
+                  <td
+                    colSpan={3}
+                    className="py-1.5 px-2 text-right text-[9px] font-bold uppercase tracking-wider text-slate-600"
+                  >
+                    Subtotal Despesas Operacionais / Mês
+                  </td>
+                  <td className="py-1.5 px-2 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                    {formatCurrencyBRL(effectiveBaseExpenses)}
+                  </td>
+                </tr>
                 <tr className="border-t-[1.5px] border-slate-800 bg-slate-50">
                   <td
                     colSpan={3}
                     className="py-2.5 px-2 text-right text-[9.5px] font-black uppercase tracking-wider text-slate-700"
                   >
-                    Custo Mensal Total Equivalente
+                    Custo Mensal Total (com Provisões)
                   </td>
                   <td className="py-2.5 px-2 text-right text-sm font-black font-mono text-slate-900 whitespace-nowrap">
                     {formatCurrencyBRL(monthlyExpenses)}
@@ -152,47 +204,73 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
         <PrintHeader
           clinic={clinicOverride}
           title="Tabela de Referência de Procedimentos"
-          subtitle="Valores Calculados com Base na Hora Clínica e Margem"
+          subtitle="Valores Calculados com Base na Hora Clínica Produtiva, Biossegurança, Protético e Margem"
         />
 
         <div className="flex-1">
-          <table className="w-full text-left text-[11px] border-collapse">
+          <table className="w-full text-left text-[10px] border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b-[1.5px] border-slate-800 text-[8.5px] uppercase tracking-wider text-slate-600">
+              <tr className="bg-slate-50 border-b-[1.5px] border-slate-800 text-[8px] uppercase tracking-wider text-slate-600">
                 <th className="py-2 px-2 font-bold">Procedimento</th>
-                <th className="py-2 px-2 font-bold text-center w-20">Duração</th>
-                <th className="py-2 px-2 font-bold text-center w-20">Materiais</th>
-                <th className="py-2 px-2 font-bold text-right w-28">Valor Base</th>
-                <th className="py-2 px-2 font-bold text-right w-32">Alta Complexidade</th>
+                <th className="py-2 px-2 font-bold text-center w-16">Tempo</th>
+                <th className="py-2 px-2 font-bold text-right w-24">Mínimo (0%)</th>
+                <th className="py-2 px-2 font-bold text-right w-24">PIX / À Vista</th>
+                <th className="py-2 px-2 font-bold text-right w-24">Tabela</th>
+                <th className="py-2 px-2 font-bold text-center w-24">Saúde Margem</th>
               </tr>
             </thead>
             <tbody>
               {procedures.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="p-6 text-center italic text-slate-400">
+                  <td colSpan={6} className="p-6 text-center italic text-slate-400">
                     Nenhum procedimento precificado cadastrado.
                   </td>
                 </tr>
               ) : (
-                procedures.map((proc) => (
-                  <tr key={proc.id} className="border-b border-slate-200 avoid-break">
-                    <td className="py-2.5 px-2 font-semibold text-slate-900">{proc.name}</td>
-                    <td className="py-2.5 px-2 text-center font-mono text-slate-600">
-                      {proc.durationMinutes} min
-                    </td>
-                    <td className="py-2.5 px-2 text-center text-slate-600">
-                      {proc.materials.length} itens
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
-                      {formatCurrencyBRL(proc.finalPrice)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-mono font-semibold text-amber-800 whitespace-nowrap">
-                      {proc.difficultyPercent > 0
-                        ? `${formatCurrencyBRL(proc.finalPriceWithDifficulty)} (+${proc.difficultyPercent}%)`
-                        : '—'}
-                    </td>
-                  </tr>
-                ))
+                procedures.map((proc) => {
+                  const calc = calculateProcedurePricing(proc, clinicalHourValue);
+                  const tablePrice = proc.chargedPrice ?? proc.finalPrice;
+                  const actualMargin = computeActualMarginPercent(
+                    tablePrice,
+                    proc,
+                    clinicalHourValue
+                  );
+                  const targetMargin = Number(proc.profitMarginPercent) || 0;
+                  const healthLabel =
+                    actualMargin <= 0
+                      ? `Prejuízo (${actualMargin.toFixed(0)}%)`
+                      : actualMargin < targetMargin - 2
+                      ? `Comprimida (${actualMargin.toFixed(0)}%)`
+                      : `Saudável (${actualMargin.toFixed(0)}%)`;
+
+                  return (
+                    <tr key={proc.id} className="border-b border-slate-200 avoid-break">
+                      <td className="py-2 px-2 font-semibold text-slate-900">
+                        {proc.name}
+                        {(proc.sessionsCount || 1) > 1 && (
+                          <span className="text-[8px] text-slate-500 ml-1">
+                            ({proc.sessionsCount} sessões)
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2 px-2 text-center font-mono text-slate-600">
+                        {proc.durationMinutes}m
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono text-slate-600 whitespace-nowrap">
+                        {formatCurrencyBRL(calc.breakEvenPrice)}
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono font-semibold text-teal-800 whitespace-nowrap">
+                        {formatCurrencyBRL(calc.pixPrice)}
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
+                        {formatCurrencyBRL(tablePrice)}
+                      </td>
+                      <td className="py-2 px-2 text-center text-[8.5px] font-bold">
+                        {healthLabel}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

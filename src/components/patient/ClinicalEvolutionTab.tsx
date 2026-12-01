@@ -133,14 +133,21 @@ export const ClinicalEvolutionTab = ({
         }
 
         const requiredQty = Number(material.quantity) || 1;
-        const newQty = Math.max(0, inventoryItem.quantity - requiredQty);
+        const dosesPerUnit = Math.max(1, Number(inventoryItem.dosesPerUnit) || 1);
+        const deductionAmount =
+          dosesPerUnit > 1 ? Number((requiredQty / dosesPerUnit).toFixed(4)) : requiredQty;
+        const newQty = Math.max(0, Number((inventoryItem.quantity - deductionAmount).toFixed(4)));
 
         try {
           await updateDoc(doc(db, 'inventory', inventoryItem.id), {
             quantity: newQty,
             updatedAt: new Date().toISOString()
           });
-          deductedItems.push(`• ${inventoryItem.name}: -${requiredQty} ${inventoryItem.unit || 'un'}`);
+          deductedItems.push(
+            dosesPerUnit > 1
+              ? `• ${inventoryItem.name}: -${requiredQty} dose(s) (${deductionAmount} ${inventoryItem.unit || 'un'})`
+              : `• ${inventoryItem.name}: -${requiredQty} ${inventoryItem.unit || 'un'}`
+          );
           
           if (newQty <= inventoryItem.minQuantity) {
             lowStockAlerts.push(`• ${inventoryItem.name} (${newQty} restando)`);

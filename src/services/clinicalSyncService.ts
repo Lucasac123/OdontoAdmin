@@ -1,6 +1,6 @@
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Patient, TreatmentProposal, TreatmentProcedure } from '../types';
+import { Patient, ProcedureTemplate, TreatmentProposal, TreatmentProcedure } from '../types';
 
 export interface ClinicalFindingItem {
   id: string;
@@ -308,13 +308,80 @@ export function getPeriodontalRiskMap(periogramData: Record<number, any>): Recor
   return riskMap;
 }
 
+function normalizeForMatch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+const FINDING_KEYWORDS: Array<{ test: RegExp; keywords: string[] }> = [
+  { test: /restaurac|resina/i, keywords: ['restaurac', 'resina'] },
+  { test: /endodont|canal/i, keywords: ['endodont', 'canal'] },
+  { test: /raspagem|subgengival|periodont/i, keywords: ['raspagem', 'periodont', 'rar'] },
+  { test: /exodont|extrac/i, keywords: ['exodont', 'extrac'] },
+  { test: /implante/i, keywords: ['implante'] },
+  { test: /coroa|protese|ponte/i, keywords: ['coroa', 'protese', 'zirconia', 'ceramica'] },
+  { test: /faceta|lente/i, keywords: ['faceta', 'lente'] },
+  { test: /onlay|inlay/i, keywords: ['onlay', 'inlay'] },
+  { test: /pino|nucleo/i, keywords: ['pino', 'nucleo'] },
+  { test: /profilaxia|suporte|limpeza/i, keywords: ['profilaxia', 'limpeza', 'tps'] },
+];
+
+export function matchFindingWithTemplates(
+  finding: ClinicalFindingItem,
+  templates: ProcedureTemplate[]
+): { unitPrice: number; templateId?: string } {
+  if (!templates || templates.length === 0) {
+    return { unitPrice: finding.defaultPrice };
+  }
+
+  const target = normalizeForMatch(finding.suggestedProcedure);
+  const exact = templates.find(t => normalizeForMatch(t.name) === target);
+  if (exact) {
+    return {
+      unitPrice: Number(exact.chargedPrice ?? exact.finalPrice) || finding.defaultPrice,
+      templateId: exact.id,
+    };
+  }
+
+  const partial = templates.find(t => {
+    const tNorm = normalizeForMatch(t.name);
+    return target.includes(tNorm) || tNorm.includes(target);
+  });
+  if (partial) {
+    return {
+      unitPrice: Number(partial.chargedPrice ?? partial.finalPrice) || finding.defaultPrice,
+      templateId: partial.id,
+    };
+  }
+
+  const rule = FINDING_KEYWORDS.find(r => r.test.test(target));
+  if (rule) {
+    const byKeyword = templates.find(t => {
+      const tNorm = normalizeForMatch(t.name);
+      return rule.keywords.some(kw => tNorm.includes(kw));
+    });
+    if (byKeyword) {
+      return {
+        unitPrice: Number(byKeyword.chargedPrice ?? byKeyword.finalPrice) || finding.defaultPrice,
+        templateId: byKeyword.id,
+      };
+    }
+  }
+
+  return { unitPrice: finding.defaultPrice };
+}
+
 /**
  * Persists selected findings directly into the Patient's Treatment Proposals
  */
 export async function addFindingsToTreatmentProposals(
   patient: Patient,
   selectedFindings: ClinicalFindingItem[],
-  customTitle?: string
+  customTitle?: string,
+  templates: ProcedureTemplate[] = []
 ): Promise<void> {
   if (selectedFindings.length === 0) return;
 
@@ -329,16 +396,20 @@ export async function addFindingsToTreatmentProposals(
     }
   }
 
-  const procedures: TreatmentProcedure[] = selectedFindings.map(f => ({
-    id: `proc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-    name: f.suggestedProcedure,
-    tooth: f.tooth ? String(f.tooth) : undefined,
-    quantity: 1,
-    unitPrice: f.defaultPrice,
-    totalPrice: f.defaultPrice,
-    status: 'não_realizado',
-    paymentStatus: 'pendente'
-  }));
+  const procedures: TreatmentProcedure[] = selectedFindings.map(f => {
+    const matched = matchFindingWithTemplates(f, templates);
+    return {
+      id: `proc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      name: f.suggestedProcedure,
+      tooth: f.tooth ? String(f.tooth) : undefined,
+      quantity: 1,
+      unitPrice: matched.unitPrice,
+      totalPrice: matched.unitPrice,
+      status: 'não_realizado',
+      paymentStatus: 'pendente',
+      templateId: matched.templateId || '',
+    };
+  });
 
   const totalValue = procedures.reduce((acc, p) => acc + p.totalPrice, 0);
 
