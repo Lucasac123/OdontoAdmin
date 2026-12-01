@@ -1,22 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot, addDoc, updateDoc, doc, writeBatch } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, updateDoc, doc } from 'firebase/firestore';
 import { db, auth, moveToTrash, handleFirestoreError, OperationType } from '../firebase';
 import { InventoryItem, InventoryKit } from '../types';
 import { 
   Plus, Edit2, Trash2, AlertTriangle, Package, Folder, 
-  Minus, Tag, Info, Layers, Box, Filter, Recycle,
-  Stethoscope, Syringe, Heart, Shield, Search, Zap, ChevronDown, ChevronRight
+  Minus, Tag, Layers, Box, Filter,
+  Stethoscope, Syringe, Heart, Shield, Search, Zap
 } from 'lucide-react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../context/SyncContext';
-import { generateContent } from '../services/gemini';
-
-const DENTAL_BRANDS = [
-  'Neodent', 'Straumann', 'Nobel Biocare', 'SIN Implantes', 'Implacil De Bortoli', 'Intraoss',
-  '3M ESPE', 'Ivoclar Vivadent', 'Coltene', 'Tokuyama Dental', 'GC Corporation',
-  'Dentsply Sirona', 'FGM', 'Kulzer', 'Kerr', 'Ultradent', 'Zimmer Biomet', 'Osstem'
-];
+import { DENTAL_BRANDS, INVENTORY_UNITS } from '../data/inventoryCatalog';
+import { SmartInventoryPanel, SmartSaveSummary } from '../components/inventory/SmartInventoryPanel';
 
 const CATEGORIES = [
   { id: 'Implantodontia', icon: <Package className="w-4 h-4" /> },
@@ -31,163 +26,6 @@ const CATEGORIES = [
   { id: 'Patrimônio', icon: <Box className="w-4 h-4" /> },
   { id: 'Outros', icon: <Tag className="w-4 h-4" /> }
 ];
-
-// ── Implant manufacturers with their specific connections/platforms ──
-const IMPLANT_MANUFACTURER_SPECS: Record<string, { connections: string[]; platforms: string[] }> = {
-  'Neodent': {
-    connections: ['Cone Morse (CM)', 'Grand Morse (GM)', 'Hex Externo', 'Acqua'],
-    platforms: ['NP 3.5mm', 'RP 4.1mm', 'WP 5.0mm', 'GM 5.0mm', 'GM 6.0mm']
-  },
-  'Straumann': {
-    connections: ['Bone Level (BL)', 'Tissue Level (TL)', 'BLX', 'BLT'],
-    platforms: ['NC 3.3mm', 'RC 4.1mm', 'WN 4.8mm']
-  },
-  'Nobel Biocare': {
-    connections: ['Conical Connection (CC)', 'Hex Externo', 'Tri-lobe'],
-    platforms: ['NP 3.5mm', 'RP 4.3mm', 'WP 5.0mm']
-  },
-  'SIN Implantes': {
-    connections: ['Cone Morse', 'Hex Interno', 'Hex Externo'],
-    platforms: ['NP 3.5mm', 'RP 4.1mm', 'WP 5.0mm']
-  },
-  'Implacil De Bortoli': {
-    connections: ['Cone Morse', 'Hex Interno'],
-    platforms: ['Standard 3.75mm', 'Wide 5.0mm']
-  },
-  'Intraoss': {
-    connections: ['Cone Morse', 'Hex Interno'],
-    platforms: ['NP 3.3mm', 'RP 4.0mm']
-  },
-  'Outro': {
-    connections: ['Cone Morse', 'Hex Externo', 'Hex Interno', 'Torx'],
-    platforms: ['NP (Narrow)', 'RP (Regular)', 'WP (Wide)']
-  }
-};
-
-// ── Endodontic file quick presets ──
-interface EndoPreset { name: string; icon: string; items: Partial<InventoryItem>[] }
-const ENDO_PRESETS: EndoPreset[] = [
-  {
-    name: 'ProTaper Gold (S1-F3)', icon: '🦷',
-    items: [
-      { name: 'ProTaper Gold S1', endoSpec: { fileType: 'Rotatória', fileSystem: 'ProTaper Gold', caliber: '17', taper: 'Variável', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'ProTaper Gold S2', endoSpec: { fileType: 'Rotatória', fileSystem: 'ProTaper Gold', caliber: '20', taper: 'Variável', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'ProTaper Gold F1', endoSpec: { fileType: 'Rotatória', fileSystem: 'ProTaper Gold', caliber: '20', taper: '7%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'ProTaper Gold F2', endoSpec: { fileType: 'Rotatória', fileSystem: 'ProTaper Gold', caliber: '25', taper: '8%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'ProTaper Gold F3', endoSpec: { fileType: 'Rotatória', fileSystem: 'ProTaper Gold', caliber: '30', taper: '9%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-    ]
-  },
-  {
-    name: 'WaveOne Gold (Sequência)', icon: '〰️',
-    items: [
-      { name: 'WaveOne Gold Small', endoSpec: { fileType: 'Reciprocante', fileSystem: 'WaveOne Gold', caliber: '20', taper: '7%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'WaveOne Gold Primary', endoSpec: { fileType: 'Reciprocante', fileSystem: 'WaveOne Gold', caliber: '25', taper: '8%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'WaveOne Gold Medium', endoSpec: { fileType: 'Reciprocante', fileSystem: 'WaveOne Gold', caliber: '35', taper: '6%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-      { name: 'WaveOne Gold Large', endoSpec: { fileType: 'Reciprocante', fileSystem: 'WaveOne Gold', caliber: '45', taper: '5%', length: '25mm', manufacturer: 'Dentsply Sirona' } },
-    ]
-  },
-  {
-    name: 'Reciproc (R25/R40/R50)', icon: '↩️',
-    items: [
-      { name: 'Reciproc R25', endoSpec: { fileType: 'Reciprocante', fileSystem: 'Reciproc', caliber: '25', taper: '8%', length: '25mm', manufacturer: 'VDW' } },
-      { name: 'Reciproc R40', endoSpec: { fileType: 'Reciprocante', fileSystem: 'Reciproc', caliber: '40', taper: '6%', length: '25mm', manufacturer: 'VDW' } },
-      { name: 'Reciproc R50', endoSpec: { fileType: 'Reciprocante', fileSystem: 'Reciproc', caliber: '50', taper: '5%', length: '25mm', manufacturer: 'VDW' } },
-    ]
-  },
-  {
-    name: 'Kit Lima K (15 → 40)', icon: '📏',
-    items: [
-      { name: 'Lima K #15', endoSpec: { fileType: 'Manual', fileSystem: 'K-File', caliber: '15', taper: '2%', length: '25mm', manufacturer: 'Mani' } },
-      { name: 'Lima K #20', endoSpec: { fileType: 'Manual', fileSystem: 'K-File', caliber: '20', taper: '2%', length: '25mm', manufacturer: 'Mani' } },
-      { name: 'Lima K #25', endoSpec: { fileType: 'Manual', fileSystem: 'K-File', caliber: '25', taper: '2%', length: '25mm', manufacturer: 'Mani' } },
-      { name: 'Lima K #30', endoSpec: { fileType: 'Manual', fileSystem: 'K-File', caliber: '30', taper: '2%', length: '25mm', manufacturer: 'Mani' } },
-      { name: 'Lima K #35', endoSpec: { fileType: 'Manual', fileSystem: 'K-File', caliber: '35', taper: '2%', length: '25mm', manufacturer: 'Mani' } },
-      { name: 'Lima K #40', endoSpec: { fileType: 'Manual', fileSystem: 'K-File', caliber: '40', taper: '2%', length: '25mm', manufacturer: 'Mani' } },
-    ]
-  },
-];
-
-// ── Quick-fill bundles for all categories ──
-interface QuickBundle { name: string; icon: string; items: Partial<InventoryItem>[] }
-const QUICK_FILL_BUNDLES: Record<string, QuickBundle[]> = {
-  'Implantodontia': [
-    {
-      name: 'Kit Neodent CM 3.5×10mm', icon: '🔩',
-      items: [
-        { name: 'Implante Neodent CM 3.5×10mm', brand: 'Neodent', category: 'Implantodontia', unit: 'unidade', minQuantity: 2, quantity: 0, implantSpec: { manufacturer: 'Neodent', diameter: '3.5', length: '10', connection: 'Cone Morse (CM)', platform: 'NP 3.5mm' } },
-        { name: 'Cicatrizador Neodent NP', brand: 'Neodent', category: 'Implantodontia', unit: 'unidade', minQuantity: 1, quantity: 0 },
-        { name: 'Parafuso de Cobertura Neodent NP', brand: 'Neodent', category: 'Implantodontia', unit: 'unidade', minQuantity: 2, quantity: 0 },
-      ]
-    },
-    {
-      name: 'Kit Straumann BL RC 4.1mm', icon: '🔩',
-      items: [
-        { name: 'Implante Straumann BL RC 4.1×10mm', brand: 'Straumann', category: 'Implantodontia', unit: 'unidade', minQuantity: 2, quantity: 0, implantSpec: { manufacturer: 'Straumann', diameter: '4.1', length: '10', connection: 'Bone Level (BL)', platform: 'RC 4.1mm' } },
-        { name: 'Tampa de Cicatrização Straumann RC', brand: 'Straumann', category: 'Implantodontia', unit: 'unidade', minQuantity: 1, quantity: 0 },
-      ]
-    },
-  ],
-  'Dentística': [
-    {
-      name: 'Kit Filtek Z350 (A2/A3)', icon: '🪥',
-      items: [
-        { name: 'Filtek Z350 Esmalte A2', brand: '3M ESPE', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A2', opacity: 'Esmalte', system: 'Incremental', colorSystem: 'VITA Classical' } },
-        { name: 'Filtek Z350 Dentina A2', brand: '3M ESPE', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A2', opacity: 'Dentina', system: 'Incremental', colorSystem: 'VITA Classical' } },
-        { name: 'Filtek Z350 Esmalte A3', brand: '3M ESPE', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A3', opacity: 'Esmalte', system: 'Incremental', colorSystem: 'VITA Classical' } },
-        { name: 'Filtek Z350 Flow A2', brand: '3M ESPE', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A2', opacity: 'Body', system: 'Flow', colorSystem: 'VITA Classical' } },
-        { name: 'Filtek Z350 Body A2', brand: '3M ESPE', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A2', opacity: 'Body', system: 'Incremental', colorSystem: 'VITA Classical' } },
-      ]
-    },
-    {
-      name: 'Kit Empress Direct (A1/A2/A3)', icon: '💎',
-      items: [
-        { name: 'Empress Direct Esmalte A1', brand: 'Ivoclar Vivadent', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A1', opacity: 'Esmalte', system: 'Incremental', colorSystem: 'VITA Classical' } },
-        { name: 'Empress Direct Esmalte A2', brand: 'Ivoclar Vivadent', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A2', opacity: 'Esmalte', system: 'Incremental', colorSystem: 'VITA Classical' } },
-        { name: 'Empress Direct Dentina A2', brand: 'Ivoclar Vivadent', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'A2', opacity: 'Dentina', system: 'Incremental', colorSystem: 'VITA Classical' } },
-        { name: 'Empress Direct Translúcida T', brand: 'Ivoclar Vivadent', category: 'Dentística', unit: 'seringa', minQuantity: 1, quantity: 0, resinSpec: { shade: 'T', opacity: 'Translúcida', system: 'Incremental', colorSystem: 'VITA Classical' } },
-      ]
-    },
-  ],
-  'Endodontia': ENDO_PRESETS.map(p => ({ name: p.name, icon: p.icon, items: p.items.map(i => ({ ...i, category: 'Endodontia', unit: 'unidade', minQuantity: 3, quantity: 0, isReusable: false, brand: i.endoSpec?.manufacturer })) })),
-  'Cirurgia': [
-    {
-      name: 'Kit Sutura Básico', icon: '🧵',
-      items: [
-        { name: 'Fio Nylon 3-0 c/24', brand: 'Ethicon', category: 'Cirurgia', unit: 'caixa', minQuantity: 2, quantity: 0, surgicalSpec: { sutureType: 'Nylon', sutureSize: '3-0' } },
-        { name: 'Fio Nylon 4-0 c/24', brand: 'Ethicon', category: 'Cirurgia', unit: 'caixa', minQuantity: 2, quantity: 0, surgicalSpec: { sutureType: 'Nylon', sutureSize: '4-0' } },
-        { name: 'Fio Vicryl 3-0 c/24', brand: 'Ethicon', category: 'Cirurgia', unit: 'caixa', minQuantity: 1, quantity: 0, surgicalSpec: { sutureType: 'Vicryl', sutureSize: '3-0' } },
-      ]
-    },
-    {
-      name: 'Kit Anestésico Básico', icon: '💉',
-      items: [
-        { name: 'Mepivacaína 2% c/Vasoconst.', brand: 'DFL', category: 'Cirurgia', unit: 'caixa', minQuantity: 5, quantity: 0, surgicalSpec: { anestheticType: 'Mepivacaína', anestheticConc: '2%' } },
-        { name: 'Lidocaína 2% c/Epinefrina', brand: 'Sankin', category: 'Cirurgia', unit: 'caixa', minQuantity: 5, quantity: 0, surgicalSpec: { anestheticType: 'Lidocaína', anestheticConc: '2%' } },
-      ]
-    },
-  ],
-  'Periodontia': [
-    {
-      name: 'Kit Regeneração Básico', icon: '🦴',
-      items: [
-        { name: 'Bio-Oss Xenoenxerto 0.5g', brand: 'Geistlich', category: 'Periodontia', unit: 'unidade', minQuantity: 2, quantity: 0, perioSpec: { materialType: 'Enxerto ósseo', graftOrigin: 'Xenógeno' } },
-        { name: 'Bio-Gide Membrana Reabsorvível', brand: 'Geistlich', category: 'Periodontia', unit: 'unidade', minQuantity: 2, quantity: 0, perioSpec: { materialType: 'Membrana reabsorvível', graftOrigin: 'Xenógeno' } },
-      ]
-    },
-  ],
-  'EPI': [
-    {
-      name: 'Kit EPI Padrão', icon: '🛡️',
-      items: [
-        { name: 'Luva Látex P c/100', category: 'EPI', unit: 'caixa', minQuantity: 3, quantity: 0, brand: 'Supermax' },
-        { name: 'Luva Látex M c/100', category: 'EPI', unit: 'caixa', minQuantity: 3, quantity: 0, brand: 'Supermax' },
-        { name: 'Luva Látex G c/100', category: 'EPI', unit: 'caixa', minQuantity: 3, quantity: 0, brand: 'Supermax' },
-        { name: 'Máscara Cirúrgica c/50', category: 'EPI', unit: 'caixa', minQuantity: 5, quantity: 0 },
-        { name: 'Óculos de Proteção', category: 'EPI', unit: 'unidade', minQuantity: 2, quantity: 0, isReusable: true },
-      ]
-    },
-  ],
-};
 
 const Inventory = () => {
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -204,10 +42,7 @@ const Inventory = () => {
   const { addSyncTask } = useSync();
   const [searchTerm, setSearchTerm] = useState('');
   const [showQuickFill, setShowQuickFill] = useState(false);
-  const [quickFillBatch, setQuickFillBatch] = useState<string[]>([]);
-  const [aiProcedure, setAiProcedure] = useState('');
-  const [isGeneratingAiKit, setIsGeneratingAiKit] = useState(false);
-  const [aiGeneratedKit, setAiGeneratedKit] = useState<{kitName: string, description: string, items: any[]} | null>(null);
+  const [smartSaveToast, setSmartSaveToast] = useState<string | null>(null);
 
   const emptyForm = {
     name: '',
@@ -334,212 +169,14 @@ const Inventory = () => {
     setIsModalOpen(true);
   };
 
-  // ── Quick Fill: bulk-add preset items to inventory ──
-  const handleQuickFill = async (bundle: QuickBundle) => {
-    if (!auth.currentUser) return;
-    setIsSaving(true);
-    const batch = writeBatch(db);
-    const now = new Date().toISOString();
-    const names: string[] = [];
-    bundle.items.forEach(item => {
-      const ref = doc(collection(db, 'inventory'));
-      batch.set(ref, {
-        dentistId: auth.currentUser!.uid,
-        name: item.name ?? 'Item',
-        brand: item.brand ?? '',
-        reference: '',
-        quantity: item.quantity ?? 0,
-        minQuantity: item.minQuantity ?? 1,
-        unit: item.unit ?? 'unidade',
-        category: item.category ?? activeCategory,
-        kitId: selectedKitId ?? '',
-        notes: '',
-        isReusable: item.isReusable ?? false,
-        ...(item.implantSpec ? { implantSpec: item.implantSpec } : {}),
-        ...(item.resinSpec ? { resinSpec: item.resinSpec } : {}),
-        ...(item.endoSpec ? { endoSpec: item.endoSpec } : {}),
-        ...(item.surgicalSpec ? { surgicalSpec: item.surgicalSpec } : {}),
-        ...(item.perioSpec ? { perioSpec: item.perioSpec } : {}),
-        ...(item.prostheticsSpec ? { prostheticsSpec: item.prostheticsSpec } : {}),
-        updatedAt: now
-      });
-      names.push(item.name ?? 'Item');
-    });
-    try {
-      await batch.commit();
-      setQuickFillBatch(names);
-      setTimeout(() => setQuickFillBatch([]), 4000);
-    } catch (err) {
-      console.error('Quick fill error:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleGenerateAiKit = async () => {
-    if (!aiProcedure.trim()) return;
-
-    setIsGeneratingAiKit(true);
-    setAiGeneratedKit(null);
-    try {
-      const prompt = `Atue como um especialista em compras e gestão odontológica. A partir do procedimento "${aiProcedure}", liste os instrumentais e materiais essenciais para realizar esse procedimento. Para cada item, pesquise (ou estime caso não encontre) o preço médio atual cobrado pelas principais dentais do Brasil (ex: Dental Cremer, Surya, Dental Speed) e defina e inclua as quantidades necessárias de cada. Responda ESTRITAMENTE num formato JSON válido.
-      O JSON deve conter:
-      {
-        "kitName": "Nome do Kit (ex: Kit Restauração)",
-        "description": "Breve descrição do kit",
-        "items": [
-          {
-            "id": "identificador_unico",
-            "name": "Nome do Material",
-            "category": "Instrumental",
-            "price": 150.50,
-            "quantity": 2,
-            "unit": "unidade"
-          }
-        ]
-      }`;
-
-      const groqApiKey = localStorage.getItem('odontoadmin_groq_api_key');
-      const openaiApiKey = localStorage.getItem('odontoadmin_openai_api_key');
-      const deepseekApiKey = localStorage.getItem('odontoadmin_deepseek_api_key');
-      const customApiKey = localStorage.getItem('odontoadmin_custom_gemini_api_key');
-      const anthropicApiKey = localStorage.getItem('odontoadmin_anthropic_api_key');
-
-      const apiKeys = {
-        groq: groqApiKey || '',
-        openai: openaiApiKey || '',
-        deepseek: deepseekApiKey || '',
-        anthropic: anthropicApiKey || '',
-        gemini: customApiKey || 'default'
-      };
-
-      const providersPriority = [];
-      if (groqApiKey) providersPriority.push('groq');
-      if (openaiApiKey) providersPriority.push('openai');
-      if (deepseekApiKey) providersPriority.push('deepseek');
-      if (anthropicApiKey) providersPriority.push('anthropic');
-      providersPriority.push('gemini');
-
-      const { generateContentRouterStream } = await import('../services/aiRouter');
-      const mappedMessages = [{ role: 'user', parts: [{ text: prompt }] }];
-      const stream = generateContentRouterStream(providersPriority, apiKeys, mappedMessages, undefined, undefined);
-
-      let fullRepliedText = '';
-      for await (const chunk of stream) {
-        if (chunk.text) {
-          fullRepliedText += chunk.text;
-        }
-      }
-
-      let jsonStr = fullRepliedText.trim();
-      const match = jsonStr.match(/```(?:json)?\n?([\s\S]*?)```/);
-      if (match && match[1]) {
-        jsonStr = match[1].trim();
-      } else {
-        jsonStr = jsonStr.replace(/^```json\n|```$/gm, '').trim();
-      }
-      
-      const parsedKit = JSON.parse(jsonStr);
-
-      // Check and add unique id to items
-      if (parsedKit && Array.isArray(parsedKit.items)) {
-        parsedKit.items = parsedKit.items.map((item: any, idx: number) => ({
-          ...item,
-          id: item.id || `ai-item-${Date.now()}-${idx}`
-        }));
-      }
-
-      setAiGeneratedKit(parsedKit);
-    } catch (err: any) {
-      console.error(err);
-      alert('Erro ao gerar kit via IA: ' + (err.message || err));
-    } finally {
-      setIsGeneratingAiKit(false);
-    }
-  };
-
-  const handleSaveAiKit = async () => {
-    if (!auth.currentUser || !aiGeneratedKit) return;
-    setIsSaving(true);
-    
-    // Create the Kit folder
-    const kitDocRef = await addDoc(collection(db, 'inventoryKits'), {
-      dentistId: auth.currentUser.uid,
-      name: aiGeneratedKit.kitName,
-      icon: '✨',
-      color: '#4f46e5',
-      description: aiGeneratedKit.description,
-      createdAt: new Date().toISOString()
-    });
-
-    const batch = writeBatch(db);
-    const now = new Date().toISOString();
-    const names: string[] = [];
-    
-    // Save items linking to the kit that was generated
-    aiGeneratedKit.items.forEach((item: any) => {
-      const ref = doc(collection(db, 'inventory'));
-      batch.set(ref, {
-        dentistId: auth.currentUser!.uid,
-        name: item.name ?? 'Item gerado',
-        brand: item.brand ?? 'IA Sugerido',
-        reference: '',
-        quantity: item.quantity ?? 1,
-        minQuantity: 1,
-        unit: item.unit ?? 'unidade',
-        category: item.category ?? 'Outros',
-        kitId: kitDocRef.id,
-        price: item.price ?? 0,
-        notes: 'Sugerido por IA',
-        isReusable: false,
-        updatedAt: now
-      });
-      names.push(item.name ?? 'Item');
-    });
-
-    try {
-      await batch.commit();
-      setAiGeneratedKit(null);
-      setAiProcedure('');
-      setShowQuickFill(false);
-      setQuickFillBatch(names);
-      setTimeout(() => setQuickFillBatch([]), 4000);
-    } catch (err) {
-      console.error('AI Quick fill error:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const updateAiKitItem = (id: string, field: string, value: any) => {
-    if (!aiGeneratedKit) return;
-    setAiGeneratedKit({
-      ...aiGeneratedKit,
-      items: aiGeneratedKit.items.map(item => item.id === id ? { ...item, [field]: value } : item)
-    });
-  };
-
-  const removeAiKitItem = (id: string) => {
-    if (!aiGeneratedKit) return;
-    setAiGeneratedKit({
-      ...aiGeneratedKit,
-      items: aiGeneratedKit.items.filter(item => item.id !== id)
-    });
-  };
-
-  const addEmptyAiKitItem = () => {
-     if (!aiGeneratedKit) return;
-     setAiGeneratedKit({
-       ...aiGeneratedKit,
-       items: [...aiGeneratedKit.items, {
-         id: `ai-item-${Date.now()}`,
-         name: '',
-         category: 'Outros',
-         price: 0,
-         quantity: 1,
-         unit: 'unidade'
-       }]
-     })
+  const handleSmartSaveSuccess = (summary: SmartSaveSummary) => {
+    const parts: string[] = [];
+    if (summary.createdCount > 0) parts.push(`${summary.createdCount} criado(s)`);
+    if (summary.updatedCount > 0) parts.push(`${summary.updatedCount} atualizado(s)`);
+    const prefix = summary.kitName ? `Kit "${summary.kitName}" salvo` : 'Estoque atualizado';
+    setSmartSaveToast(`${prefix}: ${parts.join(', ')}.`);
+    setShowQuickFill(false);
+    setTimeout(() => setSmartSaveToast(null), 5000);
   };
 
   const handleOpenKitModal = (kit?: InventoryKit) => {
@@ -695,167 +332,32 @@ const Inventory = () => {
         </div>
       </div>
 
+      {smartSaveToast && (
+        <motion.div
+          initial={{ scale: 0.97, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          className="p-3.5 bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-300 rounded-2xl text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span>✅ {smartSaveToast}</span>
+          <button
+            type="button"
+            onClick={() => setSmartSaveToast(null)}
+            className="text-[11px] font-bold opacity-75 hover:opacity-100"
+          >
+            Fechar
+          </button>
+        </motion.div>
+      )}
+
       {/* Quick Fill Tray */}
       <AnimatePresence>
         {showQuickFill && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="bg-indigo-50/50 dark:bg-indigo-500/5 p-6 rounded-3xl border border-indigo-100 dark:border-indigo-500/10 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-black text-indigo-950 dark:text-indigo-300 uppercase tracking-wider flex items-center gap-2">
-                  <Zap className="w-4 h-4 fill-indigo-500 text-indigo-500" />
-                  Preenchimento Inteligente (IA)
-                </h3>
-                <p className="text-xs text-text-secondary mt-1">
-                  Digite o nome de um procedimento e a IA irá listar todos os instrumentais e materiais sugeridos com estimativa de preços.
-                </p>
-              </div>
-              <button 
-                onClick={() => setShowQuickFill(false)}
-                className="text-xs font-bold text-indigo-600 hover:text-indigo-800 dark:text-indigo-400 dark:hover:text-indigo-300"
-              >
-                Ocultar Painel
-              </button>
-            </div>
-
-            {/* Quick Fill Batches success note */}
-            {quickFillBatch.length > 0 && (
-              <motion.div 
-                initial={{ scale: 0.95, opacity: 0 }} 
-                animate={{ scale: 1, opacity: 1 }} 
-                className="p-3 bg-emerald-100 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-800 dark:text-emerald-400 rounded-2xl text-xs font-medium"
-              >
-                ✅ Seu kit com {quickFillBatch.length} itens foi gerado e salvo com sucesso.
-              </motion.div>
-            )}
-
-            <div className="flex gap-2 items-center">
-               <input 
-                 type="text"
-                 placeholder="Ex: Implante Carga Imediata"
-                 value={aiProcedure}
-                 onChange={e => setAiProcedure(e.target.value)}
-                 onKeyDown={e => e.key === 'Enter' && handleGenerateAiKit()}
-                 className="flex-1 px-4 py-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl focus:ring-2 focus:ring-indigo-500 text-sm shadow-sm"
-               />
-               <button 
-                 onClick={handleGenerateAiKit}
-                 disabled={isGeneratingAiKit || !aiProcedure.trim()}
-                 className="px-4 py-2 bg-indigo-600 text-white text-sm font-bold rounded-xl shadow-sm hover:bg-indigo-700 disabled:opacity-50 transition-all flex items-center gap-2 whitespace-nowrap"
-               >
-                 {isGeneratingAiKit ? (
-                   <><div className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" /> Pesquisando...</>
-                 ) : (
-                   <><Search size={16} /> Pesquisar Kit</>
-                 )}
-               </button>
-            </div>
-
-            {aiGeneratedKit && (
-              <motion.div 
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mt-6 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm p-4 overflow-hidden flex flex-col gap-4"
-              >
-                 <div className="flex items-center justify-between">
-                   <div>
-                     <h4 className="font-bold text-lg text-text-primary flex items-center gap-2">
-                       ✨ {aiGeneratedKit.kitName}
-                     </h4>
-                     <p className="text-xs text-text-secondary mt-1">{aiGeneratedKit.description}</p>
-                   </div>
-                   <div className="text-right">
-                     <p className="text-[10px] text-text-secondary uppercase tracking-widest font-black">Custo Estimado do Kit</p>
-                     <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
-                       {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
-                         aiGeneratedKit.items.reduce((acc, item) => acc + (parseFloat(item.price) || 0) * (parseInt(item.quantity) || 1), 0)
-                       )}
-                     </p>
-                   </div>
-                 </div>
-
-                 <div className="overflow-x-auto">
-                   <table className="w-full text-left text-sm whitespace-nowrap">
-                     <thead className="bg-zinc-50 dark:bg-zinc-950 text-text-secondary text-[11px] uppercase tracking-wider font-bold">
-                       <tr>
-                         <th className="p-3 rounded-tl-xl">Material</th>
-                         <th className="p-3">Categoria</th>
-                         <th className="p-3">Preço Unitário</th>
-                         <th className="p-3">Qtd</th>
-                         <th className="p-3 rounded-tr-xl">Ações</th>
-                       </tr>
-                     </thead>
-                     <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                       {aiGeneratedKit.items.map((item) => (
-                         <tr key={item.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors">
-                           <td className="p-2">
-                             <input 
-                               className="w-full bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-sm px-2 py-1 rounded"
-                               value={item.name}
-                               onChange={(e) => updateAiKitItem(item.id, 'name', e.target.value)}
-                             />
-                           </td>
-                           <td className="p-2">
-                             <input 
-                               className="w-full bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-xs px-2 py-1 rounded"
-                               value={item.category}
-                               onChange={(e) => updateAiKitItem(item.id, 'category', e.target.value)}
-                             />
-                           </td>
-                           <td className="p-2">
-                             <div className="relative">
-                               <span className="absolute left-2 top-1 text-text-secondary text-sm">R$</span>
-                               <input 
-                                 type="number"
-                                 step="0.01"
-                                 className="w-24 bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-sm pl-8 pr-2 py-1 rounded"
-                                 value={item.price}
-                                 onChange={(e) => updateAiKitItem(item.id, 'price', e.target.value)}
-                               />
-                             </div>
-                           </td>
-                           <td className="p-2">
-                             <input 
-                               type="number"
-                               className="w-16 bg-transparent border border-transparent hover:border-zinc-200 focus:border-indigo-500 focus:bg-white dark:focus:bg-zinc-900 text-sm px-2 py-1 rounded"
-                               value={item.quantity}
-                               onChange={(e) => updateAiKitItem(item.id, 'quantity', parseInt(e.target.value, 10))}
-                             />
-                           </td>
-                           <td className="p-2 text-center">
-                             <button onClick={() => removeAiKitItem(item.id)} className="p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded">
-                               <Trash2 size={16} />
-                             </button>
-                           </td>
-                         </tr>
-                       ))}
-                     </tbody>
-                   </table>
-                 </div>
-                 
-                 <div className="flex items-center justify-between mt-2 pt-4 border-t border-zinc-100 dark:border-zinc-800">
-                   <button 
-                     onClick={addEmptyAiKitItem}
-                     className="text-indigo-600 dark:text-indigo-400 text-xs font-bold hover:underline flex items-center gap-1"
-                   >
-                     <Plus size={14} /> Adicionar Item
-                   </button>
-                   
-                   <button 
-                     onClick={handleSaveAiKit}
-                     disabled={isSaving || aiGeneratedKit.items.length === 0}
-                     className="px-6 py-2.5 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 font-bold rounded-xl hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all flex items-center gap-2 text-sm shadow-md disabled:opacity-50"
-                   >
-                     {isSaving ? <><div className="w-4 h-4 rounded-full border-2 border-current border-t-transparent animate-spin" /> Salvando...</> : <><Folder size={16} /> Criar e Salvar Kit</>}
-                   </button>
-                 </div>
-              </motion.div>
-            )}
-          </motion.div>
+          <SmartInventoryPanel
+            existingItems={items}
+            existingKits={kits}
+            onClose={() => setShowQuickFill(false)}
+            onSuccess={handleSmartSaveSuccess}
+          />
         )}
       </AnimatePresence>
 
@@ -1144,11 +646,7 @@ const Inventory = () => {
                       <div>
                         <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1.5 ml-1">Unidade</label>
                         <select value={formData.unit} onChange={e => setFormData({ ...formData, unit: e.target.value })} className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl text-text-primary outline-none focus:ring-2 focus:ring-indigo-500">
-                          <option value="unidade">Unidade</option>
-                          <option value="caixa">Caixa</option>
-                          <option value="pacote">Pacote</option>
-                          <option value="seringa">Seringa</option>
-                          <option value="envelope">Envelope</option>
+                          {INVENTORY_UNITS.map(u => <option key={u.value} value={u.value}>{u.label}</option>)}
                         </select>
                       </div>
                     </div>

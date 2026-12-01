@@ -285,6 +285,11 @@ export async function* generateContentRouterStream(
         if (extraConfig?.tools) geminiConfig.tools = extraConfig.tools;
         if (extraConfig?.maxOutputTokens) geminiConfig.maxOutputTokens = extraConfig.maxOutputTokens;
         if (extraConfig?.temperature !== undefined) geminiConfig.temperature = extraConfig.temperature;
+        if (extraConfig?.thinkingConfig) geminiConfig.thinkingConfig = extraConfig.thinkingConfig;
+        if (!geminiConfig.tools) {
+          if (extraConfig?.responseMimeType) geminiConfig.responseMimeType = extraConfig.responseMimeType;
+          if (extraConfig?.responseSchema) geminiConfig.responseSchema = extraConfig.responseSchema;
+        }
 
         const geminiStream = generateContentStream(
           geminiModel,
@@ -377,6 +382,9 @@ export async function* generateContentRouterStream(
           stream: true,
           temperature: extraConfig?.temperature ?? 0.3,
           ...(extraConfig?.maxOutputTokens ? { max_tokens: extraConfig.maxOutputTokens } : {}),
+          ...(extraConfig?.responseMimeType === 'application/json'
+            ? { response_format: { type: 'json_object' } }
+            : {}),
         }),
       });
 
