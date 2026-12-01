@@ -137,6 +137,7 @@ export async function* generateContentStream(
     headers['x-gemini-api-key'] = customKey;
   }
 
+  await auth.authStateReady().catch(() => {});
   const idToken = await auth.currentUser?.getIdToken().catch(() => null);
   if (idToken) {
     headers['Authorization'] = `Bearer ${idToken}`;
@@ -172,17 +173,24 @@ export async function* generateContentStream(
     }
 
     let errData: any = null;
+    let rawText = '';
     try {
-      const rawText = await res.text();
+      rawText = await res.text();
       errData = rawText ? JSON.parse(rawText) : null;
     } catch {
       errData = null;
     }
 
+    const trimmedRaw = rawText.trim();
+    const rawSnippet =
+      !errData && trimmedRaw && !trimmedRaw.startsWith('<')
+        ? `: ${trimmedRaw.slice(0, 180)}`
+        : '';
+
     const errorMsg =
       errData?.error?.message ||
       errData?.message ||
-      `Erro do servidor (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''})`;
+      `Erro do servidor (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''})${rawSnippet}`;
     const errorCode = errData?.error?.code || errData?.code;
     throw new GeminiError(errorMsg, errorCode, res.status);
   }

@@ -1,27 +1,27 @@
-import {
+import type {
   Appointment,
   Patient,
   WhatsAppBotConfig,
   WhatsAppConversation,
   WhatsAppConversationMessage,
   WhatsAppProviderType,
-} from '../src/types';
+} from '../src/types.js';
 import {
   matchesHandoffKeyword,
   mergeWhatsAppBotConfig,
   phonesMatch,
-} from '../src/utils/whatsappScheduling';
+} from '../src/utils/whatsappScheduling.js';
 import {
   fsGetDoc,
   fsQueryByField,
   fsSetDoc,
   isFirestoreAdminConfigured,
-} from './_lib/firestoreRest';
+} from './_lib/firestoreRest.js';
 import {
   parseIncomingWebhook,
   sendWhatsAppReply,
-} from './_lib/whatsappProvider';
-import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent';
+} from './_lib/whatsappProvider.js';
+import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent.js';
 
 export const maxDuration = 60;
 

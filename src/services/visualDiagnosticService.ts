@@ -186,11 +186,13 @@ export function normalizeFindingType(
   return inferFromText() || 'restoration';
 }
 
-export function resolveVisualModel(requested?: string): 'gemini-2.5-pro' | 'gemini-3.5-flash' {
+export function resolveVisualModel(
+  requested?: string
+): 'gemini-3.1-pro-preview' | 'gemini-2.5-flash' {
   if (requested === 'gemini-2.5-pro' || requested === 'gemini-3.1-pro-preview') {
-    return 'gemini-2.5-pro';
+    return 'gemini-3.1-pro-preview';
   }
-  return 'gemini-3.5-flash';
+  return 'gemini-2.5-flash';
 }
 
 function clampCoord(v: number): number {
@@ -371,7 +373,7 @@ async function runNativeSegmentation(
   prompt: string,
   maxOutputTokens = 4096
 ): Promise<RawSegmentationMask[]> {
-  const models = ['gemini-3-flash-preview', 'gemini-3.5-flash'];
+  const models = ['gemini-2.5-flash', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'];
   let lastError: any = null;
 
   for (let attempt = 0; attempt < models.length; attempt++) {
@@ -928,7 +930,7 @@ export async function analyzeVisualExamWithAI(
 
   const isStl = fileType === 'stl';
   const effectiveModel = resolveVisualModel(model);
-  const thinkingBudget = effectiveModel === 'gemini-2.5-pro' ? 2048 : 1024;
+  const thinkingBudget = effectiveModel === 'gemini-3.1-pro-preview' ? 2048 : 1024;
 
   // Step 0: Auto-crop dark/white letterbox bars before AI inference
   let aiBase64 = base64;
@@ -1222,7 +1224,7 @@ INSTRUÇÕES:
       label,
       probability: prob,
       confidenceLabel:
-        effectiveModel === 'gemini-2.5-pro' ? 'IA Multimodal Pro' : 'Segmentação Nativa IA',
+        effectiveModel === 'gemini-3.1-pro-preview' ? 'IA Multimodal Pro' : 'Segmentação Nativa IA',
       severity: f?.severity || 'moderate',
       locationDesc,
       anatomicalProximityAlert: f?.proximityAlert || undefined,

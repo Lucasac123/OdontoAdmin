@@ -285,8 +285,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     const targetModel = overrideModel || selectedModel;
     setIsUploading(true);
     showToast(
-      overrideModel === 'gemini-2.5-pro'
-        ? 'Reanalisando com Gemini 2.5 Pro (alta precisão)...'
+      overrideModel === 'gemini-3.1-pro-preview' || overrideModel === 'gemini-2.5-pro'
+        ? 'Reanalisando com Gemini 3.1 Pro (alta precisão)...'
         : 'Reanalisando exame com IA...',
       'info'
     );
@@ -576,10 +576,10 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => handleRetryAnalysis(activeExam, 'gemini-2.5-pro')}
+                    onClick={() => handleRetryAnalysis(activeExam, 'gemini-3.1-pro-preview')}
                     disabled={isUploading}
                     className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Reanalisar com Gemini 2.5 Pro (máxima precisão)"
+                    title="Reanalisar com Gemini 3.1 Pro (máxima precisão)"
                   >
                     <RefreshCw className={`w-3 h-3 ${isUploading ? 'animate-spin' : ''}`} />
                     <span>Pro</span>
@@ -647,11 +647,15 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 <div className="flex items-center gap-1.5">
                   {activeExam.modelUsed && (
                     <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                      {activeExam.modelUsed.includes('pro')
-                        ? '2.5 Pro'
-                        : activeExam.modelUsed.includes('3.5')
-                          ? '3.5 Flash'
-                          : '2.5 Flash'}
+                      {activeExam.modelUsed.includes('3.1') && activeExam.modelUsed.includes('pro')
+                        ? '3.1 Pro'
+                        : activeExam.modelUsed.includes('pro')
+                          ? 'Pro'
+                          : activeExam.modelUsed.includes('lite')
+                            ? '3.1 Lite'
+                            : activeExam.modelUsed.includes('3.5')
+                              ? '3.5 Flash'
+                              : '2.5 Flash'}
                     </span>
                   )}
                   {activeExam.wasRefined && (

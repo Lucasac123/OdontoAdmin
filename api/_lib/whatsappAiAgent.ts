@@ -1,9 +1,9 @@
-import {
+import type {
   Appointment,
   Patient,
   WhatsAppBotConfig,
   WhatsAppConversationMessage,
-} from '../../src/types';
+} from '../../src/types.js';
 import {
   formatDateBR,
   getAvailableSlotsForDate,
@@ -12,8 +12,8 @@ import {
   isSlotAvailable,
   parseLocalDateTimeISO,
   phonesMatch,
-} from '../../src/utils/whatsappScheduling';
-import { fsAddDoc, fsPatchDoc } from './firestoreRest';
+} from '../../src/utils/whatsappScheduling.js';
+import { fsAddDoc, fsPatchDoc } from './firestoreRest.js';
 
 export interface RunAgentInput {
   dentistId: string;

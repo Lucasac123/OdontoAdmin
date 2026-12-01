@@ -290,6 +290,7 @@ async function runGroundedJsonSearch(
   if (customKey) {
     searchHeaders['x-gemini-api-key'] = customKey;
   }
+  await auth.authStateReady().catch(() => {});
   const idToken = await auth.currentUser?.getIdToken().catch(() => null);
   if (idToken) {
     searchHeaders['Authorization'] = `Bearer ${idToken}`;

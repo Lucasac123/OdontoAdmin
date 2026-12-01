@@ -6,7 +6,8 @@
   "cleanUrls": true,
   "functions": {
     "api/*.ts": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "headers": [

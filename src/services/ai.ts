@@ -1,7 +1,12 @@
 import { GoogleGenAI } from "@google/genai";
 
 const getAIClient = () => {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || '';
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.CUSTOM_GEMINI_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    ''
+  ).trim();
   return new GoogleGenAI({ apiKey });
 };
 

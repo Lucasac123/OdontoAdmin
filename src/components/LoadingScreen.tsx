@@ -17,7 +17,7 @@ const ToothIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
-const ICONS = [Stethoscope, ToothIcon, Syringe];
+const ICONS = [ToothIcon, Stethoscope, Syringe];
 
 export const LoadingScreen = () => {
   const [iconIndex, setIconIndex] = useState(0);

@@ -5,7 +5,7 @@
 
 export const maxDuration = 60;
 
-import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth';
+import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
 
 const ALLOWED_GENERATION_CONFIG_KEYS = new Set([
   'temperature',
@@ -100,7 +100,10 @@ export function buildGeminiRequestBody(
 }
 
 export function normalizeModelName(model: string): string {
-  return model;
+  const clean = (model || '').trim();
+  if (clean === 'gemini-2.5-pro') return 'gemini-3.1-pro-preview';
+  if (clean === 'gemini-2.5-flash-lite') return 'gemini-3.1-flash-lite-preview';
+  return clean || 'gemini-2.5-flash';
 }
 
 function classifyGeminiError(status: number, errBody: any) {
@@ -158,12 +161,29 @@ export async function OPTIONS() {
     headers: {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, x-gemini-api-key',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-gemini-api-key',
     },
   });
 }
 
 export async function POST(request: Request) {
+  try {
+    return await handleGeminiPost(request);
+  } catch (err: any) {
+    console.error('[api/gemini] Unhandled error in POST:', err);
+    return jsonResponse(
+      {
+        error: {
+          code: 'INTERNAL_ERROR',
+          message: err?.message || 'Erro interno ao processar requisição da IA.',
+        },
+      },
+      500
+    );
+  }
+}
+
+async function handleGeminiPost(request: Request) {
   let body: any;
   try {
     body = await request.json();
@@ -219,7 +239,12 @@ export async function POST(request: Request) {
 
   const normalizedModel = normalizeModelName(String(body.model));
   const candidateModels = Array.from(
-    new Set([normalizedModel, 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash'])
+    new Set([
+      normalizedModel,
+      'gemini-2.5-flash',
+      'gemini-3.1-flash-lite-preview',
+      'gemini-3-flash-preview',
+    ])
   );
 
   const requestBody = buildGeminiRequestBody(
@@ -264,7 +289,7 @@ export async function POST(request: Request) {
 
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
       const upstreamAbort = new AbortController();
-      const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 55000);
+      const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 25000);
       const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
       request.signal.addEventListener('abort', onClientAbort, { once: true });
 
@@ -293,7 +318,7 @@ export async function POST(request: Request) {
           status: isTimeout ? 504 : 502,
           code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
           message: isTimeout
-            ? `A conexão com o modelo ${currentModel} expirou (55s).`
+            ? `A conexão com o modelo ${currentModel} expirou (25s).`
             : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
         };
         continue;

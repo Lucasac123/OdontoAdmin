@@ -1,6 +1,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 interface ServiceAccountConfig {
   projectId: string;
@@ -12,14 +13,21 @@ interface ServiceAccountConfig {
 let cachedToken: { accessToken: string; expiresAtMs: number } | null = null;
 
 function readProjectIdFallback(): string {
-  try {
-    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-    if (fs.existsSync(configPath)) {
-      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-      if (parsed?.projectId) return String(parsed.projectId);
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const candidatePaths = [
+    path.join(process.cwd(), 'firebase-applet-config.json'),
+    path.resolve(currentDir, '../../firebase-applet-config.json'),
+  ];
+
+  for (const configPath of candidatePaths) {
+    try {
+      if (fs.existsSync(configPath)) {
+        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+        if (parsed?.projectId) return String(parsed.projectId);
+      }
+    } catch {
+      // Ignore file read errors
     }
-  } catch {
-    // Ignore file read errors
   }
   return '';
 }

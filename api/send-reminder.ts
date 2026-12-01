@@ -2,7 +2,7 @@ import {
   escapeHtml,
   sanitizeMimeHeader,
   verifyFirebaseIdToken,
-} from './_lib/verifyFirebaseAuth';
+} from './_lib/verifyFirebaseAuth.js';
 
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') {

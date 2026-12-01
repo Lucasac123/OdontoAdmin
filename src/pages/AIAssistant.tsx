@@ -235,9 +235,12 @@ export const AIAssistant: React.FC = () => {
   }, [patientsList, patientSearchQuery]);
 
   // Settings State
-  const [selectedModel, setSelectedModel] = useState(
-    () => localStorage.getItem('odontoadmin_gemini_model') || 'gemini-2.5-flash'
-  );
+  const [selectedModel, setSelectedModel] = useState(() => {
+    const saved = localStorage.getItem('odontoadmin_gemini_model') || 'gemini-2.5-flash';
+    if (saved === 'gemini-2.5-pro') return 'gemini-3.1-pro-preview';
+    if (saved === 'gemini-2.5-flash-lite') return 'gemini-3.1-flash-lite-preview';
+    return saved;
+  });
   const [preferredProvider, setPreferredProvider] = useState<PreferredProvider>(
     () =>
       (localStorage.getItem('odontoadmin_preferred_provider') as PreferredProvider) || 'gemini'
@@ -1072,6 +1075,7 @@ export const AIAssistant: React.FC = () => {
           try {
             const headers: Record<string, string> = {};
             if (customApiKey.trim()) headers['x-gemini-api-key'] = customApiKey.trim();
+            await auth.authStateReady().catch(() => {});
             const idToken = await auth.currentUser?.getIdToken().catch(() => null);
             if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
             const searchRes = await fetch(

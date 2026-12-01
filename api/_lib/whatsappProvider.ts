@@ -1,4 +1,4 @@
-import { WhatsAppProviderType } from '../../src/types';
+import type { WhatsAppProviderType } from '../../src/types.js';
 
 export interface IncomingWhatsAppMessage {
   provider: WhatsAppProviderType;

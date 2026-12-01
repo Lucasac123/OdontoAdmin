@@ -1,6 +1,6 @@
 export const maxDuration = 30;
 
-import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth';
+import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
 
 interface SearchResult {
   title: string;
