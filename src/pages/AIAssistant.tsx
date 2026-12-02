@@ -2645,14 +2645,14 @@ export const AIAssistant: React.FC = () => {
               <div
                 role="tablist"
                 aria-label="Alternar visualização do diagnóstico"
-                className="max-w-[400px] mx-auto h-[48px] p-1 rounded-full bg-white/78 dark:bg-[#1c1a18]/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 dark:border-white/[0.14] ring-1 ring-black/[0.06] dark:ring-white/[0.04] shadow-[0_8px_24px_rgba(28,25,23,0.10),0_1px_4px_rgba(28,25,23,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.12)] grid grid-cols-2 gap-1"
+                className="max-w-[400px] mx-auto h-[48px] p-[4px] rounded-full bg-white/78 dark:bg-[#1c1a18]/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 dark:border-white/[0.14] ring-1 ring-black/[0.06] dark:ring-white/[0.04] shadow-[0_8px_24px_rgba(28,25,23,0.10),0_1px_4px_rgba(28,25,23,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center gap-1"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={visualMobileTab === 'canvas'}
                   onClick={() => setVisualMobileTab('canvas')}
-                  className={`h-10 rounded-full flex items-center justify-center gap-2 relative select-none touch-manipulation transition-[color,transform] active:scale-[0.97] cursor-pointer ${
+                  className={`flex-1 min-w-0 h-full rounded-full flex items-center justify-center gap-2 relative select-none touch-manipulation transition-[color,transform] active:scale-[0.97] cursor-pointer ${
                     visualMobileTab === 'canvas'
                       ? 'text-accent font-medium'
                       : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
@@ -2679,7 +2679,7 @@ export const AIAssistant: React.FC = () => {
                   role="tab"
                   aria-selected={visualMobileTab === 'inspector'}
                   onClick={() => setVisualMobileTab('inspector')}
-                  className={`h-10 rounded-full flex items-center justify-center gap-2 relative select-none touch-manipulation transition-[color,transform] active:scale-[0.97] cursor-pointer ${
+                  className={`flex-1 min-w-0 h-full rounded-full flex items-center justify-center gap-2 relative select-none touch-manipulation transition-[color,transform] active:scale-[0.97] cursor-pointer ${
                     visualMobileTab === 'inspector'
                       ? 'text-accent font-medium'
                       : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
