@@ -158,7 +158,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       {/* Non-blocking Toasts */}
       <div
-        className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-4 right-4 z-[130] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none no-print"
+        className="fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+74px)] md:bottom-4 right-4 z-[130] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none no-print"
         aria-live="polite"
       >
         <AnimatePresence initial={false}>

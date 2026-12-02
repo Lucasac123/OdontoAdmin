@@ -109,7 +109,7 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12, pointerEvents: 'none' }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-x-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[65] max-w-[400px] mx-auto md:hidden no-print max-h-[calc(100dvh-9.75rem-env(safe-area-inset-bottom,0px))] flex flex-col overflow-hidden bg-white/86 dark:bg-[#1b1917]/88 backdrop-blur-2xl backdrop-saturate-150 border border-white/70 dark:border-white/[0.12] ring-1 ring-black/[0.06] dark:ring-white/[0.04] rounded-3xl shadow-[0_18px_44px_rgba(28,25,23,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.12)]"
+            className="fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+74px)] z-[65] max-w-[400px] mx-auto md:hidden no-print max-h-[calc(100dvh-max(0.75rem,env(safe-area-inset-bottom,0px))-124px)] flex flex-col overflow-hidden bg-white/86 dark:bg-[#1b1917]/88 backdrop-blur-2xl backdrop-saturate-150 border border-white/70 dark:border-white/[0.12] ring-1 ring-black/[0.06] dark:ring-white/[0.04] rounded-3xl shadow-[0_18px_44px_rgba(28,25,23,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.12)]"
           >
             {/* Header */}
             <div className="px-4 pt-2.5 pb-2.5 border-b border-border-subtle shrink-0">

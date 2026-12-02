@@ -566,11 +566,11 @@ body {
 
 @media (max-width: 767px) {
   .mobile-fullbleed-dock-pad {
-    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(max(0.75rem, env(safe-area-inset-bottom, 0px)) + 74px);
   }
 
   .mobile-subdock-pad {
-    padding-bottom: 3.75rem;
+    padding-bottom: 60px;
   }
 
   :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-floating-dock:not([data-keep-visible="true"]) {

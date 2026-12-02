@@ -971,7 +971,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       {/* Toast Feedback */}
       {toastMessage && (
         <div
-          className={`fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+8.25rem)] md:bottom-20 lg:bottom-16 right-4 lg:right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
+          className={`fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+134px)] md:bottom-20 lg:bottom-16 right-4 lg:right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
             toastMessage.type === 'success'
               ? 'bg-emerald-50/95 dark:bg-emerald-950/95 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/40'
               : toastMessage.type === 'error'

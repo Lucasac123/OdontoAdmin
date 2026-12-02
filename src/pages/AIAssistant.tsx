@@ -2639,7 +2639,7 @@ export const AIAssistant: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96, pointerEvents: 'none' }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="mobile-floating-dock fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+4.5rem)] md:bottom-4 z-[55] lg:hidden no-print transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="mobile-floating-dock fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+74px)] md:bottom-4 z-[55] lg:hidden no-print transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
           >
             <LayoutGroup id="visual-subdock">
               <div
