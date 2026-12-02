@@ -42,7 +42,9 @@ import {
   Pencil,
   RefreshCw,
   ShieldCheck,
+  PanelRightClose,
 } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useBreakpoint } from '../../hooks/useBreakpoint';
@@ -58,6 +60,8 @@ interface RadiologyAIViewerProps {
   onNavigateToPatient?: (patientId: string) => void;
   mobileTab?: 'canvas' | 'inspector';
   onMobileTabChange?: (tab: 'canvas' | 'inspector') => void;
+  isInspectorOpen?: boolean;
+  onToggleInspector?: () => void;
 }
 
 export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
@@ -70,6 +74,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   onOpenReportModal,
   mobileTab: controlledMobileTab,
   onMobileTabChange,
+  isInspectorOpen: controlledInspectorOpen,
+  onToggleInspector,
 }) => {
   const [internalExams, setInternalExams] = useState<RadiographicExam[]>(INITIAL_RADIOLOGY_EXAMS);
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
@@ -106,6 +112,10 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   const [internalMobileTab, setInternalMobileTab] = useState<'canvas' | 'inspector'>('canvas');
   const mobileTab = controlledMobileTab ?? internalMobileTab;
   const setMobileTab = onMobileTabChange ?? setInternalMobileTab;
+  const [internalInspectorOpen, setInternalInspectorOpen] = useState(true);
+  const isInspectorOpen = controlledInspectorOpen ?? internalInspectorOpen;
+  const toggleInspector =
+    onToggleInspector ?? (() => setInternalInspectorOpen((prev) => !prev));
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const qaEndRef = useRef<HTMLDivElement>(null);
 
@@ -576,41 +586,54 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             </span>
           </div>
 
-          {activeExam && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              {!activeExam.isStl && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleRetryAnalysis(activeExam, 'gemini-3.1-pro-preview')}
-                    disabled={isUploading}
-                    className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Reanalisar com Gemini 3.1 Pro (máxima precisão)"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${isUploading ? 'animate-spin' : ''}`} />
-                    <span>Pro</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportExam}
-                    className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                    title="Baixar imagem"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {activeExam && (
+              <>
+                {!activeExam.isStl && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleRetryAnalysis(activeExam, 'gemini-3.1-pro-preview')}
+                      disabled={isUploading}
+                      className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Reanalisar com Gemini 3.1 Pro (máxima precisão)"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isUploading ? 'animate-spin' : ''}`} />
+                      <span>Pro</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportExam}
+                      className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                      title="Baixar imagem"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={handleGenerateReport}
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Gerar Laudo PDF"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Laudo PDF</span>
+                </button>
+              </>
+            )}
+            {isDesktop && (
               <button
                 type="button"
-                onClick={handleGenerateReport}
-                className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                title="Gerar Laudo PDF"
+                onClick={toggleInspector}
+                className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                title="Minimizar Diagnóstico IA"
+                aria-label="Minimizar Diagnóstico IA"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Laudo PDF</span>
+                <PanelRightClose className="w-3.5 h-3.5" />
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Compact Patient Selector */}
@@ -1011,7 +1034,20 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             onUpdateFindingBox={handleUpdateFindingBox}
             isUploading={isUploading}
           />
-          {inspectorPanel}
+          <AnimatePresence initial={false}>
+            {isInspectorOpen && (
+              <motion.div
+                key="visual-inspector-panel"
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 'auto', opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                transition={{ type: 'spring', damping: 26, stiffness: 240 }}
+                className="hidden lg:block h-full shrink-0 overflow-hidden"
+              >
+                {inspectorPanel}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </>
       ) : (
         <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative mobile-subdock-pad">

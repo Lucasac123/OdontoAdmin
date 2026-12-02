@@ -9,11 +9,12 @@ import { updateProfile, updatePassword, reauthenticateWithCredential, EmailAuthP
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { motion, AnimatePresence } from 'motion/react';
 import { ImageCropperModal } from '../components/ImageCropperModal';
+import { validateLogoFile } from '../utils/logoUtils';
 import { 
   User, Mail, Phone, Calendar, Award, Save, Loader2, Camera, Lock, 
   HardDrive, Download, Upload, Palette, Image as ImageIcon, RotateCcw, 
   CheckCircle, MapPin, Building, Eye, EyeOff, ShieldCheck, Check, 
-  Sparkles, Laptop 
+  Sparkles, Laptop, SlidersHorizontal 
 } from 'lucide-react';
 import { BackupManager } from '../components/sync/BackupManager';
 
@@ -51,6 +52,7 @@ export const Profile: React.FC = () => {
   // Image Crop Modal States
   const [isCropperOpen, setIsCropperOpen] = useState(false);
   const [cropperImageSrc, setCropperImageSrc] = useState<string | null>(null);
+  const [isDraggingLogo, setIsDraggingLogo] = useState(false);
 
   // Form Fields State
   const [formData, setFormData] = useState({
@@ -115,9 +117,12 @@ export const Profile: React.FC = () => {
   }, [cropperImageSrc]);
 
   // Logo Customization Handlers
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !user) return;
+  const openLogoFileInCropper = (file: File) => {
+    const validation = validateLogoFile(file);
+    if (!validation.valid) {
+      showToast(validation.error || 'Arquivo de imagem inválido.', 'error');
+      return;
+    }
 
     if (cropperImageSrc?.startsWith('blob:')) {
       URL.revokeObjectURL(cropperImageSrc);
@@ -125,12 +130,50 @@ export const Profile: React.FC = () => {
     const objectUrl = URL.createObjectURL(file);
     setCropperImageSrc(objectUrl);
     setIsCropperOpen(true);
-    e.target.value = ''; // Reset input
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // Reset input so the same file can be re-selected
+    if (!file) return;
+    openLogoFileInCropper(file);
+  };
+
+  const handleLogoDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingLogo(false);
+    if (logoUploading) return;
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      openLogoFileInCropper(file);
+    }
+  };
+
+  const handleEditCurrentLogo = () => {
+    if (!customLogo || logoUploading) return;
+    if (cropperImageSrc?.startsWith('blob:')) {
+      URL.revokeObjectURL(cropperImageSrc);
+    }
+    setCropperImageSrc(customLogo);
+    setIsCropperOpen(true);
+  };
+
+  const handleResetLogo = async () => {
+    if (!customLogo || logoUploading) return;
+    try {
+      setLogoUploading(true);
+      await setCustomLogo(null);
+      showToast('Logomarca padrão restaurada com sucesso!');
+    } catch (error) {
+      console.error('Error restoring default logo:', error);
+      showToast('Erro ao restaurar a logomarca padrão.');
+    } finally {
+      setLogoUploading(false);
+    }
   };
 
   const handleCropComplete = async (croppedDataUrl: string) => {
-    if (!user) return;
-
     try {
       setLogoUploading(true);
       await setCustomLogo(croppedDataUrl);
@@ -138,6 +181,7 @@ export const Profile: React.FC = () => {
     } catch (error) {
       console.error("Error uploading logo:", error);
       showToast('Erro ao atualizar logo do aplicativo.');
+      throw error;
     } finally {
       setLogoUploading(false);
     }
@@ -913,8 +957,8 @@ export const Profile: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
-                                setAccentColor('#af571b');
-                                setColorInput('#af571b');
+                                setAccentColor('#9a4a17');
+                                setColorInput('#9a4a17');
                               }}
                               className="p-3 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-text-primary rounded-xl hover:shadow-sm active:scale-95 transition-colors cursor-pointer"
                               title="Redefinir Cor Padrão"
@@ -965,23 +1009,52 @@ export const Profile: React.FC = () => {
                     </div>
 
                     <div className="p-4 sm:p-8">
-                      <div className="flex flex-col md:flex-row items-center gap-5 sm:gap-6 p-4 sm:p-5 rounded-2xl bg-zinc-50/30 dark:bg-zinc-900/20 border border-zinc-200 dark:border-zinc-800">
-                        {/* Mockup Card Design showing Tooth / Custom Logo */}
-                        <div 
-                          className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-750 flex items-center justify-center overflow-hidden shadow-md shrink-0 bg-white"
-                        >
-                          <img 
-                            src={customLogo || "/icon.png"} 
-                            alt="Logo" 
-                            className="w-full h-full object-contain p-2" 
-                          />
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!isDraggingLogo) setIsDraggingLogo(true);
+                        }}
+                        onDragLeave={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsDraggingLogo(false);
+                        }}
+                        onDrop={handleLogoDrop}
+                        className={`flex flex-col md:flex-row items-center gap-5 sm:gap-6 p-4 sm:p-5 rounded-2xl border-2 transition-colors ${
+                          isDraggingLogo
+                            ? 'border-dashed bg-indigo-50/40 dark:bg-indigo-900/15'
+                            : 'bg-zinc-50/30 dark:bg-zinc-900/20 border-zinc-200 dark:border-zinc-800'
+                        }`}
+                        style={isDraggingLogo ? { borderColor: accentColor } : undefined}
+                      >
+                        {/* Logo Preview matching Sidebar / Header */}
+                        <div className="flex flex-col items-center gap-2 shrink-0">
+                          <div
+                            className={`w-20 h-20 sm:w-24 sm:h-24 rounded-2xl border border-zinc-200 dark:border-zinc-700 flex items-center justify-center overflow-hidden shadow-md ${
+                              customLogo ? 'bg-surface' : 'brand-gradient-bg'
+                            }`}
+                          >
+                            <img
+                              src={customLogo || '/icon-192.png'}
+                              alt="Logo"
+                              className={`w-full h-full ${
+                                customLogo
+                                  ? 'object-contain'
+                                  : 'object-cover mix-blend-luminosity opacity-95 brightness-110 grayscale contrast-125'
+                              }`}
+                            />
+                          </div>
+                          <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-text-secondary">
+                            {customLogo ? 'Personalizada' : 'Padrão'}
+                          </span>
                         </div>
                         
                         <div className="flex-1 space-y-3.5 text-center md:text-left min-w-0">
                           <div className="space-y-1">
-                            <h4 className="text-xs sm:text-sm font-semibold text-text-primary">Marca Integrada no Cabeçalho</h4>
-                            <p className="text-xs font-semibold text-text-secondary leading-relaxed">
-                              Substitua a logomarca do OdontoAdmin pelo seu próprio logotipo corporativo. Formato recomendado: <strong>PNG transparente de 512x512px</strong>.
+                            <h4 className="text-xs sm:text-sm font-semibold text-text-primary">Marca Integrada no Cabeçalho & Timbres</h4>
+                            <p className="text-xs font-medium text-text-secondary leading-relaxed">
+                              Arraste uma imagem para cá ou faça upload para personalizar o menu, favoritos, PWA e documentos impressos. Formatos aceitos: <strong>PNG, JPG, WebP ou SVG</strong> (recomendado: fundo transparente).
                             </p>
                             <div className="mt-2 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 rounded-xl">
                               <p className="text-[10px] sm:text-xs text-amber-800 dark:text-amber-300 leading-relaxed font-medium">
@@ -989,18 +1062,76 @@ export const Profile: React.FC = () => {
                               </p>
                             </div>
                           </div>
+
+                          {/* Multi-context Mini Previews */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-zinc-200 text-left">
+                              <div className={`w-7 h-7 rounded-lg border border-zinc-200 overflow-hidden shrink-0 flex items-center justify-center ${customLogo ? 'bg-white' : 'brand-gradient-bg'}`}>
+                                <img
+                                  src={customLogo || '/icon-192.png'}
+                                  alt="Preview menu claro"
+                                  className={`w-full h-full ${customLogo ? 'object-contain' : 'object-cover mix-blend-luminosity opacity-95 brightness-110 grayscale contrast-125'}`}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-semibold text-zinc-900 truncate">OdontoAdmin</p>
+                                <p className="text-[9px] text-zinc-500 truncate">Menu Claro</p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#1a1816] border border-zinc-800 text-left">
+                              <div className={`w-7 h-7 rounded-lg border border-zinc-700 overflow-hidden shrink-0 flex items-center justify-center ${customLogo ? 'bg-[#1a1816]' : 'brand-gradient-bg'}`}>
+                                <img
+                                  src={customLogo || '/icon-192.png'}
+                                  alt="Preview menu escuro"
+                                  className={`w-full h-full ${customLogo ? 'object-contain' : 'object-cover mix-blend-luminosity opacity-95 brightness-110 grayscale contrast-125'}`}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-semibold text-zinc-100 truncate">OdontoAdmin</p>
+                                <p className="text-[9px] text-zinc-400 truncate">Menu Escuro</p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-zinc-200 text-left">
+                              {customLogo ? (
+                                <img src={customLogo} alt="Preview timbre" className="w-7 h-7 object-contain rounded shrink-0" />
+                              ) : (
+                                <div className="w-7 h-7 rounded bg-zinc-100 border border-zinc-200 flex items-center justify-center text-[9px] font-bold text-zinc-400 shrink-0">
+                                  PDF
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-serif font-bold text-slate-900 truncate">
+                                  {formData.clinicName || 'Consultório'}
+                                </p>
+                                <p className="text-[9px] text-slate-500 truncate">Timbre PDF</p>
+                              </div>
+                            </div>
+                          </div>
                           
                           <div className="flex flex-wrap justify-center md:justify-start gap-2.5">
                             <label className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 rounded-xl font-semibold text-[9px] sm:text-[10px] uppercase tracking-normal cursor-pointer hover:opacity-90 active:scale-95 shadow-sm transition-colors shrink-0">
                               {logoUploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
-                              {logoUploading ? 'Enviando...' : 'Fazer Upload'}
-                              <input type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} disabled={logoUploading} />
+                              {logoUploading ? 'Enviando...' : customLogo ? 'Trocar Imagem' : 'Fazer Upload'}
+                              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/*" className="hidden" onChange={handleLogoUpload} disabled={logoUploading} />
                             </label>
+
+                            {customLogo && (
+                              <button
+                                type="button"
+                                onClick={handleEditCurrentLogo}
+                                disabled={logoUploading}
+                                className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-surface dark:bg-zinc-900/50 text-text-primary border border-zinc-200 dark:border-zinc-700 rounded-xl font-semibold text-[9px] sm:text-[10px] uppercase tracking-normal hover:shadow-sm active:scale-95 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                                Ajustar / Editar
+                              </button>
+                            )}
                             
                             <button
                               type="button"
-                              onClick={() => setCustomLogo(null)}
-                              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-surface dark:bg-zinc-900/50 text-zinc-500 hover:text-text-primary border border-zinc-200 dark:border-zinc-700 rounded-xl font-semibold text-[9px] sm:text-[10px] uppercase tracking-normal hover:shadow-sm active:scale-95 transition-colors cursor-pointer shrink-0"
+                              onClick={handleResetLogo}
+                              disabled={!customLogo || logoUploading}
+                              className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 bg-surface dark:bg-zinc-900/50 text-zinc-500 hover:text-text-primary border border-zinc-200 dark:border-zinc-700 rounded-xl font-semibold text-[9px] sm:text-[10px] uppercase tracking-normal hover:shadow-sm active:scale-95 transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               Restaurar Padrão
@@ -1229,6 +1360,7 @@ export const Profile: React.FC = () => {
           imageSrc={cropperImageSrc}
           onCropComplete={handleCropComplete}
           accentColor={accentColor}
+          clinicName={formData.clinicName || formData.name || 'OdontoAdmin'}
         />
       )}
 

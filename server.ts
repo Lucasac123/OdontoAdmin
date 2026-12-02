@@ -314,7 +314,12 @@ process.on('unhandledRejection', (reason, promise) => {
           return res.status(authCheck.status).json({ error: authCheck.message, results: [] });
         }
       }
-      const serverKey = process.env.GEMINI_API_KEY || "";
+      const serverKey = (
+        process.env.GEMINI_API_KEY ||
+        process.env.CUSTOM_GEMINI_API_KEY ||
+        process.env.VITE_GEMINI_API_KEY ||
+        ""
+      ).trim();
       const apiKey = customKey || serverKey;
 
       // Strategy 1: Google Search Grounding via Gemini API (official live search)

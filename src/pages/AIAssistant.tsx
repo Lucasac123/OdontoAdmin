@@ -24,6 +24,7 @@ import {
   RotateCcw,
   WifiOff,
   PanelLeft,
+  PanelRight,
   Paperclip,
   Upload,
   Telescope,
@@ -132,6 +133,7 @@ export const AIAssistant: React.FC = () => {
   const [visualExams, setVisualExams] = useState<RadiographicExam[]>([]);
   const [activeVisualExamId, setActiveVisualExamId] = useState<string | null>(null);
   const [visualMobileTab, setVisualMobileTab] = useState<'canvas' | 'inspector'>('canvas');
+  const [isVisualInspectorOpen, setIsVisualInspectorOpen] = useState(true);
   const { isDesktop } = useBreakpoint();
   const activeVisualExam =
     visualExams.find((e) => e.id === activeVisualExamId) || visualExams[0] || null;
@@ -211,8 +213,11 @@ export const AIAssistant: React.FC = () => {
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
 
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = query(collection(db, 'patients'), where('dentistId', '==', auth.currentUser.uid));
+    if (!user) {
+      setPatientsList([]);
+      return;
+    }
+    const q = query(collection(db, 'patients'), where('dentistId', '==', user.uid));
     const unsub = onSnapshot(
       q,
       (snapshot) => {
@@ -223,7 +228,7 @@ export const AIAssistant: React.FC = () => {
       (err) => console.warn('Failed to load patients for AI assistant:', err)
     );
     return () => unsub();
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     const pId = searchParams.get('patientId');
@@ -2050,6 +2055,46 @@ export const AIAssistant: React.FC = () => {
                   </button>
                 </motion.div>
               )}
+
+              {assistantViewMode === 'visual' && isDesktop && (
+                <motion.div
+                  key="visual-inspector-toggle"
+                  initial={{ opacity: 0, width: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, width: 'auto', scale: 1 }}
+                  exit={{ opacity: 0, width: 0, scale: 0.92 }}
+                  transition={headerActionTransition}
+                  className="overflow-hidden shrink-0 flex items-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsVisualInspectorOpen((prev) => !prev)}
+                    aria-expanded={isVisualInspectorOpen}
+                    className={`ml-2 px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap border ${
+                      isVisualInspectorOpen
+                        ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30 hover:bg-indigo-100/80 dark:hover:bg-indigo-500/25'
+                        : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-800'
+                    }`}
+                    title={
+                      isVisualInspectorOpen
+                        ? 'Minimizar Diagnóstico IA'
+                        : 'Maximizar Diagnóstico IA'
+                    }
+                    aria-label={
+                      isVisualInspectorOpen
+                        ? 'Minimizar Diagnóstico IA'
+                        : 'Maximizar Diagnóstico IA'
+                    }
+                  >
+                    <PanelRight className="w-4 h-4 shrink-0" />
+                    <span className="hidden xl:inline">Diagnóstico IA</span>
+                    {visualFindingsCount > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono tabular-nums leading-tight">
+                        {visualFindingsCount}
+                      </span>
+                    )}
+                  </button>
+                </motion.div>
+              )}
             </AnimatePresence>
           </div>
         </header>
@@ -2080,6 +2125,8 @@ export const AIAssistant: React.FC = () => {
                   selectedModel={selectedModel}
                   mobileTab={visualMobileTab}
                   onMobileTabChange={setVisualMobileTab}
+                  isInspectorOpen={isVisualInspectorOpen}
+                  onToggleInspector={() => setIsVisualInspectorOpen((prev) => !prev)}
                   onOpenReportModal={(content, modeLabel) => {
                     setSelectedReportContent(content);
                     setReportModeLabel(modeLabel);

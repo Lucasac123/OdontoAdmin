@@ -1,6 +1,8 @@
 import { useState, useEffect, createContext, useContext } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
+import { ThemeContext } from '../context/ThemeContext';
 
 export interface ClinicProfile {
   clinicName: string;
@@ -22,12 +24,25 @@ const ClinicProfileOverrideContext = createContext<Partial<ClinicProfile> | null
 
 export const ClinicProfileOverrideProvider = ClinicProfileOverrideContext.Provider;
 
-const buildDefaultProfile = (override?: Partial<ClinicProfile> | null, raw?: any): ClinicProfile => {
+const buildDefaultProfile = (
+  override?: Partial<ClinicProfile> | null,
+  raw?: any,
+  themeCustomLogo?: string | null
+): ClinicProfile => {
   const clinicType: 'consultorio' | 'clinica' =
     override?.clinicType || raw?.type === 'clinica' ? 'clinica' : 'consultorio';
 
   const storedLogo =
     typeof window !== 'undefined' ? window.localStorage.getItem('customLogo') : null;
+
+  const resolvedLogo =
+    override?.logoUrl !== undefined
+      ? override.logoUrl
+      : themeCustomLogo !== undefined
+        ? themeCustomLogo
+        : raw?.customLogo !== undefined
+          ? raw.customLogo
+          : storedLogo || null;
 
   return {
     clinicName:
@@ -50,19 +65,27 @@ const buildDefaultProfile = (override?: Partial<ClinicProfile> | null, raw?: any
     epao: override?.epao || raw?.epao || '',
     responsibleTechnician:
       override?.responsibleTechnician || raw?.responsibleTechnician || '',
-    logoUrl:
-      override?.logoUrl !== undefined
-        ? override.logoUrl
-        : raw?.customLogo || storedLogo || null,
+    logoUrl: resolvedLogo,
   };
 };
 
 export function useClinicProfile(override?: Partial<ClinicProfile>): ClinicProfile {
   const contextOverride = useContext(ClinicProfileOverrideContext);
+  const themeContext = useContext(ThemeContext);
+  const [uid, setUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
   const [firestoreData, setFirestoreData] = useState<any>(null);
 
   useEffect(() => {
-    const uid = auth.currentUser?.uid;
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      setUid(currentUser?.uid ?? null);
+      if (!currentUser) {
+        setFirestoreData(null);
+      }
+    });
+    return () => unsubAuth();
+  }, []);
+
+  useEffect(() => {
     if (!uid) return;
     const userRef = doc(db, 'users', uid);
     const unsub = onSnapshot(
@@ -77,12 +100,12 @@ export function useClinicProfile(override?: Partial<ClinicProfile>): ClinicProfi
       }
     );
     return () => unsub();
-  }, []);
+  }, [uid]);
 
   const mergedOverride: Partial<ClinicProfile> | null =
     contextOverride || override
       ? { ...contextOverride, ...override }
       : null;
 
-  return buildDefaultProfile(mergedOverride, firestoreData);
+  return buildDefaultProfile(mergedOverride, firestoreData, themeContext?.customLogo);
 }

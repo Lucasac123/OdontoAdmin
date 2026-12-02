@@ -224,22 +224,36 @@ export async function verifyFirebaseIdToken(
       );
 
       if (!verifyRes.ok) {
-        return {
-          ok: false,
-          uid: '',
-          status: 401,
-          message: 'Sessão inválida ou expirada. Faça login novamente.',
-        };
+        const errBody = await verifyRes.json().catch(() => null);
+        const errMsg = String(errBody?.error?.message || '').toUpperCase();
+        const isTokenRejected =
+          errMsg.includes('INVALID_ID_TOKEN') ||
+          errMsg.includes('TOKEN_EXPIRED') ||
+          errMsg.includes('USER_DISABLED') ||
+          errMsg.includes('USER_NOT_FOUND');
+
+        if (isTokenRejected || !firebaseProjectId) {
+          return {
+            ok: false,
+            uid: '',
+            status: 401,
+            message: 'Sessão inválida ou expirada. Faça login novamente.',
+          };
+        }
+        // Key may have HTTP-referer restrictions or transient error: fall through to JWT cert verification
+        console.warn(
+          `[verifyFirebaseAuth] Identity Toolkit returned ${verifyRes.status} (${errMsg || 'no message'}), falling back to JWT cert verification.`
+        );
+      } else {
+        const data = await verifyRes.json().catch(() => null);
+        const uid =
+          (Array.isArray(data?.users) && typeof data.users[0]?.localId === 'string'
+            ? data.users[0].localId
+            : '') || 'authenticated';
+
+        cacheValidToken(uid);
+        return { ok: true, uid, status: 200, message: '' };
       }
-
-      const data = await verifyRes.json().catch(() => null);
-      const uid =
-        (Array.isArray(data?.users) && typeof data.users[0]?.localId === 'string'
-          ? data.users[0].localId
-          : '') || 'authenticated';
-
-      cacheValidToken(uid);
-      return { ok: true, uid, status: 200, message: '' };
     } catch (err) {
       console.error('[verifyFirebaseAuth] Token verification via Identity Toolkit failed:', err);
       if (!firebaseProjectId) {

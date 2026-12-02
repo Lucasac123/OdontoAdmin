@@ -18,10 +18,10 @@ export const Logo: React.FC<{ className?: string; iconOnly?: boolean }> = ({
         <img
           src={customLogo || '/icon-192.png'}
           alt="OdontoAdmin"
-          className={`w-full h-full object-cover ${
-            !customLogo
-              ? 'mix-blend-luminosity opacity-95 brightness-110 grayscale contrast-125'
-              : ''
+          className={`w-full h-full ${
+            customLogo
+              ? 'object-contain'
+              : 'object-cover mix-blend-luminosity opacity-95 brightness-110 grayscale contrast-125'
           }`}
         />
       </div>

@@ -125,7 +125,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js|icon-.*\\.png|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js|icon(?:-.*)?\\.png|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

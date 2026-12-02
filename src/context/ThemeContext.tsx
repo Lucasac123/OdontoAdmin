@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { db } from '../firebase';
 import { doc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
-import { buildManifestPayload } from '../utils/logoUtils';
+import { buildManifestPayload, detectLogoMimeType } from '../utils/logoUtils';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -24,7 +24,7 @@ interface ThemeContextType {
 }
 
 const DEFAULT_ACCENT = '#9a4a17';
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+export const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -197,14 +197,23 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (typeof document === 'undefined') return;
 
     const iconUrl = customLogo || '/icon-192.png';
+    const iconMime = detectLogoMimeType(customLogo);
 
     const iconLink = document.querySelector("link[rel='icon']") as HTMLLinkElement | null;
-    if (iconLink) iconLink.href = iconUrl;
+    if (iconLink) {
+      iconLink.href = iconUrl;
+      iconLink.type = iconMime;
+    }
 
     const appleLink = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement | null;
     if (appleLink) appleLink.href = iconUrl;
 
-    const manifestPayload = buildManifestPayload(customLogo, accentColor);
+    // Remove static manifest links (e.g. vite-plugin-pwa) so #dynamic-manifest stays authoritative
+    document.querySelectorAll("link[rel='manifest']:not(#dynamic-manifest)").forEach((el) => {
+      el.parentNode?.removeChild(el);
+    });
+
+    const manifestPayload = buildManifestPayload(customLogo, accentColor, window.location.origin);
     const manifestBlob = new Blob([JSON.stringify(manifestPayload)], {
       type: 'application/manifest+json',
     });
@@ -256,6 +265,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const setCustomLogo = async (logo: string | null) => {
+    const previousLogo = customLogo;
     setCustomLogoState(logo);
     try {
       if (logo) {
@@ -268,10 +278,38 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     if (user) {
+      const userRef = doc(db, 'users', user.uid);
+      const writePromise = setDoc(userRef, { customLogo: logo }, { merge: true });
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        writePromise.catch((e) => console.warn('Deferred custom logo sync failed:', e));
+        return;
+      }
+
       try {
-        const userRef = doc(db, 'users', user.uid);
-        await setDoc(userRef, { customLogo: logo }, { merge: true });
+        const timeoutSentinel = Symbol('timeout');
+        const result = await Promise.race([
+          writePromise,
+          new Promise<typeof timeoutSentinel>((resolve) =>
+            setTimeout(() => resolve(timeoutSentinel), 6000)
+          ),
+        ]);
+        if (result === timeoutSentinel) {
+          console.warn('Firestore custom logo sync timed out; keeping local logo while queued.');
+          writePromise.catch((e) => console.warn('Background custom logo sync failed:', e));
+        }
       } catch (e) {
+        // Roll back optimistic state on explicit Firestore rejection (e.g., permission or payload error)
+        setCustomLogoState(previousLogo);
+        try {
+          if (previousLogo) {
+            localStorage.setItem('customLogo', previousLogo);
+          } else {
+            localStorage.removeItem('customLogo');
+          }
+        } catch {
+          // Ignore storage quota errors
+        }
         console.error("Error saving custom logo:", e);
         throw e;
       }
@@ -287,10 +325,14 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (user) {
       try {
         const userRef = doc(db, 'users', user.uid);
-        await updateDoc(userRef, { 
-          accentColor: DEFAULT_ACCENT,
-          customLogo: null 
-        });
+        await setDoc(
+          userRef,
+          {
+            accentColor: DEFAULT_ACCENT,
+            customLogo: null,
+          },
+          { merge: true }
+        );
       } catch (e) {
         console.error("Error resetting defaults:", e);
       }

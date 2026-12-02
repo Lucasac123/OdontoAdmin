@@ -8,6 +8,10 @@ import {
   detectLogoMimeType,
   buildManifestPayload,
   buildFirebaseAuthorizedDomainsUrl,
+  validateLogoFile,
+  resolveLogoBackgroundColor,
+  computeIntersectedDrawMapping,
+  computeContainCropRect,
 } from './logoUtils';
 
 test('hexToRgb parses valid hex colors and falls back safely', () => {
@@ -59,4 +63,50 @@ test('buildFirebaseAuthorizedDomainsUrl formats project console settings link', 
     buildFirebaseAuthorizedDomainsUrl(undefined),
     'https://console.firebase.google.com/'
   );
+});
+
+test('validateLogoFile validates image mime types, extensions, and size limits', () => {
+  assert.equal(validateLogoFile({ type: 'image/png', size: 1024, name: 'logo.png' }).valid, true);
+  assert.equal(validateLogoFile({ type: '', size: 2048, name: 'clinic-logo.webp' }).valid, true);
+  assert.equal(validateLogoFile({ type: 'application/pdf', size: 1024, name: 'doc.pdf' }).valid, false);
+  assert.equal(validateLogoFile({ type: 'image/heic', size: 1024, name: 'photo.heic' }).valid, false);
+  assert.equal(validateLogoFile({ type: 'image/png', size: 0, name: 'empty.png' }).valid, false);
+  assert.equal(validateLogoFile({ type: 'image/png', size: 16 * 1024 * 1024, name: 'huge.png' }).valid, false);
+});
+
+test('resolveLogoBackgroundColor maps background modes safely', () => {
+  assert.equal(resolveLogoBackgroundColor('transparent', '#9a4a17'), null);
+  assert.equal(resolveLogoBackgroundColor('white', '#9a4a17'), '#ffffff');
+  assert.equal(resolveLogoBackgroundColor('dark', '#9a4a17'), '#18181b');
+  assert.equal(resolveLogoBackgroundColor('accent', '#2563eb'), '#2563eb');
+  assert.equal(resolveLogoBackgroundColor('accent', 'bad-hex'), '#9a4a17');
+});
+
+test('computeIntersectedDrawMapping clamps zoomed-out crops without out-of-bounds source coords', () => {
+  const mapping = computeIntersectedDrawMapping(
+    { x: -50, y: 0, width: 300, height: 300 },
+    200,
+    100,
+    256
+  );
+  assert.ok(mapping);
+  assert.equal(mapping.sx, 0);
+  assert.equal(mapping.sy, 0);
+  assert.equal(mapping.sw, 200);
+  assert.equal(mapping.sh, 100);
+  assert.ok(mapping.dx > 0);
+  assert.equal(mapping.dy, 0);
+
+  assert.equal(
+    computeIntersectedDrawMapping({ x: 0, y: 0, width: 0, height: 100 }, 200, 100, 256),
+    null
+  );
+});
+
+test('computeContainCropRect centers wide and tall logos inside a square crop box', () => {
+  const rect = computeContainCropRect(400, 200, 0);
+  assert.equal(rect.width, 400);
+  assert.equal(rect.height, 400);
+  assert.equal(rect.x, 0);
+  assert.equal(rect.y, -100);
 });
