@@ -200,8 +200,8 @@ export const PatientDetail: React.FC = () => {
       className="space-y-6"
     >
       {/* Header com Responsividade e Ações */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-3 sm:gap-4">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <button 
             onClick={() => navigate('/patients')}
             className="p-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 transition-colors shrink-0"
@@ -209,8 +209,8 @@ export const PatientDetail: React.FC = () => {
           >
             <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" />
           </button>
-          <div>
-            <h1 className="font-display text-xl sm:text-2xl md:text-3xl font-bold text-text-primary tracking-tight">
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-xl sm:text-2xl md:text-3xl font-bold text-text-primary tracking-tight break-words">
               {patient.name}
             </h1>
             <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -227,7 +227,7 @@ export const PatientDetail: React.FC = () => {
         </div>
 
         {/* Action Buttons: Responsive & Harmonious Palette */}
-        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={() => {
               setCustomDocumentToPrint(undefined);

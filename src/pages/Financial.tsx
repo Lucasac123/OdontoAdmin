@@ -1231,54 +1231,56 @@ export const Financial: React.FC = () => {
             <button
               onClick={handleGenerateMonthlyFixedExpenses}
               disabled={isGeneratingFixed}
-              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors text-xs font-semibold shadow-xs disabled:opacity-60"
+              className="w-full sm:w-auto flex items-center justify-center gap-1.5 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors text-xs font-semibold shadow-xs disabled:opacity-60"
               title="Gerar contas a pagar a partir dos custos fixos mensais da Precificação"
             >
               {isGeneratingFixed ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
               ) : (
-                <CalendarPlus className="w-3.5 h-3.5" />
+                <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
               )}
               <span>Lançar Fixos ({pendingMonthlyFixedExpenses.length})</span>
             </button>
           )}
 
-          <label
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:text-text-primary px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-xs font-medium border border-zinc-200 dark:border-zinc-700/60 shadow-xs cursor-pointer"
-            title="Escanear Nota Fiscal, Boleto ou Recibo com IA"
-          >
-            {isScanningInvoice ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Camera className="w-3.5 h-3.5" />
-            )}
-            <span>{isScanningInvoice ? 'Lendo...' : 'Escanear'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleScanInvoice}
-              disabled={isScanningInvoice}
-            />
-          </label>
+          <div className="grid grid-cols-3 sm:grid-cols-[repeat(3,minmax(max-content,1fr))] gap-2 sm:gap-2.5 w-full sm:w-auto items-stretch shrink-0">
+            <label
+              className="w-full h-full min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:text-text-primary px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-xs leading-tight sm:leading-normal font-medium border border-zinc-200 dark:border-zinc-700/60 shadow-xs cursor-pointer text-center sm:whitespace-nowrap"
+              title="Escanear Nota Fiscal, Boleto ou Recibo com IA"
+            >
+              {isScanningInvoice ? (
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+              ) : (
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{isScanningInvoice ? 'Lendo...' : 'Escanear'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleScanInvoice}
+                disabled={isScanningInvoice}
+              />
+            </label>
 
-          <button
-            onClick={handleExportCSV}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors text-xs font-semibold shadow-xs"
-            title="Exportar Livro Caixa do mês em CSV (Excel)"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>CSV</span>
-          </button>
+            <button
+              onClick={handleExportCSV}
+              className="w-full h-full min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors text-xs leading-tight sm:leading-normal font-semibold shadow-xs text-center sm:whitespace-nowrap"
+              title="Exportar Livro Caixa do mês em CSV (Excel)"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>CSV</span>
+            </button>
 
-          <button
-            onClick={handlePrintTaxReport}
-            className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors text-xs font-semibold shadow-xs"
-            title="Imprimir Relatório de Imposto de Renda (Carnê-Leão & Livro Caixa)"
-          >
-            <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-            <span>Imposto de Renda</span>
-          </button>
+            <button
+              onClick={handlePrintTaxReport}
+              className="w-full h-full min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors text-xs leading-tight sm:leading-normal font-semibold shadow-xs text-center sm:whitespace-nowrap"
+              title="Imprimir Relatório de Imposto de Renda (Carnê-Leão & Livro Caixa)"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span>Imposto de Renda</span>
+            </button>
+          </div>
 
           <AddFinanceForm
             isAdding={isAdding}
@@ -1484,23 +1486,23 @@ export const Financial: React.FC = () => {
       </div>
 
       {/* DRE Gerencial Odontológico */}
-      <div className="premium-card p-6 !translate-y-0 hover:!shadow-premium">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+      <div className="premium-card p-5 sm:p-6 !translate-y-0 hover:!shadow-premium">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
               <Layers className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-lg font-semibold text-text-primary tracking-tight">
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-semibold text-text-primary tracking-tight leading-tight">
                 DRE Gerencial — {selectedPeriodLabel}
               </h3>
-              <p className="text-[10px] text-text-secondary font-bold uppercase tracking-normal">
+              <p className="text-[9px] sm:text-[10px] text-text-secondary font-bold uppercase tracking-normal leading-snug mt-0.5">
                 Demonstrativo de Resultado em Regime de Caixa
               </p>
             </div>
           </div>
           <span
-            className={`px-3 py-1 rounded-full text-xs font-semibold ${
+            className={`self-start sm:self-auto shrink-0 ml-[52px] sm:ml-0 px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold whitespace-nowrap ${
               dreEbitda >= 0
                 ? 'bg-emerald-500/10 text-emerald-600'
                 : 'bg-red-500/10 text-red-600'
@@ -1597,31 +1599,31 @@ export const Financial: React.FC = () => {
 
       {/* Chart + Valuation */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 premium-card p-6 !translate-y-0 hover:!shadow-premium">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+        <div className="lg:col-span-2 premium-card p-5 sm:p-6 !translate-y-0 hover:!shadow-premium">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
                 <BarChartIcon className="w-5 h-5" />
               </div>
-              <div>
-                <h3 className="text-lg font-semibold text-text-primary tracking-tight">
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-semibold text-text-primary tracking-tight leading-tight">
                   Fluxo de Caixa Realizado
                 </h3>
-                <p className="text-[10px] text-text-secondary font-bold uppercase tracking-normal">
+                <p className="text-[9px] sm:text-[10px] text-text-secondary font-bold uppercase tracking-normal leading-snug mt-0.5">
                   Entradas e saídas pagas nos últimos 6 meses
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-emerald-500" />
-                <span className="text-[10px] font-bold uppercase text-text-secondary tracking-wider">
+            <div className="flex items-center gap-3.5 shrink-0 pl-[52px] sm:pl-0">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-emerald-500" />
+                <span className="text-[10px] font-bold uppercase text-text-secondary tracking-wider whitespace-nowrap">
                   Receitas
                 </span>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="w-3 h-3 rounded-full bg-red-500" />
-                <span className="text-[10px] font-bold uppercase text-text-secondary tracking-wider">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 shrink-0 rounded-full bg-red-500" />
+                <span className="text-[10px] font-bold uppercase text-text-secondary tracking-wider whitespace-nowrap">
                   Despesas
                 </span>
               </div>
