@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LayoutGrid, X } from 'lucide-react';
+import { motion, LayoutGroup } from 'motion/react';
 import {
   ConfigurableNavId,
   MOBILE_NAV_ITEMS,
@@ -331,149 +332,182 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         onOpenSearch={onOpenSearch}
       />
 
-      {/* Discreet Floating Capsule Dock */}
+      {/* iPhone / Apple Music Inspired Floating Pill Dock */}
       <nav
         aria-label="Navegação principal"
         data-keep-visible={keepDockVisible ? 'true' : 'false'}
-        className={`mobile-floating-dock fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-[70] md:hidden no-print transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`mobile-floating-dock fixed inset-x-4 bottom-[max(0.75rem,env(safe-area-inset-bottom,0px))] z-[70] md:hidden no-print transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isKeyboardOpen && !keepDockVisible
             ? 'translate-y-[calc(100%+2.5rem)] opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
         }`}
       >
-        <div className="max-w-md mx-auto h-16 p-1.5 rounded-2xl bg-surface/95 backdrop-blur-md border border-border-subtle shadow-[0_8px_24px_rgba(28,25,23,0.08)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center gap-1">
-          {/* Slot 0: Fixed Início */}
-          <button
-            type="button"
-            onClick={() =>
-              handleNavigateRoute(dashboardItem.to, isDashboardActive, false)
-            }
-            aria-current={isDashboardActive ? 'page' : undefined}
-            className={`min-h-[52px] flex-1 min-w-0 rounded-xl flex flex-col items-center justify-center gap-0.5 relative select-none touch-manipulation transition-[color,background-color,border-color,opacity,transform] active:scale-[0.97] cursor-pointer ${
-              isDashboardActive && !isMenuOpen
-                ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
-                : 'text-text-muted hover:text-text-primary'
-            } ${isDragOrEdit ? 'opacity-45' : ''}`}
-          >
-            {isDashboardActive && !isMenuOpen && (
-              <span className="absolute top-1 w-5 h-0.5 rounded-full bg-accent" />
-            )}
-            <dashboardItem.icon className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-            <span className="text-[11px] leading-none truncate max-w-full px-0.5">
-              {dashboardItem.mobileLabel}
-            </span>
-          </button>
-
-          {/* Slots 1, 2, 3: Configurable Press-Hold-Drag Slots */}
-          {slots.map((slotItemId, idx) => {
-            const slotIndex = idx as 0 | 1 | 2;
-            const item = MOBILE_NAV_ITEMS[slotItemId];
-            const isExactMatch = location.pathname === item.to;
-            const isActive = isNavRouteActive(location.pathname, item);
-            const isHovered = dragState?.hoveredSlotIndex === slotIndex;
-            const isDragSource =
-              dragState?.source === 'dock' &&
-              dragState.sourceSlotIndex === slotIndex;
-            const isReadyToReceive =
-              isEditMode && Boolean(selectedForPlacementId);
-
-            return (
-              <button
-                key={`${slotIndex}-${slotItemId}`}
-                ref={(el) => {
-                  slotRefs.current[slotIndex] = el;
-                }}
-                type="button"
-                onPointerDown={
-                  isEditMode
-                    ? (e) => startPressHold(e, slotItemId, 'dock', slotIndex)
-                    : undefined
-                }
-                onContextMenu={
-                  isEditMode ? (e) => e.preventDefault() : undefined
-                }
-                onClick={(e) => {
-                  if (suppressNextClickRef.current) {
-                    e.preventDefault();
-                    return;
-                  }
-                  if (isEditMode && selectedForPlacementId) {
-                    placeInSlot(slotIndex, selectedForPlacementId);
-                    showToast(
-                      `${MOBILE_NAV_ITEMS[selectedForPlacementId].label} fixado na barra`,
-                      'info'
-                    );
-                    setSelectedForPlacementId(null);
-                    return;
-                  }
-                  if (isEditMode) {
-                    return;
-                  }
-                  handleNavigateRoute(item.to, isExactMatch, isActive);
-                }}
-                aria-current={isActive ? 'page' : undefined}
-                aria-label={
-                  isEditMode
-                    ? `Espaço ${slotIndex + 1}: ${item.label}`
-                    : item.label
-                }
-                className={`min-h-[52px] flex-1 min-w-0 rounded-xl flex flex-col items-center justify-center gap-0.5 relative select-none ${
-                  isEditMode ? 'touch-none' : 'touch-manipulation'
-                } transition-[color,background-color,border-color,opacity,transform] active:scale-[0.97] cursor-pointer ${
-                  isHovered
-                    ? 'border border-dashed border-accent bg-accent/15 text-accent scale-[1.03]'
-                    : isReadyToReceive
-                      ? 'border border-dashed border-accent/60 bg-accent/[0.06] text-text-primary'
-                      : isEditMode
-                        ? 'border border-dashed border-border-subtle bg-surface-raised/50 text-text-primary'
-                        : isActive && !isMenuOpen
-                          ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
-                          : 'text-text-muted hover:text-text-primary'
-                } ${isDragSource ? 'opacity-35' : ''}`}
-              >
-                {isActive && !isMenuOpen && !isEditMode && !dragState && (
-                  <span className="absolute top-1 w-5 h-0.5 rounded-full bg-accent" />
-                )}
-                <item.icon className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-                <span className="text-[11px] leading-none truncate max-w-full px-0.5">
-                  {item.mobileLabel}
-                </span>
-              </button>
-            );
-          })}
-
-          {/* Slot 4: Fixed Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              if (isMenuOpen) {
-                closeSheet();
-              } else {
-                setIsMenuOpen(true);
+        <LayoutGroup id="mobile-dock-pill">
+          <div className="max-w-[400px] mx-auto h-[62px] p-1.5 rounded-full bg-white/75 dark:bg-[#1c1a18]/78 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 dark:border-white/[0.14] ring-1 ring-black/[0.06] dark:ring-white/[0.04] shadow-[0_10px_30px_rgba(28,25,23,0.12),0_2px_6px_rgba(28,25,23,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_12px_34px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-0.5">
+            {/* Slot 0: Fixed Início */}
+            <button
+              type="button"
+              onClick={() =>
+                handleNavigateRoute(dashboardItem.to, isDashboardActive, false)
               }
-            }}
-            aria-expanded={isMenuOpen}
-            aria-controls="mobile-nav-sheet"
-            aria-label={isMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-            className={`min-h-[52px] flex-1 min-w-0 rounded-xl flex flex-col items-center justify-center gap-0.5 relative select-none touch-manipulation transition-[color,background-color,border-color,opacity,transform] active:scale-[0.97] cursor-pointer ${
-              isMenuOpen || isSecondaryRouteActive
-                ? 'bg-accent/10 dark:bg-accent/15 text-accent font-medium'
-                : 'text-text-muted hover:text-text-primary'
-            } ${dragState ? 'opacity-45' : ''}`}
-          >
-            {(isMenuOpen || isSecondaryRouteActive) && (
-              <span className="absolute top-1 w-5 h-0.5 rounded-full bg-accent" />
-            )}
-            {isMenuOpen ? (
-              <X className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-            ) : (
-              <LayoutGrid className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-            )}
-            <span className="text-[11px] leading-none truncate max-w-full px-0.5">
-              Menu
-            </span>
-          </button>
-        </div>
+              aria-current={isDashboardActive ? 'page' : undefined}
+              className={`h-[50px] flex-1 min-w-0 rounded-full flex flex-col items-center justify-center gap-0.5 relative select-none touch-manipulation transition-[color,background-color,border-color,opacity,transform] active:scale-[0.95] cursor-pointer ${
+                isDashboardActive && !isMenuOpen
+                  ? 'text-accent font-medium'
+                  : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
+              } ${isDragOrEdit ? 'opacity-45' : ''}`}
+            >
+              {isDashboardActive && !isMenuOpen && !isDragOrEdit && (
+                <motion.span
+                  layoutId="mobile-dock-active-pill"
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute inset-0 rounded-full bg-black/[0.055] dark:bg-white/[0.11]"
+                />
+              )}
+              <dashboardItem.icon
+                className="w-[21px] h-[21px] shrink-0 relative z-10"
+                strokeWidth={isDashboardActive && !isMenuOpen ? 2 : 1.75}
+                fill={isDashboardActive && !isMenuOpen ? 'currentColor' : 'none'}
+                fillOpacity={isDashboardActive && !isMenuOpen ? 0.14 : 0}
+              />
+              <span className="text-[10.5px] leading-none tracking-[-0.005em] truncate max-w-full px-1 relative z-10">
+                {dashboardItem.mobileLabel}
+              </span>
+            </button>
+
+            {/* Slots 1, 2, 3: Configurable Slots */}
+            {slots.map((slotItemId, idx) => {
+              const slotIndex = idx as 0 | 1 | 2;
+              const item = MOBILE_NAV_ITEMS[slotItemId];
+              const isExactMatch = location.pathname === item.to;
+              const isActive = isNavRouteActive(location.pathname, item);
+              const isHovered = dragState?.hoveredSlotIndex === slotIndex;
+              const isDragSource =
+                dragState?.source === 'dock' &&
+                dragState.sourceSlotIndex === slotIndex;
+              const isReadyToReceive =
+                isEditMode && Boolean(selectedForPlacementId);
+              const showSlotActive = isActive && !isMenuOpen && !isDragOrEdit;
+
+              return (
+                <button
+                  key={`${slotIndex}-${slotItemId}`}
+                  ref={(el) => {
+                    slotRefs.current[slotIndex] = el;
+                  }}
+                  type="button"
+                  onPointerDown={
+                    isEditMode
+                      ? (e) => startPressHold(e, slotItemId, 'dock', slotIndex)
+                      : undefined
+                  }
+                  onContextMenu={
+                    isEditMode ? (e) => e.preventDefault() : undefined
+                  }
+                  onClick={(e) => {
+                    if (suppressNextClickRef.current) {
+                      e.preventDefault();
+                      return;
+                    }
+                    if (isEditMode && selectedForPlacementId) {
+                      placeInSlot(slotIndex, selectedForPlacementId);
+                      showToast(
+                        `${MOBILE_NAV_ITEMS[selectedForPlacementId].label} fixado na barra`,
+                        'info'
+                      );
+                      setSelectedForPlacementId(null);
+                      return;
+                    }
+                    if (isEditMode) {
+                      return;
+                    }
+                    handleNavigateRoute(item.to, isExactMatch, isActive);
+                  }}
+                  aria-current={isActive ? 'page' : undefined}
+                  aria-label={
+                    isEditMode
+                      ? `Espaço ${slotIndex + 1}: ${item.label}`
+                      : item.label
+                  }
+                  className={`h-[50px] flex-1 min-w-0 rounded-full flex flex-col items-center justify-center gap-0.5 relative select-none ${
+                    isEditMode ? 'touch-none' : 'touch-manipulation'
+                  } transition-[color,background-color,border-color,opacity,transform] active:scale-[0.95] cursor-pointer ${
+                    isHovered
+                      ? 'border border-dashed border-accent bg-accent/15 text-accent scale-[1.03]'
+                      : isReadyToReceive
+                        ? 'border border-dashed border-accent/60 bg-accent/[0.06] text-text-primary'
+                        : isEditMode
+                          ? 'border border-dashed border-border-subtle bg-black/[0.04] dark:bg-white/[0.06] text-text-primary'
+                          : showSlotActive
+                            ? 'text-accent font-medium'
+                            : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
+                  } ${isDragSource ? 'opacity-35' : ''}`}
+                >
+                  {showSlotActive && (
+                    <motion.span
+                      layoutId="mobile-dock-active-pill"
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-full bg-black/[0.055] dark:bg-white/[0.11]"
+                    />
+                  )}
+                  <item.icon
+                    className="w-[21px] h-[21px] shrink-0 relative z-10"
+                    strokeWidth={showSlotActive ? 2 : 1.75}
+                    fill={showSlotActive ? 'currentColor' : 'none'}
+                    fillOpacity={showSlotActive ? 0.14 : 0}
+                  />
+                  <span className="text-[10.5px] leading-none tracking-[-0.005em] truncate max-w-full px-1 relative z-10">
+                    {item.mobileLabel}
+                  </span>
+                </button>
+              );
+            })}
+
+            {/* Slot 4: Fixed Menu Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                if (isMenuOpen) {
+                  closeSheet();
+                } else {
+                  setIsMenuOpen(true);
+                }
+              }}
+              aria-expanded={isMenuOpen}
+              aria-controls="mobile-nav-sheet"
+              aria-label={isMenuOpen ? 'Fechar menu' : 'Abrir menu'}
+              className={`h-[50px] flex-1 min-w-0 rounded-full flex flex-col items-center justify-center gap-0.5 relative select-none touch-manipulation transition-[color,background-color,border-color,opacity,transform] active:scale-[0.95] cursor-pointer ${
+                isMenuOpen || isSecondaryRouteActive
+                  ? 'text-accent font-medium'
+                  : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
+              } ${dragState ? 'opacity-45' : ''}`}
+            >
+              {(isMenuOpen || isSecondaryRouteActive) && !isDragOrEdit && (
+                <motion.span
+                  layoutId="mobile-dock-active-pill"
+                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute inset-0 rounded-full bg-black/[0.055] dark:bg-white/[0.11]"
+                />
+              )}
+              {isMenuOpen ? (
+                <X
+                  className="w-[21px] h-[21px] shrink-0 relative z-10"
+                  strokeWidth={2}
+                />
+              ) : (
+                <LayoutGrid
+                  className="w-[21px] h-[21px] shrink-0 relative z-10"
+                  strokeWidth={isSecondaryRouteActive ? 2 : 1.75}
+                  fill={isSecondaryRouteActive ? 'currentColor' : 'none'}
+                  fillOpacity={isSecondaryRouteActive ? 0.14 : 0}
+                />
+              )}
+              <span className="text-[10.5px] leading-none tracking-[-0.005em] truncate max-w-full px-1 relative z-10">
+                Menu
+              </span>
+            </button>
+          </div>
+        </LayoutGroup>
       </nav>
 
       {/* Floating Drag Ghost Portal */}
@@ -487,7 +521,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 style={{
                   transform: `translate3d(${dragState.x}px, ${dragState.y - 54}px, 0) translate(-50%, -50%)`,
                 }}
-                className="fixed top-0 left-0 z-[120] pointer-events-none select-none bg-surface border border-accent rounded-xl px-3.5 py-2 shadow-[0_12px_28px_rgba(28,25,23,0.18)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.6)] flex flex-col items-center gap-1"
+                className="fixed top-0 left-0 z-[120] pointer-events-none select-none bg-white/88 dark:bg-[#1f1d1b]/90 backdrop-blur-xl border border-accent/60 rounded-2xl px-3.5 py-2 shadow-[0_12px_28px_rgba(28,25,23,0.18)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.6)] flex flex-col items-center gap-1"
               >
                 <dragItem.icon
                   className="w-5 h-5 text-accent"

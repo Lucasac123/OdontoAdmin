@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useStorage } from '../context/StorageContext';
 import { useTheme } from '../context/ThemeContext';
 import { confirmDialog, showToast } from '../context/ToastContext';
 import { db, OperationType, handleFirestoreError, storage } from '../firebase';
@@ -14,10 +13,8 @@ import {
   User, Mail, Phone, Calendar, Award, Save, Loader2, Camera, Lock, 
   HardDrive, Download, Upload, Palette, Image as ImageIcon, RotateCcw, 
   CheckCircle, MapPin, Building, Eye, EyeOff, ShieldCheck, Check, 
-  Database, Sparkles, CloudLightning, Smartphone, Laptop 
+  Sparkles, Laptop 
 } from 'lucide-react';
-import { getDriveAccessToken } from '../services/googleDriveService';
-import { backupToDrive, restoreFromDrive } from '../services/backupService';
 import { BackupManager } from '../components/sync/BackupManager';
 
 // Premium color presets specifically designed for clinical and dental aesthetics
@@ -32,7 +29,6 @@ const COLOR_PRESETS = [
 
 export const Profile: React.FC = () => {
   const { user } = useAuth();
-  const { storageLocation, setStorageLocation } = useStorage();
   const { accentColor, setAccentColor, colorHistory, customLogo, setCustomLogo } = useTheme();
   
   // Tab Management State
@@ -43,9 +39,6 @@ export const Profile: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
-  const [isAuthenticatingDrive, setIsAuthenticatingDrive] = useState(false);
-  const [isBackingUp, setIsBackingUp] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false);
   
   // Custom Color States
   const [colorInput, setColorInput] = useState(accentColor);
@@ -341,85 +334,6 @@ export const Profile: React.FC = () => {
       showToast('Erro ao atualizar foto de perfil. Tente novamente.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  // Data Storage Location Handler
-  const handleStorageChange = async (value: 'firebase' | 'drive') => {
-    if (value === 'drive') {
-      setIsAuthenticatingDrive(true);
-      try {
-        const token = await getDriveAccessToken();
-        if (token) {
-          setStorageLocation('drive');
-          showToast('Autenticado com sucesso no Google Drive!');
-        } else {
-          showToast('Falha ao autenticar com o Google Drive. O armazenamento retornou para o Firebase.');
-          setStorageLocation('firebase');
-        }
-      } catch (error: any) {
-        console.error('Drive auth error:', error);
-        if (error?.message?.includes('redirecting_to_google')) {
-          // O aplicativo está redirecionando para o login do Google, não faça nada
-          return;
-        } else if (error?.code === 'auth/popup-blocked' || error?.message?.includes('popup-blocked')) {
-          showToast('O bloqueador de pop-ups do seu navegador impediu a tela de login do Google.\\n\\nPor favor, permita pop-ups para este site (ícone na barra de endereços) e tente novamente.');
-        } else {
-          showToast(`Erro ao conectar com o Google Drive: ${error?.message || error}`);
-        }
-        setStorageLocation('firebase');
-      } finally {
-        setIsAuthenticatingDrive(false);
-      }
-    } else {
-      setStorageLocation('firebase');
-    }
-  };
-
-  // Google Drive Manual Backup Handler
-  const handleBackup = async () => {
-    if (!user) return;
-    setIsBackingUp(true);
-    try {
-      const success = await backupToDrive(user.uid);
-      if (success) {
-        showToast('Backup realizado com sucesso no Google Drive!');
-      } else {
-        showToast('Erro ao realizar backup. Tente novamente.');
-      }
-    } catch (error: any) {
-      console.error('Backup error:', error);
-      showToast(`Erro ao realizar backup: ${error?.message || error}`);
-    } finally {
-      setIsBackingUp(false);
-    }
-  };
-
-  // Google Drive Manual Restore Handler
-  const handleRestore = async () => {
-    if (!user) return;
-    if (!(await confirmDialog({
-      title: 'Restaurar backup do Google Drive',
-      message: 'Tem certeza que deseja restaurar os dados do Google Drive? Isso irá sobrescrever os dados atuais no Firebase.',
-      confirmLabel: 'Restaurar',
-      variant: 'warning',
-    }))) {
-      return;
-    }
-    setIsRestoring(true);
-    try {
-      const success = await restoreFromDrive(user.uid);
-      if (success) {
-        showToast('Dados restaurados com sucesso do Google Drive!');
-        window.location.reload();
-      } else {
-        showToast('Nenhum backup encontrado ou erro ao restaurar.');
-      }
-    } catch (error: any) {
-      console.error('Restore error:', error);
-      showToast(`Erro ao restaurar dados: ${error?.message || error}`);
-    } finally {
-      setIsRestoring(false);
     }
   };
 
@@ -1244,7 +1158,7 @@ export const Profile: React.FC = () => {
                     <div className="p-4 sm:p-8 border-b border-zinc-150 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <h2 className="text-lg sm:text-xl font-semibold text-text-primary tracking-tight truncate">Armazenamento & Backup</h2>
-                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Backup Local (.json), Google Drive e Fila Offline Persistente</p>
+                        <p className="text-[9px] sm:text-[10px] font-bold text-zinc-400 uppercase tracking-normal mt-1 truncate">Nuvem Nativa, Arquivo de Backup (.json) e Fila Offline Persistente</p>
                       </div>
                       <div 
                         className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center border shadow-sm transition-transform shrink-0"

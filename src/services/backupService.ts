@@ -1,6 +1,5 @@
 import { collection, getDocs, writeBatch, doc, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
-import { googleDriveService } from './googleDriveService';
 import { offlineQueueService, LocalSnapshotHeader } from './offlineQueueService';
 
 export const BACKUP_COLLECTIONS = [
@@ -40,7 +39,7 @@ export interface BackupPayload {
 export interface AutoBackupConfig {
   enabled: boolean;
   frequency: 'daily' | 'weekly';
-  destination: 'local' | 'drive' | 'both';
+  destination: 'local';
   lastRunAt: string | null;
 }
 
@@ -331,105 +330,7 @@ export const deleteLocalSnapshot = async (snapshotId: string): Promise<void> => 
 };
 
 // -------------------------------------------------------------
-// 6. GOOGLE DRIVE BACKUP & RESTORATION
-// -------------------------------------------------------------
-
-export const backupToDrive = async (userId: string): Promise<boolean> => {
-  const payload = await fetchAllClinicData(userId);
-  const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10);
-  const timeStr = `${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}`;
-  const fileName = `OdontoCloud_Backup_${dateStr}_${timeStr}.json`;
-
-  // 1. Salva arquivo mestre único com timestamp para histórico
-  await googleDriveService.uploadCustomBackup(fileName, payload);
-
-  // 2. Salva o arquivo de ponte 'backup_${userId}.json' para restauração direta legada
-  await googleDriveService.saveData('backups', `backup_${userId}.json`, payload.data);
-
-  // 3. Atualiza estrutura visual organizada por pastas do paciente no Drive
-  try {
-    const rootFolderId = await googleDriveService.getOrCreateFolder('DentalApp_Backup_Estruturado');
-    const patientsRootFolderId = await googleDriveService.getOrCreateFolder('Fichas_Pacientes', rootFolderId);
-    
-    const patientsArr = payload.data['patients'] || [];
-    const evolutionsArr = payload.data['clinical_evolutions'] || [];
-    const appointmentsArr = payload.data['appointments'] || [];
-    const filesArr = payload.data['files'] || [];
-
-    for (const patient of patientsArr.slice(0, 50)) { // Limite protetivo para requisições
-      const patientFolderId = await googleDriveService.getOrCreateFolder(patient.name || `Paciente_${patient.id}`, patientsRootFolderId);
-      const patientEvolutions = evolutionsArr.filter((evo: any) => evo.patientId === patient.id);
-      const patientAppointments = appointmentsArr.filter((app: any) => app.patientId === patient.id);
-      const patientFiles = filesArr.filter((f: any) => f.patientId === patient.id);
-
-      await googleDriveService.saveFileInFolder(patientFolderId, 'ficha_cadastral.json', {
-        id: patient.id,
-        nome: patient.name,
-        nascimento: patient.dob,
-        telefone: patient.phone,
-        email: patient.email,
-        cpf: patient.cpf,
-        alergias: patient.allergies,
-        antecedentes_anamnese: patient.anamnesis ? (typeof patient.anamnesis === 'string' ? JSON.parse(patient.anamnesis) : patient.anamnesis) : null,
-        odontograma: patient.odontogram ? (typeof patient.odontogram === 'string' ? JSON.parse(patient.odontogram) : patient.odontogram) : null,
-        proposta_tratamento: patient.treatmentProposals ? (typeof patient.treatmentProposals === 'string' ? JSON.parse(patient.treatmentProposals) : patient.treatmentProposals) : null,
-        criado_em: patient.createdAt
-      });
-
-      if (patientEvolutions.length > 0) {
-        await googleDriveService.saveFileInFolder(patientFolderId, 'evolucao_clinica.json', patientEvolutions);
-      }
-      if (patientAppointments.length > 0) {
-        await googleDriveService.saveFileInFolder(patientFolderId, 'historico_consultas.json', patientAppointments);
-      }
-      if (patientFiles.length > 0) {
-        await googleDriveService.saveFileInFolder(patientFolderId, 'arquivos_anexos.json', patientFiles);
-      }
-    }
-  } catch (err) {
-    console.warn('Erro ao salvar estrutura categorizada de pastas no Drive:', err);
-  }
-
-  // Grava também snapshot local como redundância instantânea
-  try {
-    await offlineQueueService.saveLocalSnapshot({
-      name: `Backup em Nuvem (Google Drive)`,
-      isAuto: false,
-      data: payload.data,
-      patientCount: payload.metadata.counts['patients'] || 0,
-      appointmentCount: payload.metadata.counts['appointments'] || 0,
-      totalDocuments: payload.metadata.totalRecords
-    });
-  } catch (e) {
-    console.warn('Erro no snapshot local auxiliar:', e);
-  }
-
-  return true;
-};
-
-export const restoreFromDrive = async (userId: string, fileId?: string, mode: 'merge' | 'replace' = 'merge'): Promise<boolean> => {
-  let rawData: any;
-
-  if (fileId) {
-    rawData = await googleDriveService.downloadBackup(fileId);
-  } else {
-    rawData = await googleDriveService.getData('backups', `backup_${userId}.json`);
-  }
-
-  if (!rawData) return false;
-
-  const validation = validateBackupFile(typeof rawData === 'string' ? rawData : JSON.stringify(rawData));
-  if (!validation.isValid || !validation.parsedData) {
-    throw new Error(validation.error || 'Arquivo do Drive corrompido');
-  }
-
-  const result = await restoreFromBackupData(validation.parsedData, mode);
-  return result.success;
-};
-
-// -------------------------------------------------------------
-// 7. AUTO-BACKUP SCHEDULER & SETTINGS
+// 6. AUTO-BACKUP SCHEDULER & SETTINGS
 // -------------------------------------------------------------
 
 const AUTO_BACKUP_STORAGE_KEY = 'odonto_auto_backup_config';
@@ -437,7 +338,15 @@ const AUTO_BACKUP_STORAGE_KEY = 'odonto_auto_backup_config';
 export const getAutoBackupConfig = (): AutoBackupConfig => {
   try {
     const raw = localStorage.getItem(AUTO_BACKUP_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+        frequency: parsed.frequency === 'weekly' ? 'weekly' : 'daily',
+        destination: 'local',
+        lastRunAt: parsed.lastRunAt ?? null
+      };
+    }
   } catch {}
   return {
     enabled: true,
@@ -474,13 +383,8 @@ export const checkAndRunAutoBackup = async (userId?: string): Promise<boolean> =
   if (!shouldRun) return false;
 
   try {
-    // 1. Executa snapshot local no IndexedDB
+    // Executa snapshot local no IndexedDB
     await createLocalSnapshotNow(userId, `Backup Automático (${config.frequency === 'daily' ? 'Diário' : 'Semanal'})`, true);
-
-    // 2. Se configurado para Drive e logado
-    if ((config.destination === 'drive' || config.destination === 'both') && userId && googleDriveService.isDriveConnected()) {
-      await backupToDrive(userId);
-    }
 
     config.lastRunAt = now.toISOString();
     saveAutoBackupConfig(config);

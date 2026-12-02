@@ -1,6 +1,5 @@
 import { doc, getDoc, setDoc, getDocFromCache } from 'firebase/firestore';
 import { db } from '../firebase';
-import { googleDriveService } from './googleDriveService';
 
 // Interface para padronizar as operações
 export interface DataService {
@@ -62,10 +61,9 @@ const localStorageService: DataService = {
 };
 
 // Função principal que retorna o serviço correto
-export const getDataService = (location: 'local' | 'drive' | 'firebase'): DataService => {
+export const getDataService = (location: 'local' | 'firebase'): DataService => {
   switch (location) {
     case 'local': return localStorageService;
-    case 'drive': return googleDriveService;
     case 'firebase': return firebaseService;
     default: return firebaseService;
   }

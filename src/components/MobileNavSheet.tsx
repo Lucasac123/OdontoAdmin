@@ -109,7 +109,7 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12, pointerEvents: 'none' }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[65] max-w-md mx-auto md:hidden no-print max-h-[calc(100dvh-9.75rem-env(safe-area-inset-bottom,0px))] flex flex-col overflow-hidden bg-surface border border-border-subtle rounded-2xl shadow-[0_12px_32px_rgba(28,25,23,0.14)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+            className="fixed inset-x-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] z-[65] max-w-[400px] mx-auto md:hidden no-print max-h-[calc(100dvh-9.75rem-env(safe-area-inset-bottom,0px))] flex flex-col overflow-hidden bg-white/86 dark:bg-[#1b1917]/88 backdrop-blur-2xl backdrop-saturate-150 border border-white/70 dark:border-white/[0.12] ring-1 ring-black/[0.06] dark:ring-white/[0.04] rounded-3xl shadow-[0_18px_44px_rgba(28,25,23,0.16),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.12)]"
           >
             {/* Header */}
             <div className="px-4 pt-2.5 pb-2.5 border-b border-border-subtle shrink-0">
@@ -169,9 +169,8 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  {CONFIGURABLE_NAV_IDS.map((id) => {
+                  {CONFIGURABLE_NAV_IDS.filter((id) => !slots.includes(id)).map((id) => {
                     const item: NavItemConfig = MOBILE_NAV_ITEMS[id];
-                    const isPinned = slots.includes(id);
                     const isActive = isNavRouteActive(location.pathname, item);
                     const isSelectedForPlace =
                       isEditMode && selectedForPlacementId === id;
@@ -205,35 +204,26 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
                             ? 'border-accent bg-accent/10 text-accent'
                             : isActive
                               ? 'border-accent/30 bg-accent/10 dark:bg-accent/15 text-accent font-medium'
-                              : isPinned
-                                ? 'border-accent/25 bg-accent/[0.04] text-text-primary hover:bg-surface-raised/60'
-                                : 'border-border-subtle bg-surface text-text-secondary hover:text-text-primary hover:bg-surface-raised/60'
+                              : 'border-border-subtle bg-white/60 dark:bg-white/[0.04] text-text-secondary hover:text-text-primary hover:bg-surface-raised/60'
                         } ${isBeingDragged ? 'opacity-35' : ''}`}
                       >
                         <item.icon
                           className={`w-[18px] h-[18px] shrink-0 ${
-                            isSelectedForPlace || isActive || isPinned
+                            isSelectedForPlace || isActive
                               ? 'text-accent'
                               : 'text-text-muted'
                           }`}
                           strokeWidth={1.5}
                         />
-                        <div className="min-w-0 flex-1">
-                          <span
-                            className={`block text-[13px] leading-tight truncate ${
-                              isSelectedForPlace || isActive
-                                ? 'text-accent font-medium'
-                                : 'text-text-primary'
-                            }`}
-                          >
-                            {item.label}
-                          </span>
-                          {isPinned && (
-                            <span className="block text-[11px] leading-tight text-accent mt-0.5">
-                              Na barra
-                            </span>
-                          )}
-                        </div>
+                        <span
+                          className={`min-w-0 flex-1 text-[13px] leading-tight truncate ${
+                            isSelectedForPlace || isActive
+                              ? 'text-accent font-medium'
+                              : 'text-text-primary'
+                          }`}
+                        >
+                          {item.label}
+                        </span>
                         {isEditMode && (
                           <GripVertical
                             className="w-3.5 h-3.5 text-text-muted shrink-0"
@@ -264,7 +254,7 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
                       onClose();
                       onOpenSearch();
                     }}
-                    className="min-h-[48px] px-2.5 py-2 rounded-xl border border-border-subtle bg-surface hover:bg-surface-raised/60 text-text-secondary hover:text-text-primary flex items-center justify-center gap-2 text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer"
+                    className="min-h-[48px] px-2.5 py-2 rounded-xl border border-border-subtle bg-white/60 dark:bg-white/[0.04] hover:bg-surface-raised/60 text-text-secondary hover:text-text-primary flex items-center justify-center gap-2 text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer"
                   >
                     <Search className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
                     <span>Buscar</span>
@@ -279,7 +269,7 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
                     className={`min-h-[48px] px-2.5 py-2 rounded-xl border flex items-center justify-center gap-2 text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer ${
                       isCalculatorMinimized
                         ? 'border-accent/35 bg-accent/10 text-accent'
-                        : 'border-border-subtle bg-surface hover:bg-surface-raised/60 text-text-secondary hover:text-text-primary'
+                        : 'border-border-subtle bg-white/60 dark:bg-white/[0.04] hover:bg-surface-raised/60 text-text-secondary hover:text-text-primary'
                     }`}
                   >
                     <Calculator
@@ -298,7 +288,7 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
                     className={`min-h-[48px] px-2.5 py-2 rounded-xl border flex items-center justify-center gap-2 text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer ${
                       isTrashActive
                         ? 'border-accent/35 bg-accent/10 text-accent'
-                        : 'border-border-subtle bg-surface hover:bg-surface-raised/60 text-text-secondary hover:text-text-primary'
+                        : 'border-border-subtle bg-white/60 dark:bg-white/[0.04] hover:bg-surface-raised/60 text-text-secondary hover:text-text-primary'
                     }`}
                   >
                     <Trash2
@@ -377,7 +367,7 @@ export const MobileNavSheet: React.FC<MobileNavSheetProps> = ({
                   </button>
                 </div>
 
-                <div className="p-2 rounded-xl border border-border-subtle bg-surface flex items-center gap-2">
+                <div className="p-2 rounded-xl border border-border-subtle bg-white/60 dark:bg-white/[0.04] flex items-center gap-2">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     {user?.photoURL ? (
                       <img

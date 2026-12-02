@@ -4,18 +4,16 @@ import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import { useTheme } from '../../context/ThemeContext';
 import { 
-  HardDrive, Download, Upload, Cloud, CloudLightning, Database, 
+  Download, Upload, Database, 
   CheckCircle, AlertTriangle, Clock, RefreshCw, Trash2, ShieldCheck, 
-  FileText, Activity, Layers, ArrowUpRight, Check
+  Layers, ArrowUpRight, Check
 } from 'lucide-react';
 import { 
   exportLocalBackup, downloadBackupFile, validateBackupFile, 
   restoreFromBackupData, createLocalSnapshotNow, listLocalSnapshots, 
-  restoreFromLocalSnapshot, deleteLocalSnapshot, backupToDrive, 
-  restoreFromDrive, getAutoBackupConfig, saveAutoBackupConfig, 
+  deleteLocalSnapshot, getAutoBackupConfig, saveAutoBackupConfig, 
   AutoBackupConfig, BackupValidationResult
 } from '../../services/backupService';
-import { googleDriveService, getDriveAccessToken } from '../../services/googleDriveService';
 import { offlineQueueService, LocalSnapshotHeader } from '../../services/offlineQueueService';
 
 export const BackupManager: React.FC = () => {
@@ -25,11 +23,6 @@ export const BackupManager: React.FC = () => {
 
   // Loading States
   const [isExporting, setIsExporting] = useState(false);
-  const [isDriveBackingUp, setIsDriveBackingUp] = useState(false);
-  const [isConnectingDrive, setIsConnectingDrive] = useState(false);
-  const [isDriveConnected, setIsDriveConnected] = useState(googleDriveService.isDriveConnected());
-  const [driveBackups, setDriveBackups] = useState<Array<{ id: string; name: string; size?: string; modifiedTime: string }>>([]);
-  const [isLoadingDriveList, setIsLoadingDriveList] = useState(false);
 
   // Local Snapshots State
   const [localSnapshots, setLocalSnapshots] = useState<LocalSnapshotHeader[]>([]);
@@ -38,8 +31,7 @@ export const BackupManager: React.FC = () => {
   // Restore Modal State
   const [restoreModalData, setRestoreModalData] = useState<{
     validation: BackupValidationResult;
-    sourceType: 'file' | 'drive' | 'snapshot';
-    driveFileId?: string;
+    sourceType: 'file' | 'snapshot';
     snapshotId?: string;
   } | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
@@ -55,7 +47,7 @@ export const BackupManager: React.FC = () => {
     setTimeout(() => setFeedbackMsg(null), 5000);
   };
 
-  // Carrega lista de snapshots e arquivos do Drive
+  // Carrega lista de snapshots locais
   const loadSnapshots = async () => {
     setIsLoadingSnapshots(true);
     try {
@@ -68,25 +60,9 @@ export const BackupManager: React.FC = () => {
     }
   };
 
-  const loadDriveList = async () => {
-    if (!googleDriveService.isDriveConnected()) return;
-    setIsLoadingDriveList(true);
-    try {
-      const list = await googleDriveService.listBackups();
-      setDriveBackups(list);
-    } catch (e) {
-      console.warn('Erro ao listar backups do Drive:', e);
-    } finally {
-      setIsLoadingDriveList(false);
-    }
-  };
-
   useEffect(() => {
     loadSnapshots();
-    if (isDriveConnected) {
-      loadDriveList();
-    }
-  }, [isDriveConnected]);
+  }, []);
 
   // 1. Download Local
   const handleExportLocal = async () => {
@@ -127,70 +103,7 @@ export const BackupManager: React.FC = () => {
     e.target.value = '';
   };
 
-  // 3. Conexão Google Drive
-  const handleConnectDrive = async () => {
-    setIsConnectingDrive(true);
-    try {
-      const token = await getDriveAccessToken();
-      if (token) {
-        setIsDriveConnected(true);
-        showFeedback('Conectado com sucesso ao Google Drive!');
-        loadDriveList();
-      } else {
-        showFeedback('Autenticação com Google Drive não concluída.', 'error');
-      }
-    } catch (err: any) {
-      if (err?.message !== 'redirecting_to_google') {
-        showFeedback(`Erro ao conectar Google Drive: ${err?.message || err}`, 'error');
-      }
-    } finally {
-      setIsConnectingDrive(false);
-    }
-  };
-
-  const handleDisconnectDrive = () => {
-    googleDriveService.disconnectDrive();
-    setIsDriveConnected(false);
-    setDriveBackups([]);
-    showFeedback('Google Drive desconectado.');
-  };
-
-  // 4. Backup Manual no Google Drive
-  const handleBackupToDriveNow = async () => {
-    if (!user) return;
-    setIsDriveBackingUp(true);
-    try {
-      await backupToDrive(user.uid);
-      showFeedback('Backup enviado com sucesso para a pasta da clínica no Google Drive!');
-      loadDriveList();
-      loadSnapshots();
-    } catch (err: any) {
-      showFeedback(`Erro no backup do Drive: ${err?.message || err}`, 'error');
-    } finally {
-      setIsDriveBackingUp(false);
-    }
-  };
-
-  // 5. Preparar restauração do Drive
-  const handleRestoreFromDriveItem = async (fileId: string) => {
-    try {
-      const rawData = await googleDriveService.downloadBackup(fileId);
-      const validation = validateBackupFile(typeof rawData === 'string' ? rawData : JSON.stringify(rawData));
-      if (!validation.isValid) {
-        showFeedback(validation.error || 'Backup corrompido no Drive', 'error');
-        return;
-      }
-      setRestoreModalData({
-        validation,
-        sourceType: 'drive',
-        driveFileId: fileId
-      });
-    } catch (err: any) {
-      showFeedback(`Erro ao preparar restauração do Drive: ${err?.message || err}`, 'error');
-    }
-  };
-
-  // 6. Preparar restauração de Snapshot Local
+  // 3. Preparar restauração de Snapshot Local
   const handleRestoreFromSnapshotItem = async (snapId: string) => {
     try {
       const rawData = await offlineQueueService.getSnapshotData(snapId);
@@ -261,22 +174,16 @@ export const BackupManager: React.FC = () => {
     }
   };
 
-  // 9. Atualizar Configurações de Auto-Backup
+  // Atualizar Configurações de Auto-Backup
   const handleToggleAutoBackup = (enabled: boolean) => {
-    const updated = { ...autoConfig, enabled };
+    const updated: AutoBackupConfig = { ...autoConfig, enabled, destination: 'local' };
     setAutoConfig(updated);
     saveAutoBackupConfig(updated);
     showFeedback(enabled ? 'Backup automático ativado.' : 'Backup automático desativado.');
   };
 
   const handleUpdateFrequency = (frequency: 'daily' | 'weekly') => {
-    const updated = { ...autoConfig, frequency };
-    setAutoConfig(updated);
-    saveAutoBackupConfig(updated);
-  };
-
-  const handleUpdateDestination = (destination: 'local' | 'drive' | 'both') => {
-    const updated = { ...autoConfig, destination };
+    const updated: AutoBackupConfig = { ...autoConfig, frequency, destination: 'local' };
     setAutoConfig(updated);
     saveAutoBackupConfig(updated);
   };
@@ -302,7 +209,7 @@ export const BackupManager: React.FC = () => {
       )}
 
       {/* Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         
         {/* Firebase Storage Card */}
         <div className="p-5 rounded-2xl bg-zinc-50/50 dark:bg-zinc-900/30 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between">
@@ -315,28 +222,8 @@ export const BackupManager: React.FC = () => {
             </span>
           </div>
           <div>
-            <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Banco de Dados Cloud</h4>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Firestore com replicação global e segurança ativa.</p>
-          </div>
-        </div>
-
-        {/* Google Drive Card */}
-        <div className="p-5 rounded-2xl bg-zinc-50/50 dark:bg-zinc-900/30 border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between">
-          <div className="flex items-center justify-between mb-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <CloudLightning className="w-5 h-5" />
-            </div>
-            <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider ${
-              isDriveConnected 
-                ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' 
-                : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
-            }`}>
-              {isDriveConnected ? 'Drive Conectado' : 'Não Vinculado'}
-            </span>
-          </div>
-          <div>
-            <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Google Drive</h4>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Backups externos de segurança na sua conta Google.</p>
+            <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Nuvem Nativa (Banco de Dados Cloud)</h4>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">Firestore com sincronização automática em tempo real, replicação global e segurança ativa.</p>
           </div>
         </div>
 
@@ -428,116 +315,7 @@ export const BackupManager: React.FC = () => {
 
       </div>
 
-      {/* Card 3: Google Drive Cloud Backup */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-surface border border-zinc-200 dark:border-zinc-800 shadow-premium space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-150 dark:border-zinc-800 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-              <Cloud className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100">Sincronização em Nuvem (Google Drive)</h3>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">Armazena cópias na pasta dedicada DentalApp_Data</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isDriveConnected ? (
-              <>
-                <button
-                  onClick={handleBackupToDriveNow}
-                  disabled={isDriveBackingUp}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isDriveBackingUp ? 'animate-spin' : ''}`} />
-                  {isDriveBackingUp ? 'Enviando...' : 'Backup no Drive Agora'}
-                </button>
-                <button
-                  onClick={handleDisconnectDrive}
-                  className="px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium text-zinc-600 dark:text-zinc-400 transition-colors cursor-pointer"
-                >
-                  Desconectar
-                </button>
-              </>
-            ) : (
-              <button
-                onClick={handleConnectDrive}
-                disabled={isConnectingDrive}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 hover:opacity-90 text-white dark:text-zinc-900 text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-              >
-                {isConnectingDrive ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CloudLightning className="w-3.5 h-3.5" />}
-                {isConnectingDrive ? 'Conectando...' : 'Conectar Conta Google Drive'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Backups List on Google Drive */}
-        {isDriveConnected && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="text-xs font-bold text-zinc-500 uppercase tracking-wider">
-                Arquivos de Backup Salvos no Google Drive
-              </h4>
-              <button
-                onClick={loadDriveList}
-                disabled={isLoadingDriveList}
-                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className={`w-3 h-3 ${isLoadingDriveList ? 'animate-spin' : ''}`} />
-                Atualizar Lista
-              </button>
-            </div>
-
-            {driveBackups.length === 0 ? (
-              <div className="p-6 rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-800 text-center text-xs text-zinc-500">
-                {isLoadingDriveList ? 'Consultando pasta no Google Drive...' : 'Nenhum arquivo de backup encontrado ainda. Clique em "Backup no Drive Agora" acima para gerar o primeiro.'}
-              </div>
-            ) : (
-              <div className="border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden divide-y divide-zinc-150 dark:divide-zinc-800">
-                {driveBackups.map((file) => (
-                  <div key={file.id} className="p-3.5 flex items-center justify-between gap-3 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-850/50 transition-colors">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 truncate">{file.name}</p>
-                      <p className="text-[11px] text-zinc-400 mt-0.5">
-                        Modificado em: {new Date(file.modifiedTime).toLocaleString('pt-BR')}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleRestoreFromDriveItem(file.id)}
-                        className="px-3 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        Restaurar
-                      </button>
-                      <button
-                        onClick={async () => {
-                          if (await confirmDialog({
-                            title: 'Excluir backup do Drive',
-                            message: `Excluir o arquivo ${file.name} do Google Drive?`,
-                            confirmLabel: 'Excluir',
-                            variant: 'danger',
-                          })) {
-                            await googleDriveService.deleteBackup(file.id);
-                            loadDriveList();
-                            showFeedback('Arquivo excluído do Drive.');
-                          }
-                        }}
-                        className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Card 4: Snapshots Locais (IndexedDB) */}
+      {/* Card 3: Snapshots Locais (IndexedDB) */}
       <div className="p-6 sm:p-8 rounded-3xl bg-surface border border-zinc-200 dark:border-zinc-800 shadow-premium space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-150 dark:border-zinc-800 pb-4">
           <div className="flex items-center gap-3">
@@ -638,16 +416,10 @@ export const BackupManager: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">Destino do Backup</label>
-              <select
-                value={autoConfig.destination}
-                onChange={(e) => handleUpdateDestination(e.target.value as any)}
-                className="w-full p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-850 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
-              >
-                <option value="local">Apenas Local (Navegador / IndexedDB)</option>
-                <option value="drive">Apenas Google Drive</option>
-                <option value="both">Ambos (Local + Google Drive)</option>
-              </select>
+              <label className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">Armazenamento</label>
+              <div className="w-full p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-850/60 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                Nuvem nativa (tempo real) + Snapshots locais (IndexedDB)
+              </div>
             </div>
           </div>
         )}
