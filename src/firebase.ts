@@ -44,9 +44,13 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId === '(default)' ? undefined : firebaseConfig.firestoreDatabaseId);
 
 
+export const firebaseProjectId = firebaseConfig.projectId;
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const storage = getStorage(app);
+// Cap default 10-minute upload retry backoff so unavailable/misconfigured buckets fail fast
+storage.maxUploadRetryTime = 5000;
+storage.maxOperationRetryTime = 5000;
 
 export enum OperationType {
   CREATE = 'create',

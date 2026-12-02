@@ -1,7 +1,13 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import Cropper from 'react-easy-crop';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Check } from 'lucide-react';
+import {
+  MAX_LOGO_DIMENSION,
+  hexToRgb,
+  computeDuotonePixel,
+  encodeOptimizedLogoCanvas,
+} from '../utils/logoUtils';
 
 interface Point {
   x: number;
@@ -28,7 +34,9 @@ const createImage = (url: string) =>
     const image = new Image();
     image.addEventListener('load', () => resolve(image));
     image.addEventListener('error', (error) => reject(error));
-    image.setAttribute('crossOrigin', 'anonymous');
+    if (!url.startsWith('blob:') && !url.startsWith('data:')) {
+      image.setAttribute('crossOrigin', 'anonymous');
+    }
     image.src = url;
   });
 
@@ -45,17 +53,24 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   const [useDuotone, setUseDuotone] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
 
+  useEffect(() => {
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    setUseDuotone(false);
+    setCroppedAreaPixels(null);
+  }, [imageSrc]);
+
   const onCropCompleteHandler = useCallback((croppedArea: Area, croppedAreaPixels: Area) => {
     setCroppedAreaPixels(croppedAreaPixels);
   }, []);
 
   const getCroppedImg = async (
-    imageSrc: string,
+    src: string,
     pixelCrop: Area,
     applyDuotone: boolean,
-    accentColor: string
+    accent: string
   ) => {
-    const image = await createImage(imageSrc);
+    const image = await createImage(src);
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
 
@@ -63,11 +78,11 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       return null;
     }
 
-    // Set canvas dimensions to the cropped size to be 512x512 finally
-    canvas.width = 512;
-    canvas.height = 512;
+    canvas.width = MAX_LOGO_DIMENSION;
+    canvas.height = MAX_LOGO_DIMENSION;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
 
-    // Draw cropped image onto the canvas
     ctx.drawImage(
       image,
       pixelCrop.x,
@@ -76,45 +91,26 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       pixelCrop.height,
       0,
       0,
-      512,
-      512
+      MAX_LOGO_DIMENSION,
+      MAX_LOGO_DIMENSION
     );
 
     if (applyDuotone) {
-      // Very simple "duotone" effect: convert to grayscale then tint
-      // Get image data
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const data = imageData.data;
-
-      // Convert hex accent color to RGB
-      const hexToRgb = (hex: string) => {
-        const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-        return result ? {
-          r: parseInt(result[1], 16),
-          g: parseInt(result[2], 16),
-          b: parseInt(result[3], 16)
-        } : { r: 0, g: 0, b: 0 };
-      };
-      
-      const accentRgb = hexToRgb(accentColor);
+      const accentRgb = hexToRgb(accent);
 
       for (let i = 0; i < data.length; i += 4) {
-        // grayscale
-        const r = data[i];
-        const g = data[i+1];
-        const b = data[i+2];
-        const luminance = 0.299*r + 0.587*g + 0.114*b;
-
-        // Apply tint: white stays white, black becomes accent color
-        // This is a naive duotone mapping (black -> accent color, white -> white)
-        data[i] = accentRgb.r + (255 - accentRgb.r) * (luminance / 255);
-        data[i+1] = accentRgb.g + (255 - accentRgb.g) * (luminance / 255);
-        data[i+2] = accentRgb.b + (255 - accentRgb.b) * (luminance / 255);
+        if (data[i + 3] === 0) continue;
+        const tinted = computeDuotonePixel(data[i], data[i + 1], data[i + 2], accentRgb);
+        data[i] = tinted.r;
+        data[i + 1] = tinted.g;
+        data[i + 2] = tinted.b;
       }
       ctx.putImageData(imageData, 0, 0);
     }
 
-    return canvas.toDataURL('image/png', 0.9);
+    return encodeOptimizedLogoCanvas(canvas);
   };
 
   const handleSave = async () => {

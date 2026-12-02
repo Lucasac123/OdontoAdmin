@@ -3,10 +3,12 @@ import { useAuth } from '../context/AuthContext';
 import { motion } from 'motion/react';
 import { Logo } from '../components/Logo';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { Loader2, Eye, EyeOff, AlertCircle, Copy, Check, ExternalLink } from 'lucide-react';
+import { firebaseProjectId } from '../firebase';
+import { buildFirebaseAuthorizedDomainsUrl } from '../utils/logoUtils';
 
 export const Login: React.FC = () => {
-  const { signIn, signInWithEmail, signUpWithEmail, resetPassword, user, isSigningIn } = useAuth();
+  const { signIn, signInWithEmail, signUpWithEmail, resetPassword, user, isSigningIn, authError, clearAuthError } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
@@ -20,6 +22,17 @@ export const Login: React.FC = () => {
   const [showPassword, setShowPassword] = React.useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = React.useState(false);
   const [formMessage, setFormMessage] = React.useState<{ text: string; type: 'error' | 'info' } | null>(null);
+  const [copiedDomain, setCopiedDomain] = React.useState(false);
+
+  const handleCopyDomain = async (domain: string) => {
+    try {
+      await navigator.clipboard.writeText(domain);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -45,17 +58,53 @@ export const Login: React.FC = () => {
           </p>
         </div>
 
-        {formMessage && (
+        {authError?.code === 'auth/unauthorized-domain' && authError.domain ? (
+          <div
+            role="alert"
+            className="mb-4 p-3.5 rounded-xl border bg-amber-500/10 border-amber-500/25 text-amber-900 dark:text-amber-200 text-xs space-y-2.5"
+          >
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" strokeWidth={1.75} />
+              <div className="space-y-1 min-w-0">
+                <p className="font-semibold">Domínio não autorizado no Firebase</p>
+                <p className="text-[11px] leading-relaxed opacity-90">
+                  Adicione o domínio abaixo em <strong>Authentication → Settings → Authorized domains</strong> no Console do Firebase para liberar o login com Google:
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 bg-surface/80 dark:bg-zinc-900/70 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
+              <code className="text-[11px] font-mono truncate flex-1 select-all">{authError.domain}</code>
+              <button
+                type="button"
+                onClick={() => handleCopyDomain(authError.domain!)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-600 text-white text-[11px] font-medium hover:bg-amber-700 transition-colors shrink-0 cursor-pointer"
+                aria-label="Copiar domínio"
+              >
+                {copiedDomain ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                {copiedDomain ? 'Copiado' : 'Copiar'}
+              </button>
+            </div>
+            <a
+              href={buildFirebaseAuthorizedDomainsUrl(firebaseProjectId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:underline"
+            >
+              Abrir Authorized Domains no Console do Firebase
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        ) : (formMessage || authError) && (
           <div
             role="alert"
             className={`mb-4 px-3.5 py-2.5 rounded-lg border text-xs flex items-center gap-2 ${
-              formMessage.type === 'error'
-                ? 'bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400'
-                : 'bg-accent/10 border-accent/20 text-accent'
+              (formMessage?.type === 'info')
+                ? 'bg-accent/10 border-accent/20 text-accent'
+                : 'bg-red-500/10 border-red-500/20 text-red-600 dark:text-red-400'
             }`}
           >
             <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
-            <span>{formMessage.text}</span>
+            <span>{formMessage?.text || authError?.message}</span>
           </div>
         )}
 
@@ -63,6 +112,7 @@ export const Login: React.FC = () => {
           onSubmit={(e) => {
             e.preventDefault();
             setFormMessage(null);
+            clearAuthError();
             if (isSignUp) {
               if (password !== confirmPassword) {
                 setFormMessage({ text: 'As senhas informadas não coincidem', type: 'error' });
@@ -122,6 +172,7 @@ export const Login: React.FC = () => {
             onChange={(e) => {
               setEmail(e.target.value);
               if (formMessage) setFormMessage(null);
+              if (authError) clearAuthError();
             }}
             className={inputClass}
             required
@@ -136,6 +187,7 @@ export const Login: React.FC = () => {
                 onChange={(e) => {
                   setPassword(e.target.value);
                   if (formMessage) setFormMessage(null);
+                  if (authError) clearAuthError();
                 }}
                 className={`${inputClass} pr-10`}
                 required

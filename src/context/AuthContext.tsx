@@ -7,11 +7,19 @@ import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { showToast } from './ToastContext';
 
+export interface AuthErrorState {
+  code: string;
+  message: string;
+  domain?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   isSigningIn: boolean;
   firestoreError: string | null;
+  authError: AuthErrorState | null;
+  clearAuthError: () => void;
   signIn: () => Promise<void>;
   signInWithEmail: (e: string, p: string, rememberMe?: boolean) => Promise<void>;
   signUpWithEmail: (e: string, p: string, name: string, phone: string, birthDate: string, cro: string) => Promise<void>;
@@ -26,6 +34,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<AuthErrorState | null>(null);
+
+  const clearAuthError = () => setAuthError(null);
 
   useEffect(() => {
     if (Capacitor.isNativePlatform()) {
@@ -113,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // ... rest of the code
     try {
       setIsSigningIn(true);
+      setAuthError(null);
 
       
       if (Capacitor.isNativePlatform()) {
@@ -177,20 +189,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     } catch (error: any) {
-      if (error.message?.includes('cancel')) {
+      if (error.code === 'auth/popup-closed-by-user' || error.message?.includes('cancel')) {
         return;
       }
-      console.error("Error signing in:", error);
-      
+
       const errorMsg = error.message || '';
       const errorCode = error.code || 'unknown';
-      
-      if (error.code === 'auth/unauthorized-domain') {
+
+      if (errorCode === 'auth/unauthorized-domain') {
         const currentDomain = window.location.hostname;
-        showToast(`Erro de Autenticação: O domínio "${currentDomain}" não está autorizado no Console do Firebase.\n\nPor favor, adicione este domínio em: Console Firebase > Authentication > Settings > Authorized Domains.`);
+        console.warn(`Firebase Auth unauthorized domain: ${currentDomain}`);
+        setAuthError({
+          code: errorCode,
+          domain: currentDomain,
+          message: `O domínio "${currentDomain}" ainda não está autorizado para Login com Google no projeto Firebase.`,
+        });
+        showToast(`Domínio "${currentDomain}" não autorizado no Console do Firebase.`);
       } else if (Capacitor.isNativePlatform()) {
+        console.error("Error signing in:", error);
+        setAuthError({
+          code: errorCode,
+          message: `Erro no Google Login (Android): ${errorMsg} (${errorCode})`,
+        });
         showToast(`Erro no Google Login (Android):\n${errorMsg}\n\nCódigo: ${errorCode}\n\nIsso geralmente acontece quando o SHA-1 não está cadastrado no Firebase ou o Web Client ID está incorreto.`);
       } else {
+        console.warn("Error signing in:", errorCode, errorMsg);
+        setAuthError({
+          code: errorCode,
+          message: `Não foi possível entrar com o Google (${errorCode}).`,
+        });
         showToast(`Erro ao entrar: ${error.message}`);
       }
     } finally {
@@ -201,6 +228,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signInWithEmail = async (email: string, pass: string, rememberMe: boolean = true) => {
     try {
       setIsSigningIn(true);
+      setAuthError(null);
       await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
       const userCred = await signInWithEmailAndPassword(auth, email, pass);
       
@@ -215,14 +243,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
     } catch (error: any) {
-      console.error("Error signing in with Email:", error);
-      if (error.code === 'auth/operation-not-allowed') {
+      const errorCode = error.code || 'unknown';
+      if (errorCode === 'auth/operation-not-allowed') {
+        console.warn("Email/password sign-in not enabled in Firebase.");
+        const msg = 'O login com E-mail/Senha não está ativado no seu projeto Firebase.';
+        setAuthError({ code: errorCode, message: msg });
         showToast('O login com E-mail/Senha não está ativado no seu projeto Firebase.\n\nPara ativar:\n1. Acesse o Console do Firebase\n2. Vá em Authentication > Sign-in method\n3. Ative o provedor "E-mail/senha".');
-      } else if (error.code === 'auth/invalid-credential' || error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
+      } else if (errorCode === 'auth/invalid-credential' || errorCode === 'auth/user-not-found' || errorCode === 'auth/wrong-password') {
+        console.warn("Invalid email/password credentials.");
+        const msg = 'O e-mail ou a senha estão incorretos. Verifique seus dados ou clique em "Esqueci minha senha".';
+        setAuthError({ code: errorCode, message: msg });
         showToast('O e-mail ou a senha estão incorretos.');
-      } else if (error.code === 'auth/invalid-email') {
+      } else if (errorCode === 'auth/invalid-email') {
+        console.warn("Invalid email format.");
+        setAuthError({ code: errorCode, message: 'O formato do e-mail é inválido.' });
         showToast('O formato do e-mail é inválido.');
+      } else if (errorCode === 'auth/too-many-requests') {
+        console.warn("Too many sign-in attempts.");
+        const msg = 'Muitas tentativas seguidas. Aguarde alguns minutos ou redefina sua senha.';
+        setAuthError({ code: errorCode, message: msg });
+        showToast(msg);
       } else {
+        console.warn("Error signing in with Email:", errorCode, error.message);
+        setAuthError({ code: errorCode, message: `Erro ao entrar: ${error.message}` });
         showToast(`Erro ao entrar: ${error.message}`);
       }
     } finally {
@@ -306,7 +349,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, isSigningIn, firestoreError, signIn, signInWithEmail, signUpWithEmail, resetPassword, logOut }}>
+    <AuthContext.Provider value={{ user, loading, isSigningIn, firestoreError, authError, clearAuthError, signIn, signInWithEmail, signUpWithEmail, resetPassword, logOut }}>
       {children}
     </AuthContext.Provider>
   );

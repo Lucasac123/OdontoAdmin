@@ -105,38 +105,35 @@ export const Profile: React.FC = () => {
     setColorInput(accentColor);
   }, [accentColor]);
 
+  // Cleanup any active blob URL created for the logo cropper
+  useEffect(() => {
+    return () => {
+      if (cropperImageSrc?.startsWith('blob:')) {
+        URL.revokeObjectURL(cropperImageSrc);
+      }
+    };
+  }, [cropperImageSrc]);
+
   // Logo Customization Handlers
-  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
 
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = (event) => {
-      setCropperImageSrc(event.target?.result as string);
-      setIsCropperOpen(true);
-    };
+    if (cropperImageSrc?.startsWith('blob:')) {
+      URL.revokeObjectURL(cropperImageSrc);
+    }
+    const objectUrl = URL.createObjectURL(file);
+    setCropperImageSrc(objectUrl);
+    setIsCropperOpen(true);
     e.target.value = ''; // Reset input
   };
 
-  const handleCropComplete = async (croppedBase64: string) => {
+  const handleCropComplete = async (croppedDataUrl: string) => {
     if (!user) return;
-    
+
     try {
       setLogoUploading(true);
-
-      let logoURL = croppedBase64;
-      try {
-        const storageRef = ref(storage, `app_logos/${user.uid}.png`);
-        const response = await fetch(croppedBase64);
-        const blob = await response.blob();
-        await uploadBytes(storageRef, blob);
-        logoURL = await getDownloadURL(storageRef);
-      } catch (storageError) {
-        console.warn("Storage upload failed, falling back to base64", storageError);
-      }
-
-      await setCustomLogo(logoURL);
+      await setCustomLogo(croppedDataUrl);
       showToast('Logo do aplicativo atualizada com sucesso!');
     } catch (error) {
       console.error("Error uploading logo:", error);
@@ -317,8 +314,11 @@ export const Profile: React.FC = () => {
         const storageRef = ref(storage, `profile_pictures/${user.uid}.jpg`);
         const response = await fetch(compressedBase64);
         const blob = await response.blob();
-        await uploadBytes(storageRef, blob);
-        photoURL = await getDownloadURL(storageRef);
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Storage upload timeout')), 4000)
+        );
+        await Promise.race([uploadBytes(storageRef, blob), timeoutPromise]);
+        photoURL = await Promise.race([getDownloadURL(storageRef), timeoutPromise]);
       } catch (storageError) {
         console.warn("Storage upload failed, falling back to base64 in Firestore", storageError);
       }
@@ -664,10 +664,11 @@ export const Profile: React.FC = () => {
                         
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                           <div className="space-y-2">
-                            <label className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Nome Fantasia do Consultório</label>
+                            <label htmlFor="clinicName" className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Nome do Consultório/Clínica</label>
                             <div className="relative group">
                               <Building className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400 group-focus-within:text-[var(--accent)] transition-colors" style={{ '--accent': accentColor } as React.CSSProperties} />
                               <input
+                                id="clinicName"
                                 type="text"
                                 name="clinicName"
                                 value={formData.clinicName}
@@ -980,7 +981,7 @@ export const Profile: React.FC = () => {
                           <div className="space-y-1">
                             <h4 className="text-xs sm:text-sm font-semibold text-text-primary">Marca Integrada no Cabeçalho</h4>
                             <p className="text-xs font-semibold text-text-secondary leading-relaxed">
-                              Substitua a logomarca do OdontoAdmin pelo seu próprio logotipo corporativo. Formato recomendado: **PNG transparente de 512x512px**.
+                              Substitua a logomarca do OdontoAdmin pelo seu próprio logotipo corporativo. Formato recomendado: <strong>PNG transparente de 512x512px</strong>.
                             </p>
                             <div className="mt-2 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 rounded-xl">
                               <p className="text-[10px] sm:text-xs text-amber-800 dark:text-amber-300 leading-relaxed font-medium">
@@ -1220,6 +1221,9 @@ export const Profile: React.FC = () => {
           isOpen={isCropperOpen}
           onClose={() => {
             setIsCropperOpen(false);
+            if (cropperImageSrc.startsWith('blob:')) {
+              URL.revokeObjectURL(cropperImageSrc);
+            }
             setCropperImageSrc(null);
           }}
           imageSrc={cropperImageSrc}

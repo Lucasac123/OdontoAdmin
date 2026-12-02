@@ -1,7 +1,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { db } from '../firebase';
-import { doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
+import { buildManifestPayload } from '../utils/logoUtils';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -18,7 +19,7 @@ interface ThemeContextType {
   setAccentColor: (color: string) => void;
   colorHistory: string[];
   customLogo: string | null;
-  setCustomLogo: (logo: string | null) => void;
+  setCustomLogo: (logo: string | null) => Promise<void>;
   resetToDefaults: () => void;
 }
 
@@ -87,9 +88,17 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setColorHistory(data.colorHistory);
           localStorage.setItem('colorHistory', JSON.stringify(data.colorHistory));
         }
-        if (data.customLogo) {
-          setCustomLogoState(data.customLogo);
-          localStorage.setItem('customLogo', data.customLogo);
+        if (data.customLogo !== undefined) {
+          setCustomLogoState(data.customLogo || null);
+          try {
+            if (data.customLogo) {
+              localStorage.setItem('customLogo', data.customLogo);
+            } else {
+              localStorage.removeItem('customLogo');
+            }
+          } catch {
+            // Ignore storage quota errors
+          }
         }
       }
     }, (error) => {
@@ -185,56 +194,36 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     // Dynamically update manifest and favicon when customLogo or accentColor changes
-    if (typeof document !== 'undefined') {
-      const iconUrl192 = customLogo || '/icon-192.png';
-      const iconUrl512 = customLogo || '/icon-512.png';
-      
-      const iconLink = document.querySelector("link[rel='icon']") as HTMLLinkElement;
-      if (iconLink) iconLink.href = iconUrl192;
-      
-      const appleLink = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement;
-      if (appleLink) appleLink.href = iconUrl192;
+    if (typeof document === 'undefined') return;
 
-      const manifestUrl = 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify({
-        "name": "OdontoAdmin - Gestão Clínica",
-        "short_name": "OdontoAdmin",
-        "description": "Gestão clínica, financeira e operacional para o seu consultório odontológico.",
-        "start_url": "/",
-        "display": "standalone",
-        "orientation": "portrait",
-        "background_color": "#f6f4f0",
-        "theme_color": accentColor,
-        "icons": [
-          {
-            "src": iconUrl192,
-            "sizes": "192x192",
-            "type": "image/png"
-          },
-          {
-            "src": iconUrl512,
-            "sizes": "512x512",
-            "type": "image/png"
-          },
-          {
-            "src": iconUrl512,
-            "sizes": "512x512",
-            "type": "image/png",
-            "purpose": "any maskable"
-          }
-        ]
-      }));
-      
-      let manifestLink = document.getElementById('dynamic-manifest') as HTMLLinkElement;
-      if (manifestLink) {
-        manifestLink.href = manifestUrl;
-      } else {
-        manifestLink = document.createElement('link');
-        manifestLink.rel = 'manifest';
-        manifestLink.id = 'dynamic-manifest';
-        manifestLink.href = manifestUrl;
-        document.head.appendChild(manifestLink);
-      }
+    const iconUrl = customLogo || '/icon-192.png';
+
+    const iconLink = document.querySelector("link[rel='icon']") as HTMLLinkElement | null;
+    if (iconLink) iconLink.href = iconUrl;
+
+    const appleLink = document.querySelector("link[rel='apple-touch-icon']") as HTMLLinkElement | null;
+    if (appleLink) appleLink.href = iconUrl;
+
+    const manifestPayload = buildManifestPayload(customLogo, accentColor);
+    const manifestBlob = new Blob([JSON.stringify(manifestPayload)], {
+      type: 'application/manifest+json',
+    });
+    const manifestUrl = URL.createObjectURL(manifestBlob);
+
+    let manifestLink = document.getElementById('dynamic-manifest') as HTMLLinkElement | null;
+    if (manifestLink) {
+      manifestLink.href = manifestUrl;
+    } else {
+      manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      manifestLink.id = 'dynamic-manifest';
+      manifestLink.href = manifestUrl;
+      document.head.appendChild(manifestLink);
     }
+
+    return () => {
+      URL.revokeObjectURL(manifestUrl);
+    };
   }, [customLogo, accentColor]);
 
   const setTheme = (newTheme: Theme) => {
@@ -268,18 +257,23 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setCustomLogo = async (logo: string | null) => {
     setCustomLogoState(logo);
-    if (logo) {
-      localStorage.setItem('customLogo', logo);
-    } else {
-      localStorage.removeItem('customLogo');
+    try {
+      if (logo) {
+        localStorage.setItem('customLogo', logo);
+      } else {
+        localStorage.removeItem('customLogo');
+      }
+    } catch {
+      // Ignore storage quota errors
     }
 
     if (user) {
       try {
         const userRef = doc(db, 'users', user.uid);
-        await updateDoc(userRef, { customLogo: logo });
+        await setDoc(userRef, { customLogo: logo }, { merge: true });
       } catch (e) {
         console.error("Error saving custom logo:", e);
+        throw e;
       }
     }
   };
