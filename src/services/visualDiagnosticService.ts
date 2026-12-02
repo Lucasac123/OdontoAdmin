@@ -8,9 +8,18 @@ import {
 } from '../data/radiologyMockData';
 import {
   CropRectNormalized,
+  cropRegionForAI,
   detectAndCropLetterbox,
   remapBoxFromCrop,
 } from '../utils/aiFileUtils';
+import { isValidSegmentationMask } from '../utils/maskRenderer';
+import { alignQuadrantFdiDP } from '../utils/fdiAlignment';
+import {
+  remapSheetBoxToOriginal,
+  renderSetOfMarkImage,
+  renderToothCropContactSheet,
+} from '../utils/somCanvasRenderer';
+import { runSpecialistToothSegmentation } from './specialistDentalSegmentation';
 
 const MODALITY_LABELS: Record<RadiographicExam['modality'], string> = {
   panoramica: 'Panorâmica Digital',
@@ -201,8 +210,13 @@ function clampCoord(v: number): number {
 
 function parseBox2d(box2d: unknown): [number, number, number, number] | null {
   if (!Array.isArray(box2d) || box2d.length !== 4) return null;
-  const nums = box2d.map((n) => Number(n));
+  let nums = box2d.map((n) => Number(n));
   if (nums.some((n) => !Number.isFinite(n))) return null;
+  const maxVal = Math.max(...nums);
+  const minVal = Math.min(...nums);
+  if (minVal >= 0 && maxVal > 0 && maxVal <= 1) {
+    nums = nums.map((n) => n * 1000);
+  }
   const y1 = clampCoord(Math.min(nums[0], nums[2]));
   const x1 = clampCoord(Math.min(nums[1], nums[3]));
   const y2 = clampCoord(Math.max(nums[0], nums[2]));
@@ -255,6 +269,7 @@ export function updateFindingOverlayFromBox2d(
   return {
     ...finding,
     box2d: clamped,
+    maskDataUrl: undefined,
     overlay: {
       ...finding.overlay,
       type: 'polygon',
@@ -267,6 +282,17 @@ function normalizeToothNumber(raw: unknown): number | undefined {
   const n = Number(raw);
   if (!Number.isInteger(n)) return undefined;
   return VALID_FDI_SET.has(n) ? n : undefined;
+}
+
+function extractFdiFromLabel(label: string): number | undefined {
+  if (!label) return undefined;
+  const matches = label.match(/\b([1-8][1-8])\b/g);
+  if (!matches) return undefined;
+  for (const m of matches) {
+    const n = Number(m);
+    if (VALID_FDI_SET.has(n)) return n;
+  }
+  return undefined;
 }
 
 function normalizeModality(
@@ -300,14 +326,26 @@ function normalizeModality(
   return 'panoramica';
 }
 
-interface RawSegmentationMask {
+export interface RawSegmentationMask {
   box2d: [number, number, number, number];
   mask?: string;
   label: string;
   toothNumber?: number;
+  touchesCutEdge?: boolean;
 }
 
-function parseSegmentationResponse(rawText: string): RawSegmentationMask[] {
+function normalizeMaskDataUrl(rawMask: unknown): string | undefined {
+  if (typeof rawMask !== 'string') return undefined;
+  const trimmed = rawMask.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('data:image/')) return trimmed;
+  if (/^iVBOR[A-Za-z0-9+/=]{30,}$/.test(trimmed)) {
+    return `data:image/png;base64,${trimmed}`;
+  }
+  return undefined;
+}
+
+export function parseSegmentationResponse(rawText: string): RawSegmentationMask[] {
   let clean = (rawText || '').trim();
   if (!clean) return [];
 
@@ -340,13 +378,10 @@ function parseSegmentationResponse(rawText: string): RawSegmentationMask[] {
   for (const item of items) {
     const box2d = parseBox2d(item?.box_2d);
     if (!box2d) continue;
-    const mask =
-      typeof item?.mask === 'string' && item.mask.startsWith('data:image/')
-        ? item.mask
-        : undefined;
+    const mask = normalizeMaskDataUrl(item?.mask);
     const label = String(item?.label || '').trim();
     const toothNumber =
-      normalizeToothNumber(item?.toothNumber) ?? normalizeToothNumber(label);
+      normalizeToothNumber(item?.toothNumber) ?? extractFdiFromLabel(label);
     results.push({ box2d, mask, label, toothNumber });
   }
   return results;
@@ -368,12 +403,49 @@ const TOOTH_SEG_RESPONSE_SCHEMA = {
   },
 };
 
-async function runNativeSegmentation(
+async function runNativeMaskPass(
+  base64: string,
+  prompt: string,
+  maxOutputTokens = 8192
+): Promise<RawSegmentationMask[]> {
+  // Gemini 2.5 Flash native pixel-level segmentation requires omitting responseSchema/responseMimeType
+  const res = await generateContent(
+    'gemini-2.5-flash',
+    [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: 'image/jpeg', data: base64 } },
+          { text: prompt },
+        ],
+      },
+    ],
+    {
+      temperature: 0.2,
+      maxOutputTokens,
+      mediaResolution: 'MEDIA_RESOLUTION_HIGH',
+      thinkingConfig: { thinkingBudget: 0 },
+    }
+  );
+
+  const parsed = parseSegmentationResponse(res.text || '');
+  if (parsed.length === 0) return [];
+
+  return Promise.all(
+    parsed.map(async (seg) => {
+      if (!seg.mask) return seg;
+      const valid = await isValidSegmentationMask(seg.mask).catch(() => false);
+      return valid ? seg : { ...seg, mask: undefined };
+    })
+  );
+}
+
+async function runBoxDetectionFallback(
   base64: string,
   prompt: string,
   maxOutputTokens = 4096
 ): Promise<RawSegmentationMask[]> {
-  const models = ['gemini-2.5-flash', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-preview'];
+  const models = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
   let lastError: any = null;
 
   for (let attempt = 0; attempt < models.length; attempt++) {
@@ -392,6 +464,7 @@ async function runNativeSegmentation(
         {
           temperature: 0.1,
           maxOutputTokens,
+          mediaResolution: 'MEDIA_RESOLUTION_HIGH',
           responseMimeType: 'application/json',
           responseSchema: TOOTH_SEG_RESPONSE_SCHEMA,
           thinkingConfig: { thinkingBudget: 0 },
@@ -415,6 +488,46 @@ async function runNativeSegmentation(
 
   if (lastError) throw lastError;
   return [];
+}
+
+async function detectTeethInRegion(
+  base64: string,
+  nativePrompt: string,
+  fallbackPrompt: string,
+  minExpectedCount = 4,
+  maxTokens = 8192
+): Promise<RawSegmentationMask[]> {
+  let nativeSegs: RawSegmentationMask[] = [];
+  try {
+    nativeSegs = await runNativeMaskPass(base64, nativePrompt, maxTokens);
+  } catch (err) {
+    console.warn('Native mask pass failed, trying structured box fallback:', err);
+  }
+
+  if (nativeSegs.length >= minExpectedCount) {
+    return nativeSegs;
+  }
+
+  try {
+    const fallbackSegs = await runBoxDetectionFallback(
+      base64,
+      fallbackPrompt,
+      Math.min(maxTokens, 4096)
+    );
+    if (nativeSegs.length === 0) return fallbackSegs;
+
+    const merged = [...nativeSegs];
+    for (const fb of fallbackSegs) {
+      const overlapsNative = merged.some((nat) => boxIoU(nat.box2d, fb.box2d) >= 0.45);
+      if (!overlapsNative) {
+        merged.push(fb);
+      }
+    }
+    return merged;
+  } catch (err) {
+    if (nativeSegs.length > 0) return nativeSegs;
+    throw err;
+  }
 }
 
 function quadrantSpatialHint(toothNumber?: number): string {
@@ -465,6 +578,12 @@ const CLINICAL_EXAM_RESPONSE_SCHEMA = {
         occlusalPlaneY: {
           type: 'INTEGER',
           description: 'Coordenada Y (0..1000) do plano oclusal entre arcada superior e inferior',
+        },
+        archBox2d: {
+          type: 'ARRAY',
+          description:
+            'Caixa [ymin, xmin, ymax, xmax] (0..1000) englobando toda a arcada dentária (coroas e raízes, incluindo sisos)',
+          items: { type: 'INTEGER' },
         },
       },
       required: ['midlineX', 'occlusalPlaneY'],
@@ -548,34 +667,97 @@ const CLINICAL_EXAM_RESPONSE_SCHEMA = {
   required: ['modality', 'modalityLabel', 'dentitionType', 'findings', 'summary', 'briefChatReply'],
 };
 
-function deduplicateSegments(
+function boxArea(b: [number, number, number, number]): number {
+  return Math.max(1, (b[3] - b[1]) * (b[2] - b[0]));
+}
+
+function boxInterArea(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): number {
+  const interW = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const interH = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+  return interW * interH;
+}
+
+function segmentPriorityScore(seg: RawSegmentationMask): [number, number, number, number] {
+  return [
+    seg.touchesCutEdge ? 0 : 1,
+    seg.mask ? 1 : 0,
+    seg.toothNumber ? 1 : 0,
+    -boxArea(seg.box2d),
+  ];
+}
+
+function pickBetterSegment(a: RawSegmentationMask, b: RawSegmentationMask): RawSegmentationMask {
+  const sa = segmentPriorityScore(a);
+  const sb = segmentPriorityScore(b);
+  let winner = a;
+  let loser = b;
+  for (let i = 0; i < sa.length; i++) {
+    if (sb[i] !== sa[i]) {
+      if (sb[i] > sa[i]) {
+        winner = b;
+        loser = a;
+      }
+      break;
+    }
+  }
+  return {
+    ...winner,
+    mask: winner.mask || loser.mask,
+    toothNumber: winner.toothNumber ?? loser.toothNumber,
+  };
+}
+
+export function deduplicateSegments(
   items: RawSegmentationMask[],
-  mode: 'panoramica' | 'periapical' | 'radiodontica' = 'panoramica'
+  mode: 'panoramica' | 'periapical' | 'radiodontica' | 'intraoral' = 'panoramica'
 ): RawSegmentationMask[] {
   const limits =
     mode === 'periapical'
       ? { minW: 35, maxW: 960, minH: 55, maxH: 995, iou: 0.6 }
       : mode === 'radiodontica'
         ? { minW: 8, maxW: 260, minH: 12, maxH: 390, iou: 0.5 }
-        : { minW: 12, maxW: 220, minH: 18, maxH: 460, iou: 0.55 };
+        : mode === 'intraoral'
+          ? { minW: 18, maxW: 420, minH: 22, maxH: 520, iou: 0.5 }
+          : { minW: 12, maxW: 220, minH: 18, maxH: 460, iou: 0.55 };
 
-  // Filter out giant full-jaw / tiny noise boxes according to radiograph framing
-  const valid = items.filter((it) => {
+  // Filter out giant full-jaw / tiny noise boxes according to framing
+  const sizeValid = items.filter((it) => {
     const w = it.box2d[3] - it.box2d[1];
     const h = it.box2d[2] - it.box2d[0];
     return w >= limits.minW && w <= limits.maxW && h >= limits.minH && h <= limits.maxH;
   });
 
+  // Suppress giant container boxes that enclose >=2 distinct smaller valid tooth boxes
+  const nonContainers = sizeValid.filter((outer, outerIdx) => {
+    const outerArea = boxArea(outer.box2d);
+    let enclosedSmallerCount = 0;
+    for (let innerIdx = 0; innerIdx < sizeValid.length; innerIdx++) {
+      if (innerIdx === outerIdx) continue;
+      const inner = sizeValid[innerIdx];
+      const innerArea = boxArea(inner.box2d);
+      if (innerArea >= outerArea * 0.72) continue;
+      if (boxInterArea(outer.box2d, inner.box2d) / innerArea >= 0.7) {
+        enclosedSmallerCount++;
+        if (enclosedSmallerCount >= 2) return false;
+      }
+    }
+    return true;
+  });
+
   const kept: RawSegmentationMask[] = [];
-  for (const cand of valid) {
-    const dupIdx = kept.findIndex((k) => boxIoU(k.box2d, cand.box2d) > limits.iou);
+  for (const cand of nonContainers) {
+    const dupIdx = kept.findIndex((k) => {
+      if (boxIoU(k.box2d, cand.box2d) > limits.iou) return true;
+      const minArea = Math.min(boxArea(k.box2d), boxArea(cand.box2d));
+      return boxInterArea(k.box2d, cand.box2d) / minArea > 0.72;
+    });
     if (dupIdx === -1) {
       kept.push(cand);
     } else {
-      if (!kept[dupIdx].mask && cand.mask) kept[dupIdx] = cand;
-      else if (!kept[dupIdx].toothNumber && cand.toothNumber) {
-        kept[dupIdx] = { ...kept[dupIdx], toothNumber: cand.toothNumber };
-      }
+      kept[dupIdx] = pickBetterSegment(kept[dupIdx], cand);
     }
   }
   return kept;
@@ -741,51 +923,166 @@ function correctToothQuadrant(
 }
 
 /**
- * Assigns FDI tooth numbers deterministically in permanent panoramic radiographs
- * by splitting segmented teeth into 4 anatomical quadrants around (midX, occY)
- * and ordering each quadrant from midline toward distal.
+ * Builds a piecewise local occlusal curve across X bands so curved panoramic smiles
+ * don't misclassify posterior lower molars as upper or anterior incisors as lower.
  */
-function assignFdiToSegmentedTeeth(
+function buildLocalOcclusalPlaneFn(
+  segments: RawSegmentationMask[],
+  globalOccY: number
+): (x: number) => number {
+  const bands: [number, number][] = [
+    [0, 320],
+    [320, 500],
+    [500, 680],
+    [680, 1001],
+  ];
+
+  const bandAnchors: { x: number; y: number }[] = [];
+  for (const [bStart, bEnd] of bands) {
+    const inBand = segments.filter((s) => {
+      const { cx } = boxCenter(s.box2d);
+      return cx >= bStart && cx < bEnd;
+    });
+    const uppers = inBand.filter((s) => {
+      const lbl = s.label.toLowerCase();
+      return lbl.includes('upper') || (!lbl.includes('lower') && boxCenter(s.box2d).cy <= globalOccY);
+    });
+    const lowers = inBand.filter((s) => {
+      const lbl = s.label.toLowerCase();
+      return lbl.includes('lower') || (!lbl.includes('upper') && boxCenter(s.box2d).cy > globalOccY);
+    });
+
+    if (uppers.length > 0 && lowers.length > 0) {
+      const maxUpperBot = uppers.reduce((m, s) => Math.max(m, s.box2d[2]), 0);
+      const minLowerTop = lowers.reduce((m, s) => Math.min(m, s.box2d[0]), 1000);
+      const meanUpperBot = uppers.reduce((acc, s) => acc + s.box2d[2], 0) / uppers.length;
+      const meanLowerTop = lowers.reduce((acc, s) => acc + s.box2d[0], 0) / lowers.length;
+      const bandY = Math.round(((meanUpperBot + meanLowerTop) / 2 + (maxUpperBot + minLowerTop) / 2) / 2);
+      if (bandY >= 250 && bandY <= 750) {
+        bandAnchors.push({ x: (bStart + bEnd) / 2, y: bandY });
+      }
+    }
+  }
+
+  if (bandAnchors.length === 0) {
+    return () => globalOccY;
+  }
+
+  return (x: number) => {
+    if (x <= bandAnchors[0].x) return bandAnchors[0].y;
+    if (x >= bandAnchors[bandAnchors.length - 1].x) {
+      return bandAnchors[bandAnchors.length - 1].y;
+    }
+    for (let i = 0; i < bandAnchors.length - 1; i++) {
+      const a = bandAnchors[i];
+      const b = bandAnchors[i + 1];
+      if (x >= a.x && x <= b.x) {
+        const t = (x - a.x) / Math.max(1, b.x - a.x);
+        return a.y + t * (b.y - a.y);
+      }
+    }
+    return globalOccY;
+  };
+}
+
+function refineArchMidlineX(
+  archSegs: RawSegmentationMask[],
+  leftCentralFdi: number,
+  rightCentralFdi: number,
+  fallbackMidX: number
+): number {
+  const leftCentral = archSegs.find((s) => s.toothNumber === leftCentralFdi);
+  const rightCentral = archSegs.find((s) => s.toothNumber === rightCentralFdi);
+  if (leftCentral && rightCentral) {
+    const mid = (boxCenter(leftCentral.box2d).cx + boxCenter(rightCentral.box2d).cx) / 2;
+    if (Math.abs(mid - fallbackMidX) <= 120) {
+      return mid;
+    }
+  }
+  if (archSegs.length === 16) {
+    return (boxCenter(archSegs[7].box2d).cx + boxCenter(archSegs[8].box2d).cx) / 2;
+  }
+  return fallbackMidX;
+}
+
+/**
+ * Assigns FDI tooth numbers deterministically in permanent panoramic radiographs
+ * by splitting segmented teeth into 4 anatomical quadrants around a curved occlusal plane
+ * and midline, then aligning each quadrant globally via Dynamic Programming.
+ */
+export function assignFdiWithMissingInfo(
   segments: RawSegmentationMask[],
   archGeom: ArchGeometry,
   dentitionType: 'permanent' | 'mixed' | 'deciduous',
   modality: RadiographicExam['modality'],
   visibleTeeth: number[] = []
-): DetectedTooth[] {
+): { teeth: DetectedTooth[]; inferredMissingTeeth: number[] } {
   if (modality === 'periapical') {
-    return assignFdiForPeriapical(segments, visibleTeeth, archGeom.occlusalPlaneY);
+    return {
+      teeth: assignFdiForPeriapical(segments, visibleTeeth, archGeom.occlusalPlaneY),
+      inferredMissingTeeth: [],
+    };
   }
   if (modality === 'radiodontica') {
-    return assignFdiForRadiodontica(segments, archGeom.midlineX, archGeom.occlusalPlaneY);
+    return {
+      teeth: assignFdiForRadiodontica(segments, archGeom.midlineX, archGeom.occlusalPlaneY),
+      inferredMissingTeeth: [],
+    };
   }
 
-  const deduped = deduplicateSegments(segments, 'panoramica');
-  if (deduped.length === 0) return [];
+  const dedupeMode = modality === 'intraoral' ? 'intraoral' : 'panoramica';
+  const deduped = deduplicateSegments(segments, dedupeMode);
+  if (deduped.length === 0) return { teeth: [], inferredMissingTeeth: [] };
 
   const midX = archGeom.midlineX;
   const occY = archGeom.occlusalPlaneY;
 
   if (modality !== 'panoramica' || dentitionType === 'mixed' || dentitionType === 'deciduous') {
-    // For mixed/deciduous or non-panoramic images, keep exact segmented masks and infer rough tooth numbers or placeholder
+    // Preserve valid AI-extracted FDI toothNumbers (checking quadrant consistency on panoramics)
     const qBuckets: Record<1 | 2 | 3 | 4, RawSegmentationMask[]> = { 1: [], 2: [], 3: [], 4: [] };
     for (const s of deduped) {
       const { cx, cy } = boxCenter(s.box2d);
-      const isUpper = s.label.toLowerCase().includes('upper')
+      const labelLow = s.label.toLowerCase();
+      const isUpper = labelLow.includes('upper')
         ? true
-        : s.label.toLowerCase().includes('lower')
+        : labelLow.includes('lower')
           ? false
           : cy <= occY;
       const q: 1 | 2 | 3 | 4 = isUpper ? (cx <= midX ? 1 : 2) : cx <= midX ? 4 : 3;
       qBuckets[q].push(s);
     }
 
+    const usedNumbers = new Set<number>();
     const result: DetectedTooth[] = [];
     for (const q of [1, 2, 3, 4] as const) {
       const sorted = qBuckets[q].sort(
         (a, b) => Math.abs(boxCenter(a.box2d).cx - midX) - Math.abs(boxCenter(b.box2d).cx - midX)
       );
-      sorted.slice(0, 8).forEach((seg, idx) => {
-        const toothNumber = q * 10 + (idx + 1);
+      const maxPerQ = dentitionType === 'deciduous' ? 5 : 8;
+      let nextSlot = 1;
+      for (const seg of sorted) {
+        let toothNumber: number | undefined;
+        if (seg.toothNumber && VALID_FDI_SET.has(seg.toothNumber)) {
+          const expectedQ = getExpectedQuadrant(seg.toothNumber);
+          if (modality === 'panoramica' && expectedQ && expectedQ !== q) {
+            toothNumber = correctToothQuadrant(seg.toothNumber, q);
+          } else {
+            toothNumber = seg.toothNumber;
+          }
+        }
+        if (!toothNumber || usedNumbers.has(toothNumber)) {
+          const baseQ = dentitionType === 'deciduous' ? q + 4 : q;
+          while (nextSlot <= maxPerQ && usedNumbers.has(baseQ * 10 + nextSlot)) {
+            nextSlot++;
+          }
+          if (nextSlot <= maxPerQ) {
+            toothNumber = baseQ * 10 + nextSlot;
+            nextSlot++;
+          } else {
+            continue;
+          }
+        }
+        usedNumbers.add(toothNumber);
         result.push({
           toothNumber,
           box2d: seg.box2d,
@@ -793,22 +1090,27 @@ function assignFdiToSegmentedTeeth(
           maskDataUrl: seg.mask,
           status: 'healthy',
         });
-      });
+      }
     }
-    return result;
+    return {
+      teeth: result.sort((a, b) => a.toothNumber - b.toothNumber),
+      inferredMissingTeeth: [],
+    };
   }
 
-  // Permanent panoramic dentition: split into upper and lower arches first
+  // Permanent panoramic dentition: split into upper and lower arches using curved local occlusal plane
+  const localOccY = buildLocalOcclusalPlaneFn(deduped, occY);
   const upperRaw: RawSegmentationMask[] = [];
   const lowerRaw: RawSegmentationMask[] = [];
   for (const s of deduped) {
-    const { cy } = boxCenter(s.box2d);
+    const { cx, cy } = boxCenter(s.box2d);
+    const localY = localOccY(cx);
     const labelLow = s.label.toLowerCase();
     const isUpper = labelLow.includes('upper')
-      ? cy <= occY + 70
+      ? cy <= localY + 60
       : labelLow.includes('lower')
-        ? cy < occY - 70
-        : cy <= occY;
+        ? cy < localY - 60
+        : cy <= localY;
     if (isUpper) upperRaw.push(s);
     else lowerRaw.push(s);
   }
@@ -816,15 +1118,8 @@ function assignFdiToSegmentedTeeth(
   upperRaw.sort((a, b) => boxCenter(a.box2d).cx - boxCenter(b.box2d).cx);
   lowerRaw.sort((a, b) => boxCenter(a.box2d).cx - boxCenter(b.box2d).cx);
 
-  // If an arch has all 16 teeth, exact midline for that arch lies cleanly between tooth index 7 and 8
-  const upperMidX =
-    upperRaw.length === 16
-      ? (boxCenter(upperRaw[7].box2d).cx + boxCenter(upperRaw[8].box2d).cx) / 2
-      : midX;
-  const lowerMidX =
-    lowerRaw.length === 16
-      ? (boxCenter(lowerRaw[7].box2d).cx + boxCenter(lowerRaw[8].box2d).cx) / 2
-      : midX;
+  const upperMidX = refineArchMidlineX(upperRaw, 11, 21, midX);
+  const lowerMidX = refineArchMidlineX(lowerRaw, 41, 31, midX);
 
   const qBuckets: Record<1 | 2 | 3 | 4, RawSegmentationMask[]> = { 1: [], 2: [], 3: [], 4: [] };
   for (const s of upperRaw) {
@@ -836,67 +1131,573 @@ function assignFdiToSegmentedTeeth(
     qBuckets[q].push(s);
   }
 
-  // Compute median tooth width for gap detection
   const widths = deduped.map((s) => s.box2d[3] - s.box2d[1]).sort((a, b) => a - b);
   const medianW = widths[Math.floor(widths.length / 2)] || 42;
+  const minArchX = Math.min(...deduped.map((s) => s.box2d[1]));
+  const maxArchX = Math.max(...deduped.map((s) => s.box2d[3]));
+  const archHalfSpan = Math.max(220, (maxArchX - minArchX) / 2);
 
   const detected: DetectedTooth[] = [];
+  const inferredMissingTeeth: number[] = [];
+
   for (const q of [1, 2, 3, 4] as const) {
     const qMid = q === 1 || q === 2 ? upperMidX : lowerMidX;
     const sorted = qBuckets[q].sort(
       (a, b) => Math.abs(boxCenter(a.box2d).cx - qMid) - Math.abs(boxCenter(b.box2d).cx - qMid)
     );
 
-    // Find any single unusually large step when a quadrant has 7 detected teeth (e.g. merged premolar or missed tooth)
-    let forcedSkipIndex = -1;
-    if (sorted.length === 7) {
-      let maxGap = 0;
-      let maxGapIdx = -1;
-      for (let i = 1; i < sorted.length; i++) {
-        const g =
-          Math.abs(boxCenter(sorted[i].box2d).cx - qMid) -
-          Math.abs(boxCenter(sorted[i - 1].box2d).cx - qMid);
-        if (g > maxGap) {
-          maxGap = g;
-          maxGapIdx = i;
-        }
-      }
-      if (maxGap > medianW * 1.45) {
-        forcedSkipIndex = maxGapIdx;
-      }
-    }
+    const alignment = alignQuadrantFdiDP(
+      sorted.map((seg) => ({
+        box2d: seg.box2d,
+        aiToothNumber: seg.toothNumber,
+        label: seg.label,
+      })),
+      q,
+      qMid,
+      archHalfSpan,
+      medianW
+    );
 
-    let slot = 1;
-    let prevDist = 0;
-    for (let i = 0; i < sorted.length && slot <= 8; i++) {
-      const seg = sorted[i];
-      const dist = Math.abs(boxCenter(seg.box2d).cx - qMid);
-
-      // Check for a clear missing/merged-tooth gap before this tooth (only if fewer than 8 teeth in quadrant)
-      if (sorted.length < 8 && i > 0) {
-        const gap = dist - prevDist;
-        if ((gap > medianW * 1.62 || i === forcedSkipIndex) && slot < 8) {
-          slot++;
-        }
-      } else if (sorted.length < 8 && i === 0 && dist > medianW * 1.65) {
-        // Central incisor missing
-        slot++;
-      }
-
-      if (slot > 8) break;
+    for (const assign of alignment.assignments) {
+      const seg = sorted[assign.candidateIndex];
+      if (!seg) continue;
       detected.push({
-        toothNumber: q * 10 + slot,
+        toothNumber: assign.toothNumber,
         box2d: seg.box2d,
         polygon: box2dToPolygon(seg.box2d),
         maskDataUrl: seg.mask,
         status: 'healthy',
       });
-      prevDist = dist;
-      slot++;
     }
+    inferredMissingTeeth.push(...alignment.inferredMissing);
   }
 
-  return detected.sort((a, b) => a.toothNumber - b.toothNumber);
+  return {
+    teeth: detected.sort((a, b) => a.toothNumber - b.toothNumber),
+    inferredMissingTeeth: Array.from(new Set(inferredMissingTeeth)).sort((a, b) => a - b),
+  };
+}
+
+export function assignFdiToSegmentedTeeth(
+  segments: RawSegmentationMask[],
+  archGeom: ArchGeometry,
+  dentitionType: 'permanent' | 'mixed' | 'deciduous',
+  modality: RadiographicExam['modality'],
+  visibleTeeth: number[] = []
+): DetectedTooth[] {
+  return assignFdiWithMissingInfo(segments, archGeom, dentitionType, modality, visibleTeeth).teeth;
+}
+
+const NERVE_TRACE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    nerves: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          side: { type: 'STRING', enum: ['right', 'left'] },
+          confidence: { type: 'NUMBER' },
+          points: {
+            type: 'ARRAY',
+            description: 'Polyline do centro do canal mandibular, de posterior (forame mandibular) a anterior (forame mentual)',
+            items: {
+              type: 'OBJECT',
+              properties: { x: { type: 'INTEGER' }, y: { type: 'INTEGER' } },
+              required: ['x', 'y'],
+            },
+          },
+          note: { type: 'STRING' },
+        },
+        required: ['side', 'points'],
+      },
+    },
+  },
+  required: ['nerves'],
+};
+
+/**
+ * Dedicated tomography pass: traces the inferior alveolar nerve (mandibular canal)
+ * as a polyline (0..1000 coords, in cropped image space).
+ */
+async function traceInferiorAlveolarNerve(
+  base64: string,
+  model: string
+): Promise<{ side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[]> {
+  const prompt = `Esta é uma imagem de tomografia computadorizada odontológica (CBCT: corte panorâmico reformatado, corte parassagital/transversal ou MPR).
+Identifique e delimite o NERVO ALVEOLAR INFERIOR, ou seja, o canal mandibular (estrutura tubular radiolúcida corticalizada que percorre a mandíbula do forame mandibular, no ramo, até o forame mentual, na região de pré-molares).
+Regras:
+- Para cada lado visível, retorne UMA polilinha "points" seguindo o CENTRO do canal, com 8 a 24 pontos ordenados do posterior ao anterior, em coordenadas x,y normalizadas 0..1000 (x da esquerda para a direita da imagem, y de cima para baixo).
+- "side": "right" = lado direito do paciente (esquerda da tela em convenção radiográfica), "left" = lado esquerdo do paciente.
+- Se a imagem for um corte transversal (seção da mandíbula), retorne a posição do canal como uma pequena polilinha/círculo de 6 a 8 pontos em volta do canal.
+- Só delimite o que for realmente visível. Se não houver mandíbula/canal visível, retorne "nerves": [].
+- "confidence": 0..100. "note": breve observação em português (ex: relação com raízes do 38/48, distância à crista óssea).`;
+  try {
+    const res = await generateContent(
+      model,
+      [
+        {
+          role: 'user',
+          parts: [{ inlineData: { mimeType: 'image/jpeg', data: base64 } }, { text: prompt }],
+        },
+      ],
+      {
+        temperature: 0.1,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+        responseSchema: NERVE_TRACE_SCHEMA,
+        thinkingConfig: { thinkingBudget: 1024 },
+      }
+    );
+    const match = (res.text || '').match(/\{[\s\S]*\}/);
+    if (!match) return [];
+    const parsed = JSON.parse(match[0]);
+    const out: { side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[] = [];
+    for (const n of Array.isArray(parsed.nerves) ? parsed.nerves : []) {
+      const pts = (Array.isArray(n?.points) ? n.points : [])
+        .map((p: any) => ({ x: clampCoord(Number(p?.x)), y: clampCoord(Number(p?.y)) }))
+        .filter((p: { x: number; y: number }) => Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (pts.length < 3) continue;
+      let conf = Number(n?.confidence);
+      if (!Number.isFinite(conf) || conf <= 0) conf = 80;
+      else if (conf <= 1) conf *= 100;
+      out.push({
+        side: n?.side === 'left' ? 'left' : 'right',
+        confidence: Math.round(Math.min(100, conf)),
+        note: String(n?.note || ''),
+        points: pts,
+      });
+    }
+    return out;
+  } catch (err) {
+    console.warn('Inferior alveolar nerve tracing skipped:', err);
+    return [];
+  }
+}
+
+const TRIAGE_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    modality: {
+      type: 'STRING',
+      enum: [
+        'panoramica',
+        'periapical',
+        'radiodontica',
+        'tomografia',
+        'intraoral',
+        'extraoral',
+        'escaneamento',
+        'teleradiografia',
+      ],
+    },
+    modalityLabel: { type: 'STRING' },
+    dentitionType: {
+      type: 'STRING',
+      enum: ['permanent', 'mixed', 'deciduous'],
+    },
+    visibleTeeth: {
+      type: 'ARRAY',
+      items: { type: 'INTEGER' },
+    },
+    archGeometry: {
+      type: 'OBJECT',
+      properties: {
+        midlineX: { type: 'INTEGER' },
+        occlusalPlaneY: { type: 'INTEGER' },
+        archBox2d: {
+          type: 'ARRAY',
+          items: { type: 'INTEGER' },
+        },
+      },
+      required: ['midlineX', 'occlusalPlaneY'],
+    },
+  },
+  required: ['modality', 'modalityLabel', 'dentitionType', 'archGeometry'],
+};
+
+const CROP_VERIFICATION_SCHEMA = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: {
+      toothNumber: { type: 'INTEGER' },
+      confirmed: { type: 'BOOLEAN' },
+      refinedProbability: { type: 'NUMBER' },
+      refinedSeverity: {
+        type: 'STRING',
+        enum: ['low', 'moderate', 'high', 'critical'],
+      },
+      refinedLabel: { type: 'STRING' },
+      refinedLocationDesc: { type: 'STRING' },
+      lesion_box_2d: {
+        type: 'ARRAY',
+        items: { type: 'INTEGER' },
+      },
+    },
+    required: ['toothNumber', 'confirmed', 'refinedProbability', 'refinedSeverity'],
+  },
+};
+
+const SEGMENTABLE_MODALITIES = new Set<RadiographicExam['modality']>([
+  'panoramica',
+  'periapical',
+  'radiodontica',
+  'intraoral',
+]);
+
+async function segmentTeethForExam(params: {
+  modality: RadiographicExam['modality'];
+  segBase64: string;
+  highResSegBase64: string;
+  croppedDataUrl: string;
+  archBox2d?: unknown;
+  midlineX: number;
+  visibleTeeth: number[];
+}): Promise<RawSegmentationMask[]> {
+  const {
+    modality,
+    segBase64,
+    highResSegBase64,
+    croppedDataUrl,
+    archBox2d,
+    midlineX,
+    visibleTeeth,
+  } = params;
+
+  // Level 2 pluggable specialist model (e.g. YOLOv8-seg / YOLO11-seg endpoint), if configured
+  const specialist = await runSpecialistToothSegmentation(
+    highResSegBase64 || segBase64,
+    modality
+  ).catch(() => null);
+  if (specialist && specialist.length > 0) {
+    return specialist.map((s) => ({
+      box2d: s.box2d,
+      mask: s.mask,
+      label: s.label,
+      toothNumber: normalizeToothNumber(s.toothNumber),
+    }));
+  }
+
+  const fallbackBoxRules =
+    'Detect every individual tooth (complete crown and roots, never merging two teeth and never splitting one tooth; ignore jawbone, implants unless replacing a tooth, and soft tissue). Output ONLY a JSON array where each entry has "box_2d": [ymin, xmin, ymax, xmax] (0..1000), "toothNumber" (FDI integer), and "label" ("upper tooth <FDI>" or "lower tooth <FDI>").';
+
+  if (modality === 'panoramica') {
+    const rawArchBox = parseBox2d(archBox2d);
+    let [ry1, rx1, ry2, rx2] = [60, 40, 940, 960];
+    if (rawArchBox && rawArchBox[3] - rawArchBox[1] >= 350 && rawArchBox[2] - rawArchBox[0] >= 200) {
+      let px1 = Math.max(0, rawArchBox[1] - 80);
+      let px2 = Math.min(1000, rawArchBox[3] + 80);
+      let py1 = Math.max(0, rawArchBox[0] - 80);
+      let py2 = Math.min(1000, rawArchBox[2] + 80);
+      if (px2 - px1 < 650) {
+        const cx = (px1 + px2) / 2;
+        px1 = Math.max(0, Math.round(cx - 325));
+        px2 = Math.min(1000, px1 + 650);
+      }
+      if (py2 - py1 < 550) {
+        const cy = (py1 + py2) / 2;
+        py1 = Math.max(0, Math.round(cy - 275));
+        py2 = Math.min(1000, py1 + 550);
+      }
+      [ry1, rx1, ry2, rx2] = [py1, px1, py2, px2];
+    }
+
+    const splitX = Math.max(380, Math.min(620, clampCoord(midlineX)));
+    const leftTileX2 = Math.min(rx2, splitX + 75);
+    const rightTileX1 = Math.max(rx1, splitX - 75);
+
+    const leftCropRect: CropRectNormalized = {
+      x: rx1 / 1000,
+      y: ry1 / 1000,
+      w: Math.max(0.2, (leftTileX2 - rx1) / 1000),
+      h: Math.max(0.2, (ry2 - ry1) / 1000),
+    };
+    const rightCropRect: CropRectNormalized = {
+      x: rightTileX1 / 1000,
+      y: ry1 / 1000,
+      w: Math.max(0.2, (rx2 - rightTileX1) / 1000),
+      h: Math.max(0.2, (ry2 - ry1) / 1000),
+    };
+
+    const [leftTile, rightTile] = croppedDataUrl
+      ? await Promise.all([
+          cropRegionForAI(croppedDataUrl, leftCropRect, 1280, 0.88),
+          cropRegionForAI(croppedDataUrl, rightCropRect, 1280, 0.88),
+        ])
+      : [null, null];
+
+    if (leftTile && rightTile) {
+      const leftPrompt =
+        'Give the segmentation masks for every individual tooth (including full crown, roots, and any impacted/wisdom teeth) visible in this right-side dental panoramic radiograph crop. Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label" (formatted as "upper tooth <FDI>" for Q1/Q5 or "lower tooth <FDI>" for Q4/Q8). Do not group multiple teeth into one mask.';
+      const rightPrompt =
+        'Give the segmentation masks for every individual tooth (including full crown, roots, and any impacted/wisdom teeth) visible in this left-side dental panoramic radiograph crop. Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label" (formatted as "upper tooth <FDI>" for Q2/Q6 or "lower tooth <FDI>" for Q3/Q7). Do not group multiple teeth into one mask.';
+
+      const [leftSegs, rightSegs] = await Promise.all([
+        detectTeethInRegion(leftTile.base64, leftPrompt, fallbackBoxRules, 6, 8192).catch(
+          () => [] as RawSegmentationMask[]
+        ),
+        (async () => {
+          await new Promise((r) => setTimeout(r, 250));
+          return detectTeethInRegion(rightTile.base64, rightPrompt, fallbackBoxRules, 6, 8192).catch(
+            () => [] as RawSegmentationMask[]
+          );
+        })(),
+      ]);
+
+      return [
+        ...leftSegs.map((seg) => ({
+          ...seg,
+          touchesCutEdge: seg.box2d[3] > 982,
+          box2d: remapBoxFromCrop(seg.box2d, leftTile.cropRect),
+        })),
+        ...rightSegs.map((seg) => ({
+          ...seg,
+          touchesCutEdge: seg.box2d[1] < 18,
+          box2d: remapBoxFromCrop(seg.box2d, rightTile.cropRect),
+        })),
+      ];
+    }
+
+    const singlePanoPrompt =
+      'Give the segmentation masks for every individual tooth (including full crown, roots, and any impacted/wisdom teeth) in this panoramic dental X-ray. Output a JSON list of segmentation masks where each entry contains the 2D bounding box in the key "box_2d", the segmentation mask in key "mask", and the text label in the key "label" (formatted as "upper tooth <FDI>" or "lower tooth <FDI>"). Do not group multiple teeth into one mask.';
+    return detectTeethInRegion(segBase64, singlePanoPrompt, fallbackBoxRules, 10, 8192).catch(
+      () => [] as RawSegmentationMask[]
+    );
+  }
+
+  if (modality === 'radiodontica') {
+    const fmxPrompt =
+      'This is a full-mouth dental radiograph series (FMX / radiodontica montage). Give the segmentation masks for every individual tooth visible inside the mounted X-ray frames (covering crown and roots, skipping black/white frame borders). Output a JSON list of segmentation masks where each entry contains "box_2d" (0..1000), "mask", and "label" formatted as "upper tooth <FDI>" or "lower tooth <FDI>".';
+    const [leftHalf, rightHalf] = croppedDataUrl
+      ? await Promise.all([
+          cropRegionForAI(croppedDataUrl, { x: 0, y: 0, w: 0.55, h: 1 }, 1536, 0.88),
+          cropRegionForAI(croppedDataUrl, { x: 0.45, y: 0, w: 0.55, h: 1 }, 1536, 0.88),
+        ])
+      : [null, null];
+
+    if (leftHalf && rightHalf) {
+      const [leftSegs, rightSegs] = await Promise.all([
+        detectTeethInRegion(leftHalf.base64, fmxPrompt, fallbackBoxRules, 6, 8192).catch(
+          () => [] as RawSegmentationMask[]
+        ),
+        (async () => {
+          await new Promise((r) => setTimeout(r, 250));
+          return detectTeethInRegion(rightHalf.base64, fmxPrompt, fallbackBoxRules, 6, 8192).catch(
+            () => [] as RawSegmentationMask[]
+          );
+        })(),
+      ]);
+
+      return [
+        ...leftSegs.map((seg) => ({
+          ...seg,
+          touchesCutEdge: seg.box2d[3] > 982,
+          box2d: remapBoxFromCrop(seg.box2d, leftHalf.cropRect),
+        })),
+        ...rightSegs.map((seg) => ({
+          ...seg,
+          touchesCutEdge: seg.box2d[1] < 18,
+          box2d: remapBoxFromCrop(seg.box2d, rightHalf.cropRect),
+        })),
+      ];
+    }
+
+    return detectTeethInRegion(
+      highResSegBase64 || segBase64,
+      fmxPrompt,
+      fallbackBoxRules,
+      8,
+      8192
+    ).catch(() => [] as RawSegmentationMask[]);
+  }
+
+  if (modality === 'periapical') {
+    const hint =
+      visibleTeeth.length > 0
+        ? ` Visible FDI teeth from left to right likely include: ${visibleTeeth.join(', ')}.`
+        : '';
+    const periPrompt = `Give the segmentation masks for EVERY visible individual tooth completely from biting crown tip (incisal/occlusal edge) all the way to root apex in this isolated periapical or bitewing radiograph.${hint} Output a JSON list of segmentation masks where each entry contains "box_2d" (0..1000), "mask", and "label" formatted as "upper tooth <FDI>" or "lower tooth <FDI>".`;
+    return detectTeethInRegion(
+      segBase64,
+      periPrompt,
+      `${fallbackBoxRules}${hint}`,
+      1,
+      4096
+    ).catch(() => [] as RawSegmentationMask[]);
+  }
+
+  if (modality === 'intraoral') {
+    const intraPrompt =
+      'Give the segmentation masks for every individual tooth crown clearly visible in this intraoral clinical photograph (ignore lips, gingiva, tongue, cheek retractors, and dental mirrors). Output a JSON list of segmentation masks where each entry contains "box_2d" (0..1000), "mask", and "label" formatted as "upper tooth <FDI>" or "lower tooth <FDI>".';
+    return detectTeethInRegion(segBase64, intraPrompt, fallbackBoxRules, 2, 6144).catch(
+      () => [] as RawSegmentationMask[]
+    );
+  }
+
+  return [];
+}
+
+async function verifyFindingsWithZoomCrops(
+  originalDataUrl: string,
+  findings: RadiographicFinding[]
+): Promise<{ findings: RadiographicFinding[]; verified: boolean }> {
+  const priorityTypes = new Set<FindingCategory>([
+    'periapical',
+    'caries',
+    'bone_loss',
+    'endodontic',
+  ]);
+  const candidates = findings
+    .filter(
+      (f) =>
+        typeof f.toothNumber === 'number' &&
+        Array.isArray(f.box2d) &&
+        f.type !== 'anatomical' &&
+        f.type !== 'missing' &&
+        (priorityTypes.has(f.type) || f.probability < 88)
+    )
+    .sort((a, b) => (TYPE_PRIORITY[a.type] ?? 99) - (TYPE_PRIORITY[b.type] ?? 99))
+    .slice(0, 6);
+
+  if (candidates.length === 0) {
+    return { findings, verified: false };
+  }
+
+  const sheet = await renderToothCropContactSheet(
+    originalDataUrl,
+    candidates.map((c) => ({
+      findingId: c.id,
+      toothNumber: c.toothNumber!,
+      box2d: c.box2d!,
+      hint: getFindingVisualStyle(c.type, c.severity).shortTag,
+    }))
+  );
+  if (!sheet || sheet.tiles.length === 0) {
+    return { findings, verified: false };
+  }
+
+  const summaryLines = candidates
+    .map((c) => `- Dente ${c.toothNumber} (${getFindingVisualStyle(c.type, c.severity).labelPt}): ${c.label}`)
+    .join('\n');
+
+  const zoomPrompt = `Você está revisando recortes em ALTA AMPLIAÇÃO (contact sheet) dos dentes suspeitos identificados anteriormente:
+${summaryLines}
+
+Para cada quadro identificado como "DENTE <FDI>" na imagem:
+1. Avalie cuidadosamente se há evidência radiográfica real (cárie em esmalte/dentina, rarefação/lesão periapical, tratamento endodôntico, perda óssea) ou se trata-se de falso positivo por sobreposição anatômica (ex: espaço aéreo palatoglosso, forame mentual, sombra cervical/burnout).
+2. Retorne JSON array com um item por dente analisado:
+   - "toothNumber": número FDI inteiro do quadro.
+   - "confirmed": true se o achado é real, false se for falso positivo ou artefato.
+   - "refinedProbability": inteiro 0..100 após inspeção em zoom.
+   - "refinedSeverity": "low" | "moderate" | "high" | "critical".
+   - "refinedLabel" / "refinedLocationDesc": opcional em português caso precise refinar o achado.
+   - "lesion_box_2d": opcional [ymin, xmin, ymax, xmax] (0..1000 nas coordenadas DA PRÓPRIA FOLHA DE RECORTE) delimitando apenas a lesão focal confirmada dentro daquele quadro.`;
+
+  const res = await generateContent(
+    'gemini-2.5-flash',
+    [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType: 'image/jpeg', data: sheet.base64 } },
+          { text: zoomPrompt },
+        ],
+      },
+    ],
+    {
+      temperature: 0.1,
+      maxOutputTokens: 2048,
+      mediaResolution: 'MEDIA_RESOLUTION_HIGH',
+      responseMimeType: 'application/json',
+      responseSchema: CROP_VERIFICATION_SCHEMA,
+      thinkingConfig: { thinkingBudget: 512 },
+    }
+  );
+
+  const rawText = res.text || '';
+  const arrMatch = rawText.match(/\[[\s\S]*\]/);
+  if (!arrMatch) return { findings, verified: false };
+
+  const items: any[] = JSON.parse(arrMatch[0]);
+  if (!Array.isArray(items) || items.length === 0) {
+    return { findings, verified: false };
+  }
+
+  const verifByFindingId = new Map<string, { item: any; tile: (typeof sheet.tiles)[number] }>();
+  for (const item of items) {
+    const toothNum = normalizeToothNumber(item?.toothNumber);
+    if (!toothNum) continue;
+    const tile = sheet.tiles.find((t) => t.toothNumber === toothNum);
+    if (!tile) continue;
+    verifByFindingId.set(tile.findingId, { item, tile });
+  }
+
+  if (verifByFindingId.size === 0) {
+    return { findings, verified: false };
+  }
+
+  const updated: RadiographicFinding[] = [];
+  for (const f of findings) {
+    const match = verifByFindingId.get(f.id);
+    if (!match) {
+      updated.push(f);
+      continue;
+    }
+
+    const { item, tile } = match;
+    const confirmed = Boolean(item?.confirmed);
+    let refinedProb = Number(item?.refinedProbability);
+    if (!Number.isFinite(refinedProb)) refinedProb = f.probability;
+    else if (refinedProb > 0 && refinedProb <= 1) refinedProb *= 100;
+    refinedProb = Math.max(1, Math.min(100, Math.round(refinedProb)));
+
+    // Drop confirmed false positives (e.g. palatoglossal air space or cervical burnout)
+    if (!confirmed && refinedProb < 35) {
+      continue;
+    }
+
+    const nextSeverity =
+      item?.refinedSeverity === 'low' ||
+      item?.refinedSeverity === 'moderate' ||
+      item?.refinedSeverity === 'high' ||
+      item?.refinedSeverity === 'critical'
+        ? item.refinedSeverity
+        : f.severity;
+
+    const style = getFindingVisualStyle(f.type, nextSeverity);
+    let nextLesionOverlay = f.lesionOverlay;
+    const parsedSheetBox = parseBox2d(item?.lesion_box_2d);
+    if (confirmed && parsedSheetBox) {
+      const origLesionBox = remapSheetBoxToOriginal(parsedSheetBox, tile);
+      if (origLesionBox) {
+        nextLesionOverlay = {
+          type: 'ellipse',
+          box2d: origLesionBox,
+          strokeColor: style.strokeColor,
+          fillColor: style.fillColor,
+        };
+      }
+    }
+
+    updated.push({
+      ...f,
+      probability: refinedProb,
+      severity: nextSeverity,
+      label:
+        typeof item?.refinedLabel === 'string' && item.refinedLabel.trim()
+          ? item.refinedLabel.trim()
+          : f.label,
+      locationDesc:
+        typeof item?.refinedLocationDesc === 'string' && item.refinedLocationDesc.trim()
+          ? item.refinedLocationDesc.trim()
+          : f.locationDesc,
+      confidenceLabel: 'Set-of-Mark + Zoom Clínico',
+      lesionOverlay: nextLesionOverlay,
+    });
+  }
+
+  return { findings: updated, verified: true };
 }
 
 export interface AnalyzeVisualExamParams {
@@ -936,21 +1737,152 @@ export async function analyzeVisualExamWithAI(
   let aiBase64 = base64;
   let segBase64 = base64;
   let highResSegBase64 = base64;
+  let croppedDataUrl = dataUrl;
   let cropRect: CropRectNormalized = { x: 0, y: 0, w: 1, h: 1 };
   if (!isStl && dataUrl) {
     const cropped = await detectAndCropLetterbox(dataUrl, base64);
     aiBase64 = cropped.base64 || base64;
     segBase64 = cropped.segBase64 || aiBase64;
     highResSegBase64 = cropped.highResSegBase64 || segBase64;
+    croppedDataUrl = cropped.dataUrl || dataUrl;
     cropRect = cropped.cropRect;
   }
+
+  // Stage 1: Fast Triage (modality, dentitionType, visibleTeeth, archGeometry) BEFORE clinical diagnosis
+  let triageParsed: any = null;
+  if (!isStl && (segBase64 || aiBase64)) {
+    const triagePrompt = `Classifique rapidamente este exame odontológico (${fileType === 'dcm' ? 'imagem DICOM' : 'imagem clínica ou radiográfica'}):
+- "modality": "panoramica" | "periapical" | "radiodontica" | "tomografia" | "intraoral" | "extraoral" | "escaneamento" | "teleradiografia".
+- "dentitionType": "permanent", "mixed" ou "deciduous".
+- "visibleTeeth": em periapical/bitewing isolada, lista FDI da esquerda para a direita na tela.
+- "archGeometry": { "midlineX": 0..1000, "occlusalPlaneY": 0..1000, "archBox2d": [ymin, xmin, ymax, xmax] englobando toda a arcada (coroas e raízes, incluindo sisos) }.`;
+
+    try {
+      const triageRes = await generateContent(
+        'gemini-2.5-flash',
+        [
+          {
+            role: 'user',
+            parts: [
+              { inlineData: { mimeType: 'image/jpeg', data: segBase64 || aiBase64 } },
+              { text: triagePrompt },
+            ],
+          },
+        ],
+        {
+          temperature: 0.1,
+          maxOutputTokens: 1024,
+          mediaResolution: 'MEDIA_RESOLUTION_HIGH',
+          responseMimeType: 'application/json',
+          responseSchema: TRIAGE_RESPONSE_SCHEMA,
+          thinkingConfig: { thinkingBudget: 0 },
+        }
+      );
+      const triageMatch = (triageRes.text || '').match(/\{[\s\S]*\}/);
+      if (triageMatch) {
+        triageParsed = JSON.parse(triageMatch[0]);
+      }
+    } catch (err) {
+      console.warn('Stage 1 fast triage failed, falling back to single-pass clinical call:', err);
+    }
+  }
+
+  let modality: RadiographicExam['modality'] = triageParsed
+    ? normalizeModality(triageParsed.modality, fileType)
+    : fileType === 'stl'
+      ? 'escaneamento'
+      : fileType === 'dcm'
+        ? 'tomografia'
+        : 'panoramica';
+  let modalityLabel = triageParsed?.modalityLabel || MODALITY_LABELS[modality];
+  let dentitionType: 'permanent' | 'mixed' | 'deciduous' =
+    triageParsed?.dentitionType === 'mixed' || triageParsed?.dentitionType === 'deciduous'
+      ? triageParsed.dentitionType
+      : 'permanent';
+  let visibleTeeth: number[] = Array.isArray(triageParsed?.visibleTeeth)
+    ? triageParsed.visibleTeeth
+        .map((n: any) => normalizeToothNumber(n))
+        .filter((n: number | undefined): n is number => typeof n === 'number')
+    : [];
+
+  let midX = clampCoord(Number(triageParsed?.archGeometry?.midlineX) || 500);
+  let occY = clampCoord(Number(triageParsed?.archGeometry?.occlusalPlaneY) || 500);
+  if (midX < 320 || midX > 680) midX = 500;
+  if (occY < 260 || occY > 740) occY = 500;
+
+  // Stage 2: Tooth Segmentation + Global DP FDI Alignment (BEFORE Clinical Diagnosis so we can build Set-of-Mark!)
+  let rawToothSegments: RawSegmentationMask[] = [];
+  if (!isStl && triageParsed && SEGMENTABLE_MODALITIES.has(modality) && (segBase64 || highResSegBase64)) {
+    rawToothSegments = await segmentTeethForExam({
+      modality,
+      segBase64,
+      highResSegBase64,
+      croppedDataUrl,
+      archBox2d: triageParsed?.archGeometry?.archBox2d,
+      midlineX: midX,
+      visibleTeeth,
+    });
+
+    if (modality === 'panoramica') {
+      const validForMid = deduplicateSegments(rawToothSegments, 'panoramica');
+      if (validForMid.length >= 10) {
+        const minSegX = Math.min(...validForMid.map((s) => s.box2d[1]));
+        const maxSegX = Math.max(...validForMid.map((s) => s.box2d[3]));
+        const archCenterX = clampCoord((minSegX + maxSegX) / 2);
+        if (archCenterX >= 360 && archCenterX <= 640) {
+          midX = clampCoord(midX * 0.35 + archCenterX * 0.65);
+        }
+
+        const upperSegs = validForMid.filter((s) => s.label.toLowerCase().includes('upper'));
+        const lowerSegs = validForMid.filter((s) => s.label.toLowerCase().includes('lower'));
+        if (upperSegs.length >= 4 && lowerSegs.length >= 4) {
+          const meanUpperBottom =
+            upperSegs.reduce((acc, s) => acc + s.box2d[2], 0) / upperSegs.length;
+          const meanLowerTop =
+            lowerSegs.reduce((acc, s) => acc + s.box2d[0], 0) / lowerSegs.length;
+          const inferredOccY = clampCoord((meanUpperBottom + meanLowerTop) / 2);
+          if (inferredOccY >= 300 && inferredOccY <= 700) {
+            occY = inferredOccY;
+          }
+        }
+      }
+    }
+  }
+
+  let croppedArchGeom: ArchGeometry = { midlineX: midX, occlusalPlaneY: occY };
+  let fdiAligned = !isStl && rawToothSegments.length > 0
+    ? assignFdiWithMissingInfo(
+        rawToothSegments,
+        croppedArchGeom,
+        dentitionType,
+        modality,
+        visibleTeeth
+      )
+    : { teeth: [] as DetectedTooth[], inferredMissingTeeth: [] as number[] };
+
+  let segmentedTeethCropped = fdiAligned.teeth;
+  const inferredMissingTeeth = fdiAligned.inferredMissingTeeth;
+
+  // Stage 3: Render Set-of-Mark (SoM) annotated image for grounded clinical diagnosis
+  const somBase64 =
+    !isStl && segmentedTeethCropped.length > 0 && croppedDataUrl
+      ? await renderSetOfMarkImage(croppedDataUrl, segmentedTeethCropped, 1536)
+      : null;
+
+  const somGroundingBlock = somBase64
+    ? `\nANCORAGEM SET-OF-MARK (OBRIGATÓRIO):
+Você recebeu DUAS imagens:
+- Imagem 1: exame limpo original (use para ler detalhes sutis como cáries, lesões periapicais, crista óssea e obturações).
+- Imagem 2: mesma imagem com os dentes pré-delimitados e numerados em FDI (${segmentedTeethCropped.map((t) => t.toothNumber).join(', ')}).
+${inferredMissingTeeth.length > 0 ? `- Possíveis lacunas de dentes ausentes detectadas geometricamente: ${inferredMissingTeeth.join(', ')} (confirme visualmente antes de reportar "missing").\n` : ''}Use os rótulos FDI da Imagem 2 como âncora estrita ao preencher "toothNumber" e "box_2d" em "findings".\n`
+    : '';
 
   const clinicalPrompt = `Você é um especialista sênior em Radiologia Odontológica, Estomatologia, Estética Orofacial e Odontologia Digital.
 Analise o exame enviado (${isStl ? 'modelo 3D STL' : fileType === 'dcm' ? 'imagem DICOM' : 'imagem clínica ou radiográfica'}).
 ${patientContext ? `\nContexto clínico do paciente:\n${patientContext}\n` : ''}
 ${userQuestion ? `\nPergunta/solicitação do dentista: "${userQuestion}"\n` : ''}
 ${isStl && stlSummary ? `\nDados geométricos da malha 3D STL:\n${stlSummary}\n` : ''}
-
+${somGroundingBlock}
 CLASSIFICAÇÃO DA MODALIDADE (OBRIGATÓRIO):
 - "panoramica": radiografia panorâmica de toda a arcada em tomada única contínua.
 - "periapical": radiografia periapical isolada ou interproximal/bitewing mostrando de 1 a 5 dentes próximos em detalhe.
@@ -975,18 +1907,23 @@ INSTRUÇÕES:
    - Em "visualCue", descreva brevemente o achado e posição.
    - Inclua "box_2d": [ymin, xmin, ymax, xmax] justo ao dente inteiro envolvido (coroa + raiz), e quando houver lesão focal (ex: rarefação periapical, cárie proximal, perda óssea localizada), preencha TAMBÉM "lesion_box_2d": [ymin, xmin, ymax, xmax] justo apenas à área alterada.
 4. Em "summary", escreva o parecer técnico estruturado em português do Brasil.
+   - Em TOMOGRAFIA: descreva também a relação do canal mandibular (nervo alveolar inferior) com dentes/lesões/inclusos (ex: 38/48), em "proximityAlert".
 5. Em "briefChatReply", escreva um resumo curto (2 a 4 frases em português do Brasil) para o chat.`;
 
   const clinicalParts: any[] = [];
   if (!isStl && aiBase64) {
     clinicalParts.push({ inlineData: { mimeType: 'image/jpeg', data: aiBase64 } });
   }
+  if (!isStl && somBase64) {
+    clinicalParts.push({ inlineData: { mimeType: 'image/jpeg', data: somBase64 } });
+  }
   clinicalParts.push({ text: clinicalPrompt });
 
-  // Call 1: Clinical Diagnosis & Modality classification FIRST so Stage 2 adapts to panoramic / periapical / radiodôntica
+  // Stage 4: Grounded Clinical Diagnosis & Odontogram
   const clinicalRes = await generateContent(effectiveModel, [{ role: 'user', parts: clinicalParts }], {
     temperature: 0.1,
     maxOutputTokens: 8192,
+    mediaResolution: 'MEDIA_RESOLUTION_HIGH',
     responseMimeType: 'application/json',
     responseSchema: CLINICAL_EXAM_RESPONSE_SCHEMA,
     thinkingConfig: { thinkingBudget },
@@ -999,98 +1936,60 @@ INSTRUÇÕES:
   }
 
   const parsed = JSON.parse(jsonMatch[0]);
-  const modality = normalizeModality(parsed.modality, fileType);
-  const modalityLabel = parsed.modalityLabel || MODALITY_LABELS[modality];
-  const dentitionType: 'permanent' | 'mixed' | 'deciduous' =
-    parsed.dentitionType === 'mixed' || parsed.dentitionType === 'deciduous'
-      ? parsed.dentitionType
-      : 'permanent';
-  const visibleTeeth: number[] = Array.isArray(parsed.visibleTeeth)
-    ? parsed.visibleTeeth
-        .map((n: any) => normalizeToothNumber(n))
-        .filter((n: number | undefined): n is number => typeof n === 'number')
-    : [];
+  if (!triageParsed) {
+    modality = normalizeModality(parsed.modality, fileType);
+    modalityLabel = parsed.modalityLabel || MODALITY_LABELS[modality];
+    dentitionType =
+      parsed.dentitionType === 'mixed' || parsed.dentitionType === 'deciduous'
+        ? parsed.dentitionType
+        : 'permanent';
+    visibleTeeth = Array.isArray(parsed.visibleTeeth)
+      ? parsed.visibleTeeth
+          .map((n: any) => normalizeToothNumber(n))
+          .filter((n: number | undefined): n is number => typeof n === 'number')
+      : [];
+    midX = clampCoord(Number(parsed.archGeometry?.midlineX) || 500);
+    occY = clampCoord(Number(parsed.archGeometry?.occlusalPlaneY) || 500);
+    if (midX < 320 || midX > 680) midX = 500;
+    if (occY < 260 || occY > 740) occY = 500;
+
+    if (!isStl && SEGMENTABLE_MODALITIES.has(modality) && (segBase64 || highResSegBase64)) {
+      rawToothSegments = await segmentTeethForExam({
+        modality,
+        segBase64,
+        highResSegBase64,
+        croppedDataUrl,
+        archBox2d: parsed.archGeometry?.archBox2d,
+        midlineX: midX,
+        visibleTeeth,
+      });
+      fdiAligned = assignFdiWithMissingInfo(
+        rawToothSegments,
+        { midlineX: midX, occlusalPlaneY: occY },
+        dentitionType,
+        modality,
+        visibleTeeth
+      );
+      segmentedTeethCropped = fdiAligned.teeth;
+    }
+  } else if (parsed.modalityLabel) {
+    modalityLabel = parsed.modalityLabel;
+  }
+
   const summary = parsed.summary || 'Análise visual concluída.';
   const briefChatReply =
     parsed.briefChatReply || `Identifiquei este arquivo como **${modalityLabel}**. ${summary}`;
 
-  // Call 2: Modality-tailored individual tooth detection
-  let rawToothSegments: RawSegmentationMask[] = [];
-  const isSegmentableRadiograph =
-    modality === 'panoramica' || modality === 'periapical' || modality === 'radiodontica';
-  if (!isStl && isSegmentableRadiograph && (segBase64 || highResSegBase64)) {
-    await new Promise((r) => setTimeout(r, 350));
-    let segInputBase64 = segBase64;
-    let segMaxTokens = 4096;
-    let teethSegPrompt =
-      'Detect every individual tooth (crown and roots) in this panoramic or dental X-ray. Output ONLY a JSON array where each entry has "box_2d": [ymin, xmin, ymax, xmax] (0..1000) and "label": "upper tooth" or "lower tooth".';
+  // Tomography: dedicated inferior alveolar nerve (mandibular canal) tracing
+  const nerveTraces =
+    !isStl && modality === 'tomografia'
+      ? await traceInferiorAlveolarNerve(aiBase64, effectiveModel)
+      : [];
 
-    if (modality === 'periapical') {
-      const hint =
-        visibleTeeth.length > 0
-          ? ` Visible FDI teeth from left to right likely include: ${visibleTeeth.join(', ')}.`
-          : '';
-      teethSegPrompt =
-        `Localize EVERY visible tooth completely from biting crown tip (incisal/occlusal edge) all the way to root apex in this isolated periapical or bitewing radiograph.${hint} Return box_2d=[ymin,xmin,ymax,xmax] (0..1000), toothNumber (FDI), and label ("upper tooth <FDI>" or "lower tooth <FDI>").`;
-    } else if (modality === 'radiodontica') {
-      segInputBase64 = highResSegBase64 || segBase64;
-      segMaxTokens = 8192;
-      teethSegPrompt =
-        'This is a full-mouth dental radiograph series (FMX / radiodontica montage). Localize up to 28 clearest individual teeth inside the mounted X-ray frames (each box_2d=[ymin,xmin,ymax,xmax] 0..1000 covering crown and roots inside its frame, skipping black/white frame borders), with FDI toothNumber and label.';
-    }
-
-    rawToothSegments = await runNativeSegmentation(segInputBase64, teethSegPrompt, segMaxTokens).catch((err) => {
-      console.warn('Tooth detection pass skipped:', err);
-      return [] as RawSegmentationMask[];
-    });
-  }
-
-  // Estimate archGeometry using clinical output refined by actual segmented tooth geometry
-  let midX = clampCoord(Number(parsed.archGeometry?.midlineX) || 500);
-  let occY = clampCoord(Number(parsed.archGeometry?.occlusalPlaneY) || 500);
-  if (midX < 320 || midX > 680) midX = 500;
-  if (occY < 260 || occY > 740) occY = 500;
-
-  if (modality === 'panoramica') {
-    const validForMid = deduplicateSegments(rawToothSegments, 'panoramica');
-    if (validForMid.length >= 10) {
-      const minSegX = Math.min(...validForMid.map((s) => s.box2d[1]));
-      const maxSegX = Math.max(...validForMid.map((s) => s.box2d[3]));
-      const archCenterX = clampCoord((minSegX + maxSegX) / 2);
-      if (archCenterX >= 360 && archCenterX <= 640) {
-        midX = clampCoord(midX * 0.35 + archCenterX * 0.65);
-      }
-
-      const upperSegs = validForMid.filter((s) => s.label.toLowerCase().includes('upper'));
-      const lowerSegs = validForMid.filter((s) => s.label.toLowerCase().includes('lower'));
-      if (upperSegs.length >= 4 && lowerSegs.length >= 4) {
-        const meanUpperBottom =
-          upperSegs.reduce((acc, s) => acc + s.box2d[2], 0) / upperSegs.length;
-        const meanLowerTop =
-          lowerSegs.reduce((acc, s) => acc + s.box2d[0], 0) / lowerSegs.length;
-        const inferredOccY = clampCoord((meanUpperBottom + meanLowerTop) / 2);
-        if (inferredOccY >= 300 && inferredOccY <= 700) {
-          occY = inferredOccY;
-        }
-      }
-    }
-  }
-
-  const croppedArchGeom: ArchGeometry = { midlineX: midX, occlusalPlaneY: occY };
+  croppedArchGeom = { midlineX: midX, occlusalPlaneY: occY };
   const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
 
-  // Assign FDI deterministically to segmented teeth (in cropped coordinates)
-  const segmentedTeethCropped: DetectedTooth[] = !isStl
-    ? assignFdiToSegmentedTeeth(
-        rawToothSegments,
-        croppedArchGeom,
-        dentitionType,
-        modality,
-        visibleTeeth
-      )
-    : [];
-
-  let wasRefined = false;
+  let wasRefined = Boolean(somBase64);
 
   // Map each finding to its pixel-accurate tooth mask from Pass 2A + validate FDI quadrant
   const segmentedToothByNum = new Map<number, DetectedTooth>();
@@ -1124,21 +2023,13 @@ INSTRUÇÕES:
     if (!isStl && segmentedTeethCropped.length > 0 && findingType !== 'anatomical') {
       const expectedQ = toothNumber ? getExpectedQuadrant(toothNumber) : null;
 
-      // Priority 1: exact FDI tooth lookup for single-arch/panoramic or isolated periapical maps
-      if (
-        (modality === 'panoramica' && dentitionType === 'permanent' || modality === 'periapical') &&
-        toothNumber &&
-        segmentedToothByNum.has(toothNumber)
-      ) {
-        const mapped = segmentedToothByNum.get(toothNumber)!;
-        chosenBox = mapped.box2d;
-        chosenMask = mapped.maskDataUrl;
-      } else if (chosenBox) {
-        // Priority 2 (Mixed dentition / radiodôntica multi-frame / missing tooth in map): match by IoU or nearest center
-        let bestToothMatch: DetectedTooth | undefined;
-        let bestScore = -1;
-        const { cx, cy } = boxCenter(chosenBox);
+      let bestToothMatch: DetectedTooth | undefined;
+      let bestScore = -1;
+      let bestIou = 0;
+      let bestDist = Infinity;
 
+      if (chosenBox) {
+        const { cx, cy } = boxCenter(chosenBox);
         for (const dt of segmentedTeethCropped) {
           if (modality !== 'radiodontica' && expectedQ && getExpectedQuadrant(dt.toothNumber) !== expectedQ) {
             continue;
@@ -1147,7 +2038,7 @@ INSTRUÇÕES:
             dentitionType === 'permanent' &&
             modality === 'panoramica' &&
             toothNumber &&
-            (Math.abs(dt.toothNumber - toothNumber) > 1 ||
+            (Math.abs(dt.toothNumber - toothNumber) > 2 ||
               (dt.toothNumber !== toothNumber && claimedToothNumbers.has(dt.toothNumber)))
           ) {
             continue;
@@ -1155,18 +2046,63 @@ INSTRUÇÕES:
           const iou = boxIoU(chosenBox, dt.box2d);
           const dtC = boxCenter(dt.box2d);
           const dist = Math.hypot(cx - dtC.cx, cy - dtC.cy);
-          const sameNumBonus = modality === 'radiodontica' && toothNumber && dt.toothNumber === toothNumber ? 1.5 : 0;
-          const score = iou > 0.08 ? 10 + iou + sameNumBonus : dist < 95 ? 1 / (1 + dist) + sameNumBonus * 0.1 : -1;
+          const sameNumBonus =
+            toothNumber && dt.toothNumber === toothNumber
+              ? modality === 'radiodontica'
+                ? 1.5
+                : 0.2
+              : 0;
+          const score =
+            iou > 0.08 ? 10 + iou + sameNumBonus : dist < 95 ? 1 / (1 + dist) + sameNumBonus * 0.1 : -1;
           if (score > bestScore) {
             bestScore = score;
             bestToothMatch = dt;
+            bestIou = iou;
+            bestDist = dist;
           }
         }
+      }
 
-        if (bestToothMatch && bestScore > 0) {
-          chosenBox = bestToothMatch.box2d;
-          chosenMask = bestToothMatch.maskDataUrl;
+      const mapped =
+        (modality === 'panoramica' && dentitionType === 'permanent' || modality === 'periapical') &&
+        toothNumber
+          ? segmentedToothByNum.get(toothNumber)
+          : undefined;
+
+      if (mapped) {
+        if (!chosenBox) {
+          chosenBox = mapped.box2d;
+          chosenMask = mapped.maskDataUrl;
+        } else {
+          const { cx, cy } = boxCenter(chosenBox);
+          const mC = boxCenter(mapped.box2d);
+          const mappedIou = boxIoU(chosenBox, mapped.box2d);
+          const mappedDist = Math.hypot(cx - mC.cx, cy - mC.cy);
+
+          if (mappedIou > 0.12 || mappedDist < 85) {
+            chosenBox = mapped.box2d;
+            chosenMask = mapped.maskDataUrl;
+          } else if (
+            bestToothMatch &&
+            (bestIou > 0.25 || bestDist < 55) &&
+            toothNumber &&
+            Math.abs(bestToothMatch.toothNumber - toothNumber) <= 2 &&
+            getExpectedQuadrant(bestToothMatch.toothNumber) === expectedQ
+          ) {
+            chosenBox = bestToothMatch.box2d;
+            chosenMask = bestToothMatch.maskDataUrl;
+            if (bestToothMatch.toothNumber !== toothNumber) {
+              toothNumber = bestToothMatch.toothNumber;
+              wasRefined = true;
+            }
+          } else {
+            chosenBox = mapped.box2d;
+            chosenMask = mapped.maskDataUrl;
+          }
         }
+      } else if (bestToothMatch && bestScore > 0) {
+        chosenBox = bestToothMatch.box2d;
+        chosenMask = bestToothMatch.maskDataUrl;
       }
     }
 
@@ -1264,6 +2200,61 @@ INSTRUÇÕES:
     };
   });
 
+  if (nerveTraces.length > 0) {
+    // Replace generic anatomical findings about the canal with the traced nerve findings
+    for (let i = findings.length - 1; i >= 0; i--) {
+      const f = findings[i];
+      if (
+        f.type === 'anatomical' &&
+        /(alveolar inferior|canal mandibular|nervo)/i.test(`${f.structureName} ${f.label} ${f.locationDesc}`)
+      ) {
+        findings.splice(i, 1);
+      }
+    }
+    nerveTraces.forEach((n, i) => {
+      const pts = n.points.map((p) => ({
+        x: clampCoord(cropRect.x * 1000 + (p.x / 1000) * cropRect.w * 1000),
+        y: clampCoord(cropRect.y * 1000 + (p.y / 1000) * cropRect.h * 1000),
+      }));
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const sideLabel = n.side === 'right' ? 'direito' : 'esquerdo';
+      findings.push({
+        id: `ai-nerve-${Date.now()}-${i}`,
+        structureName: `N. alveolar inferior (${sideLabel})`,
+        type: 'anatomical',
+        label: `Nervo alveolar inferior ${sideLabel} delimitado (canal mandibular)`,
+        probability: n.confidence,
+        confidenceLabel: 'Traçado IA — conferir manualmente',
+        severity: 'low',
+        locationDesc: n.note || `Trajeto do canal mandibular ${sideLabel}, do forame mandibular ao forame mentual.`,
+        box2d: [Math.min(...ys), Math.min(...xs), Math.max(...ys), Math.max(...xs)],
+        suggestedTreatments: [],
+        overlay: {
+          type: 'path',
+          points: pts,
+          strokeColor: '#facc15',
+          strokeWidth: 3,
+        },
+      });
+    });
+    wasRefined = true;
+  }
+
+  // Stage 5: High-Zoom Crop-and-Classify Verification for panoramic / FMX findings
+  let finalFindings = findings;
+  if (!isStl && dataUrl && (modality === 'panoramica' || modality === 'radiodontica') && findings.length > 0) {
+    try {
+      const zoomRes = await verifyFindingsWithZoomCrops(dataUrl, findings);
+      finalFindings = zoomRes.findings;
+      if (zoomRes.verified) {
+        wasRefined = true;
+      }
+    } catch (err) {
+      console.warn('Stage 5 zoom verification skipped:', err);
+    }
+  }
+
   // Remap all detectedTeeth boxes from cropped space -> original image space and sync statuses
   let detectedTeeth: DetectedTooth[] = [];
   if (modality === 'radiodontica') {
@@ -1277,7 +2268,7 @@ INSTRUÇÕES:
       };
     });
 
-    for (const finding of findings) {
+    for (const finding of finalFindings) {
       if (!finding.toothNumber && !finding.box2d) continue;
       let target: DetectedTooth | undefined;
       if (finding.box2d && remappedInstances.length > 0) {
@@ -1322,7 +2313,7 @@ INSTRUÇÕES:
       });
     }
 
-    for (const finding of findings) {
+    for (const finding of finalFindings) {
       if (!finding.toothNumber) continue;
       const existing = finalTeethMap.get(finding.toothNumber);
       if (existing) {
@@ -1379,9 +2370,9 @@ INSTRUÇÕES:
     isAiAnalyzed: true,
     aiError: null,
     analyzedAt: new Date().toLocaleString('pt-BR'),
-    findingsCount: findings.length,
-    criticalAlertsCount: findings.filter((f) => f.severity === 'critical').length,
-    findings,
+    findingsCount: finalFindings.length,
+    criticalAlertsCount: finalFindings.filter((f) => f.severity === 'critical').length,
+    findings: finalFindings,
     clinicalSummary: summary,
     qaHistory: [],
     archGeometry: remappedArch,

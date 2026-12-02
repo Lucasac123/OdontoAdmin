@@ -1,4 +1,4 @@
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
 
@@ -8,8 +8,39 @@ interface SearchResult {
   snippet: string;
 }
 
+function createUpstreamSignal(
+  requestSignal: AbortSignal | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; cleanup: () => void } {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  if (requestSignal && typeof (AbortSignal as any).any === 'function') {
+    return {
+      signal: (AbortSignal as any).any([requestSignal, timeoutSignal]),
+      cleanup: () => {},
+    };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort('TIMEOUT'), timeoutMs);
+  const onAbort = () => controller.abort('CLIENT_ABORT');
+  requestSignal?.addEventListener('abort', onAbort, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      requestSignal?.removeEventListener('abort', onAbort);
+    },
+  };
+}
+
 export async function GET(request: Request) {
   try {
+    if (request.signal?.aborted) {
+      return new Response(JSON.stringify({ error: 'Requisição cancelada pelo cliente.', results: [] }), {
+        status: 499,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const url = new URL(request.url);
     const query = (url.searchParams.get('q') || '').trim();
 
@@ -43,10 +74,9 @@ export async function GET(request: Request) {
 
     // Strategy 1: Google Search Grounding via Gemini API
     if (apiKey) {
+      const upstream = createUpstreamSignal(request.signal, 20000);
       try {
         const geminiSearchUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-        const gAbort = new AbortController();
-        const gTimeout = setTimeout(() => gAbort.abort(), 20000);
 
         const geminiRes = await fetch(geminiSearchUrl, {
           method: 'POST',
@@ -64,9 +94,8 @@ export async function GET(request: Request) {
             ],
             tools: [{ googleSearch: {} }],
           }),
-          signal: gAbort.signal,
+          signal: upstream.signal,
         });
-        clearTimeout(gTimeout);
 
         if (geminiRes.ok) {
           const data = await geminiRes.json();
@@ -97,23 +126,36 @@ export async function GET(request: Request) {
           }
         }
       } catch (searchErr) {
+        if (request.signal?.aborted) {
+          return new Response(JSON.stringify({ error: 'Requisição cancelada pelo cliente.', results: [] }), {
+            status: 499,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         console.warn('[api/search] Gemini Search Grounding failed, trying fallback:', searchErr);
+      } finally {
+        upstream.cleanup();
       }
+    }
+
+    if (request.signal?.aborted) {
+      return new Response(JSON.stringify({ error: 'Requisição cancelada pelo cliente.', results: [] }), {
+        status: 499,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     // Strategy 2: DuckDuckGo Instant Answer JSON API Fallback
     if (results.length === 0) {
+      const upstream = createUpstreamSignal(request.signal, 8000);
       try {
-        const ddgAbort = new AbortController();
-        const ddgTimeout = setTimeout(() => ddgAbort.abort(), 8000);
         const ddgRes = await fetch(
           `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`,
           {
             headers: { 'User-Agent': 'OdontoAdmin/1.0' },
-            signal: ddgAbort.signal,
+            signal: upstream.signal,
           }
         );
-        clearTimeout(ddgTimeout);
 
         if (ddgRes.ok) {
           const ddgData = await ddgRes.json();
@@ -137,7 +179,15 @@ export async function GET(request: Request) {
           }
         }
       } catch (ddgErr) {
+        if (request.signal?.aborted) {
+          return new Response(JSON.stringify({ error: 'Requisição cancelada pelo cliente.', results: [] }), {
+            status: 499,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         console.warn('[api/search] DuckDuckGo API fallback failed:', ddgErr);
+      } finally {
+        upstream.cleanup();
       }
     }
 
@@ -176,7 +226,7 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
-        'Cache-Control': 's-maxage=60, stale-while-revalidate',
+        'Cache-Control': 'private, max-age=60',
       },
     });
   } catch (err: any) {

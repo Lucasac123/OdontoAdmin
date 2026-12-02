@@ -11,23 +11,37 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { motion, AnimatePresence } from 'motion/react';
 import { useSync } from '../context/SyncContext';
 import { useAuth } from '../context/AuthContext';
-import { DENTAL_BRANDS, INVENTORY_UNITS } from '../data/inventoryCatalog';
+import {
+  DENTAL_BRANDS,
+  INVENTORY_UNITS,
+  INVENTORY_CATEGORY_IDS,
+  InventoryCategoryId,
+  normalizeLegacyInventoryCategory,
+  toggleInventoryCategory,
+  filterInventoryItems,
+} from '../data/inventoryCatalog';
 import { SmartInventoryPanel, SmartSaveSummary } from '../components/inventory/SmartInventoryPanel';
 import { showToast } from '../context/ToastContext';
 
-const CATEGORIES = [
-  { id: 'Implantodontia', icon: <Package className="w-4 h-4" /> },
-  { id: 'Dentística', icon: <Box className="w-4 h-4" /> },
-  { id: 'Endodontia', icon: <Syringe className="w-4 h-4" /> },
-  { id: 'Periodontia', icon: <Filter className="w-4 h-4" /> },
-  { id: 'Prótese', icon: <Layers className="w-4 h-4" /> },
-  { id: 'Cirurgia', icon: <Heart className="w-4 h-4" /> },
-  { id: 'EPI', icon: <Shield className="w-4 h-4" /> },
-  { id: 'Medicamentos', icon: <Stethoscope className="w-4 h-4" /> },
-  { id: 'Instrumental', icon: <Filter className="w-4 h-4" /> },
-  { id: 'Patrimônio', icon: <Box className="w-4 h-4" /> },
-  { id: 'Outros', icon: <Tag className="w-4 h-4" /> }
-];
+const CATEGORY_ICONS: Record<InventoryCategoryId, React.ReactNode> = {
+  EPI: <Shield className="w-4 h-4" />,
+  Periodontia: <Filter className="w-4 h-4" />,
+  Dentística: <Box className="w-4 h-4" />,
+  Endodontia: <Syringe className="w-4 h-4" />,
+  Cirurgia: <Heart className="w-4 h-4" />,
+  Prótese: <Layers className="w-4 h-4" />,
+  Implantodontia: <Package className="w-4 h-4" />,
+  Ortodontia: <Layers className="w-4 h-4" />,
+  Instrumental: <Filter className="w-4 h-4" />,
+  Maquinário: <Box className="w-4 h-4" />,
+  Medicamentos: <Stethoscope className="w-4 h-4" />,
+  Outros: <Tag className="w-4 h-4" />,
+};
+
+const CATEGORIES = INVENTORY_CATEGORY_IDS.map((id) => ({
+  id,
+  icon: CATEGORY_ICONS[id],
+}));
 
 const Inventory = () => {
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -38,7 +52,7 @@ const Inventory = () => {
   const [editingKit, setEditingKit] = useState<InventoryKit | null>(null);
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<string | null>(null);
-  const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [activeCategory, setActiveCategory] = useState<string[]>([]);
   const [selectedKitId, setSelectedKitId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const { addSyncTask } = useSync();
@@ -91,7 +105,7 @@ const Inventory = () => {
       const inventoryData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
-      })) as InventoryItem[];
+      })).map((it: any) => ({ ...it, category: normalizeLegacyInventoryCategory(it.category) })) as InventoryItem[];
       setItems(inventoryData.sort((a, b) => a.name.localeCompare(b.name)));
     });
 
@@ -170,7 +184,7 @@ const Inventory = () => {
       });
     } else {
       setEditingItem(null);
-      setFormData({ ...emptyForm, category: activeCategory !== 'All' ? activeCategory : 'Dentística', kitId: selectedKitId || '' });
+      setFormData({ ...emptyForm, category: activeCategory.length === 1 ? activeCategory[0] : 'Dentística', kitId: selectedKitId || '' });
     }
     setIsModalOpen(true);
   };
@@ -293,14 +307,7 @@ const Inventory = () => {
     setItemToDelete(null);
   };
 
-  const filteredItems = items
-    .filter(i => activeCategory === 'All' ? true : i.category === activeCategory)
-    .filter(i => selectedKitId ? i.kitId === selectedKitId : true)
-    .filter(i => 
-      i.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (i.brand && i.brand.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (i.reference && i.reference.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
+  const filteredItems = filterInventoryItems(items, activeCategory, selectedKitId, searchTerm);
 
   return (
     <div className="space-y-6">
@@ -376,18 +383,18 @@ const Inventory = () => {
             <div className="flex items-center justify-between mb-3 px-1">
               <h3 className="text-[11px] font-bold text-text-tertiary uppercase tracking-wider">Categorias</h3>
               <button 
-                onClick={() => { setActiveCategory('All'); setSelectedKitId(null); }}
+                onClick={() => { setActiveCategory([]); setSelectedKitId(null); }}
                 className="text-[10px] text-indigo-500 font-semibold uppercase hover:underline disabled:opacity-50"
-                disabled={activeCategory === 'All' && !selectedKitId}
+                disabled={activeCategory.length === 0 && !selectedKitId}
               >
                 Limpar
               </button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button
-                onClick={() => { setActiveCategory('All'); setSelectedKitId(null); }}
+                onClick={() => { setActiveCategory([]); setSelectedKitId(null); }}
                 className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                  activeCategory === 'All' && !selectedKitId
+                  activeCategory.length === 0 && !selectedKitId
                     ? 'bg-indigo-500 text-white dark:bg-indigo-500 shadow-sm' 
                     : 'bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-text-primary'
                 }`}
@@ -398,9 +405,9 @@ const Inventory = () => {
               {CATEGORIES.map(cat => (
                 <button
                   key={`cat-${cat.id}`}
-                  onClick={() => { setActiveCategory(cat.id); setSelectedKitId(null); }}
+                  onClick={() => { setActiveCategory(prev => toggleInventoryCategory(prev, cat.id)); setSelectedKitId(null); }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                    activeCategory === cat.id 
+                    activeCategory.includes(cat.id) 
                       ? 'bg-indigo-500 text-white shadow-sm' 
                       : 'bg-zinc-100 dark:bg-zinc-800/80 text-text-secondary hover:bg-zinc-200 dark:hover:bg-zinc-700 hover:text-text-primary'
                   }`}
@@ -426,7 +433,7 @@ const Inventory = () => {
                 kits.map(kit => (
                   <button
                     key={`kit-${kit.id}`}
-                    onClick={() => { setSelectedKitId(kit.id); setActiveCategory('All'); }}
+                    onClick={() => { setSelectedKitId(kit.id); setActiveCategory([]); }}
                     className={`w-full text-left px-4 py-2.5 rounded-xl transition-colors flex items-center justify-between group ${
                       selectedKitId === kit.id 
                         ? 'bg-zinc-100 dark:bg-zinc-800 text-text-primary font-semibold ring-1 ring-zinc-200 dark:ring-zinc-700' 

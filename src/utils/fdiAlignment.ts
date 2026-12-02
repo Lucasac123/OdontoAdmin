@@ -1,0 +1,184 @@
+/**
+ * Monotonic Dynamic Programming FDI tooth sequence alignment using panoramic
+ * arch morphometry priors (relative arch position + relative tooth width + AI hints).
+ */
+
+export const EXPECTED_REL_X = [0.055, 0.145, 0.245, 0.355, 0.465, 0.610, 0.770, 0.920] as const;
+
+export const EXPECTED_REL_WIDTH_UPPER = [0.95, 0.80, 0.92, 0.88, 0.88, 1.38, 1.30, 1.15] as const;
+export const EXPECTED_REL_WIDTH_LOWER = [0.72, 0.76, 0.88, 0.88, 0.90, 1.42, 1.34, 1.20] as const;
+
+export interface QuadrantToothCandidate {
+  box2d: [number, number, number, number];
+  aiToothNumber?: number;
+  label?: string;
+}
+
+export interface QuadrantAlignmentResult {
+  assignments: { candidateIndex: number; toothNumber: number; slot: number }[];
+  inferredMissing: number[];
+}
+
+interface OrderedCandidate {
+  candidateIndex: number;
+  box2d: [number, number, number, number];
+  dist: number;
+  w: number;
+  aiToothNumber?: number;
+}
+
+export function alignQuadrantFdiDP(
+  candidates: QuadrantToothCandidate[],
+  quadrant: 1 | 2 | 3 | 4,
+  qMidX: number,
+  archHalfSpan: number,
+  medianW: number
+): QuadrantAlignmentResult {
+  if (!candidates || candidates.length === 0) {
+    return { assignments: [], inferredMissing: [] };
+  }
+
+  const ordered: OrderedCandidate[] = candidates
+    .map((c, idx) => {
+      const cx = (c.box2d[1] + c.box2d[3]) / 2;
+      const w = Math.max(8, c.box2d[3] - c.box2d[1]);
+      return {
+        candidateIndex: idx,
+        box2d: c.box2d,
+        dist: Math.abs(cx - qMidX),
+        w,
+        aiToothNumber: c.aiToothNumber,
+      };
+    })
+    .sort((a, b) => a.dist - b.dist);
+
+  const m = ordered.length;
+  if (m >= 8) {
+    return {
+      assignments: ordered.slice(0, 8).map((item, idx) => ({
+        candidateIndex: item.candidateIndex,
+        toothNumber: quadrant * 10 + (idx + 1),
+        slot: idx + 1,
+      })),
+      inferredMissing: [],
+    };
+  }
+
+  const isLeftSide = quadrant === 1 || quadrant === 4;
+  const isUpper = quadrant === 1 || quadrant === 2;
+  const widthPrior = isUpper ? EXPECTED_REL_WIDTH_UPPER : EXPECTED_REL_WIDTH_LOWER;
+  const safeMedianW = Math.max(12, medianW);
+  const maxDist = ordered[m - 1].dist;
+  const span = Math.max(archHalfSpan, safeMedianW * 7.2, maxDist + safeMedianW * 0.5);
+
+  const edgeGap0 = isLeftSide
+    ? Math.max(0, qMidX - ordered[0].box2d[3])
+    : Math.max(0, ordered[0].box2d[1] - qMidX);
+
+  const edgeGaps: number[] = new Array(m).fill(0);
+  edgeGaps[0] = edgeGap0;
+  for (let i = 1; i < m; i++) {
+    const prev = ordered[i - 1];
+    const cur = ordered[i];
+    edgeGaps[i] = isLeftSide ? prev.box2d[1] - cur.box2d[3] : cur.box2d[1] - prev.box2d[3];
+  }
+
+  const emitCost = (i: number, slot1Based: number): number => {
+    const item = ordered[i];
+    const relDist = Math.min(1, item.dist / span);
+    const posCost = 1.35 * Math.abs(relDist - EXPECTED_REL_X[slot1Based - 1]);
+    const relWidth = Math.min(2.2, item.w / safeMedianW);
+    const widthCost = 0.45 * Math.abs(relWidth - widthPrior[slot1Based - 1]);
+
+    let aiCost = 0;
+    const aiNum = item.aiToothNumber;
+    if (aiNum !== undefined && aiNum >= 11 && aiNum <= 48 && Math.floor(aiNum / 10) === quadrant) {
+      const aiSlot = aiNum % 10;
+      if (aiSlot === slot1Based) aiCost = -0.55;
+      else if (Math.abs(aiSlot - slot1Based) === 1) aiCost = 0.12;
+      else aiCost = 0.40;
+    }
+    return posCost + widthCost + aiCost;
+  };
+
+  // DP tables: dp[i][s] for i in 0..m-1, s in 1..8
+  const INF = 1e9;
+  const dp: number[][] = Array.from({ length: m }, () => new Array(9).fill(INF));
+  const parent: number[][] = Array.from({ length: m }, () => new Array(9).fill(-1));
+
+  // Base case i = 0
+  const maxStartSlot = 8 - (m - 1);
+  const expectedSkipped0 =
+    edgeGap0 > safeMedianW * 0.95 ? Math.min(3, Math.round(edgeGap0 / (safeMedianW * 0.95))) : 0;
+
+  for (let s = 1; s <= maxStartSlot; s++) {
+    const skippedBefore = s - 1;
+    const tightStartPenalty =
+      edgeGap0 <= safeMedianW * 0.65 && skippedBefore > 0 ? 0.55 * skippedBefore : 0;
+    const startGapCost = 0.9 * Math.abs(skippedBefore - expectedSkipped0) + tightStartPenalty;
+    dp[0][s] = emitCost(0, s) + startGapCost;
+  }
+
+  // Transitions i = 1..m-1
+  for (let i = 1; i < m; i++) {
+    const minS = i + 1;
+    const maxS = 8 - (m - 1 - i);
+    const gap = edgeGaps[i];
+    const expectedSkipped =
+      gap > safeMedianW * 0.58 ? Math.min(3, Math.round(gap / (safeMedianW * 0.95))) : 0;
+
+    for (let s = minS; s <= maxS; s++) {
+      const em = emitCost(i, s);
+      for (let prevS = i; prevS < s; prevS++) {
+        if (dp[i - 1][prevS] >= INF) continue;
+        const skipped = s - prevS - 1;
+        const tightGapPenalty = gap <= safeMedianW * 0.40 && skipped > 0 ? 0.70 * skipped : 0;
+        const transCost = 1.05 * Math.abs(skipped - expectedSkipped) + tightGapPenalty;
+        const cand = dp[i - 1][prevS] + transCost + em;
+        if (cand < dp[i][s]) {
+          dp[i][s] = cand;
+          parent[i][s] = prevS;
+        }
+      }
+    }
+  }
+
+  // Backtrack from best ending slot in [m..8] (tie-break toward smaller s)
+  let bestEndS = m;
+  let bestTotal = INF;
+  for (let s = m; s <= 8; s++) {
+    if (dp[m - 1][s] < bestTotal - 1e-6) {
+      bestTotal = dp[m - 1][s];
+      bestEndS = s;
+    }
+  }
+
+  const chosenSlots = new Array<number>(m);
+  let curS = bestEndS;
+  for (let i = m - 1; i >= 0; i--) {
+    chosenSlots[i] = curS;
+    curS = parent[i][curS];
+  }
+
+  const assignments = ordered.map((item, idx) => ({
+    candidateIndex: item.candidateIndex,
+    toothNumber: quadrant * 10 + chosenSlots[idx],
+    slot: chosenSlots[idx],
+  }));
+
+  const inferredMissing: number[] = [];
+  if (chosenSlots[0] >= 2 && edgeGap0 > safeMedianW * 1.1) {
+    for (let s = 1; s < chosenSlots[0] && s <= 7; s++) {
+      inferredMissing.push(quadrant * 10 + s);
+    }
+  }
+  for (let i = 1; i < chosenSlots.length; i++) {
+    for (let s = chosenSlots[i - 1] + 1; s < chosenSlots[i]; s++) {
+      if (s <= 7) {
+        inferredMissing.push(quadrant * 10 + s);
+      }
+    }
+  }
+
+  return { assignments, inferredMissing };
+}

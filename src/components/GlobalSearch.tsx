@@ -18,6 +18,7 @@ import {
   Settings,
   Sun,
   Moon,
+  Monitor,
   SlidersHorizontal,
   Loader2,
   FileText,
@@ -248,7 +249,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const resultsListRef = useRef<HTMLDivElement>(null);
   const { user } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme: themePreference, resolvedTheme, setTheme } = useTheme();
 
   // Reset cache when signed-in user changes
   useEffect(() => {
@@ -698,11 +699,22 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       },
       {
         id: 'tool-theme',
-        title: theme === 'light' ? 'Modo Escuro' : 'Modo Claro',
+        title: resolvedTheme === 'light' ? 'Modo Escuro' : 'Modo Claro',
         searchText: 'tema modo escuro claro aparencia dark light',
-        icon: theme === 'light' ? Moon : Sun,
-        action: () => setTheme(theme === 'light' ? 'dark' : 'light'),
+        icon: resolvedTheme === 'light' ? Moon : Sun,
+        action: () => setTheme(resolvedTheme === 'light' ? 'dark' : 'light'),
       },
+      ...(themePreference !== 'system'
+        ? [
+            {
+              id: 'tool-theme-system',
+              title: 'Tema do Sistema',
+              searchText: 'tema sistema automatico dispositivo aparencia dark light system',
+              icon: Monitor,
+              action: () => setTheme('system'),
+            },
+          ]
+        : []),
     ];
 
     pages.forEach(p => {
@@ -714,7 +726,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     });
 
     return items;
-  }, [cache, navigate, onOpenCalculator, theme, setTheme]);
+  }, [cache, navigate, onOpenCalculator, themePreference, resolvedTheme, setTheme]);
 
   // Compute query-matched items and counts per filter category
   const { filteredItems, countsByFilter } = useMemo(() => {

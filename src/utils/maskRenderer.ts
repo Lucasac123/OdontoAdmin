@@ -169,10 +169,132 @@ function computeOtsuThreshold(gray: Uint8Array): number {
   return threshold;
 }
 
+function keepLargestComponent(
+  binary: Uint8Array,
+  w: number,
+  h: number,
+  core?: { cxMin: number; cxMax: number; cyMin: number; cyMax: number }
+): { mask: Uint8Array; count: number } | null {
+  const total = w * h;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let bestComp: number[] = [];
+
+  for (let sy0 = 0; sy0 < h; sy0++) {
+    for (let sx0 = 0; sx0 < w; sx0++) {
+      const start = sy0 * w + sx0;
+      if (binary[start] === 0 || visited[start] === 1) continue;
+
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = start;
+      visited[start] = 1;
+      const comp: number[] = [];
+      let touchesCore = !core;
+
+      while (head < tail) {
+        const cur = queue[head++];
+        comp.push(cur);
+        const cy = Math.floor(cur / w);
+        const cx = cur - cy * w;
+        if (
+          core &&
+          cx >= core.cxMin &&
+          cx <= core.cxMax &&
+          cy >= core.cyMin &&
+          cy <= core.cyMax
+        ) {
+          touchesCore = true;
+        }
+
+        if (cx > 0) {
+          const n = cur - 1;
+          if (binary[n] === 1 && visited[n] === 0) {
+            visited[n] = 1;
+            queue[tail++] = n;
+          }
+        }
+        if (cx < w - 1) {
+          const n = cur + 1;
+          if (binary[n] === 1 && visited[n] === 0) {
+            visited[n] = 1;
+            queue[tail++] = n;
+          }
+        }
+        if (cy > 0) {
+          const n = cur - w;
+          if (binary[n] === 1 && visited[n] === 0) {
+            visited[n] = 1;
+            queue[tail++] = n;
+          }
+        }
+        if (cy < h - 1) {
+          const n = cur + w;
+          if (binary[n] === 1 && visited[n] === 0) {
+            visited[n] = 1;
+            queue[tail++] = n;
+          }
+        }
+      }
+
+      if (touchesCore && comp.length > bestComp.length) {
+        bestComp = comp;
+      }
+    }
+  }
+
+  if (bestComp.length === 0) return null;
+  const mask = new Uint8Array(total);
+  for (let i = 0; i < bestComp.length; i++) {
+    mask[bestComp[i]] = 1;
+  }
+  return { mask, count: bestComp.length };
+}
+
+function fillInternalHoles(isolated: Uint8Array, w: number, h: number): Uint8Array {
+  const total = w * h;
+  const outside = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let qHead = 0;
+  let qTail = 0;
+
+  const pushOut = (idx: number) => {
+    if (isolated[idx] === 0 && outside[idx] === 0) {
+      outside[idx] = 1;
+      queue[qTail++] = idx;
+    }
+  };
+
+  for (let x = 0; x < w; x++) {
+    pushOut(x);
+    pushOut((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    pushOut(y * w);
+    pushOut(y * w + (w - 1));
+  }
+
+  while (qHead < qTail) {
+    const cur = queue[qHead++];
+    const cy = Math.floor(cur / w);
+    const cx = cur - cy * w;
+    if (cx > 0) pushOut(cur - 1);
+    if (cx < w - 1) pushOut(cur + 1);
+    if (cy > 0) pushOut(cur - w);
+    if (cy < h - 1) pushOut(cur + w);
+  }
+
+  const filled = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    filled[i] = outside[i] === 0 ? 1 : 0;
+  }
+  return filled;
+}
+
 /**
  * Extracts an anatomical tooth contour directly from the radiograph pixels inside box_2d
- * using local percentile normalization, Otsu thresholding, central connected-component isolation,
- * internal pulp-hole filling, and morphological smoothing.
+ * using soft-knee percentile normalization, row-adaptive Otsu thresholding, 2D anatomical
+ * super-ellipse weighting, central component isolation, and adaptive coverage retries.
  */
 export async function extractRadiographToothMaskDataUrl(
   imageUrl: string,
@@ -184,7 +306,7 @@ export async function extractRadiographToothMaskDataUrl(
   if (typeof document === 'undefined' || !imageUrl) return null;
 
   const boxKey = box2d.join(',');
-  const cacheKey = `rx|${quickHash(imageUrl)}|${boxKey}|${strokeHex}|${fillAlpha.toFixed(2)}|${isHighlighted ? 1 : 0}`;
+  const cacheKey = `rx2|${quickHash(imageUrl)}|${boxKey}|${strokeHex}|${fillAlpha.toFixed(2)}|${isHighlighted ? 1 : 0}`;
   const cached = maskRenderCache.get(cacheKey);
   if (cached) return cached;
 
@@ -230,183 +352,151 @@ export async function extractRadiographToothMaskDataUrl(
 
     sorted.sort();
     const p10 = sorted[Math.floor(total * 0.1)];
-    const p95 = sorted[Math.min(total - 1, Math.floor(total * 0.95))];
-    const span = Math.max(18, p95 - p10);
+    const p88 = sorted[Math.min(total - 1, Math.floor(total * 0.88))];
+    const p99 = sorted[Math.min(total - 1, Math.floor(total * 0.99))];
+    const span = Math.max(18, p88 - p10);
+    const highSpan = Math.max(1, p99 - p88);
 
+    // Soft highlight knee above p88 prevents bright metallic restorations/crowns from crushing root contrast
     const gray = new Uint8Array(total);
     for (let i = 0; i < total; i++) {
-      const norm = Math.max(0, Math.min(255, ((rawLum[i] - p10) / span) * 255));
-      gray[i] = Math.round(norm);
+      const raw = rawLum[i];
+      const mapped =
+        raw <= p88
+          ? ((raw - p10) / span) * 235
+          : 235 + ((raw - p88) / highSpan) * 20;
+      gray[i] = Math.round(Math.max(0, Math.min(255, mapped)));
     }
 
     const otsuT = computeOtsuThreshold(gray);
-    const thresh = Math.max(isCloseUp ? 62 : 55, otsuT * (isCloseUp ? 0.92 : 0.86));
+    const rowLocalRef = new Float32Array(h);
+    const coreStart = Math.floor(w * 0.2);
+    const coreEnd = Math.max(coreStart + 1, Math.ceil(w * 0.8));
+    const outerLeftEnd = Math.max(1, Math.floor(w * 0.12));
+    const outerRightStart = Math.min(w - 1, Math.ceil(w * 0.88));
 
-    const rawBin = new Uint8Array(total);
-    const edgeMarginX = Math.max(2, Math.floor(w * (isCloseUp ? 0.1 : 0.08)));
     for (let y = 0; y < h; y++) {
+      let cSum = 0;
+      let cCnt = 0;
+      let oSum = 0;
+      let oCnt = 0;
+      const rowOff = y * w;
       for (let x = 0; x < w; x++) {
-        let weight = 1;
-        if (x < edgeMarginX) {
-          weight = 0.72 + 0.28 * (x / edgeMarginX);
-        } else if (x >= w - edgeMarginX) {
-          weight = 0.72 + 0.28 * ((w - 1 - x) / edgeMarginX);
+        const val = gray[rowOff + x];
+        if (x >= coreStart && x < coreEnd) {
+          cSum += val;
+          cCnt++;
         }
-        if (gray[y * w + x] * weight >= thresh) {
-          rawBin[y * w + x] = 1;
-        }
-      }
-    }
-
-    // Isolate the largest connected component touching the central tooth region
-    const visited = new Uint8Array(total);
-    const queue = new Int32Array(total);
-    const cxMin = Math.floor(w * 0.22);
-    const cxMax = Math.ceil(w * 0.78);
-    const cyMin = Math.floor(h * 0.15);
-    const cyMax = Math.ceil(h * 0.85);
-
-    let bestComp: number[] = [];
-    for (let sy0 = 0; sy0 < h; sy0++) {
-      for (let sx0 = 0; sx0 < w; sx0++) {
-        const start = sy0 * w + sx0;
-        if (rawBin[start] === 0 || visited[start] === 1) continue;
-
-        let head = 0;
-        let tail = 0;
-        queue[tail++] = start;
-        visited[start] = 1;
-        const comp: number[] = [];
-        let touchesCenter = false;
-
-        while (head < tail) {
-          const cur = queue[head++];
-          comp.push(cur);
-          const cy = Math.floor(cur / w);
-          const cx = cur - cy * w;
-          if (cx >= cxMin && cx <= cxMax && cy >= cyMin && cy <= cyMax) {
-            touchesCenter = true;
-          }
-
-          if (cx > 0) {
-            const n = cur - 1;
-            if (rawBin[n] === 1 && visited[n] === 0) {
-              visited[n] = 1;
-              queue[tail++] = n;
-            }
-          }
-          if (cx < w - 1) {
-            const n = cur + 1;
-            if (rawBin[n] === 1 && visited[n] === 0) {
-              visited[n] = 1;
-              queue[tail++] = n;
-            }
-          }
-          if (cy > 0) {
-            const n = cur - w;
-            if (rawBin[n] === 1 && visited[n] === 0) {
-              visited[n] = 1;
-              queue[tail++] = n;
-            }
-          }
-          if (cy < h - 1) {
-            const n = cur + w;
-            if (rawBin[n] === 1 && visited[n] === 0) {
-              visited[n] = 1;
-              queue[tail++] = n;
-            }
-          }
-        }
-
-        if (touchesCenter && comp.length > bestComp.length) {
-          bestComp = comp;
+        if (x < outerLeftEnd || x >= outerRightStart) {
+          oSum += val;
+          oCnt++;
         }
       }
+      const centerMean = cCnt > 0 ? cSum / cCnt : otsuT;
+      const outerMean = oCnt > 0 ? oSum / oCnt : otsuT;
+      const blendedRow = outerMean * 0.45 + centerMean * 0.55;
+      rowLocalRef[y] = Math.max(otsuT * 0.5, Math.min(otsuT * 1.45, blendedRow));
     }
 
-    if (bestComp.length === 0) return null;
-
-    const isolated = new Uint8Array(total);
-    for (let i = 0; i < bestComp.length; i++) {
-      isolated[bestComp[i]] = 1;
-    }
-
-    // Fill internal radiolucent holes (e.g. pulp chamber) via flood-fill from 4 borders
-    const outside = new Uint8Array(total);
-    let qHead = 0;
-    let qTail = 0;
-    const pushOut = (idx: number) => {
-      if (isolated[idx] === 0 && outside[idx] === 0) {
-        outside[idx] = 1;
-        queue[qTail++] = idx;
-      }
+    const core = {
+      cxMin: Math.floor(w * 0.26),
+      cxMax: Math.ceil(w * 0.74),
+      cyMin: Math.floor(h * 0.2),
+      cyMax: Math.ceil(h * 0.8),
     };
-    for (let x = 0; x < w; x++) {
-      pushOut(x);
-      pushOut((h - 1) * w + x);
-    }
-    for (let y = 0; y < h; y++) {
-      pushOut(y * w);
-      pushOut(y * w + (w - 1));
-    }
-    while (qHead < qTail) {
-      const cur = queue[qHead++];
-      const cy = Math.floor(cur / w);
-      const cx = cur - cy * w;
-      if (cx > 0) pushOut(cur - 1);
-      if (cx < w - 1) pushOut(cur + 1);
-      if (cy > 0) pushOut(cur - w);
-      if (cy < h - 1) pushOut(cur + w);
-    }
-
-    const filled = new Uint8Array(total);
-    for (let i = 0; i < total; i++) {
-      filled[i] = outside[i] === 0 ? 1 : 0;
-    }
-
-    // Morphological smoothing via slight blur + re-threshold
-    const binImg = ctx.createImageData(w, h);
-    for (let i = 0; i < total; i++) {
-      const val = filled[i] ? 255 : 0;
-      const idx = i * 4;
-      binImg.data[idx] = val;
-      binImg.data[idx + 1] = val;
-      binImg.data[idx + 2] = val;
-      binImg.data[idx + 3] = 255;
-    }
-    ctx.putImageData(binImg, 0, 0);
 
     const smoothCanvas = document.createElement('canvas');
     smoothCanvas.width = w;
     smoothCanvas.height = h;
     const sCtx = smoothCanvas.getContext('2d');
     if (!sCtx) return null;
-    if ('filter' in sCtx) {
-      sCtx.filter = 'blur(1.4px)';
-    }
-    sCtx.drawImage(canvas, 0, 0);
-    if ('filter' in sCtx) {
-      sCtx.filter = 'none';
-    }
 
-    const smoothPx = sCtx.getImageData(0, 0, w, h).data;
-    const smoothBin = new Uint8Array(total);
-    let activeCount = 0;
-    for (let i = 0; i < total; i++) {
-      if (smoothPx[i * 4] > 127) {
-        smoothBin[i] = 1;
-        activeCount++;
+    const extractWithParams = (
+      threshMult: number,
+      edgeTaper: number
+    ): { smoothBin: Uint8Array; coverage: number } | null => {
+      const rawBin = new Uint8Array(total);
+      const minFloor = isCloseUp ? 48 : 42;
+
+      for (let y = 0; y < h; y++) {
+        const rowThresh = Math.max(
+          minFloor,
+          (0.55 * otsuT + 0.45 * rowLocalRef[y]) * threshMult
+        );
+        const ny = Math.abs((y + 0.5 - h / 2) / (h / 2));
+        const wy = ny <= 0.72 ? 1 : 1 - 0.2 * Math.pow((ny - 0.72) / 0.28, 1.5);
+        const rowOff = y * w;
+
+        for (let x = 0; x < w; x++) {
+          const nx = Math.abs((x + 0.5 - w / 2) / (w / 2));
+          const wx =
+            nx <= 0.45 ? 1 : 1 - (1 - edgeTaper) * Math.pow((nx - 0.45) / 0.55, 1.5);
+          const superR = Math.pow(Math.pow(nx, 2.4) + Math.pow(ny, 2.4), 1 / 2.4);
+          const cornerW =
+            superR > 0.85 ? Math.max(0.75, 1 - 0.25 * ((superR - 0.85) / 0.45)) : 1;
+          const weight = wx * wy * cornerW;
+
+          if (gray[rowOff + x] * weight >= rowThresh) {
+            rawBin[rowOff + x] = 1;
+          }
+        }
       }
+
+      const compRes = keepLargestComponent(rawBin, w, h, core);
+      if (!compRes) return null;
+
+      const filled = fillInternalHoles(compRes.mask, w, h);
+
+      const binImg = ctx.createImageData(w, h);
+      for (let i = 0; i < total; i++) {
+        const val = filled[i] ? 255 : 0;
+        const idx = i * 4;
+        binImg.data[idx] = val;
+        binImg.data[idx + 1] = val;
+        binImg.data[idx + 2] = val;
+        binImg.data[idx + 3] = 255;
+      }
+      ctx.putImageData(binImg, 0, 0);
+
+      sCtx.clearRect(0, 0, w, h);
+      if ('filter' in sCtx) {
+        sCtx.filter = 'blur(1.4px)';
+      }
+      sCtx.drawImage(canvas, 0, 0);
+      if ('filter' in sCtx) {
+        sCtx.filter = 'none';
+      }
+
+      const smoothPx = sCtx.getImageData(0, 0, w, h).data;
+      const smoothBin = new Uint8Array(total);
+      let activeCount = 0;
+      for (let i = 0; i < total; i++) {
+        if (smoothPx[i * 4] > 127) {
+          smoothBin[i] = 1;
+          activeCount++;
+        }
+      }
+
+      return { smoothBin, coverage: activeCount / total };
+    };
+
+    let attempt = extractWithParams(isCloseUp ? 0.96 : 0.92, 0.56);
+    const maxFirstCov = isCloseUp ? 0.93 : 0.89;
+
+    if (!attempt || attempt.coverage > maxFirstCov) {
+      const tighter = extractWithParams(1.14, 0.44);
+      if (tighter) attempt = tighter;
+    } else if (attempt.coverage < 0.13) {
+      const looser = extractWithParams(0.82, 0.68);
+      if (looser) attempt = looser;
     }
 
-    const coverage = activeCount / total;
-    const maxCoverage = isCloseUp ? 0.95 : 0.92;
-    if (coverage < 0.15 || coverage > maxCoverage) {
+    if (!attempt || attempt.coverage < 0.12 || attempt.coverage > 0.92) {
       return null;
     }
 
     const resultUrl = drawBinaryContourToDataUrl(
-      smoothBin,
+      attempt.smoothBin,
       w,
       h,
       strokeHex,
@@ -422,20 +512,26 @@ export async function extractRadiographToothMaskDataUrl(
 
 /**
  * Decodes a base64 PNG grayscale probability mask from Gemini segmentation,
- * smooths edges via bilinear upscale + light blur, extracts the anatomical contour,
- * and returns a transparent PNG with crisp colored outline + subtle fill.
+ * scales it to the display box aspect ratio, smooths edges, isolates the main
+ * component, and returns a transparent PNG with crisp colored outline + subtle fill.
  */
 export async function renderContourMaskDataUrl(
   maskDataUrl: string,
   strokeHex: string,
   fillAlpha = 0.22,
-  isHighlighted = false
+  isHighlighted = false,
+  aspectRatio = 1
 ): Promise<string | null> {
   if (typeof document === 'undefined' || !maskDataUrl || !maskDataUrl.startsWith('data:image/')) {
     return null;
   }
 
-  const cacheKey = `m|${quickHash(maskDataUrl)}|${strokeHex}|${fillAlpha.toFixed(2)}|${isHighlighted ? 1 : 0}`;
+  const safeAspect =
+    Number.isFinite(aspectRatio) && aspectRatio > 0
+      ? Math.max(0.2, Math.min(5.0, aspectRatio))
+      : 1;
+
+  const cacheKey = `m2|${quickHash(maskDataUrl)}|${strokeHex}|${fillAlpha.toFixed(2)}|${isHighlighted ? 1 : 0}|${safeAspect.toFixed(2)}`;
   const cached = maskRenderCache.get(cacheKey);
   if (cached) return cached;
 
@@ -446,9 +542,15 @@ export async function renderContourMaskDataUrl(
     if (!srcW || !srcH) return null;
 
     const maxTarget = 220;
-    const scale = Math.min(4, Math.max(1, maxTarget / Math.max(srcW, srcH)));
-    const w = Math.max(16, Math.round(srcW * scale));
-    const h = Math.max(16, Math.round(srcH * scale));
+    let w: number;
+    let h: number;
+    if (safeAspect >= 1) {
+      w = maxTarget;
+      h = Math.max(28, Math.round(maxTarget / safeAspect));
+    } else {
+      h = maxTarget;
+      w = Math.max(28, Math.round(maxTarget * safeAspect));
+    }
 
     const canvas = document.createElement('canvas');
     canvas.width = w;
@@ -470,23 +572,25 @@ export async function renderContourMaskDataUrl(
     const total = w * h;
     const binary = new Uint8Array(total);
 
-    let activeCount = 0;
     for (let i = 0; i < total; i++) {
       const idx = i * 4;
       const prob = Math.max(pixels[idx], pixels[idx + 1], pixels[idx + 2]);
       const alphaFactor = pixels[idx + 3] / 255;
       if (prob * alphaFactor > 127) {
         binary[i] = 1;
-        activeCount++;
       }
     }
 
-    if (activeCount < Math.max(8, total * 0.015)) {
+    const mainComp = keepLargestComponent(binary, w, h);
+    if (!mainComp) return null;
+
+    const coverage = mainComp.count / total;
+    if (mainComp.count < Math.max(8, total * 0.02) || coverage > 0.96) {
       return null;
     }
 
     const resultUrl = drawBinaryContourToDataUrl(
-      binary,
+      mainComp.mask,
       w,
       h,
       strokeHex,

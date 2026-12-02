@@ -95,7 +95,7 @@ const CATEGORY_BY_NORMALIZED = new Map<string, InventoryCategoryId>(
 
 const CATEGORY_RULES: Array<{ category: InventoryCategoryId; pattern: RegExp }> = [
   {
-    category: 'Patrimônio',
+    category: 'Maquinário',
     pattern:
       /\b(patrimon\w*|equipamento\w*|aparelho\w*|motor\w*|autoclave\w*|fotopolimerizador\w*|compressor\w*|contra angulo\w*|ultrassom\w*|bomba a vacuo|peca de mao|micromotor\w*)\b/,
   },
@@ -143,6 +143,11 @@ const CATEGORY_RULES: Array<{ category: InventoryCategoryId; pattern: RegExp }> 
     category: 'Prótese',
     pattern:
       /\b(moldeira\w*|silicone\w*|alginato\w*|gesso\w*|provisorio\w*|cimento resinoso|protese\w*|zirconia|dissilicato|bisacrilica)\b/,
+  },
+  {
+    category: 'Ortodontia',
+    pattern:
+      /\b(ortodont\w*|braquete\w*|bracket\w*|arco niti|fio ortodontico|elastico\w*|ligadura\w*|banda ortodontica|tubo ortodontico|alinhador\w*|contencao)\b/,
   },
 ];
 
@@ -463,9 +468,9 @@ function buildKitPrompt(
     consumables:
       'Inclua APENAS materiais consumíveis e descartáveis gastos durante o procedimento (8 a 15 itens). PROIBIDO incluir equipamentos, motores, peças de mão ou instrumentais reutilizáveis. Todos os itens devem ter "isReusable": false.',
     consumables_and_instruments:
-      'Inclua consumíveis descartáveis e os instrumentais/brocas reutilizáveis essenciais (12 a 20 itens). Para instrumentais reutilizáveis, use "category": "Instrumental" e "isReusable": true. PROIBIDO incluir equipamentos grandes ou de alto custo (Patrimônio).',
+      'Inclua consumíveis descartáveis e os instrumentais/brocas reutilizáveis essenciais (12 a 20 itens). Para instrumentais reutilizáveis, use "category": "Instrumental" e "isReusable": true. PROIBIDO incluir equipamentos grandes ou de alto custo (Maquinário).',
     complete:
-      'Inclua consumíveis descartáveis, instrumentais reutilizáveis ("category": "Instrumental", "isReusable": true) e equipamentos essenciais ("category": "Patrimônio", "isReusable": true), totalizando 14 a 24 itens.',
+      'Inclua consumíveis descartáveis, instrumentais reutilizáveis ("category": "Instrumental", "isReusable": true) e equipamentos essenciais ("category": "Maquinário", "isReusable": true), totalizando 14 a 24 itens.',
   };
 
   const brandInstructions: Record<AiBrandProfile, string> = {
@@ -594,7 +599,7 @@ export async function generateProcedureKitWithAI({
       const rawReusable = Boolean(raw.isReusable);
       const category = normalizeCategory(raw.category, name, rawReusable);
       const isReusable =
-        category === 'Instrumental' || category === 'Patrimônio'
+        category === 'Instrumental' || category === 'Maquinário'
           ? true
           : scope === 'consumables'
             ? false

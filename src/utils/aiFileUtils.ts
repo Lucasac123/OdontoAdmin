@@ -382,8 +382,8 @@ export async function detectAndCropLetterbox(
     const cropH = (bottom - top + 1) / h;
 
     if (cropW >= 0.94 && cropH >= 0.94) {
-      const segBase64 = buildScaledJpegBase64(canvas, 1024, 0.86) || cleanFallback;
-      const highResSegBase64 = buildScaledJpegBase64(canvas, 1536, 0.88) || segBase64;
+      const segBase64 = buildScaledJpegBase64(canvas, 1536, 0.88) || cleanFallback;
+      const highResSegBase64 = buildScaledJpegBase64(canvas, 1920, 0.90) || segBase64;
       return {
         base64: cleanFallback,
         segBase64,
@@ -407,8 +407,8 @@ export async function detectAndCropLetterbox(
     cropCtx.drawImage(canvas, left, top, cw, ch, 0, 0, cw, ch);
     const croppedDataUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
     const croppedBase64 = croppedDataUrl.split(',')[1] || cleanFallback;
-    const segBase64 = buildScaledJpegBase64(cropCanvas, 1024, 0.86) || croppedBase64;
-    const highResSegBase64 = buildScaledJpegBase64(cropCanvas, 1536, 0.88) || segBase64;
+    const segBase64 = buildScaledJpegBase64(cropCanvas, 1536, 0.88) || croppedBase64;
+    const highResSegBase64 = buildScaledJpegBase64(cropCanvas, 1920, 0.90) || segBase64;
 
     return {
       base64: croppedBase64,
@@ -443,4 +443,65 @@ export function remapBoxFromCrop(
     Math.max(y1, y2),
     Math.max(x1, x2),
   ];
+}
+
+export async function cropRegionForAI(
+  dataUrl: string,
+  rect: CropRectNormalized,
+  maxDim = 1280,
+  quality = 0.88
+): Promise<{ base64: string; cropRect: CropRectNormalized } | null> {
+  if (typeof document === 'undefined' || !dataUrl || !dataUrl.startsWith('data:image/')) {
+    return null;
+  }
+
+  try {
+    const img = await loadImageElement(dataUrl);
+    const imgW = img.naturalWidth || img.width;
+    const imgH = img.naturalHeight || img.height;
+    if (imgW < 32 || imgH < 32) return null;
+
+    const rx = Math.max(0, Math.min(1, rect.x));
+    const ry = Math.max(0, Math.min(1, rect.y));
+    const rw = Math.max(0.05, Math.min(1 - rx, rect.w));
+    const rh = Math.max(0.05, Math.min(1 - ry, rect.h));
+
+    const sx = Math.max(0, Math.min(imgW - 32, Math.floor(rx * imgW)));
+    const sy = Math.max(0, Math.min(imgH - 32, Math.floor(ry * imgH)));
+    const sw = Math.max(32, Math.min(imgW - sx, Math.round(rw * imgW)));
+    const sh = Math.max(32, Math.min(imgH - sy, Math.round(rh * imgH)));
+
+    let tw = sw;
+    let th = sh;
+    if (Math.max(tw, th) > maxDim) {
+      const scale = maxDim / Math.max(tw, th);
+      tw = Math.max(1, Math.round(tw * scale));
+      th = Math.max(1, Math.round(th * scale));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+    const croppedUrl = canvas.toDataURL('image/jpeg', quality);
+    const base64 = croppedUrl.split(',')[1] || '';
+    if (!base64) return null;
+
+    return {
+      base64,
+      cropRect: {
+        x: sx / imgW,
+        y: sy / imgH,
+        w: sw / imgW,
+        h: sh / imgH,
+      },
+    };
+  } catch {
+    return null;
+  }
 }

@@ -220,7 +220,8 @@ export const Financial: React.FC = () => {
           const isPatrimonio =
             cat === 'Patrimônio' ||
             cat.toLowerCase().includes('patrim') ||
-            cat === 'Patrimonio';
+            cat === 'Patrimonio' ||
+            cat.toLowerCase().includes('maquin');
           if (isPatrimonio) {
             patrimonio += item.quantity * item.price;
           } else {
@@ -948,25 +949,31 @@ export const Financial: React.FC = () => {
   };
 
   const handleSettleDentistCommission = async (dentist: Dentist) => {
-    if (!auth.currentUser) return;
+    const uid = auth.currentUser?.uid || user?.uid;
+    if (!uid) return;
     const { prod, summary } = getDentistSummary(dentist);
     if (summary.pendingAmount <= 0) return;
 
+    const dentistName = (dentist.name || 'Dentista').trim();
     const modeDescriptions: Record<CommissionMode, string> = {
-      production: `Repasse de Comissão - ${dentist.name} (${selectedPeriodLabel})`,
-      fixed: `Repasse Fixo - ${dentist.name} (${selectedPeriodLabel})`,
-      mixed: `Repasse Misto (Fixo + Comissão) - ${dentist.name} (${selectedPeriodLabel})`,
-      global_split: `Repasse Distribuição Global - ${dentist.name} (${selectedPeriodLabel})`,
-      percentage_split: `Repasse Distribuição Percentual - ${dentist.name} (${selectedPeriodLabel})`,
+      production: `Repasse de Comissão - ${dentistName} (${selectedPeriodLabel})`,
+      fixed: `Repasse Fixo - ${dentistName} (${selectedPeriodLabel})`,
+      mixed: `Repasse Misto (Fixo + Comissão) - ${dentistName} (${selectedPeriodLabel})`,
+      global_split: `Repasse Distribuição Global - ${dentistName} (${selectedPeriodLabel})`,
+      percentage_split: `Repasse Distribuição Percentual - ${dentistName} (${selectedPeriodLabel})`,
     };
 
     setSettlingDentistId(dentist.id);
     try {
       const todayYmd = toLocalDateString();
-      await addDoc(
-        collection(db, 'finances'),
+      const nowIso = new Date().toISOString();
+      const financeRef = doc(collection(db, 'finances'));
+      await setDoc(
+        financeRef,
         stripUndefined({
-          dentistId: auth.currentUser.uid,
+          id: financeRef.id,
+          dentistId: uid,
+          patientId: null,
           responsibleDentistId: dentist.id,
           description: modeDescriptions[commissionMode],
           amount: Number(summary.pendingAmount.toFixed(2)),
@@ -974,6 +981,7 @@ export const Financial: React.FC = () => {
           category: 'Repasse / Comissões',
           paymentStatus: 'pago',
           paymentMethod: 'transfer',
+          percentages: null,
           date: todayYmd,
           dueDate: todayYmd,
           paidAt: todayYmd,
@@ -981,9 +989,9 @@ export const Financial: React.FC = () => {
           repasseMonth: selectedMonth,
           repasseFixedAmount:
             commissionMode === 'fixed' || commissionMode === 'mixed'
-              ? summary.pendingFixedPortion
+              ? Number(summary.pendingFixedPortion.toFixed(2))
               : undefined,
-          createdAt: new Date().toISOString(),
+          createdAt: nowIso,
         })
       );
 
@@ -1001,9 +1009,17 @@ export const Financial: React.FC = () => {
         }
       }
       showToast('Repasse registrado com sucesso!');
-    } catch (err) {
+    } catch (err: any) {
       console.error('Erro ao liquidar repasse:', err);
-      showToast('Erro ao registrar pagamento do repasse.');
+      handleFirestoreError(err, OperationType.CREATE, 'finances');
+      const code = typeof err?.code === 'string' ? err.code : '';
+      if (code === 'permission-denied') {
+        showToast(
+          'Erro ao registrar pagamento do repasse: permissão negada no Firestore. Verifique as regras de segurança do Firebase.'
+        );
+      } else {
+        showToast('Erro ao registrar pagamento do repasse.');
+      }
     } finally {
       setSettlingDentistId(null);
     }

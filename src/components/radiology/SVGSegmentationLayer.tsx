@@ -64,6 +64,7 @@ interface AnatomicalOverlayImageProps {
   imageUrl?: string;
   box2d?: [number, number, number, number];
   isRadiograph: boolean;
+  allowRadiographFallback?: boolean;
   strokeColor: string;
   fillAlpha: number;
   isHighlighted: boolean;
@@ -79,6 +80,7 @@ const AnatomicalOverlayImage: React.FC<AnatomicalOverlayImageProps> = ({
   imageUrl,
   box2d,
   isRadiograph,
+  allowRadiographFallback = true,
   strokeColor,
   fillAlpha,
   isHighlighted,
@@ -90,6 +92,7 @@ const AnatomicalOverlayImage: React.FC<AnatomicalOverlayImageProps> = ({
 }) => {
   const [renderedUrl, setRenderedUrl] = useState<string | null>(null);
   const boxKey = box2d ? box2d.join(',') : '';
+  const aspectRatio = width / Math.max(1, height);
 
   useEffect(() => {
     let active = true;
@@ -99,12 +102,15 @@ const AnatomicalOverlayImage: React.FC<AnatomicalOverlayImageProps> = ({
           maskDataUrl,
           strokeColor,
           fillAlpha,
-          isHighlighted
+          isHighlighted,
+          aspectRatio
         );
-        if (active) setRenderedUrl(url);
-        return;
+        if (url) {
+          if (active) setRenderedUrl(url);
+          return;
+        }
       }
-      if (isRadiograph && imageUrl && box2d) {
+      if (isRadiograph && allowRadiographFallback && imageUrl && box2d) {
         const url = await extractRadiographToothMaskDataUrl(
           imageUrl,
           box2d,
@@ -121,7 +127,17 @@ const AnatomicalOverlayImage: React.FC<AnatomicalOverlayImageProps> = ({
     return () => {
       active = false;
     };
-  }, [maskDataUrl, imageUrl, boxKey, isRadiograph, strokeColor, fillAlpha, isHighlighted]);
+  }, [
+    maskDataUrl,
+    imageUrl,
+    boxKey,
+    isRadiograph,
+    allowRadiographFallback,
+    strokeColor,
+    fillAlpha,
+    isHighlighted,
+    aspectRatio,
+  ]);
 
   if (!renderedUrl) {
     return <>{fallback}</>;
@@ -326,7 +342,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
               y={sy1}
               width={sw}
               height={sh}
-              rx={4}
+              rx={Math.min(sw * 0.32, 9)}
               fill={isToothSelected ? 'rgba(99, 102, 241, 0.14)' : 'transparent'}
               stroke={isToothSelected ? '#818cf8' : stroke}
               strokeWidth={isToothSelected ? 1.8 : 1}
@@ -409,7 +425,15 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
         const fillColor = f.overlay?.fillColor || style.fillColor;
         const { overlay } = f;
 
-        if (overlay.type === 'path' && overlay.pathD) {
+        const pathFromPoints =
+          overlay.type === 'path' && overlay.points && overlay.points.length > 1
+            ? overlay.points
+                .map((p, i) => `${i === 0 ? 'M' : 'L'}${toSvgX(p.x).toFixed(1)},${toSvgY(p.y).toFixed(1)}`)
+                .join(' ')
+            : undefined;
+        const resolvedPathD = overlay.pathD || pathFromPoints;
+
+        if (overlay.type === 'path' && resolvedPathD) {
           const isNerve = f.id.includes('nerve');
           return (
             <g
@@ -423,11 +447,11 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
               onMouseEnter={() => onHoverFinding(f.id)}
               onMouseLeave={() => onHoverFinding(null)}
             >
-              <path d={overlay.pathD} fill="none" stroke="transparent" strokeWidth={22} />
+              <path d={resolvedPathD} fill="none" stroke="transparent" strokeWidth={22} />
               <path
-                d={overlay.pathD}
+                d={resolvedPathD}
                 fill="none"
-                stroke={isNerve ? 'url(#nerveGrad)' : strokeColor}
+                stroke={isNerve ? '#facc15' : strokeColor}
                 strokeWidth={
                   isSelected || isHovered
                     ? (overlay.strokeWidth || 2.5) + 2
@@ -493,7 +517,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
               y={minY}
               width={boxW}
               height={boxH}
-              rx={5}
+              rx={Math.min(boxW * 0.32, 9)}
               fill={activeFill}
               stroke={isSelected ? '#ffffff' : strokeColor}
               strokeWidth={isSelected || isHovered ? 2.4 : overlay.strokeWidth || 2}
@@ -532,13 +556,19 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
               {/* Clickable hit area over the tooth/finding */}
               <rect x={minX} y={minY} width={boxW} height={boxH} fill="transparent" />
 
-              {(f.maskDataUrl || (isRadiograph && imageUrl && f.box2d && f.type !== 'anatomical')) &&
+              {(f.maskDataUrl ||
+                (isRadiograph &&
+                  imageUrl &&
+                  f.box2d &&
+                  f.type !== 'anatomical' &&
+                  f.type !== 'missing')) &&
               !isEditableSelected ? (
                 <AnatomicalOverlayImage
                   maskDataUrl={f.maskDataUrl}
                   imageUrl={imageUrl}
                   box2d={f.box2d}
                   isRadiograph={isRadiograph}
+                  allowRadiographFallback={f.type !== 'missing' && f.type !== 'anatomical'}
                   strokeColor={strokeColor}
                   fillAlpha={isSelected || isHovered ? 0.32 : 0.18}
                   isHighlighted={isSelected || isHovered}

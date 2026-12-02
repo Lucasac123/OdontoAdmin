@@ -60,7 +60,7 @@ const SCOPE_OPTIONS: Array<{ id: AiKitScope; label: string; hint: string }> = [
     label: 'Consumíveis + Instrumentais',
     hint: 'Inclui brocas e instrumentais',
   },
-  { id: 'complete', label: 'Completo (+ Patrimônio)', hint: 'Inclui equipamentos' },
+  { id: 'complete', label: 'Completo (+ Maquinário)', hint: 'Inclui equipamentos' },
 ];
 
 const BRAND_PROFILE_OPTIONS: Array<{ id: AiBrandProfile; label: string }> = [
@@ -300,7 +300,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
       }
 
       const lineTotal = (Number(item.price) || 0) * Math.max(1, Number(item.quantity) || 1);
-      if (item.category === 'Patrimônio') {
+      if (item.category === 'Maquinário') {
         assetsCost += lineTotal;
       } else if (item.isReusable || item.category === 'Instrumental') {
         instrumentsCost += lineTotal;
@@ -797,7 +797,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
               {reviewStats.assetsCost > 0 && (
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-wider text-text-secondary">
-                    Patrimônio
+                    Maquinário
                   </p>
                   <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">
                     {formatBRL(reviewStats.assetsCost)}
@@ -1017,7 +1017,7 @@ export const SmartInventoryPanel: React.FC<SmartInventoryPanelProps> = ({
                           onChange={(e) => {
                             const nextCat = e.target.value as InventoryCategoryId;
                             updateDraftItem(item.id, 'category', nextCat);
-                            if (nextCat === 'Instrumental' || nextCat === 'Patrimônio') {
+                            if (nextCat === 'Instrumental' || nextCat === 'Maquinário') {
                               updateDraftItem(item.id, 'isReusable', true);
                             }
                           }}

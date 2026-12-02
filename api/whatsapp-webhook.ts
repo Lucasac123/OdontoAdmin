@@ -23,7 +23,7 @@ import {
 } from './_lib/whatsappProvider.js';
 import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent.js';
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {

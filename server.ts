@@ -4,7 +4,7 @@ import path from "path";
 import fs from "fs";
 import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai.js";
-import { buildGeminiRequestBody, normalizeModelName } from "./api/gemini.js";
+import { adaptRequestBodyForModel, buildGeminiRequestBody, normalizeModelName } from "./api/gemini.js";
 import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook.js";
 import { verifyFirebaseIdToken, sanitizeMimeHeader, escapeHtml } from "./api/_lib/verifyFirebaseAuth.js";
 
@@ -128,13 +128,14 @@ process.on('unhandledRejection', (reason, promise) => {
           const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
 
           const proxyAbort = new AbortController();
-          const proxyTimeout = setTimeout(() => proxyAbort.abort(), 25000);
+          const proxyTimeout = setTimeout(() => proxyAbort.abort(), 45000);
+          const modelRequestBody = adaptRequestBodyForModel(requestBody, currentModel);
 
           try {
             const geminiResponse = await fetch(geminiUrl, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(requestBody),
+              body: JSON.stringify(modelRequestBody),
               signal: proxyAbort.signal,
             });
             clearTimeout(proxyTimeout);

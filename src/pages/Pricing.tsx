@@ -381,7 +381,7 @@ export const Pricing: React.FC = () => {
 
   const inventoryPatrimonyValue = inventory.reduce((acc, item) => {
     const cat = (item.category || '').normalize('NFC').trim().toLowerCase();
-    if (cat.includes('patrim') && item.quantity && item.price) {
+    if ((cat.includes('patrim') || cat.includes('maquin')) && item.quantity && item.price) {
       return acc + item.quantity * item.price;
     }
     return acc;

@@ -661,10 +661,15 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                   {activeExam.wasRefined && (
                     <span
                       className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center gap-0.5"
-                      title="Numeração FDI e coordenadas validadas geometricamente"
+                      title="Set-of-Mark FDI, alinhamento anatômico DP e verificação em zoom"
                     >
                       <ShieldCheck className="w-3 h-3" />
                       Geometria validada
+                    </span>
+                  )}
+                  {activeExam.detectedTeeth && activeExam.detectedTeeth.length > 0 && (
+                    <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">
+                      {activeExam.detectedTeeth.length} dentes
                     </span>
                   )}
                   <span className="text-[10px] font-mono tabular-nums text-zinc-400">{activeExam.date}</span>

@@ -8,36 +8,28 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { LoadingScreen } from './LoadingScreen';
 import { SyncIndicator } from './SyncIndicator';
 import {
-  LayoutDashboard,
-  Users,
-  Calendar,
-  DollarSign,
   BrainCircuit,
   LogOut,
   Sun,
   Moon,
-  Menu,
-  X,
+  Monitor,
   Download,
   Trash2,
   Settings,
-  Package,
-  Microscope,
-  Briefcase,
-  Megaphone,
   Calculator,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import { motion, AnimatePresence, LayoutGroup } from 'motion/react';
 import { CalculatorPopup } from './CalculatorPopup';
+import { MobileBottomNav } from './MobileBottomNav';
+import { DESKTOP_SIDEBAR_ITEMS, NavItemConfig } from '../config/navigation';
 
 const SidebarContent = ({
   user,
   theme,
   setTheme,
   handleLogout,
-  setIsMobileMenuOpen,
   navItems,
   deferredPrompt,
   handleInstallPWA,
@@ -68,7 +60,6 @@ const SidebarContent = ({
       <div className="px-3 pt-1 pb-2">
         <NavLink
           to="/ai-assistant"
-          onClick={() => setIsMobileMenuOpen(false)}
           className={({ isActive }) =>
             `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
               isActive
@@ -102,12 +93,11 @@ const SidebarContent = ({
       )}
 
       <nav className="flex-1 px-3 space-y-1 overflow-y-auto hide-scrollbar pb-3">
-        {navItems.map((item: any) => (
+        {navItems.map((item: NavItemConfig) => (
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/'}
-            onClick={() => setIsMobileMenuOpen(false)}
+            end={item.end ?? item.to === '/'}
             className={({ isActive }) =>
               `relative flex items-center h-9 rounded-lg text-sm transition-colors ${
                 isActive
@@ -151,15 +141,6 @@ const SidebarContent = ({
         <div className={isCollapsed ? '' : 'flex-1 min-w-0'}>
           {!isCollapsed ? <Logo /> : <Logo iconOnly />}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setIsMobileMenuOpen(false)}
-          className="md:hidden p-1.5 text-text-secondary hover:text-text-primary hover:bg-surface-raised rounded-lg shrink-0 transition-colors"
-          aria-label="Fechar menu"
-        >
-          <X className="w-[18px] h-[18px]" strokeWidth={1.5} />
-        </button>
       </div>
 
       {/* Sidebar Search */}
@@ -184,7 +165,8 @@ const SidebarContent = ({
             <button
               type="button"
               onClick={() => setTheme('light')}
-              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+              aria-pressed={theme === 'light'}
+              className={`${isCollapsed ? 'h-7 w-full' : 'flex-1 h-7'} flex items-center justify-center rounded-md transition-colors cursor-pointer ${
                 theme === 'light'
                   ? 'bg-surface text-accent shadow-xs'
                   : 'text-text-muted hover:text-text-primary'
@@ -197,7 +179,8 @@ const SidebarContent = ({
             <button
               type="button"
               onClick={() => setTheme('dark')}
-              className={`flex-1 h-7 flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+              aria-pressed={theme === 'dark'}
+              className={`${isCollapsed ? 'h-7 w-full' : 'flex-1 h-7'} flex items-center justify-center rounded-md transition-colors cursor-pointer ${
                 theme === 'dark'
                   ? 'bg-surface text-accent shadow-xs'
                   : 'text-text-muted hover:text-text-primary'
@@ -206,6 +189,20 @@ const SidebarContent = ({
               aria-label="Ativar modo escuro"
             >
               <Moon className="w-3.5 h-3.5" strokeWidth={1.5} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('system')}
+              aria-pressed={theme === 'system'}
+              className={`${isCollapsed ? 'h-7 w-full' : 'flex-1 h-7'} flex items-center justify-center rounded-md transition-colors cursor-pointer ${
+                theme === 'system'
+                  ? 'bg-surface text-accent shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Seguir o sistema"
+              aria-label="Usar tema do dispositivo"
+            >
+              <Monitor className="w-3.5 h-3.5" strokeWidth={1.5} />
             </button>
           </div>
 
@@ -226,7 +223,6 @@ const SidebarContent = ({
 
           <NavLink
             to="/trash"
-            onClick={() => setIsMobileMenuOpen(false)}
             className={({ isActive }) =>
               `h-8 w-8 flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
                 isActive
@@ -245,7 +241,6 @@ const SidebarContent = ({
         <div className={`flex items-center gap-1.5 ${isCollapsed ? 'flex-col' : 'flex-row'}`}>
           <NavLink
             to="/profile"
-            onClick={() => setIsMobileMenuOpen(false)}
             className={({ isActive }) =>
               `h-9 w-9 flex items-center justify-center rounded-lg transition-colors shrink-0 ${
                 isActive
@@ -343,18 +338,14 @@ export const Layout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const outlet = useOutlet();
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
   const [isCollapsed, setIsCollapsed] = React.useState(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = React.useState(false);
   const [isCalculatorMinimized, setIsCalculatorMinimized] = React.useState(false);
   const calculatorButtonRef = React.useRef<HTMLButtonElement>(null);
+  const mainRef = React.useRef<HTMLElement>(null);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [deferredPrompt, setDeferredPrompt] = React.useState<any>(null);
   const isFullBleedPage = location.pathname.startsWith('/ai-assistant');
-
-  React.useEffect(() => {
-    setIsMobileMenuOpen(false);
-  }, [location.pathname]);
 
   React.useEffect(() => {
     const handleBeforeInstallPrompt = (e: any) => {
@@ -378,17 +369,11 @@ export const Layout: React.FC = () => {
     }
   };
 
-  const navItems = [
-    { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
-    { to: '/dentists', icon: Briefcase, label: 'Dentistas' },
-    { to: '/patients', icon: Users, label: 'Pacientes' },
-    { to: '/agenda', icon: Calendar, label: 'Agenda' },
-    { to: '/financial', icon: DollarSign, label: 'Financeiro' },
-    { to: '/pricing', icon: Calculator, label: 'Precificação' },
-    { to: '/marketing', icon: Megaphone, label: 'Marketing' },
-    { to: '/inventory', icon: Package, label: 'Estoque' },
-    { to: '/laboratory', icon: Microscope, label: 'Laboratório' },
-  ];
+  const navItems = DESKTOP_SIDEBAR_ITEMS;
+
+  const handleScrollToTop = React.useCallback(() => {
+    mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const handleToggleCalculator = () => {
     if (!isCalculatorOpen) {
@@ -413,7 +398,6 @@ export const Layout: React.FC = () => {
           theme={theme}
           setTheme={setTheme}
           handleLogout={handleLogout}
-          setIsMobileMenuOpen={setIsMobileMenuOpen}
           navItems={navItems}
           deferredPrompt={deferredPrompt}
           handleInstallPWA={handleInstallPWA}
@@ -444,72 +428,16 @@ export const Layout: React.FC = () => {
       </div>
 
       <div className="flex-1 flex flex-col min-w-0 h-full relative">
-        {/* Mobile Header */}
-        <header className="md:hidden h-16 bg-surface border-b border-border-subtle z-40 flex items-center justify-between px-4 shrink-0">
-          <Logo />
+        {/* Mobile Header (clean status + quick search; primary nav lives in bottom dock) */}
+        <header className="md:hidden h-14 bg-surface border-b border-border-subtle z-40 flex items-center justify-between px-4 shrink-0 no-print">
+          <NavLink to="/" aria-label="Ir para o início" className="shrink-0">
+            <Logo />
+          </NavLink>
           <div className="flex items-center gap-2">
             <SyncIndicator variant="header" />
             <GlobalSearchTrigger variant="header" onClick={() => setIsSearchOpen(true)} />
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="p-2 text-text-secondary hover:text-text-primary hover:bg-surface-raised rounded-lg transition-colors"
-              aria-label={isMobileMenuOpen ? 'Fechar menu' : 'Abrir menu'}
-              aria-expanded={isMobileMenuOpen}
-            >
-              {isMobileMenuOpen ? (
-                <X className="w-5 h-5" strokeWidth={1.5} />
-              ) : (
-                <Menu className="w-5 h-5" strokeWidth={1.5} />
-              )}
-            </button>
           </div>
         </header>
-
-        <AnimatePresence>
-          {isMobileMenuOpen && (
-            <motion.div
-              key="mobile-menu-backdrop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, pointerEvents: 'none' }}
-              transition={{ duration: 0.16 }}
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="fixed inset-0 bg-black/30 dark:bg-black/55 backdrop-blur-xs z-[60] md:hidden"
-            />
-          )}
-          {isMobileMenuOpen && (
-            <motion.div
-              key="mobile-menu-drawer"
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%', pointerEvents: 'none' }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed top-0 bottom-0 left-0 z-[70] md:hidden w-64"
-            >
-              <div className="h-full">
-                <SidebarContent
-                  user={user}
-                  theme={theme}
-                  setTheme={setTheme}
-                  handleLogout={handleLogout}
-                  setIsMobileMenuOpen={setIsMobileMenuOpen}
-                  navItems={navItems}
-                  deferredPrompt={deferredPrompt}
-                  handleInstallPWA={handleInstallPWA}
-                  toggleCalculator={() => {
-                    handleToggleCalculator();
-                    setIsMobileMenuOpen(false);
-                  }}
-                  isCalculatorMinimized={isCalculatorMinimized}
-                  setIsSearchOpen={setIsSearchOpen}
-                  navGroupId="mobile-nav"
-                  animateIndicator={false}
-                />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Main Content */}
         <GlobalSearchModal
@@ -534,6 +462,7 @@ export const Layout: React.FC = () => {
           />
         )}
         <main
+          ref={mainRef}
           className={`flex-1 relative bg-bg ${
             isFullBleedPage
               ? 'overflow-hidden'
@@ -553,8 +482,8 @@ export const Layout: React.FC = () => {
           <div
             className={
               isFullBleedPage
-                ? 'p-0 w-full h-full flex flex-col overflow-hidden'
-                : 'p-4 pt-6 md:p-8 md:pt-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
+                ? 'p-0 w-full h-full flex flex-col overflow-hidden mobile-fullbleed-dock-pad'
+                : 'p-4 pt-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:p-8 md:pt-8 md:pb-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
             }
           >
             <motion.div
@@ -572,6 +501,20 @@ export const Layout: React.FC = () => {
             </motion.div>
           </div>
         </main>
+
+        {/* Mobile Floating Dock Navigation */}
+        <MobileBottomNav
+          user={user}
+          theme={theme}
+          setTheme={setTheme}
+          onLogout={handleLogout}
+          deferredPrompt={deferredPrompt}
+          onInstallPWA={handleInstallPWA}
+          onToggleCalculator={handleToggleCalculator}
+          isCalculatorMinimized={isCalculatorMinimized}
+          onOpenSearch={() => setIsSearchOpen(true)}
+          onScrollToTop={handleScrollToTop}
+        />
       </div>
     </div>
   );

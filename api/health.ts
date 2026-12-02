@@ -1,3 +1,14 @@
+export const maxDuration = 15;
+
+export async function HEAD() {
+  return new Response(null, {
+    status: 200,
+    headers: {
+      'Cache-Control': 'no-store, max-age=0',
+    },
+  });
+}
+
 export async function GET() {
   const geminiConfigured = Boolean(
     (
@@ -13,6 +24,8 @@ export async function GET() {
       status: 'ok',
       service: 'OdontoAdmin API',
       geminiConfigured,
+      region: process.env.VERCEL_REGION || 'local',
+      environment: process.env.VERCEL_ENV || 'development',
       timestamp: new Date().toISOString(),
     }),
     {

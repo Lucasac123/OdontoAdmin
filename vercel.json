@@ -1,13 +1,33 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "vite build",
+  "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "fluid": true,
+  "regions": ["gru1"],
   "cleanUrls": true,
+  "trailingSlash": false,
   "functions": {
-    "api/*.ts": {
+    "api/gemini.ts": {
+      "maxDuration": 300,
+      "supportsCancellation": true,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/whatsapp-webhook.ts": {
+      "maxDuration": 120,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/search.ts": {
+      "maxDuration": 60,
+      "supportsCancellation": true,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/send-reminder.ts": {
       "maxDuration": 60,
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/health.ts": {
+      "maxDuration": 15
     }
   },
   "headers": [
@@ -21,7 +41,29 @@
       ]
     },
     {
-      "source": "/(sw.js|registerSW.js|manifest.webmanifest)",
+      "source": "/workbox-(.*)\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
+      ]
+    },
+    {
+      "source": "/(registerSW\\.js|manifest\\.webmanifest)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -39,6 +81,15 @@
       ]
     },
     {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
@@ -50,23 +101,31 @@
           "value": "SAMEORIGIN"
         },
         {
-          "key": "X-XSS-Protection",
-          "value": "1; mode=block"
-        },
-        {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
         },
         {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin-allow-popups"
+        },
+        {
           "key": "Permissions-Policy",
           "value": "camera=(self), microphone=(self), geolocation=()"
+        },
+        {
+          "key": "X-DNS-Prefetch-Control",
+          "value": "on"
         }
       ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js|icon-.*\\.png|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

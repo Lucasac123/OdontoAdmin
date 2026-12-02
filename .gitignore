@@ -13,3 +13,6 @@ external/
 # Pesos de modelos
 models/
 public/models/
+
+# Vercel CLI local link metadata
+.vercel

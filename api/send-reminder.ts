@@ -1,46 +1,77 @@
+export const maxDuration = 60;
+
 import {
   escapeHtml,
   sanitizeMimeHeader,
   verifyFirebaseIdToken,
 } from './_lib/verifyFirebaseAuth.js';
 
-export default async function handler(req: any, res: any) {
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, max-age=0',
+    },
+  });
+}
 
+export async function POST(request: Request) {
   try {
-    const { type, patient, message, date, time, senderEmail: customSenderEmail, senderName: customSenderName } = req.body || {};
-    const googleToken = req.headers['x-google-access-token'] as string;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return jsonResponse({ error: 'Corpo da requisição JSON inválido.' }, 400);
+    }
+
+    const {
+      type,
+      patient,
+      message,
+      date,
+      time,
+      senderEmail: customSenderEmail,
+      senderName: customSenderName,
+    } = body as Record<string, any>;
+    const googleToken = (request.headers.get('x-google-access-token') || '').trim();
 
     // 1. Verify Authentication
-    const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
+    const authCheck = await verifyFirebaseIdToken(request.headers.get('authorization'));
     if (!authCheck.ok) {
-      return res.status(authCheck.status).json({ error: authCheck.message });
+      return jsonResponse({ error: authCheck.message }, authCheck.status);
     }
 
     if (!googleToken) {
-      return res.status(400).json({ error: 'Chave de acesso do Google Workspace ausente. Por favor, autentique-se no Google antes de prosseguir.' });
+      return jsonResponse(
+        {
+          error:
+            'Chave de acesso do Google Workspace ausente. Por favor, autentique-se no Google antes de prosseguir.',
+        },
+        400
+      );
     }
 
-    const results = [];
+    const results: Record<string, any>[] = [];
 
     // 2. Google Contacts Integration
     try {
       const createContactRes = await fetch('https://people.googleapis.com/v1/people:createContact', {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${googleToken}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${googleToken}`,
+          'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           names: [{ givenName: patient?.name || 'Paciente' }],
           emailAddresses: patient?.email ? [{ value: patient.email, type: 'work' }] : [],
-          phoneNumbers: patient?.phone ? [{ value: patient.phone, type: 'mobile' }] : []
-        })
+          phoneNumbers: patient?.phone ? [{ value: patient.phone, type: 'mobile' }] : [],
+        }),
       });
 
-      results.push({ channel: 'contacts', status: 'success', detail: createContactRes.ok ? 'created' : 'synced' });
+      results.push({
+        channel: 'contacts',
+        status: 'success',
+        detail: createContactRes.ok ? 'created' : 'synced',
+      });
     } catch (contactErr) {
       console.error('Error syncing contact with Google Contacts:', contactErr);
       results.push({ channel: 'contacts', status: 'error', message: String(contactErr) });
@@ -73,7 +104,7 @@ export default async function handler(req: any, res: any) {
           `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${safeTime}</p>`,
           `</div>`,
           `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem automática enviada via OdontoAdmin integrada com seu Gmail.</p>`,
-          `</div></body></html>`
+          `</div></body></html>`,
         ].join('\r\n');
 
         const encodedMessage = Buffer.from(rawMessage)
@@ -85,10 +116,10 @@ export default async function handler(req: any, res: any) {
         const gmailResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${googleToken}`,
-            'Content-Type': 'application/json'
+            Authorization: `Bearer ${googleToken}`,
+            'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ raw: encodedMessage })
+          body: JSON.stringify({ raw: encodedMessage }),
         });
 
         const gmailData = await gmailResponse.json();
@@ -104,19 +135,19 @@ export default async function handler(req: any, res: any) {
     if (type === 'sms' || type === 'both' || type === 'all') {
       try {
         const chatMessage = {
-          text: `🔔 *Lembrete de Consulta*:  \n*Paciente:* ${patient?.name}  \n*Data:* ${date} às ${time}  \n*Mensagem:* ${message}`
+          text: `🔔 *Lembrete de Consulta*:  \n*Paciente:* ${patient?.name}  \n*Data:* ${date} às ${time}  \n*Mensagem:* ${message}`,
         };
 
         if (chatWebhook) {
           const chatRes = await fetch(chatWebhook, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(chatMessage)
+            body: JSON.stringify(chatMessage),
           });
           results.push({ channel: 'google_chats', status: chatRes.ok ? 'success' : 'error' });
         } else {
           const spacesRes = await fetch('https://chat.googleapis.com/v1/spaces', {
-            headers: { 'Authorization': `Bearer ${googleToken}` }
+            headers: { Authorization: `Bearer ${googleToken}` },
           });
           if (spacesRes.ok) {
             const spacesData = await spacesRes.json();
@@ -125,17 +156,29 @@ export default async function handler(req: any, res: any) {
               const postChatRes = await fetch(`https://chat.googleapis.com/v1/${spaceName}/messages`, {
                 method: 'POST',
                 headers: {
-                  'Authorization': `Bearer ${googleToken}`,
-                  'Content-Type': 'application/json'
+                  Authorization: `Bearer ${googleToken}`,
+                  'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(chatMessage)
+                body: JSON.stringify(chatMessage),
               });
-              results.push({ channel: 'google_chats', status: postChatRes.ok ? 'success' : 'error', detail: 'Enviado para primeira sala ativa' });
+              results.push({
+                channel: 'google_chats',
+                status: postChatRes.ok ? 'success' : 'error',
+                detail: 'Enviado para primeira sala ativa',
+              });
             } else {
-              results.push({ channel: 'google_chats', status: 'skipped', detail: 'Nenhuma sala aberta. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.' });
+              results.push({
+                channel: 'google_chats',
+                status: 'skipped',
+                detail: 'Nenhuma sala aberta. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.',
+              });
             }
           } else {
-            results.push({ channel: 'google_chats', status: 'skipped', detail: 'Sem salas ativas. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.' });
+            results.push({
+              channel: 'google_chats',
+              status: 'skipped',
+              detail: 'Sem salas ativas. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.',
+            });
           }
         }
       } catch (chatErr) {
@@ -144,9 +187,9 @@ export default async function handler(req: any, res: any) {
       }
     }
 
-    return res.status(200).json({ success: true, results });
+    return jsonResponse({ success: true, results }, 200);
   } catch (error) {
     console.error('Error in /api/send-reminder:', error);
-    return res.status(500).json({ error: 'Erro interno no servidor ao processar lembretes.' });
+    return jsonResponse({ error: 'Erro interno no servidor ao processar lembretes.' }, 500);
   }
 }

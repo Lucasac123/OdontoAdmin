@@ -3,7 +3,12 @@ import { db } from '../firebase';
 import { doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 
-type Theme = 'light' | 'dark';
+type Theme = 'light' | 'dark' | 'system';
+
+const getSystemTheme = (): 'light' | 'dark' =>
+  typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+    ? 'dark'
+    : 'light';
 
 interface ThemeContextType {
   theme: Theme;
@@ -25,12 +30,30 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [theme, setThemeState] = useState<Theme>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('theme');
-      if (saved === 'light' || saved === 'dark') return saved as Theme;
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved as Theme;
     }
     return 'light';
   });
 
-  const [resolvedTheme, setResolvedTheme] = useState<'light' | 'dark'>('light');
+  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(getSystemTheme);
+  const resolvedTheme: 'light' | 'dark' = theme === 'system' ? systemTheme : theme;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    setSystemTheme(mq.matches ? 'dark' : 'light');
+    const handler = (e: MediaQueryListEvent) => setSystemTheme(e.matches ? 'dark' : 'light');
+    if (mq.addEventListener) {
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    }
+    mq.addListener(handler);
+    return () => mq.removeListener(handler);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('theme', theme);
+  }, [theme]);
   const [accentColor, setAccentColorState] = useState<string>(() => {
     const saved = localStorage.getItem('accentColor');
     if (saved === '#af571b') {
@@ -84,9 +107,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     
     // Theme classes
     root.classList.remove('light', 'dark');
-    root.classList.add(theme);
-    setResolvedTheme(theme);
-    localStorage.setItem('theme', theme);
+    root.classList.add(resolvedTheme);
+    root.style.colorScheme = resolvedTheme;
 
     // Color variables
     root.style.setProperty('--accent', accentColor);
@@ -131,10 +153,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.style.setProperty('--accent-100', getPastel(accentColor, 0.85));  // Soft pastel
     root.style.setProperty('--accent-200', getPastel(accentColor, 0.70));  // Light pastel
     root.style.setProperty('--accent-300', getPastel(accentColor, 0.54));  // Muted pastel
-    root.style.setProperty('--accent-400', theme === 'dark' ? getPastel(accentColor, 0.44) : getPastel(accentColor, 0.22));  // Warm gradient & dark contrast
+    root.style.setProperty('--accent-400', resolvedTheme === 'dark' ? getPastel(accentColor, 0.44) : getPastel(accentColor, 0.22));  // Warm gradient & dark contrast
     root.style.setProperty('--accent-500', accentColor);                   // Base
     
-    if (theme === 'dark') {
+    if (resolvedTheme === 'dark') {
       root.style.setProperty('--accent-600', accentColor); // Keeps AA contrast with white button text
       root.style.setProperty('--accent-700', adjustColor(accentColor, -12)); // Hover / Deep
       root.style.setProperty('--accent-800', adjustColor(accentColor, -25)); // Dark
@@ -147,19 +169,19 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     // Compatibility variables
-    root.style.setProperty('--accent-hover', theme === 'dark' ? adjustColor(accentColor, -12) : adjustColor(accentColor, -10));
+    root.style.setProperty('--accent-hover', resolvedTheme === 'dark' ? adjustColor(accentColor, -12) : adjustColor(accentColor, -10));
     root.style.setProperty('--accent-light', getPastel(accentColor, 0.60));
     root.style.setProperty('--accent-dark', adjustColor(accentColor, -30));
-    root.style.setProperty('--accent-soft', theme === 'dark' ? `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.15)` : `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.08)`);
+    root.style.setProperty('--accent-soft', resolvedTheme === 'dark' ? `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.15)` : `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.08)`);
     root.style.setProperty('--accent-glow', `rgba(${rgb?.r}, ${rgb?.g}, ${rgb?.b}, 0.04)`);
 
     const themeColorMeta = document.querySelector("meta[name='theme-color']") as HTMLMetaElement | null;
     if (themeColorMeta) {
-      themeColorMeta.content = theme === 'dark' ? '#121110' : '#f6f4f0';
+      themeColorMeta.content = resolvedTheme === 'dark' ? '#121110' : '#f6f4f0';
     }
     
     localStorage.setItem('accentColor', accentColor);
-  }, [theme, accentColor]);
+  }, [resolvedTheme, accentColor]);
 
   useEffect(() => {
     // Dynamically update manifest and favicon when customLogo or accentColor changes

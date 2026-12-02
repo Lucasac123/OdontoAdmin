@@ -558,3 +558,30 @@ body {
 .animate-fade-in {
   animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+/* ── Mobile Floating Dock & Virtual Keyboard Handling ────────────────────── */
+:root {
+  --mobile-dock-clearance: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 767px) {
+  .mobile-fullbleed-dock-pad {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-floating-dock:not([data-keep-visible="true"]) {
+    transform: translateY(calc(100% + 2.5rem));
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-fullbleed-dock-pad {
+    padding-bottom: 0px;
+  }
+}
+
+@media (min-width: 768px) {
+  .mobile-fullbleed-dock-pad {
+    padding-bottom: 0px;
+  }
+}

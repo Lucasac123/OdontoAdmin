@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, LayoutGroup, useReducedMotion } from 'motion/react';
 import {
   Send,
   Search,
@@ -61,6 +61,12 @@ import {
   formatFileSize,
 } from '../utils/aiFileUtils';
 import { getGreetingByHour } from '../utils/dashboardMetrics';
+import {
+  getRememberedAISessionId,
+  setRememberedAISession,
+  clearRememberedAISession,
+  pickSessionToRestore,
+} from '../utils/aiSessionMemory';
 
 import {
   AIAssistantSettings,
@@ -80,6 +86,19 @@ export const AIAssistant: React.FC = () => {
   const { user } = useAuth();
   const { storageLocation } = useStorage();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const prefersReducedMotion = useReducedMotion();
+  const modePillTransition = prefersReducedMotion
+    ? { duration: 0.01 }
+    : { type: 'spring' as const, stiffness: 420, damping: 32, mass: 0.8 };
+  const modePanelTransition = prefersReducedMotion
+    ? { duration: 0.14, ease: 'easeOut' as const }
+    : { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const };
+  const headerActionTransition = prefersReducedMotion
+    ? { duration: 0.1 }
+    : { duration: 0.22, ease: [0.22, 1, 0.36, 1] as const };
+  const panelSlideOffset = prefersReducedMotion ? 0 : 24;
+  const panelScale = prefersReducedMotion ? 1 : 0.992;
 
   const [assistantViewMode, setAssistantViewMode] = useState<'chat' | 'visual'>(() => {
     const modeParam = searchParams.get('mode');
@@ -399,6 +418,24 @@ export const AIAssistant: React.FC = () => {
         }
       } catch {}
 
+      let hydratedLocalSessionId: string | null = null;
+      let hydratedLocalMsgCount = 0;
+      if (localSessions.length > 0) {
+        setSessions(localSessions);
+        const localMatch = pickSessionToRestore(
+          localSessions,
+          user.uid,
+          activeSessionIdRef.current
+        );
+        if (localMatch) {
+          hydratedLocalSessionId = localMatch.id;
+          hydratedLocalMsgCount = localMatch.messages?.length || 0;
+          setActiveSessionId(localMatch.id);
+          activeSessionIdRef.current = localMatch.id;
+          setChatMessages(localMatch.messages || []);
+        }
+      }
+
       let remoteSessions: ChatSession[] = [];
       try {
         const service = getDataService(storageLocation);
@@ -427,10 +464,24 @@ export const AIAssistant: React.FC = () => {
 
       setSessions(merged);
 
-      if (merged.length > 0 && !activeSessionIdRef.current) {
-        const latest = merged[0];
-        setActiveSessionId(latest.id);
-        setChatMessages(latest.messages || []);
+      const rememberedId = getRememberedAISessionId(user.uid);
+      if (rememberedId) {
+        const matched = merged.find((s) => s.id === rememberedId);
+        if (matched) {
+          if (!activeSessionIdRef.current) {
+            setActiveSessionId(matched.id);
+            activeSessionIdRef.current = matched.id;
+            setChatMessages(matched.messages || []);
+          } else if (
+            activeSessionIdRef.current === matched.id &&
+            hydratedLocalSessionId === matched.id &&
+            (matched.messages?.length || 0) > hydratedLocalMsgCount
+          ) {
+            setChatMessages(matched.messages || []);
+          }
+        } else if (!activeSessionIdRef.current) {
+          clearRememberedAISession();
+        }
       }
     };
 
@@ -499,6 +550,7 @@ export const AIAssistant: React.FC = () => {
         const generatedId = `session-${Date.now()}`;
         activeSessionIdRef.current = generatedId;
         setActiveSessionId(generatedId);
+        setRememberedAISession(user.uid, generatedId);
         nextSessions = [
           {
             id: generatedId,
@@ -510,6 +562,7 @@ export const AIAssistant: React.FC = () => {
           ...nextSessions,
         ];
       } else {
+        setRememberedAISession(user.uid, currentId);
         const exists = nextSessions.some((s) => s.id === currentId);
         if (exists) {
           nextSessions = nextSessions.map((s) =>
@@ -567,6 +620,7 @@ export const AIAssistant: React.FC = () => {
     }
     setIsChatLoading(false);
     setIsStreamingActive(false);
+    clearRememberedAISession();
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
     setChatMessages([]);
@@ -579,20 +633,24 @@ export const AIAssistant: React.FC = () => {
     setStlSummary(null);
   }, []);
 
-  const handleSelectSession = useCallback((id: string) => {
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    setIsChatLoading(false);
-    setIsStreamingActive(false);
-    const matched = sessionsRef.current.find((s) => s.id === id);
-    if (matched) {
-      setActiveSessionId(id);
-      activeSessionIdRef.current = id;
-      setChatMessages(matched.messages || []);
-    }
-  }, []);
+  const handleSelectSession = useCallback(
+    (id: string) => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      setIsChatLoading(false);
+      setIsStreamingActive(false);
+      const matched = sessionsRef.current.find((s) => s.id === id);
+      if (matched) {
+        setRememberedAISession(user?.uid, id);
+        setActiveSessionId(id);
+        activeSessionIdRef.current = id;
+        setChatMessages(matched.messages || []);
+      }
+    },
+    [user]
+  );
 
   const handleDeleteSession = useCallback(
     async (id: string, e: React.MouseEvent) => {
@@ -605,6 +663,7 @@ export const AIAssistant: React.FC = () => {
       if (activeSessionIdRef.current === id) {
         handleNewChat();
         if (remaining.length > 0) {
+          setRememberedAISession(user.uid, remaining[0].id);
           setActiveSessionId(remaining[0].id);
           activeSessionIdRef.current = remaining[0].id;
           setChatMessages(remaining[0].messages || []);
@@ -1746,7 +1805,7 @@ export const AIAssistant: React.FC = () => {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
-            className={`fixed bottom-24 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold flex items-center gap-2 backdrop-blur-md ${
+            className={`fixed bottom-[calc(10.5rem+env(safe-area-inset-bottom,0px))] md:bottom-24 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl shadow-lg border text-xs font-semibold flex items-center gap-2 backdrop-blur-md ${
               toast.type === 'error'
                 ? 'bg-rose-50/95 dark:bg-rose-950/90 text-rose-700 dark:text-rose-200 border-rose-200 dark:border-rose-800'
                 : toast.type === 'success'
@@ -1767,35 +1826,44 @@ export const AIAssistant: React.FC = () => {
       </AnimatePresence>
 
       {/* 1. Chat History Sidebar */}
-      {assistantViewMode === 'chat' && (
-        <AIAssistantSidebar
-          sessions={sessions}
-          activeSessionId={activeSessionId}
-          onSelectSession={handleSelectSession}
-          onDeleteSession={handleDeleteSession}
-          onNewChat={handleNewChat}
-          isOpen={isSidebarOpen}
-          onClose={() => setIsSidebarOpen(false)}
-        />
-      )}
+      <AIAssistantSidebar
+        sessions={sessions}
+        activeSessionId={activeSessionId}
+        onSelectSession={handleSelectSession}
+        onDeleteSession={handleDeleteSession}
+        onNewChat={handleNewChat}
+        isOpen={isSidebarOpen && assistantViewMode === 'chat'}
+        onClose={() => setIsSidebarOpen(false)}
+      />
 
       {/* 2. Main Portal */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
         {/* Ultra-Clean Gemini-Inspired Header */}
         <header className="h-14 px-3 sm:px-5 flex items-center justify-between border-b border-zinc-100 dark:border-zinc-900 shrink-0 select-none gap-2">
           {/* Left: Sidebar Toggle + Odonto IA Model Dropdown */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 relative">
-            {assistantViewMode === 'chat' && (
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen((prev) => !prev)}
-                className="p-2 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
-                title="Histórico de conversas"
-                aria-label="Alternar histórico"
-              >
-                <PanelLeft className="w-4 h-4" />
-              </button>
-            )}
+          <div className="flex items-center min-w-0 relative">
+            <AnimatePresence initial={false}>
+              {assistantViewMode === 'chat' && (
+                <motion.div
+                  key="sidebar-toggle"
+                  initial={{ opacity: 0, width: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, width: 'auto', scale: 1 }}
+                  exit={{ opacity: 0, width: 0, scale: 0.92 }}
+                  transition={headerActionTransition}
+                  className="overflow-hidden shrink-0 flex items-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setIsSidebarOpen((prev) => !prev)}
+                    className="mr-1.5 sm:mr-2 p-2 rounded-full text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                    title="Histórico de conversas"
+                    aria-label="Alternar histórico"
+                  >
+                    <PanelLeft className="w-4 h-4" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <button
               type="button"
@@ -1882,85 +1950,150 @@ export const AIAssistant: React.FC = () => {
           </div>
 
           {/* Right: 2-Space Segmented Switch (Assistente | Diagnóstico Visual) + New Chat */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex items-center p-0.5 sm:p-1 bg-zinc-100 dark:bg-zinc-900 rounded-full border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => {
-                  setAssistantViewMode('chat');
-                  setSearchParams((prev) => {
-                    const n = new URLSearchParams(prev);
-                    n.delete('mode');
-                    return n;
-                  });
-                }}
-                className={`px-3 py-1 rounded-lg flex items-center gap-1.5 transition-colors text-xs cursor-pointer ${
-                  assistantViewMode === 'chat'
-                    ? 'bg-surface text-text-primary shadow-xs font-medium'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
+          <div className="flex items-center shrink-0">
+            <LayoutGroup id="ai-assistant-mode-switch">
+              <div
+                role="tablist"
+                aria-label="Modo do Assistente IA"
+                className="inline-flex items-center p-0.5 sm:p-1 bg-zinc-100 dark:bg-zinc-900 rounded-full border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold"
               >
-                <BrainCircuit className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
-                <span>Assistente</span>
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={assistantViewMode === 'chat'}
+                  onClick={() => {
+                    setAssistantViewMode('chat');
+                    setSearchParams((prev) => {
+                      const n = new URLSearchParams(prev);
+                      n.delete('mode');
+                      return n;
+                    });
+                  }}
+                  className={`relative px-3 py-1 rounded-full flex items-center gap-1.5 transition-colors duration-200 text-xs font-semibold cursor-pointer select-none ${
+                    assistantViewMode === 'chat'
+                      ? 'text-text-primary dark:text-white'
+                      : 'text-text-secondary hover:text-text-primary dark:text-zinc-400 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {assistantViewMode === 'chat' && (
+                    <motion.span
+                      layoutId="ai-assistant-mode-pill"
+                      transition={modePillTransition}
+                      className="absolute inset-0 rounded-full bg-surface dark:bg-zinc-800 shadow-xs ring-1 ring-black/[0.04] dark:ring-white/[0.06]"
+                    />
+                  )}
+                  <BrainCircuit className="w-3.5 h-3.5 text-accent relative z-10" strokeWidth={1.5} />
+                  <span className="relative z-10">Assistente</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setAssistantViewMode('visual');
-                  setSearchParams((prev) => {
-                    const n = new URLSearchParams(prev);
-                    n.set('mode', 'visual');
-                    return n;
-                  });
-                }}
-                className={`px-3 py-1 rounded-full flex items-center gap-1.5 transition-colors text-xs cursor-pointer ${
-                  assistantViewMode === 'visual'
-                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                <Scan className="w-3.5 h-3.5 text-indigo-500" />
-                <span className="hidden xs:inline sm:inline">Diagnóstico Visual</span>
-                <span className="xs:hidden sm:hidden">Visual</span>
-                {visualExams.length > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono tabular-nums">
-                    {visualExams.length}
-                  </span>
-                )}
-              </button>
-            </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={assistantViewMode === 'visual'}
+                  onClick={() => {
+                    setAssistantViewMode('visual');
+                    setSearchParams((prev) => {
+                      const n = new URLSearchParams(prev);
+                      n.set('mode', 'visual');
+                      return n;
+                    });
+                  }}
+                  className={`relative px-3 py-1 rounded-full flex items-center gap-1.5 transition-colors duration-200 text-xs font-semibold cursor-pointer select-none ${
+                    assistantViewMode === 'visual'
+                      ? 'text-text-primary dark:text-white'
+                      : 'text-text-secondary hover:text-text-primary dark:text-zinc-400 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {assistantViewMode === 'visual' && (
+                    <motion.span
+                      layoutId="ai-assistant-mode-pill"
+                      transition={modePillTransition}
+                      className="absolute inset-0 rounded-full bg-surface dark:bg-zinc-800 shadow-xs ring-1 ring-black/[0.04] dark:ring-white/[0.06]"
+                    />
+                  )}
+                  <Scan className="w-3.5 h-3.5 text-indigo-500 relative z-10" />
+                  <span className="hidden xs:inline sm:inline relative z-10">Diagnóstico Visual</span>
+                  <span className="xs:hidden sm:hidden relative z-10">Visual</span>
+                  {visualExams.length > 0 && (
+                    <span className="relative z-10 px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono tabular-nums">
+                      {visualExams.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </LayoutGroup>
 
-            {assistantViewMode === 'chat' && chatMessages.length > 0 && (
-              <button
-                type="button"
-                onClick={handleNewChat}
-                className="p-2 sm:px-3 sm:py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                title="Nova conversa"
-              >
-                <Plus className="w-4 h-4" />
-                <span className="hidden md:inline">Nova</span>
-              </button>
-            )}
+            <AnimatePresence initial={false}>
+              {assistantViewMode === 'chat' && chatMessages.length > 0 && (
+                <motion.div
+                  key="new-chat-btn"
+                  initial={{ opacity: 0, width: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, width: 'auto', scale: 1 }}
+                  exit={{ opacity: 0, width: 0, scale: 0.92 }}
+                  transition={headerActionTransition}
+                  className="overflow-hidden shrink-0 flex items-center"
+                >
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    className="ml-2 p-2 sm:px-3 sm:py-1.5 rounded-full bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-200 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                    title="Nova conversa"
+                  >
+                    <Plus className="w-4 h-4 shrink-0" />
+                    <span className="hidden md:inline">Nova</span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </header>
 
-        {assistantViewMode === 'visual' ? (
-          <RadiologyAIViewer
-            exams={visualExams}
-            onExamsChange={setVisualExams}
-            selectedExamId={activeVisualExamId}
-            onSelectExamId={setActiveVisualExamId}
-            initialPatientId={selectedPatientId}
-            selectedModel={selectedModel}
-            onOpenReportModal={(content, modeLabel) => {
-              setSelectedReportContent(content);
-              setReportModeLabel(modeLabel);
-              setIsReportModalOpen(true);
-            }}
-          />
-        ) : (
-          <>
+        <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden">
+          <AnimatePresence initial={false} mode="sync">
+            {assistantViewMode === 'visual' ? (
+              <motion.div
+                key="visual"
+                className="absolute inset-0 flex flex-col min-h-0 min-w-0 overflow-hidden bg-zinc-100 dark:bg-zinc-950"
+                initial={{ opacity: 0, x: panelSlideOffset, scale: panelScale, zIndex: 1 }}
+                animate={{ opacity: 1, x: 0, scale: 1, zIndex: 1 }}
+                exit={{
+                  opacity: 0,
+                  x: panelSlideOffset,
+                  scale: panelScale,
+                  zIndex: 0,
+                  pointerEvents: 'none',
+                }}
+                transition={modePanelTransition}
+              >
+                <RadiologyAIViewer
+                  exams={visualExams}
+                  onExamsChange={setVisualExams}
+                  selectedExamId={activeVisualExamId}
+                  onSelectExamId={setActiveVisualExamId}
+                  initialPatientId={selectedPatientId}
+                  selectedModel={selectedModel}
+                  onOpenReportModal={(content, modeLabel) => {
+                    setSelectedReportContent(content);
+                    setReportModeLabel(modeLabel);
+                    setIsReportModalOpen(true);
+                  }}
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="chat"
+                className="absolute inset-0 flex flex-col min-h-0 min-w-0 overflow-hidden bg-white dark:bg-zinc-950"
+                initial={{ opacity: 0, x: -panelSlideOffset, scale: panelScale, zIndex: 1 }}
+                animate={{ opacity: 1, x: 0, scale: 1, zIndex: 1 }}
+                exit={{
+                  opacity: 0,
+                  x: -panelSlideOffset,
+                  scale: panelScale,
+                  zIndex: 0,
+                  pointerEvents: 'none',
+                }}
+                transition={modePanelTransition}
+              >
             {/* Status Banners */}
             {!isOnline && (
               <div className="px-4 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/60 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 shrink-0">
@@ -2432,7 +2565,7 @@ export const AIAssistant: React.FC = () => {
                 </div>
 
                 {/* Bottom Anchored Capsule Composer */}
-                <div className="px-3 sm:px-6 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white dark:bg-zinc-950 shrink-0">
+                <div className="px-3 sm:px-6 pt-2 pb-2.5 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white dark:bg-zinc-950 shrink-0">
                   {renderCapsuleComposer(false)}
                   <p className="text-center text-[10px] text-zinc-400 dark:text-zinc-500 mt-1.5 leading-none">
                     O Odonto IA pode cometer imprecisões. Valide diagnósticos e prescrições clinicamente.
@@ -2440,8 +2573,10 @@ export const AIAssistant: React.FC = () => {
                 </div>
               </>
             )}
-          </>
-        )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       {/* 3. Settings Modal */}

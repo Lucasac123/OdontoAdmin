@@ -1,0 +1,18 @@
+# Local dev server & non-Vercel Firebase / helper files
+server.ts
+scripts/
+firebase.json
+firestore.rules
+firebase-blueprint.json
+security_spec.md
+metadata.json
+README.md
+
+# Local secrets, logs & external models
+.env
+.env.local
+.env.*.local
+*.log
+external/
+models/
+public/models/

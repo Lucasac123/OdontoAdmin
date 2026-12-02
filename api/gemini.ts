@@ -3,7 +3,7 @@
  * Suporta streaming NDJSON (newline-delimited JSON) para respostas em tempo real.
  */
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
 
@@ -16,6 +16,7 @@ const ALLOWED_GENERATION_CONFIG_KEYS = new Set([
   'responseSchema',
   'stopSequences',
   'thinkingConfig',
+  'mediaResolution',
 ]);
 
 function jsonResponse(data: unknown, status = 200) {
@@ -104,6 +105,65 @@ export function normalizeModelName(model: string): string {
   if (clean === 'gemini-2.5-pro') return 'gemini-3.1-pro-preview';
   if (clean === 'gemini-2.5-flash-lite') return 'gemini-3.1-flash-lite-preview';
   return clean || 'gemini-2.5-flash';
+}
+
+export function adaptRequestBodyForModel(
+  baseBody: Record<string, any>,
+  modelName: string
+): Record<string, any> {
+  const adapted: Record<string, any> = { ...baseBody };
+  if (!baseBody.generationConfig || typeof baseBody.generationConfig !== 'object') {
+    return adapted;
+  }
+
+  const genConfig: Record<string, any> = { ...baseBody.generationConfig };
+  adapted.generationConfig = genConfig;
+
+  if (genConfig.thinkingConfig && typeof genConfig.thinkingConfig === 'object') {
+    const thinking: Record<string, any> = { ...genConfig.thinkingConfig };
+    const isGemini3 = modelName.startsWith('gemini-3');
+    const isPro = modelName.includes('pro');
+
+    if (isGemini3) {
+      if (thinking.thinkingLevel === undefined && thinking.thinkingBudget !== undefined) {
+        const budget = Number(thinking.thinkingBudget);
+        if (isPro) {
+          thinking.thinkingLevel = budget <= 1024 ? 'LOW' : budget <= 4096 ? 'MEDIUM' : 'HIGH';
+        } else {
+          thinking.thinkingLevel =
+            budget === 0
+              ? 'MINIMAL'
+              : budget <= 1024
+                ? 'LOW'
+                : budget <= 4096
+                  ? 'MEDIUM'
+                  : 'HIGH';
+        }
+      }
+      if (isPro && thinking.thinkingLevel === 'MINIMAL') {
+        thinking.thinkingLevel = 'LOW';
+      }
+      delete thinking.thinkingBudget;
+    } else {
+      if (thinking.thinkingBudget === undefined && typeof thinking.thinkingLevel === 'string') {
+        const levelMap: Record<string, number> = {
+          MINIMAL: 0,
+          LOW: 1024,
+          MEDIUM: 2048,
+          HIGH: 4096,
+        };
+        const mapped = levelMap[thinking.thinkingLevel.toUpperCase()];
+        if (mapped !== undefined) {
+          thinking.thinkingBudget = mapped;
+        }
+      }
+      delete thinking.thinkingLevel;
+    }
+
+    genConfig.thinkingConfig = thinking;
+  }
+
+  return adapted;
 }
 
 function classifyGeminiError(status: number, errBody: any) {
@@ -289,16 +349,17 @@ async function handleGeminiPost(request: Request) {
 
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
       const upstreamAbort = new AbortController();
-      const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 25000);
+      const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 45000);
       const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
       request.signal.addEventListener('abort', onClientAbort, { once: true });
+      const modelRequestBody = adaptRequestBodyForModel(requestBody, currentModel);
 
       let geminiResponse: Response;
       try {
         geminiResponse = await fetch(geminiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody),
+          body: JSON.stringify(modelRequestBody),
           signal: upstreamAbort.signal,
         });
       } catch (networkErr: any) {
@@ -318,7 +379,7 @@ async function handleGeminiPost(request: Request) {
           status: isTimeout ? 504 : 502,
           code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
           message: isTimeout
-            ? `A conexão com o modelo ${currentModel} expirou (25s).`
+            ? `A conexão com o modelo ${currentModel} expirou (45s).`
             : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
         };
         continue;

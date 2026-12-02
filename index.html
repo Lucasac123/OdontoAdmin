@@ -2,7 +2,7 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f6f4f0" />
     <meta name="description" content="OdontoAdmin - Gestão inteligente para o seu consultório odontológico." />
     <title>OdontoAdmin</title>
@@ -13,6 +13,15 @@
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <script>
       (function() {
+        var savedTheme = localStorage.getItem('theme');
+        var resolvedTheme = savedTheme === 'system'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : (savedTheme === 'dark' ? 'dark' : 'light');
+        document.documentElement.classList.add(resolvedTheme);
+        document.documentElement.style.colorScheme = resolvedTheme;
+        var themeColorMeta = document.querySelector("meta[name='theme-color']");
+        if (themeColorMeta) themeColorMeta.content = resolvedTheme === 'dark' ? '#121110' : '#f6f4f0';
+
         var customLogo = localStorage.getItem('customLogo');
         var accent = localStorage.getItem('accentColor') || '#9a4a17';
         if (accent === '#af571b') accent = '#9a4a17';
