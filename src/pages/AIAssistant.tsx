@@ -78,6 +78,7 @@ import { ClinicalReportModal } from '../components/ClinicalReportModal';
 import { TreatmentToRecordModal, ProposedProcedureItem } from '../components/TreatmentToRecordModal';
 import { RadiologyAIViewer } from '../components/radiology/RadiologyAIViewer';
 import { STLStageViewer } from '../components/radiology/STLStageViewer';
+import { useBreakpoint } from '../hooks/useBreakpoint';
 
 const MAX_BINARY_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_PERSISTED_SESSIONS = 25;
@@ -130,6 +131,11 @@ export const AIAssistant: React.FC = () => {
   // Shared Visual Exams State (lifted for Diagnóstico Visual + Chat Canvas Cards)
   const [visualExams, setVisualExams] = useState<RadiographicExam[]>([]);
   const [activeVisualExamId, setActiveVisualExamId] = useState<string | null>(null);
+  const [visualMobileTab, setVisualMobileTab] = useState<'canvas' | 'inspector'>('canvas');
+  const { isDesktop } = useBreakpoint();
+  const activeVisualExam =
+    visualExams.find((e) => e.id === activeVisualExamId) || visualExams[0] || null;
+  const visualFindingsCount = activeVisualExam?.findingsCount ?? 0;
 
   // UI Toggles
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -2072,6 +2078,8 @@ export const AIAssistant: React.FC = () => {
                   onSelectExamId={setActiveVisualExamId}
                   initialPatientId={selectedPatientId}
                   selectedModel={selectedModel}
+                  mobileTab={visualMobileTab}
+                  onMobileTabChange={setVisualMobileTab}
                   onOpenReportModal={(content, modeLabel) => {
                     setSelectedReportContent(content);
                     setReportModeLabel(modeLabel);
@@ -2621,6 +2629,87 @@ export const AIAssistant: React.FC = () => {
         proposedItems={selectedTreatmentItems}
         defaultPatientId={selectedPatientId}
       />
+
+      {/* 6. Floating Visual Diagnosis Sub-Dock (Apple Music Mini-Player Style) */}
+      <AnimatePresence>
+        {assistantViewMode === 'visual' && !isDesktop && (
+          <motion.div
+            key="visual-floating-subdock"
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96, pointerEvents: 'none' }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="mobile-floating-dock fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+4.5rem)] md:bottom-4 z-[55] lg:hidden no-print transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          >
+            <LayoutGroup id="visual-subdock">
+              <div
+                role="tablist"
+                aria-label="Alternar visualização do diagnóstico"
+                className="max-w-[400px] mx-auto h-[48px] p-1 rounded-full bg-white/78 dark:bg-[#1c1a18]/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 dark:border-white/[0.14] ring-1 ring-black/[0.06] dark:ring-white/[0.04] shadow-[0_8px_24px_rgba(28,25,23,0.10),0_1px_4px_rgba(28,25,23,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.12)] grid grid-cols-2 gap-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={visualMobileTab === 'canvas'}
+                  onClick={() => setVisualMobileTab('canvas')}
+                  className={`h-10 rounded-full flex items-center justify-center gap-2 relative select-none touch-manipulation transition-[color,transform] active:scale-[0.97] cursor-pointer ${
+                    visualMobileTab === 'canvas'
+                      ? 'text-accent font-medium'
+                      : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
+                  }`}
+                >
+                  {visualMobileTab === 'canvas' && (
+                    <motion.span
+                      layoutId="visual-subdock-active-pill"
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-full bg-white/95 dark:bg-white/[0.14] shadow-[0_1px_4px_rgba(28,25,23,0.08)] dark:shadow-[0_1px_4px_rgba(0,0,0,0.3)] ring-1 ring-black/[0.04] dark:ring-white/[0.08]"
+                    />
+                  )}
+                  <Scan
+                    className="w-4 h-4 shrink-0 relative z-10"
+                    strokeWidth={visualMobileTab === 'canvas' ? 2 : 1.75}
+                  />
+                  <span className="text-xs leading-none relative z-10 truncate">
+                    Exame Visual
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={visualMobileTab === 'inspector'}
+                  onClick={() => setVisualMobileTab('inspector')}
+                  className={`h-10 rounded-full flex items-center justify-center gap-2 relative select-none touch-manipulation transition-[color,transform] active:scale-[0.97] cursor-pointer ${
+                    visualMobileTab === 'inspector'
+                      ? 'text-accent font-medium'
+                      : 'text-text-primary/75 hover:text-text-primary dark:text-[#f2ede6]/80 dark:hover:text-[#f2ede6] font-medium'
+                  }`}
+                >
+                  {visualMobileTab === 'inspector' && (
+                    <motion.span
+                      layoutId="visual-subdock-active-pill"
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-full bg-white/95 dark:bg-white/[0.14] shadow-[0_1px_4px_rgba(28,25,23,0.08)] dark:shadow-[0_1px_4px_rgba(0,0,0,0.3)] ring-1 ring-black/[0.04] dark:ring-white/[0.08]"
+                    />
+                  )}
+                  <FileText
+                    className="w-4 h-4 shrink-0 relative z-10"
+                    strokeWidth={visualMobileTab === 'inspector' ? 2 : 1.75}
+                  />
+                  <span className="text-xs leading-none relative z-10 truncate">
+                    Diagnóstico IA
+                  </span>
+                  {visualFindingsCount > 0 && (
+                    <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-full bg-accent text-white leading-none relative z-10">
+                      {visualFindingsCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </LayoutGroup>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

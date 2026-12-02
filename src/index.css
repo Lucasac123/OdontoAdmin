@@ -569,19 +569,36 @@ body {
     padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
 
+  .mobile-subdock-pad {
+    padding-bottom: 3.75rem;
+  }
+
   :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-floating-dock:not([data-keep-visible="true"]) {
     transform: translateY(calc(100% + 2.5rem));
     opacity: 0;
     pointer-events: none;
   }
 
-  :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-fullbleed-dock-pad {
+  :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-fullbleed-dock-pad,
+  :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-subdock-pad {
     padding-bottom: 0px;
   }
 }
 
 @media (min-width: 768px) {
   .mobile-fullbleed-dock-pad {
+    padding-bottom: 0px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .mobile-subdock-pad {
+    padding-bottom: 4.25rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .mobile-subdock-pad {
     padding-bottom: 0px;
   }
 }

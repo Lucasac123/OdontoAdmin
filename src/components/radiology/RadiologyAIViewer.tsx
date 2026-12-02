@@ -56,6 +56,8 @@ interface RadiologyAIViewerProps {
   selectedModel?: string;
   onOpenReportModal?: (content: string, modeLabel: string) => void;
   onNavigateToPatient?: (patientId: string) => void;
+  mobileTab?: 'canvas' | 'inspector';
+  onMobileTabChange?: (tab: 'canvas' | 'inspector') => void;
 }
 
 export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
@@ -66,6 +68,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   initialPatientId,
   selectedModel,
   onOpenReportModal,
+  mobileTab: controlledMobileTab,
+  onMobileTabChange,
 }) => {
   const [internalExams, setInternalExams] = useState<RadiographicExam[]>(INITIAL_RADIOLOGY_EXAMS);
   const [internalSelectedId, setInternalSelectedId] = useState<string | null>(
@@ -99,7 +103,9 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   } | null>(null);
   const { isDesktop } = useBreakpoint();
   const { printDocument } = usePrint();
-  const [mobileTab, setMobileTab] = useState<'canvas' | 'inspector'>('canvas');
+  const [internalMobileTab, setInternalMobileTab] = useState<'canvas' | 'inspector'>('canvas');
+  const mobileTab = controlledMobileTab ?? internalMobileTab;
+  const setMobileTab = onMobileTabChange ?? setInternalMobileTab;
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const qaEndRef = useRef<HTMLDivElement>(null);
 
@@ -965,7 +971,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       {/* Toast Feedback */}
       {toastMessage && (
         <div
-          className={`fixed bottom-16 right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
+          className={`fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+8.25rem)] md:bottom-20 lg:bottom-16 right-4 lg:right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
             toastMessage.type === 'success'
               ? 'bg-emerald-50/95 dark:bg-emerald-950/95 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/40'
               : toastMessage.type === 'error'
@@ -1008,7 +1014,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           {inspectorPanel}
         </>
       ) : (
-        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
+        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative mobile-subdock-pad">
           <div className="flex-1 min-h-0 w-full overflow-hidden relative">
             {mobileTab === 'canvas' ? (
               <RadiographyCanvasStage
@@ -1028,48 +1034,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             ) : (
               inspectorPanel
             )}
-          </div>
-
-          {/* Clean 2-Tab Mobile Switch */}
-          <div className="h-14 bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-2 shrink-0 z-40 select-none">
-            <button
-              type="button"
-              onClick={() => setMobileTab('canvas')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold relative cursor-pointer ${
-                mobileTab === 'canvas'
-                  ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-zinc-800/60 font-bold'
-                  : 'text-zinc-500 dark:text-zinc-400'
-              }`}
-            >
-              <Scan className="w-4 h-4" />
-              <span className="text-[11px]">Exame Visual</span>
-              {mobileTab === 'canvas' && (
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-indigo-500" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileTab('inspector')}
-              className={`flex flex-col items-center justify-center gap-0.5 text-xs font-semibold relative cursor-pointer ${
-                mobileTab === 'inspector'
-                  ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/70 dark:bg-zinc-800/60 font-bold'
-                  : 'text-zinc-500 dark:text-zinc-400'
-              }`}
-            >
-              <div className="relative">
-                <FileText className="w-4 h-4" />
-                {activeExam && activeExam.findingsCount > 0 && (
-                  <span className="absolute -top-1 -right-2 text-[9px] font-mono tabular-nums px-1 rounded-full bg-indigo-600 text-white">
-                    {activeExam.findingsCount}
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px]">Diagnóstico IA</span>
-              {mobileTab === 'inspector' && (
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-indigo-500" />
-              )}
-            </button>
           </div>
         </div>
       )}
