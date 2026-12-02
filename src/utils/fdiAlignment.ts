@@ -182,3 +182,73 @@ export function alignQuadrantFdiDP(
 
   return { assignments, inferredMissing };
 }
+
+function scoreArchMidline(
+  boxes: [number, number, number, number][],
+  archMidX: number,
+  fallbackMidX: number,
+  hasCentralAnchor: boolean
+): number {
+  let score = -Math.abs(archMidX - fallbackMidX) / 40;
+  if (hasCentralAnchor) score += 4;
+  if (boxes.length === 16 && Math.abs(archMidX - fallbackMidX) <= 55) score += 3;
+
+  let leftCnt = 0;
+  let rightCnt = 0;
+  for (const b of boxes) {
+    const cx = (b[1] + b[3]) / 2;
+    if (cx <= archMidX) leftCnt++;
+    else rightCnt++;
+  }
+  if (boxes.length >= 12 && Math.abs(leftCnt - rightCnt) <= 1) {
+    score += 2;
+  }
+  return score;
+}
+
+/**
+ * Couples upper and lower arch midlines so missing molars or asymmetric gaps on one arch
+ * cannot drag its midline away from the contralateral/antagonist central incisors.
+ */
+export function coupleInterArchMidlines(params: {
+  upperBoxes: [number, number, number, number][];
+  lowerBoxes: [number, number, number, number][];
+  upperMidX: number;
+  lowerMidX: number;
+  fallbackMidX: number;
+  upperHasCentralAnchor: boolean;
+  lowerHasCentralAnchor: boolean;
+  maxDelta?: number;
+}): { upperMidX: number; lowerMidX: number } {
+  const {
+    upperBoxes,
+    lowerBoxes,
+    upperMidX,
+    lowerMidX,
+    fallbackMidX,
+    upperHasCentralAnchor,
+    lowerHasCentralAnchor,
+    maxDelta = 22,
+  } = params;
+
+  if (Math.abs(upperMidX - lowerMidX) <= maxDelta) {
+    return { upperMidX, lowerMidX };
+  }
+
+  const upperScore = scoreArchMidline(upperBoxes, upperMidX, fallbackMidX, upperHasCentralAnchor);
+  const lowerScore = scoreArchMidline(lowerBoxes, lowerMidX, fallbackMidX, lowerHasCentralAnchor);
+
+  if (upperScore >= lowerScore) {
+    const clampedLower = Math.max(upperMidX - maxDelta, Math.min(upperMidX + maxDelta, lowerMidX));
+    return {
+      upperMidX,
+      lowerMidX: Math.round(upperMidX * 0.75 + clampedLower * 0.25),
+    };
+  }
+
+  const clampedUpper = Math.max(lowerMidX - maxDelta, Math.min(lowerMidX + maxDelta, upperMidX));
+  return {
+    upperMidX: Math.round(lowerMidX * 0.75 + clampedUpper * 0.25),
+    lowerMidX,
+  };
+}

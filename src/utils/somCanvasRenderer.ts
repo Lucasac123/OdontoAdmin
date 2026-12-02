@@ -1,5 +1,5 @@
 import { DetectedTooth } from '../data/radiologyMockData';
-import { CropRectNormalized } from './aiFileUtils';
+import { applyClaheToCanvas, CropRectNormalized } from './aiFileUtils';
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -324,7 +324,19 @@ export async function renderToothCropContactSheet(
       const drawX = areaX + Math.round((areaW - drawW) / 2);
       const drawY = areaY + Math.round((areaH - drawH) / 2);
 
-      ctx.drawImage(img, sx, sy, sw, sh, drawX, drawY, drawW, drawH);
+      const tileCanvas = document.createElement('canvas');
+      tileCanvas.width = drawW;
+      tileCanvas.height = drawH;
+      const tileCtx = tileCanvas.getContext('2d');
+      if (tileCtx) {
+        tileCtx.imageSmoothingEnabled = true;
+        tileCtx.imageSmoothingQuality = 'high';
+        tileCtx.drawImage(img, sx, sy, sw, sh, 0, 0, drawW, drawH);
+        applyClaheToCanvas(tileCanvas, 4, 2.0, 0.65);
+        ctx.drawImage(tileCanvas, drawX, drawY);
+      } else {
+        ctx.drawImage(img, sx, sy, sw, sh, drawX, drawY, drawW, drawH);
+      }
 
       // Subtle border around cell
       ctx.strokeStyle = '#27272a';

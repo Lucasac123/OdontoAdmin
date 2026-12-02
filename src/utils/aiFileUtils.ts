@@ -445,11 +445,145 @@ export function remapBoxFromCrop(
   ];
 }
 
+/**
+ * Applies Contrast Limited Adaptive Histogram Equalization (CLAHE) in-place on a canvas.
+ * Enhances local dental root, alveolar bone, and caries contrast without blowing out
+ * bright metallic restorations or crowns.
+ */
+export function applyClaheToCanvas(
+  canvas: HTMLCanvasElement,
+  gridSize = 8,
+  clipLimit = 2.2,
+  blend = 0.72
+): void {
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w < 16 || h < 16) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+  const total = w * h;
+  const lum = new Uint8Array(total);
+
+  for (let i = 0; i < total; i++) {
+    const idx = i * 4;
+    const v = Math.round(0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]);
+    lum[i] = v < 0 ? 0 : v > 255 ? 255 : v;
+  }
+
+  const g = Math.max(2, Math.min(16, Math.round(gridSize)));
+  const luts: Uint8Array[] = new Array(g * g);
+  const hist = new Int32Array(256);
+
+  for (let ty = 0; ty < g; ty++) {
+    const yStart = Math.floor((ty * h) / g);
+    const yEnd = Math.floor(((ty + 1) * h) / g);
+    for (let tx = 0; tx < g; tx++) {
+      const xStart = Math.floor((tx * w) / g);
+      const xEnd = Math.floor(((tx + 1) * w) / g);
+      hist.fill(0);
+
+      let tilePixels = 0;
+      for (let y = yStart; y < yEnd; y++) {
+        const rowOff = y * w;
+        for (let x = xStart; x < xEnd; x++) {
+          hist[lum[rowOff + x]]++;
+          tilePixels++;
+        }
+      }
+
+      const lut = new Uint8Array(256);
+      if (tilePixels === 0) {
+        for (let k = 0; k < 256; k++) lut[k] = k;
+        luts[ty * g + tx] = lut;
+        continue;
+      }
+
+      const limit = Math.max(1, Math.round((tilePixels / 256) * clipLimit));
+      let excess = 0;
+      for (let k = 0; k < 256; k++) {
+        if (hist[k] > limit) {
+          excess += hist[k] - limit;
+          hist[k] = limit;
+        }
+      }
+
+      const addAll = Math.floor(excess / 256);
+      const rem = excess % 256;
+      const step = rem > 0 ? Math.max(1, Math.floor(256 / rem)) : 256;
+      let remLeft = rem;
+      for (let k = 0; k < 256; k++) {
+        hist[k] += addAll;
+        if (remLeft > 0 && k % step === 0) {
+          hist[k]++;
+          remLeft--;
+        }
+      }
+
+      let cdf = 0;
+      for (let k = 0; k < 256; k++) {
+        cdf += hist[k];
+        const mapped = Math.round((cdf / tilePixels) * 255);
+        lut[k] = mapped < 0 ? 0 : mapped > 255 ? 255 : mapped;
+      }
+      luts[ty * g + tx] = lut;
+    }
+  }
+
+  for (let y = 0; y < h; y++) {
+    const gy = ((y + 0.5) / h) * g - 0.5;
+    const y0 = Math.max(0, Math.min(g - 1, Math.floor(gy)));
+    const y1 = Math.min(g - 1, y0 + 1);
+    const fy = Math.max(0, Math.min(1, gy - y0));
+    const rowOff = y * w;
+
+    for (let x = 0; x < w; x++) {
+      const gx = ((x + 0.5) / w) * g - 0.5;
+      const x0 = Math.max(0, Math.min(g - 1, Math.floor(gx)));
+      const x1 = Math.min(g - 1, x0 + 1);
+      const fx = Math.max(0, Math.min(1, gx - x0));
+
+      const i = rowOff + x;
+      const v = lum[i];
+
+      const v00 = luts[y0 * g + x0][v];
+      const v10 = luts[y0 * g + x1][v];
+      const v01 = luts[y1 * g + x0][v];
+      const v11 = luts[y1 * g + x1][v];
+
+      const top = v00 + (v10 - v00) * fx;
+      const bot = v01 + (v11 - v01) * fx;
+      const claheLum = top + (bot - top) * fy;
+
+      const idx = i * 4;
+      const rawLum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+      const newLum = rawLum * (1 - blend) + claheLum * blend;
+
+      if (rawLum < 1) {
+        const c = Math.max(0, Math.min(255, Math.round(newLum)));
+        data[idx] = c;
+        data[idx + 1] = c;
+        data[idx + 2] = c;
+      } else {
+        const ratio = newLum / rawLum;
+        data[idx] = Math.max(0, Math.min(255, Math.round(data[idx] * ratio)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(data[idx + 1] * ratio)));
+        data[idx + 2] = Math.max(0, Math.min(255, Math.round(data[idx + 2] * ratio)));
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+}
+
 export async function cropRegionForAI(
   dataUrl: string,
   rect: CropRectNormalized,
   maxDim = 1280,
-  quality = 0.88
+  quality = 0.88,
+  options?: { enhanceClahe?: boolean }
 ): Promise<{ base64: string; cropRect: CropRectNormalized } | null> {
   if (typeof document === 'undefined' || !dataUrl || !dataUrl.startsWith('data:image/')) {
     return null;
@@ -488,6 +622,9 @@ export async function cropRegionForAI(
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+    if (options?.enhanceClahe) {
+      applyClaheToCanvas(canvas, 8, 2.2, 0.7);
+    }
     const croppedUrl = canvas.toDataURL('image/jpeg', quality);
     const base64 = croppedUrl.split(',')[1] || '';
     if (!base64) return null;

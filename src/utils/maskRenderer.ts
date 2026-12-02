@@ -306,7 +306,7 @@ export async function extractRadiographToothMaskDataUrl(
   if (typeof document === 'undefined' || !imageUrl) return null;
 
   const boxKey = box2d.join(',');
-  const cacheKey = `rx2|${quickHash(imageUrl)}|${boxKey}|${strokeHex}|${fillAlpha.toFixed(2)}|${isHighlighted ? 1 : 0}`;
+  const cacheKey = `rx3|${quickHash(imageUrl)}|${boxKey}|${strokeHex}|${fillAlpha.toFixed(2)}|${isHighlighted ? 1 : 0}`;
   const cached = maskRenderCache.get(cacheKey);
   if (cached) return cached;
 
@@ -352,19 +352,19 @@ export async function extractRadiographToothMaskDataUrl(
 
     sorted.sort();
     const p10 = sorted[Math.floor(total * 0.1)];
-    const p88 = sorted[Math.min(total - 1, Math.floor(total * 0.88))];
+    const p80 = sorted[Math.min(total - 1, Math.floor(total * 0.80))];
     const p99 = sorted[Math.min(total - 1, Math.floor(total * 0.99))];
-    const span = Math.max(18, p88 - p10);
-    const highSpan = Math.max(1, p99 - p88);
+    const span = Math.max(18, p80 - p10);
+    const highSpan = Math.max(1, p99 - p80);
 
-    // Soft highlight knee above p88 prevents bright metallic restorations/crowns from crushing root contrast
+    // Soft highlight knee above p80 prevents bright metallic restorations/crowns and gutta-percha from crushing root contrast
     const gray = new Uint8Array(total);
     for (let i = 0; i < total; i++) {
       const raw = rawLum[i];
       const mapped =
-        raw <= p88
-          ? ((raw - p10) / span) * 235
-          : 235 + ((raw - p88) / highSpan) * 20;
+        raw <= p80
+          ? ((raw - p10) / span) * 228
+          : 228 + ((raw - p80) / highSpan) * 27;
       gray[i] = Math.round(Math.max(0, Math.min(255, mapped)));
     }
 
@@ -395,7 +395,34 @@ export async function extractRadiographToothMaskDataUrl(
       const centerMean = cCnt > 0 ? cSum / cCnt : otsuT;
       const outerMean = oCnt > 0 ? oSum / oCnt : otsuT;
       const blendedRow = outerMean * 0.45 + centerMean * 0.55;
-      rowLocalRef[y] = Math.max(otsuT * 0.5, Math.min(otsuT * 1.45, blendedRow));
+      rowLocalRef[y] = Math.max(otsuT * 0.48, Math.min(otsuT * 1.4, blendedRow));
+    }
+
+    // Gentle vertical 3-band illumination equalization so faint maxillary/apical roots stay attached to bright crowns
+    const bandMedians = [otsuT, otsuT, otsuT];
+    for (let b = 0; b < 3; b++) {
+      const y0 = Math.floor((b * h) / 3);
+      const y1 = Math.max(y0 + 1, Math.floor(((b + 1) * h) / 3));
+      const bandVals: number[] = [];
+      for (let y = y0; y < y1; y++) {
+        const rowOff = y * w;
+        for (let x = coreStart; x < coreEnd; x++) {
+          bandVals.push(gray[rowOff + x]);
+        }
+      }
+      if (bandVals.length > 0) {
+        bandVals.sort((a, bVal) => a - bVal);
+        bandMedians[b] = bandVals[Math.floor(bandVals.length / 2)];
+      }
+    }
+    const maxBandMed = Math.max(bandMedians[0], bandMedians[1], bandMedians[2], 1);
+    for (let y = 0; y < h; y++) {
+      const b = Math.min(2, Math.floor((y * 3) / h));
+      const bandRatio = bandMedians[b] / maxBandMed;
+      if (bandRatio < 0.88) {
+        const scaleDown = Math.max(0.68, bandRatio / 0.92);
+        rowLocalRef[y] = Math.max(otsuT * 0.40, rowLocalRef[y] * scaleDown);
+      }
     }
 
     const core = {
