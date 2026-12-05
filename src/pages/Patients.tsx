@@ -71,11 +71,14 @@ export const Patients: React.FC = () => {
     };
   }, [user?.uid]);
 
-  const handleAddPatient = (e: React.FormEvent) => {
+  const handleAddPatient = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!auth.currentUser) return;
+    if (!auth.currentUser) {
+      setError('Você precisa estar logado para salvar um paciente. Faça login novamente e tente outra vez.');
+      return;
+    }
 
     const trimmedName = newPatient.name.trim();
 
@@ -94,16 +97,28 @@ export const Patients: React.FC = () => {
       createdAt: new Date().toISOString()
     };
 
-    // Executa a adição em background para não travar a UI (Optimistic Update)
-    const savePromise = addDoc(collection(db, 'patients'), patientData).catch(error => {
-      console.error("Erro ao sincronizar paciente em background:", error);
-      setError('Erro ao salvar paciente. Tente novamente.');
+    setIsSaving(true);
+    try {
+      await addDoc(collection(db, 'patients'), patientData);
+      setNewPatient({ name: '', source: '', status: 'Controlado', responsibleDentistId: '', phone: '' });
+      setIsAdding(false);
+    } catch (error: any) {
+      console.error("Erro ao salvar paciente:", error);
+      const code = String(error?.code || '');
+      const detail = error?.message ? ` (${error.message})` : '';
+      if (code === 'permission-denied') {
+        setError(`Sem permissão para salvar o paciente. Verifique as regras do Firestore e se você está logado com o usuário correto.${detail}`);
+      } else if (code === 'unavailable') {
+        setError(`Firestore indisponível ou sem conexão. Verifique sua internet e tente novamente.${detail}`);
+      } else if (code === 'deadline-exceeded' || /tempo limite|timeout/i.test(error?.message || '')) {
+        setError(`Tempo esgotado ao salvar o paciente. Tente novamente.${detail}`);
+      } else {
+        setError(`Erro ao salvar paciente${code ? ` (${code})` : ''}. Tente novamente.${detail}`);
+      }
       handleFirestoreError(error, OperationType.CREATE, 'patients');
-    });
-    
-    addSyncTask(savePromise);
-    setNewPatient({ name: '', source: '', status: 'Controlado', responsibleDentistId: '', phone: '' });
-    setIsAdding(false);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDelete = async (e: React.MouseEvent, patient: Patient) => {
@@ -176,6 +191,12 @@ export const Patients: React.FC = () => {
                 <Trash2 className="w-5 h-5" />
               </button>
             </div>
+
+            {error && !error.includes('nome') && !error.includes('celular') && (
+              <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400">
+                {error}
+              </div>
+            )}
 
             <form onSubmit={handleAddPatient} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
               <div className="space-y-1">
@@ -267,9 +288,10 @@ export const Patients: React.FC = () => {
                 </button>
                 <button 
                   type="submit" 
-                  className="bg-indigo-600 text-white px-8 py-2.5 rounded-2xl hover:bg-indigo-700 active:scale-[0.98] transition-colors shadow-lg dark:shadow-none font-medium flex items-center gap-2"
+                  disabled={isSaving}
+                  className="bg-indigo-600 text-white px-8 py-2.5 rounded-2xl hover:bg-indigo-700 active:scale-[0.98] transition-colors shadow-lg dark:shadow-none font-medium flex items-center gap-2 disabled:opacity-50"
                 >
-                  Cadastrar Paciente
+                  {isSaving ? 'Salvando...' : 'Cadastrar Paciente'}
                 </button>
               </div>
             </form>
