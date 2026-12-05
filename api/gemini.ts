@@ -261,7 +261,9 @@ async function handleGeminiPost(request: Request) {
     );
   }
 
-  const customKey = (request.headers.get('x-gemini-api-key') || '').trim();
+  const customKey = (request.headers.get('x-gemini-api-key') || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
   const authHeader = request.headers.get('authorization');
 
   if (!customKey) {
@@ -279,7 +281,7 @@ async function handleGeminiPost(request: Request) {
     process.env.CUSTOM_GEMINI_API_KEY,
     process.env.VITE_GEMINI_API_KEY,
   ]
-    .map((k) => (k || '').trim())
+    .map((k) => (k || '').trim().replace(/^["']|["']$/g, ''))
     .filter(Boolean);
 
   const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
@@ -347,7 +349,7 @@ async function handleGeminiPost(request: Request) {
         );
       }
 
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?alt=sse`;
       const upstreamAbort = new AbortController();
       const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 45000);
       const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
@@ -358,7 +360,10 @@ async function handleGeminiPost(request: Request) {
       try {
         geminiResponse = await fetch(geminiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body: JSON.stringify(modelRequestBody),
           signal: upstreamAbort.signal,
         });
