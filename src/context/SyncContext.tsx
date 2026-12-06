@@ -59,6 +59,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState<boolean>(false);
 
   const isProcessingQueue = useRef(false);
+  const offlineQueueLengthRef = useRef(0);
+
+  useEffect(() => {
+    offlineQueueLengthRef.current = offlineQueue.length;
+  }, [offlineQueue.length]);
 
   const refreshQueue = useCallback(async () => {
     try {
@@ -88,7 +93,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await refreshQueue();
       return { processed: result.processed, failed: result.failed };
     } catch (err: any) {
-      console.error('Falha geral no processador de sincronização:', err);
+      console.warn('Falha geral no processador de sincronização:', err);
       setSyncError(err?.message || 'Erro durante a sincronização');
       return { processed: 0, failed: 0 };
     } finally {
@@ -152,27 +157,75 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         await refreshQueue();
       } catch (e) {
-        console.error('Erro ao registrar na fila offline:', e);
+        console.warn('Erro ao registrar na fila offline:', e);
       } finally {
         setActiveTasks(prev => Math.max(0, prev - 1));
       }
       return;
     }
 
+    const SOFT_TIMEOUT = Symbol('soft_timeout');
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
     try {
-      // Garantia de timeout de 6s para não prender a interface em "Salvando..."
-      const timeoutPromise = new Promise((_, reject) => 
-        setTimeout(() => reject(new Error('Tempo limite excedido na gravação')), 6000)
-      );
-      await Promise.race([promise, timeoutPromise]);
+      // Timeout suave de 20s para liberar o indicador "Salvando" sem interromper a gravação do Firestore
+      const timeoutPromise = new Promise<typeof SOFT_TIMEOUT>((resolve) => {
+        timeoutId = setTimeout(() => resolve(SOFT_TIMEOUT), 20000);
+      });
+
+      const result = await Promise.race([promise, timeoutPromise]);
+
+      if (result === SOFT_TIMEOUT) {
+        console.warn('Sincronização demorou mais que o esperado; o Firestore continuará enviando em segundo plano.');
+        // Continua observando a promise original em segundo plano sem travar a UI
+        promise
+          .then(() => {
+            const now = new Date();
+            setLastSyncTime(now);
+            localStorage.setItem('odonto_last_sync_time', now.toISOString());
+            setSyncError(null);
+          })
+          .catch(async (lateErr: any) => {
+            console.warn('Falha tardia na sincronização em segundo plano:', lateErr);
+            const code = lateErr?.code || '';
+            const isPermanentError =
+              code === 'permission-denied' ||
+              code === 'invalid-argument' ||
+              code === 'unauthenticated' ||
+              code === 'failed-precondition';
+
+            if (!isPermanentError && meta && meta.collection && meta.docId && meta.action) {
+              try {
+                await offlineQueueService.enqueue({
+                  action: meta.action,
+                  collection: meta.collection,
+                  docId: meta.docId,
+                  data: meta.data,
+                  description: meta.description || `Reenvio pendente: ${lateErr?.message || 'Erro de rede'}`
+                });
+                await refreshQueue();
+              } catch {}
+            }
+          });
+        return;
+      }
+
       const now = new Date();
       setLastSyncTime(now);
       localStorage.setItem('odonto_last_sync_time', now.toISOString());
+      setSyncError(null);
     } catch (error: any) {
-      console.error('Background sync error:', error);
+      const code = error?.code || '';
+      const isPermanentError =
+        code === 'permission-denied' ||
+        code === 'invalid-argument' ||
+        code === 'unauthenticated' ||
+        code === 'failed-precondition';
+
+      console.warn('Background sync error:', error);
       
-      // Se a operação falhou e possuímos metadados da mutação, salva na fila offline persistente
-      if (meta && meta.collection && meta.docId && meta.action) {
+      // Se for erro transitório de rede e possuirmos metadados da mutação, salva na fila offline persistente
+      if (!isPermanentError && meta && meta.collection && meta.docId && meta.action) {
         try {
           await offlineQueueService.enqueue({
             action: meta.action,
@@ -184,12 +237,13 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await refreshQueue();
           setSyncError('Item salvo na fila offline para reenvio automático assim que a rede estabilizar.');
         } catch (enqueueErr) {
-          console.error('Falha ao enfileirar no IndexedDB após erro de rede:', enqueueErr);
+          console.warn('Falha ao enfileirar no IndexedDB após erro de rede:', enqueueErr);
         }
       } else {
         setSyncError(error?.message || 'Erro ao sincronizar operação.');
       }
     } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
       setActiveTasks(prev => Math.max(0, prev - 1));
     }
   }, [refreshQueue]);
@@ -229,7 +283,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const interval = setInterval(() => {
       if (navigator.onLine) {
         refreshQueue();
-        if (offlineQueue.length > 0) {
+        if (offlineQueueLengthRef.current > 0) {
           forceSyncNow();
         }
       }
@@ -240,29 +294,30 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('offline', handleOffline);
       clearInterval(interval);
     };
-  }, [forceSyncNow, refreshQueue, testConnection, offlineQueue.length]);
+  }, [forceSyncNow, refreshQueue, testConnection]);
 
-  // Checagem de rotina de backup automático no boot
+  // Checagem de rotina de backup automático no boot (somente quando autenticado)
   useEffect(() => {
+    if (!user?.uid) return;
     const timer = setTimeout(() => {
-      checkAndRunAutoBackup(user?.uid).then(ran => {
+      checkAndRunAutoBackup(user.uid).then(ran => {
         if (ran) {
           const now = new Date();
           setLastBackupTime(now);
           localStorage.setItem('odonto_last_backup_time', now.toISOString());
         }
       });
-    }, 5000);
+    }, 8000);
 
     return () => clearTimeout(timer);
-  }, [user]);
+  }, [user?.uid]);
 
-  // Watchdog de segurança: reseta activeTasks se ficar preso > 0 por mais de 7 segundos
+  // Watchdog de segurança: reseta activeTasks se ficar preso > 0 por mais de 22 segundos
   useEffect(() => {
     if (activeTasks > 0) {
       const timer = setTimeout(() => {
         setActiveTasks(0);
-      }, 7000);
+      }, 22000);
       return () => clearTimeout(timer);
     }
   }, [activeTasks]);

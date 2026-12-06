@@ -586,18 +586,7 @@ body {
 }
 
 @media (min-width: 768px) {
-  .mobile-fullbleed-dock-pad {
-    padding-bottom: 0px;
-  }
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  .mobile-subdock-pad {
-    padding-bottom: 4.25rem;
-  }
-}
-
-@media (min-width: 1024px) {
+  .mobile-fullbleed-dock-pad,
   .mobile-subdock-pad {
     padding-bottom: 0px;
   }

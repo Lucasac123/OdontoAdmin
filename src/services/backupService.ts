@@ -18,8 +18,7 @@ export const BACKUP_COLLECTIONS = [
   'procedure_templates',
   'notificationSettings',
   'fixed_expenses',
-  'documentTemplates',
-  'prescriptions'
+  'documentTemplates'
 ];
 
 export interface BackupMetadata {
@@ -52,39 +51,28 @@ export const fetchAllClinicData = async (userId?: string): Promise<BackupPayload
   const counts: Record<string, number> = {};
   let totalRecords = 0;
 
+  if (!userId) {
+    return {
+      metadata: {
+        version: '2.0',
+        exportedAt: new Date().toISOString(),
+        counts,
+        totalRecords: 0
+      },
+      data
+    };
+  }
+
   for (const collName of BACKUP_COLLECTIONS) {
     try {
-      const itemsMap = new Map<string, any>();
-
-      // 1. Tentativa com filtro dentistId (se aplicável)
-      if (userId) {
-        try {
-          const qDentist = query(collection(db, collName), where('dentistId', '==', userId));
-          const snapDentist = await getDocs(qDentist);
-          snapDentist.docs.forEach(d => itemsMap.set(d.id, { id: d.id, ...d.data() }));
-        } catch {
-          // Fallback para get geral
-        }
-      }
-
-      // 2. Consulta geral da coleção para registros compartilhados da clínica
-      try {
-        const snapAll = await getDocs(collection(db, collName));
-        snapAll.docs.forEach(d => {
-          if (!itemsMap.has(d.id)) {
-            itemsMap.set(d.id, { id: d.id, ...d.data() });
-          }
-        });
-      } catch (err) {
-        console.warn(`Aviso ao ler coleção ${collName} no backup:`, err);
-      }
-
-      const list = Array.from(itemsMap.values());
+      const qDentist = query(collection(db, collName), where('dentistId', '==', userId));
+      const snapDentist = await getDocs(qDentist);
+      const list = snapDentist.docs.map(d => ({ id: d.id, ...d.data() }));
       data[collName] = list;
       counts[collName] = list.length;
       totalRecords += list.length;
     } catch (collErr) {
-      console.warn(`Erro genérico na coleção ${collName}:`, collErr);
+      console.warn(`Aviso ao ler coleção ${collName} no backup:`, collErr);
       data[collName] = [];
       counts[collName] = 0;
     }
@@ -361,6 +349,7 @@ export const saveAutoBackupConfig = (config: AutoBackupConfig): void => {
 };
 
 export const checkAndRunAutoBackup = async (userId?: string): Promise<boolean> => {
+  if (!userId) return false;
   const config = getAutoBackupConfig();
   if (!config.enabled) return false;
 

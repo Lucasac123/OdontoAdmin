@@ -12,7 +12,9 @@ import {
   getDocFromCache,
   getDocFromServer,
   Firestore,
-  memoryLocalCache
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import configFromJson from '../firebase-applet-config.json';
@@ -39,9 +41,41 @@ const firebaseConfig = {
 };
 
 const app = initializeApp(firebaseConfig);
+const firestoreDatabaseId =
+  firebaseConfig.firestoreDatabaseId === '(default)' ? undefined : firebaseConfig.firestoreDatabaseId;
 
-// Initialize Firestore using getFirestore directly for maximum compatibility
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId === '(default)' ? undefined : firebaseConfig.firestoreDatabaseId);
+// Initialize Firestore with auto-detected long polling (fixes stalled WebChannel writes in iframes/mobile networks),
+// ignoreUndefinedProperties (prevents write crashes), and persistent IndexedDB cache with safe fallbacks.
+let dbInstance: Firestore;
+try {
+  dbInstance = initializeFirestore(
+    app,
+    {
+      experimentalAutoDetectLongPolling: true,
+      ignoreUndefinedProperties: true,
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    },
+    firestoreDatabaseId
+  );
+} catch {
+  try {
+    dbInstance = initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+        localCache: memoryLocalCache(),
+      },
+      firestoreDatabaseId
+    );
+  } catch {
+    dbInstance = getFirestore(app, firestoreDatabaseId);
+  }
+}
+
+export const db = dbInstance;
 
 
 export const firebaseProjectId = firebaseConfig.projectId;
