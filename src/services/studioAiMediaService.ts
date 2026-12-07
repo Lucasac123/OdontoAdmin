@@ -112,6 +112,57 @@ export async function generateStudioImageWithAI({
   return data;
 }
 
+export async function enhanceClinicPhotoWithAI({
+  sourceImageUrl,
+  preset = 'lighting_warm',
+  customInstruction,
+  aspectRatio = '4:5',
+  brandContext,
+  clinicProfile,
+}: {
+  sourceImageUrl: string;
+  preset?: 'lighting_warm' | 'clean_studio' | 'portrait_depth';
+  customInstruction?: string;
+  aspectRatio?: '3:4' | '1:1' | '9:16' | '4:5';
+  brandContext?: string;
+  clinicProfile?: Partial<ClinicProfile>;
+}): Promise<{ url: string; mimeType: string; storage: string; model: string }> {
+  const presetDirections: Record<string, string> = {
+    lighting_warm:
+      'Enhance lighting with soft natural window light and warm editorial color balance, keep the exact real clinical environment, people and facial identity completely faithful without distorting anatomy.',
+    clean_studio:
+      'Clean up background clutter slightly, balance white balance for crisp bright architectural clinical tones, natural photography without plastic skin or exaggerated HDR.',
+    portrait_depth:
+      'Create subtle natural shallow depth-of-field background separation and balanced skin tones while keeping 100% real identity and dental setting.',
+  };
+
+  const prompt = [
+    presetDirections[preset] || presetDirections.lighting_warm,
+    customInstruction?.trim() ? `Extra refinement: ${customInstruction.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/studio-ai-media', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'edit_image',
+      prompt,
+      aspectRatio,
+      referenceImageUrls: [sourceImageUrl],
+      brandContext,
+      clinicProfile,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || 'Não foi possível tratar a foto com IA.');
+  }
+  return data;
+}
+
 export async function startStudioVideoWithAI({
   task,
   prompt,

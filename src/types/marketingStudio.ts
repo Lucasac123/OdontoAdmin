@@ -13,7 +13,13 @@ export type StudioSceneLayout =
   | 'split'
   | 'educational'
   | 'quote'
-  | 'cta';
+  | 'cta'
+  | 'myth-truth'
+  | 'checklist'
+  | 'ig-question'
+  | 'metric-stat'
+  | 'review-quote'
+  | 'cta-profile';
 
 export type StudioTransition = 'fade' | 'slide-up' | 'zoom' | 'cut';
 
@@ -22,6 +28,42 @@ export type StudioAnimation = 'fade-up' | 'kinetic-pop' | 'slide-left' | 'none';
 export type StudioFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-condensed';
 
 export type StudioBodyFont = 'inter' | 'outfit' | 'serif';
+
+export type StudioBrandSurfaceStyle = 'editorial-clean' | 'framed' | 'sharp' | 'organic';
+
+export type StudioFontPairingId =
+  | 'editorial-sereno'
+  | 'clinica-contemporanea'
+  | 'boutique-classica'
+  | 'moderna-direta'
+  | 'humanizada-suave';
+
+export interface StudioVerbalIdentity {
+  instagramHandle?: string;
+  neighborhoodCity?: string;
+  signature?: string;
+  differentials?: string;
+  avoidWords?: string;
+}
+
+export interface StudioSceneBlock {
+  myth?: string;
+  truth?: string;
+  checklistItems?: string[];
+  questionPrompt?: string;
+  questionPlaceholder?: string;
+  statValue?: string;
+  statLabel?: string;
+  reviewQuote?: string;
+  reviewAuthor?: string;
+  ctaLabel?: string;
+}
+
+export type StudioAmbientMusicTrack =
+  | 'none'
+  | 'calm-piano'
+  | 'warm-acoustic'
+  | 'minimal-pulse';
 
 export interface StudioClonedVoiceProfile {
   provider: 'gemini' | 'fish_audio';
@@ -41,6 +83,10 @@ export interface StudioBrandKit {
   };
   headingFont: StudioFontStyle;
   bodyFont: StudioBodyFont;
+  fontPairing?: StudioFontPairingId;
+  surfaceStyle?: StudioBrandSurfaceStyle;
+  photoDirection?: string;
+  verbalIdentity?: StudioVerbalIdentity;
   useClinicLogo: boolean;
   customLogoDataUrl: string | null;
   logoPosition: 'top' | 'bottom';
@@ -84,6 +130,8 @@ export interface StudioExtractedStyle {
   recommendedPaceSec: number;
   fontStyle: StudioFontStyle;
   bodyFont?: StudioBodyFont;
+  fontPairing?: StudioFontPairingId;
+  surfaceStyle?: StudioBrandSurfaceStyle;
 }
 
 export interface ReferenceLinkMetadata {
@@ -174,6 +222,13 @@ export interface StudioScene {
   assetId?: string | null;
   mediaTrimStartSec?: number;
   mediaTrimEndSec?: number;
+  mediaFocusX?: number;
+  mediaFocusY?: number;
+  mediaZoom?: number;
+  textAlign?: 'left' | 'center';
+  fontScale?: number;
+  dynamicSubtitles?: boolean;
+  blockData?: StudioSceneBlock;
   overlayOpacity: number;
   badgeText?: string;
   aiImagePrompt?: string;
@@ -235,6 +290,9 @@ export interface StudioProject {
   voiceoverEngine?: StudioVoiceoverEngine;
   originalAudioVolume?: number;
   voiceoverVolume?: number;
+  ambientMusicTrack?: StudioAmbientMusicTrack;
+  ambientMusicVolume?: number;
+  trackingCode?: string;
   brandOverlay: StudioBrandOverlay;
   instagramCaption: string;
   hashtags: string[];

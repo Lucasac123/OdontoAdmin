@@ -33,6 +33,13 @@ export interface RunAgentInput {
   patients: Patient[];
   appointments: Appointment[];
   matchedPatient: Patient | null;
+  verbalIdentity?: {
+    instagramHandle?: string;
+    neighborhoodCity?: string;
+    signature?: string;
+    differentials?: string;
+    avoidWords?: string;
+  };
 }
 
 export interface RunAgentResult {
@@ -185,6 +192,25 @@ export async function runWhatsAppAiAgent(
         ? 'Você PODE registrar pré-agendamentos usando agendar_consulta e deve informar ao paciente que a recepção confirmará o horário em breve.'
         : 'Você NÃO deve criar agendamentos diretamente; informe horários apenas para referência e use transferir_para_humano quando o paciente quiser marcar.';
 
+  const verbalSection = input.verbalIdentity
+    ? [
+        input.verbalIdentity.neighborhoodCity
+          ? `- Localização/bairro: ${input.verbalIdentity.neighborhoodCity}`
+          : '',
+        input.verbalIdentity.instagramHandle
+          ? `- Instagram oficial: ${input.verbalIdentity.instagramHandle}`
+          : '',
+        input.verbalIdentity.differentials
+          ? `- Diferenciais: ${input.verbalIdentity.differentials}`
+          : '',
+        input.verbalIdentity.avoidWords
+          ? `- Expressões que você NÃO deve usar: ${input.verbalIdentity.avoidWords}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
   const systemInstruction = `Você é a secretária virtual de atendimento via WhatsApp da clínica "${input.clinicName}" (dentista responsável: ${input.dentistName}).
 Data e hora atual em Brasília: ${spNow.dateStr} (${Math.floor(spNow.minutesOfDay / 60)
     .toString()
@@ -197,6 +223,7 @@ DIRETRIZES DA CLÍNICA:
 - Mensagem de boas-vindas de referência: ${input.config.welcomeMessage}
 - Informações da clínica: ${input.config.clinicInfo || 'Não informado.'}
 - ${bookingBehaviorText}
+${verbalSection ? `\nIDENTIDADE VERBAL DA CLÍNICA:\n${verbalSection}` : ''}
 
 REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
 1. NUNCA invente horários. Sempre chame consultar_horarios_disponiveis antes de informar disponibilidade.

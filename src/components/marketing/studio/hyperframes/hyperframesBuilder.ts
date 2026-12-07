@@ -11,6 +11,8 @@ import {
   getFormatConfig,
   getSceneStartTime,
   getTotalDurationSeconds,
+  STUDIO_FONT_PAIRINGS,
+  STUDIO_SURFACE_STYLES,
   STUDIO_THEMES,
 } from '../../../../utils/marketingStudioUtils';
 import {
@@ -68,7 +70,11 @@ export function sanitizeHyperframesMediaUrl(raw?: string | null): string {
   return '';
 }
 
-function getFontStack(fontStyle?: string): string {
+function getFontStack(fontStyle?: string, fontPairingId?: string): string {
+  if (fontPairingId) {
+    const pair = STUDIO_FONT_PAIRINGS.find((p) => p.id === fontPairingId);
+    if (pair) return pair.headingCss;
+  }
   switch (fontStyle) {
     case 'editorial-serif':
       return "'Source Serif 4', Georgia, serif";
@@ -80,7 +86,11 @@ function getFontStack(fontStyle?: string): string {
   }
 }
 
-function getBodyFontStack(bodyFont?: string): string {
+function getBodyFontStack(bodyFont?: string, fontPairingId?: string): string {
+  if (fontPairingId) {
+    const pair = STUDIO_FONT_PAIRINGS.find((p) => p.id === fontPairingId);
+    if (pair) return pair.bodyCss;
+  }
   switch (bodyFont) {
     case 'outfit':
       return "'Outfit', 'Inter', sans-serif";
@@ -91,6 +101,9 @@ function getBodyFontStack(bodyFont?: string): string {
       return "'Inter', system-ui, sans-serif";
   }
 }
+
+const GOOGLE_FONTS_IMPORT =
+  "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500;600;700;800&family=Montserrat:wght@600;700;800&family=Outfit:wght@600;700;800&family=Playfair+Display:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Serif+4:wght@600;700&display=swap";
 
 function getCssFilter(filter: StudioVideoFilter): string {
   switch (filter) {
@@ -121,6 +134,13 @@ function getSubtitleStyleCss(style: StudioSubtitleStyle, accent: string): string
 
 function resolvePalette(project: StudioProject, brandKit?: StudioBrandKit | null) {
   const custom = project.customStyle?.palette;
+  const surfaceStyle =
+    project.customStyle?.surfaceStyle || brandKit?.surfaceStyle || 'editorial-clean';
+  const surfaceMeta =
+    STUDIO_SURFACE_STYLES.find((s) => s.id === surfaceStyle) ||
+    STUDIO_SURFACE_STYLES[0];
+  const fontPairing = project.customStyle?.fontPairing || brandKit?.fontPairing;
+
   if (custom) {
     return {
       bgPrimary: custom.bgPrimary,
@@ -132,6 +152,9 @@ function resolvePalette(project: StudioProject, brandKit?: StudioBrandKit | null
       isDark: custom.isDark,
       headingFont: project.customStyle?.fontStyle || brandKit?.headingFont || 'modern-sans',
       bodyFont: project.customStyle?.bodyFont || brandKit?.bodyFont || 'inter',
+      fontPairing,
+      surfaceStyle,
+      surfaceRadiusPx: surfaceMeta.radiusPx,
     };
   }
   if (brandKit?.enabled) {
@@ -145,6 +168,9 @@ function resolvePalette(project: StudioProject, brandKit?: StudioBrandKit | null
       isDark: brandKit.palette.isDark,
       headingFont: brandKit.headingFont,
       bodyFont: brandKit.bodyFont,
+      fontPairing,
+      surfaceStyle,
+      surfaceRadiusPx: surfaceMeta.radiusPx,
     };
   }
   const pal = STUDIO_THEMES[project.theme] || STUDIO_THEMES['editorial-warm'];
@@ -158,6 +184,9 @@ function resolvePalette(project: StudioProject, brandKit?: StudioBrandKit | null
     isDark: pal.isDark,
     headingFont: 'modern-sans',
     bodyFont: 'inter',
+    fontPairing: undefined,
+    surfaceStyle: 'editorial-clean' as const,
+    surfaceRadiusPx: 14,
   };
 }
 
@@ -297,9 +326,9 @@ function buildVideoEditHtml(
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(videoEdit.title || options.project.title)}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Outfit:wght@600;700;800&family=Source+Serif+4:wght@600;700&display=swap');
+  @import url('${GOOGLE_FONTS_IMPORT}');
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: ${dims.width}px; height: ${dims.height}px; overflow: hidden; background: #0f1216; font-family: ${getBodyFontStack(palette.bodyFont)}; }
+  html, body { width: ${dims.width}px; height: ${dims.height}px; overflow: hidden; background: #0f1216; font-family: ${getBodyFontStack(palette.bodyFont, palette.fontPairing)}; }
   .hf-stage { position: relative; width: ${dims.width}px; height: ${dims.height}px; overflow: hidden; background: #101418; }
   .hf-video-layer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: ${getCssFilter(videoEdit.filter)}; transform-origin: center center; transition: opacity 0.18s ease; }
   .hf-demo-backdrop { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: linear-gradient(155deg, ${palette.bgPrimary}, ${palette.bgSecondary}); color: ${palette.textPrimary}; text-align: center; padding: 80px; }
@@ -497,10 +526,15 @@ export function buildHyperframesDocument(
       const textCol = hasMedia && !isSplit ? '#FFFFFF' : palette.textPrimary;
       const subCol = hasMedia && !isSplit ? 'rgba(255,255,255,0.9)' : palette.textSecondary;
 
+      const mediaFocusX = typeof scene.mediaFocusX === 'number' ? scene.mediaFocusX : 50;
+      const mediaFocusY = typeof scene.mediaFocusY === 'number' ? scene.mediaFocusY : 50;
+      const mediaZoom = typeof scene.mediaZoom === 'number' ? scene.mediaZoom : 1;
+      const mediaStyle = `object-position:${mediaFocusX}% ${mediaFocusY}%; transform: scale(${mediaZoom}); transform-origin:${mediaFocusX}% ${mediaFocusY}%;`;
+
       const mediaTag = m.vidUrl
-        ? `<video class="hf-scene-media hf-scene-video" data-scene-idx="${m.index}" src="${escapeHtml(m.vidUrl)}" playsinline muted loop preload="auto"></video>`
+        ? `<video class="hf-scene-media hf-scene-video" style="${mediaStyle}" data-scene-idx="${m.index}" src="${escapeHtml(m.vidUrl)}" playsinline muted loop preload="auto"></video>`
         : m.imgUrl
-          ? `<img class="hf-scene-media" src="${escapeHtml(m.imgUrl)}" alt="${escapeHtml(scene.title)}" />`
+          ? `<img class="hf-scene-media" style="${mediaStyle}" src="${escapeHtml(m.imgUrl)}" alt="${escapeHtml(scene.title)}" />`
           : '';
 
       const bgVisual = isSplit
@@ -512,35 +546,135 @@ export function buildHyperframesDocument(
             )});"></div>`
           : `<div class="hf-editorial-bg" style="background: radial-gradient(circle at 85% 15%, ${palette.accent}24 0%, transparent 55%), linear-gradient(155deg, ${palette.bgPrimary}, ${palette.bgSecondary});"></div>`;
 
-      const titleSize = fmt.isVideo ? 68 : 60;
-      const subSize = fmt.isVideo ? 34 : 31;
+      const fontScale = typeof scene.fontScale === 'number' ? scene.fontScale : 1;
+      const titleSize = Math.round((fmt.isVideo ? 68 : 60) * fontScale);
+      const subSize = Math.round((fmt.isVideo ? 34 : 31) * fontScale);
 
-      const textAlignStyle =
-        scene.layout === 'quote'
-          ? 'text-align:center; align-items:center;'
-          : scene.layout === 'cta'
-            ? 'text-align:center; align-items:center; justify-content:center;'
-            : isSplit
-              ? 'justify-content:flex-end; padding-bottom: 145px;'
-              : 'justify-content:center;';
+      const isCentered =
+        scene.textAlign === 'center' ||
+        scene.layout === 'quote' ||
+        scene.layout === 'cta' ||
+        scene.layout === 'metric-stat' ||
+        scene.layout === 'ig-question' ||
+        scene.layout === 'cta-profile';
+
+      const textAlignStyle = isCentered
+        ? isSplit
+          ? 'text-align:center; align-items:center; justify-content:flex-end; padding-bottom: 145px;'
+          : 'text-align:center; align-items:center; justify-content:center;'
+        : isSplit
+          ? 'justify-content:flex-end; padding-bottom: 145px;'
+          : 'justify-content:center;';
+
+      const cardSurfaceBg = hasMedia && !isSplit
+        ? 'rgba(17, 19, 24, 0.72)'
+        : palette.isDark
+          ? 'rgba(255, 255, 255, 0.06)'
+          : 'rgba(255, 255, 255, 0.85)';
+      const cardBorder = palette.surfaceStyle === 'framed'
+        ? `2px solid ${palette.accent}55`
+        : `1px solid ${hasMedia && !isSplit ? 'rgba(255,255,255,0.18)' : `${palette.textPrimary}18`}`;
+      const cardStyle = `background:${cardSurfaceBg}; border:${cardBorder}; border-radius:${palette.surfaceRadiusPx}px; backdrop-filter: blur(8px);`;
+
+      let richBlockHtml = '';
+      const bd = scene.blockData || {};
+      if (scene.layout === 'myth-truth') {
+        const mythTxt = bd.myth || 'Claremanto caseiro desgasta todo o esmalte.';
+        const truthTxt = bd.truth || 'Quando supervisionado por dentista, é seguro e controlado.';
+        richBlockHtml = `<div class="hf-myth-grid">
+          <div class="hf-block-card" style="${cardStyle} border-top: 4px solid #b42318;">
+            <div class="hf-block-kicker" style="color:#fda29b;">Mito</div>
+            <div class="hf-block-text" style="color:${textCol};">${escapeHtml(mythTxt)}</div>
+          </div>
+          <div class="hf-block-card" style="${cardStyle} border-top: 4px solid ${palette.accent};">
+            <div class="hf-block-kicker" style="color:${palette.accent};">Verdade clínica</div>
+            <div class="hf-block-text" style="color:${textCol};">${escapeHtml(truthTxt)}</div>
+          </div>
+        </div>`;
+      } else if (scene.layout === 'checklist') {
+        const items =
+          bd.checklistItems && bd.checklistItems.length > 0
+            ? bd.checklistItems
+            : [
+                'Escovação suave após as refeições',
+                'Uso diário do fio dental antes de dormir',
+                'Revisão preventiva a cada 6 meses',
+              ];
+        richBlockHtml = `<div class="hf-checklist" style="${cardStyle}">
+          ${items
+            .map(
+              (item, idx) =>
+                `<div class="hf-check-item"><span class="hf-check-num" style="background:${palette.accent}; color:${palette.accentText};">${idx + 1}</span><span style="color:${textCol};">${escapeHtml(item)}</span></div>`
+            )
+            .join('')}
+        </div>`;
+      } else if (scene.layout === 'ig-question') {
+        const qPrompt = bd.questionPrompt || scene.title || 'Qual sua dúvida sobre este tratamento?';
+        const qPh = bd.questionPlaceholder || 'Escreva aqui sua pergunta...';
+        richBlockHtml = `<div class="hf-ig-box" style="${cardStyle}">
+          <div class="hf-ig-box-head" style="background:${palette.accent}; color:${palette.accentText};">${escapeHtml(qPrompt)}</div>
+          <div class="hf-ig-box-body" style="color:${subCol};">${escapeHtml(qPh)}</div>
+        </div>`;
+      } else if (scene.layout === 'metric-stat') {
+        const statVal = bd.statValue || '6 meses';
+        const statLbl = bd.statLabel || scene.subtitle || 'Intervalo médio recomendado para revisão preventiva.';
+        richBlockHtml = `<div class="hf-stat-card" style="${cardStyle}">
+          <div class="hf-stat-num" style="color:${palette.accent}; font-family:${getFontStack(palette.headingFont, palette.fontPairing)};">${escapeHtml(statVal)}</div>
+          <div class="hf-stat-lbl" style="color:${textCol};">${escapeHtml(statLbl)}</div>
+        </div>`;
+      } else if (scene.layout === 'review-quote') {
+        const rQuote = bd.reviewQuote || scene.subtitle || 'Atendimento tranquilo, explicação clara e acompanhamento em cada etapa.';
+        const rAuthor = bd.reviewAuthor || 'Experiência do paciente';
+        richBlockHtml = `<div class="hf-review-card" style="${cardStyle}">
+          <div class="hf-review-text" style="color:${textCol}; font-family:${getFontStack(palette.headingFont, palette.fontPairing)};">“${escapeHtml(rQuote)}”</div>
+          <div class="hf-review-author" style="color:${subCol};">— ${escapeHtml(rAuthor)}</div>
+        </div>`;
+      } else if (scene.layout === 'cta-profile') {
+        const ctaText = bd.ctaLabel || 'Agendar avaliação pelo WhatsApp';
+        const igHandle = options.brandKit?.verbalIdentity?.instagramHandle || '';
+        const city = options.brandKit?.verbalIdentity?.neighborhoodCity || '';
+        const metaLine = [igHandle, city, clinicProfile.cro ? `CRO ${clinicProfile.cro}` : '']
+          .filter(Boolean)
+          .join(' · ');
+        richBlockHtml = `<div class="hf-cta-card" style="${cardStyle}">
+          <div class="hf-cta-btn" style="background:${palette.accent}; color:${palette.accentText}; border-radius:${Math.min(18, palette.surfaceRadiusPx)}px;">${escapeHtml(ctaText)}</div>
+          ${metaLine ? `<div class="hf-cta-meta" style="color:${subCol};">${escapeHtml(metaLine)}</div>` : ''}
+        </div>`;
+      }
+
+      const dynamicCapHtml = (() => {
+        if (!scene.caption?.trim()) return '';
+        if (scene.dynamicSubtitles === false) {
+          return `<div class="hf-caption-pill" style="${isCentered ? 'align-self:center;' : ''}">${escapeHtml(scene.caption)}</div>`;
+        }
+        const words = scene.caption.trim().split(/\s+/).filter(Boolean);
+        const spans = words
+          .map((w, idx) => {
+            const ratio = (idx / Math.max(1, words.length)).toFixed(3);
+            return `<span class="hf-sub-word" data-word-ratio="${ratio}">${escapeHtml(w)}</span>`;
+          })
+          .join(' ');
+        return `<div class="hf-caption-pill hf-dynamic-caption" style="${isCentered ? 'align-self:center;' : ''}">${spans}</div>`;
+      })();
+
+      const showStandardSubtitle =
+        scene.subtitle?.trim() &&
+        !['metric-stat', 'review-quote', 'myth-truth'].includes(scene.layout);
 
       const bodyHtml = `<div class="hf-content" style="${textAlignStyle}">
         ${
           scene.badgeText?.trim()
-            ? `<div class="hf-badge" style="background:${palette.accent}; color:${palette.accentText};">${escapeHtml(scene.badgeText)}</div>`
+            ? `<div class="hf-badge" style="background:${palette.accent}; color:${palette.accentText}; border-radius:${Math.min(999, palette.surfaceRadiusPx)}px; ${isCentered ? 'align-self:center;' : ''}">${escapeHtml(scene.badgeText)}</div>`
             : ''
         }
-        <h1 class="hf-title" style="font-family:${getFontStack(palette.headingFont)}; font-size:${titleSize}px; color:${textCol};">${escapeHtml(scene.title)}</h1>
+        <h1 class="hf-title" style="font-family:${getFontStack(palette.headingFont, palette.fontPairing)}; font-size:${titleSize}px; color:${textCol};">${escapeHtml(scene.title)}</h1>
         ${
-          scene.subtitle?.trim()
+          showStandardSubtitle
             ? `<p class="hf-subtitle" style="font-size:${subSize}px; color:${subCol};">${escapeHtml(scene.subtitle)}</p>`
             : ''
         }
-        ${
-          scene.caption?.trim()
-            ? `<div class="hf-caption-pill">${escapeHtml(scene.caption)}</div>`
-            : ''
-        }
+        ${richBlockHtml}
+        ${dynamicCapHtml}
       </div>`;
 
       const footer = buildFooterHtml(
@@ -578,9 +712,9 @@ export function buildHyperframesDocument(
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(project.title)}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Outfit:wght@600;700;800&family=Source+Serif+4:wght@600;700&display=swap');
+  @import url('${GOOGLE_FONTS_IMPORT}');
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: ${fmt.width}px; height: ${fmt.height}px; overflow: hidden; background: ${palette.bgPrimary}; font-family: ${getBodyFontStack(palette.bodyFont)}; }
+  html, body { width: ${fmt.width}px; height: ${fmt.height}px; overflow: hidden; background: ${palette.bgPrimary}; font-family: ${getBodyFontStack(palette.bodyFont, palette.fontPairing)}; }
   .hf-stage { position: relative; width: ${fmt.width}px; height: ${fmt.height}px; overflow: hidden; }
   .hf-scene { position: absolute; inset: 0; display: none; overflow: hidden; }
   .hf-scene.is-active { display: block; }
@@ -589,10 +723,32 @@ export function buildHyperframesDocument(
   .hf-split-top { position: absolute; top: 0; left: 0; right: 0; height: 50%; overflow: hidden; }
   .hf-split-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 50%; }
   .hf-content { position: relative; z-index: 2; width: 100%; height: 100%; padding: 130px 76px 170px 76px; display: flex; flex-direction: column; gap: 26px; }
-  .hf-badge { align-self: flex-start; padding: 10px 22px; border-radius: 999px; font-size: 24px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  .hf-badge { align-self: flex-start; padding: 10px 22px; font-size: 24px; font-weight: 700; letter-spacing: 0.02em; }
   .hf-title { font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
   .hf-subtitle { line-height: 1.42; font-weight: 500; }
-  .hf-caption-pill { margin-top: 12px; align-self: flex-start; background: rgba(15,17,21,0.78); color: #FFFFFF; padding: 14px 24px; border-radius: 16px; font-size: 27px; font-weight: 600; border-left: 4px solid ${palette.accent}; }
+  .hf-caption-pill { margin-top: 12px; align-self: flex-start; background: rgba(15,17,21,0.78); color: #FFFFFF; padding: 14px 24px; border-radius: ${palette.surfaceRadiusPx}px; font-size: 27px; font-weight: 600; border-left: 4px solid ${palette.accent}; }
+  .hf-sub-word { transition: color 0.12s ease, opacity 0.12s ease; opacity: 0.68; }
+  .hf-sub-word.is-spoken { opacity: 1; color: #FFFFFF; }
+  .hf-sub-word.is-current { opacity: 1; color: ${palette.accent}; text-decoration: underline; text-underline-offset: 6px; }
+  .hf-myth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; width: 100%; margin-top: 8px; }
+  .hf-block-card { padding: 28px; display: flex; flex-direction: column; gap: 12px; text-align: left; }
+  .hf-block-kicker { font-size: 21px; font-weight: 700; }
+  .hf-block-text { font-size: 26px; line-height: 1.38; font-weight: 500; }
+  .hf-checklist { width: 100%; padding: 28px 32px; display: flex; flex-direction: column; gap: 20px; text-align: left; }
+  .hf-check-item { display: flex; align-items: center; gap: 18px; font-size: 28px; font-weight: 600; line-height: 1.35; }
+  .hf-check-num { width: 42px; height: 42px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; flex-shrink: 0; }
+  .hf-ig-box { width: 88%; max-width: 780px; overflow: hidden; text-align: center; }
+  .hf-ig-box-head { padding: 24px 30px; font-size: 28px; font-weight: 700; line-height: 1.3; }
+  .hf-ig-box-body { padding: 30px; font-size: 24px; font-weight: 500; }
+  .hf-stat-card { width: 88%; max-width: 760px; padding: 38px 32px; text-align: center; display: flex; flex-direction: column; gap: 12px; }
+  .hf-stat-num { font-size: 92px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .hf-stat-lbl { font-size: 30px; line-height: 1.38; font-weight: 500; }
+  .hf-review-card { width: 100%; padding: 34px; display: flex; flex-direction: column; gap: 18px; text-align: left; }
+  .hf-review-text { font-size: 32px; line-height: 1.38; font-weight: 600; }
+  .hf-review-author { font-size: 22px; font-weight: 600; }
+  .hf-cta-card { width: 100%; max-width: 780px; padding: 30px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .hf-cta-btn { width: 100%; padding: 22px 28px; font-size: 28px; font-weight: 700; text-align: center; }
+  .hf-cta-meta { font-size: 22px; font-weight: 500; text-align: center; }
   .hf-brand-bar { position: absolute; z-index: 3; left: 68px; right: 68px; display: flex; align-items: center; gap: 16px; font-size: 24px; font-weight: 600; }
   .hf-logo { height: 52px; width: auto; max-width: 170px; object-fit: contain; border-radius: 10px; }
   .hf-brand-dot { width: 12px; height: 12px; border-radius: 999px; display: inline-block; }
@@ -622,8 +778,45 @@ export function buildHyperframesDocument(
   )};
   var vo = document.getElementById('hf-voiceover');
   var voVol = ${typeof project.voiceoverVolume === 'number' ? project.voiceoverVolume : 1};
+  var ambientTrack = ${JSON.stringify(project.ambientMusicTrack || 'none')};
+  var ambientVol = ${typeof project.ambientMusicVolume === 'number' ? project.ambientMusicVolume : 0.22};
   var pinned = ${pinnedIdx !== null ? pinnedIdx : 'null'};
   var isPlaying = false;
+  var ambientCtx = null;
+  var ambientGain = null;
+
+  function ensureAmbientBed() {
+    if (ambientTrack === 'none' || ambientCtx || typeof window.AudioContext === 'undefined') return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      ambientCtx = new Ctx();
+      ambientGain = ambientCtx.createGain();
+      ambientGain.gain.value = 0;
+      ambientGain.connect(ambientCtx.destination);
+      var freqs = ambientTrack === 'minimal-pulse' ? [220, 277.18, 329.63] : ambientTrack === 'warm-acoustic' ? [196, 246.94, 293.66] : [174.61, 220, 261.63];
+      for (var i = 0; i < freqs.length; i++) {
+        var osc = ambientCtx.createOscillator();
+        osc.type = i === 0 ? 'sine' : 'triangle';
+        osc.frequency.value = freqs[i];
+        var subGain = ambientCtx.createGain();
+        subGain.gain.value = 0.05;
+        osc.connect(subGain);
+        subGain.connect(ambientGain);
+        osc.start();
+      }
+    } catch (e) {}
+  }
+
+  function syncAmbientVolume() {
+    if (!ambientGain || !ambientCtx) return;
+    var hasVoPlaying = Boolean(vo && !vo.paused && voVol > 0.05);
+    var target = isPlaying && ambientTrack !== 'none'
+      ? Math.max(0, Math.min(0.6, ambientVol)) * (hasVoPlaying ? 0.35 : 1)
+      : 0;
+    try {
+      ambientGain.gain.setTargetAtTime(target, ambientCtx.currentTime, 0.12);
+    } catch (e) {}
+  }
 
   window.__hfSeek = function(timeSec) {
     var t = Math.max(0, Number(timeSec) || 0);
@@ -642,7 +835,15 @@ export function buildHyperframesDocument(
       var vid = el.querySelector('.hf-scene-video');
       if (k === activeIdx) {
         el.classList.add('is-active');
-        var local = pinned !== null ? 0.8 : Math.max(0, t - m.start);
+        var local = pinned !== null ? m.duration * 0.85 : Math.max(0, t - m.start);
+        var sceneRatio = m.duration > 0 ? Math.min(1, local / m.duration) : 1;
+        var words = el.querySelectorAll('.hf-sub-word');
+        for (var w = 0; w < words.length; w++) {
+          var wr = parseFloat(words[w].getAttribute('data-word-ratio') || '0');
+          var nextWr = w + 1 < words.length ? parseFloat(words[w + 1].getAttribute('data-word-ratio') || '1') : 1.05;
+          words[w].classList.toggle('is-spoken', sceneRatio >= wr);
+          words[w].classList.toggle('is-current', sceneRatio >= wr && sceneRatio < nextWr);
+        }
         var progress = Math.min(1, local / 0.45);
         var content = el.querySelector('.hf-content');
         if (content) {
@@ -683,11 +884,18 @@ export function buildHyperframesDocument(
 
   window.__hfSetPlaying = function(playing, timeSec) {
     isPlaying = Boolean(playing);
+    if (isPlaying && ambientTrack !== 'none') {
+      ensureAmbientBed();
+      if (ambientCtx && ambientCtx.state === 'suspended') {
+        ambientCtx.resume().catch(function(){});
+      }
+    }
     window.__hfSeek(timeSec);
     if (vo) {
       if (isPlaying && vo.paused) vo.play().catch(function(){});
       else if (!isPlaying && !vo.paused) vo.pause();
     }
+    syncAmbientVolume();
   };
 
   window.addEventListener('message', function(ev) {

@@ -12,17 +12,22 @@ import {
   MarketingTemplateCategory,
 } from '../../types';
 import { MARKETING_TEMPLATE_CATEGORIES } from '../../data/marketingTemplates';
-import { MarketingRoiMetrics } from '../../utils/marketingAnalytics';
+import {
+  MarketingOriginFunnelRow,
+  MarketingRoiMetrics,
+} from '../../utils/marketingAnalytics';
 
 interface MarketingHistoryTabProps {
   logs: MarketingContactLog[];
   metrics: MarketingRoiMetrics;
+  funnelRows?: MarketingOriginFunnelRow[];
   onDeleteLog: (id: string) => Promise<void>;
 }
 
 export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
   logs,
   metrics,
+  funnelRows = [],
   onDeleteLog,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -125,6 +130,55 @@ export const MarketingHistoryTab: React.FC<MarketingHistoryTabProps> = ({
           </p>
         </div>
       </section>
+
+      {/* Closed-Loop Attribution Funnel by Origin */}
+      {funnelRows.length > 0 && (
+        <section
+          aria-label="Funil por canal de origem"
+          className="bg-surface rounded-xl border border-border-subtle overflow-hidden"
+        >
+          <div className="px-5 py-3.5 border-b border-border-subtle flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium text-text-primary">
+              Funil completo por origem
+            </h3>
+            <span className="text-xs text-text-muted">Últimos 30 dias</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-border-subtle text-text-muted">
+                <tr>
+                  <th className="px-5 py-2.5 font-medium">Canal / Origem</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Disparos</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Conversas IA</th>
+                  <th className="px-4 py-2.5 font-medium text-right">Agendamentos</th>
+                  <th className="px-5 py-2.5 font-medium text-right">Receita atribuída</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {funnelRows.map((row) => (
+                  <tr key={row.origin} className="hover:bg-bg/40 transition-colors">
+                    <td className="px-5 py-3 font-medium text-text-primary">
+                      {row.label}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-text-secondary">
+                      {row.touches}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-text-secondary">
+                      {row.conversations}
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono tabular-nums text-text-primary font-medium">
+                      {row.appointments}
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      R$ {row.revenue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Ranked Category Breakdown */}
       {rankedCategories.length > 0 && (

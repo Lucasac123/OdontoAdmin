@@ -451,6 +451,8 @@ export interface MarketingMessageTemplate {
   updatedAt: string;
 }
 
+export type MarketingOrigin = 'campaign' | 'studio' | 'automation' | 'organic';
+
 export interface MarketingContactLog {
   id: string;
   patientId: string;
@@ -461,6 +463,9 @@ export interface MarketingContactLog {
   channel: 'whatsapp' | 'copy';
   messagePreview: string;
   sentAt: string;
+  origin?: MarketingOrigin;
+  sourceProjectId?: string;
+  sourceLabel?: string;
 }
 
 export type WhatsAppProviderType = 'meta' | 'evolution' | 'zapi';
@@ -486,6 +491,16 @@ export interface WhatsAppRemindersConfig {
   metaTemplateLanguage?: string;
 }
 
+export interface WhatsAppAutomationsConfig {
+  birthdaysEnabled: boolean;
+  preventiveEnabled: boolean;
+  preventiveMonths: 4 | 6 | 12;
+  postOpEnabled: boolean;
+  rescheduleEnabled: boolean;
+  approvalMode: 'review_queue' | 'auto_send';
+  lastRunDate?: string;
+}
+
 export interface WhatsAppBotConfig {
   enabled: boolean;
   provider: WhatsAppProviderType;
@@ -501,6 +516,7 @@ export interface WhatsAppBotConfig {
   handoffKeywords: string[];
   webhookSecret?: string;
   reminders?: WhatsAppRemindersConfig;
+  automations?: WhatsAppAutomationsConfig;
   updatedAt: string;
 }
 
@@ -528,6 +544,9 @@ export interface WhatsAppConversation {
   lastAppointmentId?: string;
   lastMessageText: string;
   lastMessageAt: string;
+  origin?: MarketingOrigin;
+  sourceProjectId?: string;
+  sourceLabel?: string;
   messages: WhatsAppConversationMessage[];
   updatedAt: string;
 }

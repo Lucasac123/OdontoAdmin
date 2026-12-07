@@ -6,6 +6,7 @@ import {
   WhatsAppBotConfig,
   WhatsAppConversationMessage,
 } from '../types';
+import { StudioVerbalIdentity } from '../types/marketingStudio';
 import { ClinicProfile } from '../hooks/useClinicProfile';
 import {
   formatDateBR,
@@ -31,6 +32,7 @@ export interface SimulatorTurnParams {
   patients: Patient[];
   appointments: Appointment[];
   persistToFirestore: boolean;
+  verbalIdentity?: StudioVerbalIdentity;
   signal?: AbortSignal;
 }
 
@@ -129,6 +131,25 @@ export async function runWhatsAppBotSimulationTurn(
         ? 'Você PODE registrar pré-agendamentos usando action.type="book" avisando que a recepção confirmará.'
         : 'Modo info_only: NÃO agende diretamente; use action.type="handoff" se o paciente pedir agendamento.';
 
+  const verbalRules = params.verbalIdentity
+    ? [
+        params.verbalIdentity.neighborhoodCity
+          ? `- Localização da clínica: ${params.verbalIdentity.neighborhoodCity}`
+          : '',
+        params.verbalIdentity.instagramHandle
+          ? `- Instagram: ${params.verbalIdentity.instagramHandle}`
+          : '',
+        params.verbalIdentity.differentials
+          ? `- Diferenciais da clínica: ${params.verbalIdentity.differentials}`
+          : '',
+        params.verbalIdentity.avoidWords
+          ? `- Expressões que você NÃO deve usar: ${params.verbalIdentity.avoidWords}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
   const systemInstruction = `Você é a secretária virtual de WhatsApp da clínica "${params.clinicProfile.clinicName}" (dentista: ${params.clinicProfile.dentistName}).
 Data/hora atual em Brasília: ${spNow.dateStr} (${String(
     Math.floor(spNow.minutesOfDay / 60)
@@ -141,6 +162,7 @@ INFORMAÇÕES DA CLÍNICA:
 - Boas-vindas: ${params.config.welcomeMessage}
 - Detalhes: ${params.config.clinicInfo || 'Não informado.'}
 - ${bookingRule}
+${verbalRules ? `\nIDENTIDADE DA CLÍNICA:\n${verbalRules}` : ''}
 
 REGRAS ÉTICAS (CFO-118/2012):
 1. NUNCA invente horários. Antes de sugerir ou confirmar horários, chame action.type="check_slots".

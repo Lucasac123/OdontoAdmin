@@ -9,8 +9,10 @@ import {
   Search,
   Trash2,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
+import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioClinicMediaCategory,
   StudioClinicMediaItem,
@@ -24,6 +26,7 @@ import {
   STUDIO_MEDIA_CATEGORIES,
 } from '../../../utils/studioMediaUtils';
 import { compressClinicMediaImageFile } from '../../../services/marketingStudioAiService';
+import { enhanceClinicPhotoWithAI } from '../../../services/studioAiMediaService';
 
 interface StudioMediaLibraryViewProps {
   clinicMedia: StudioClinicMediaItem[];
@@ -41,6 +44,8 @@ interface StudioMediaLibraryViewProps {
   ) => Promise<void>;
   onDeleteClinicMedia: (id: string) => Promise<void>;
   onUseMediaInActiveScene: (mediaId: string) => void;
+  clinicProfile?: Partial<ClinicProfile>;
+  photoDirection?: string;
 }
 
 function defaultTitleFromFilename(fileName: string): string {
@@ -59,6 +64,8 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
   onUpdateClinicMedia,
   onDeleteClinicMedia,
   onUseMediaInActiveScene,
+  clinicProfile,
+  photoDirection,
 }) => {
   const [uploadCategory, setUploadCategory] =
     useState<StudioClinicMediaCategory>('clinic');
@@ -80,8 +87,45 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [enhancingId, setEnhancingId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleEnhancePhoto = async (item: StudioClinicMediaItem) => {
+    setEnhancingId(item.id);
+    setUploadError(null);
+    try {
+      const enhanced = await enhanceClinicPhotoWithAI({
+        sourceImageUrl: item.dataUrl,
+        preset: 'lighting_warm',
+        aspectRatio: item.height > item.width * 1.3 ? '9:16' : '4:5',
+        brandContext: photoDirection,
+        clinicProfile,
+      });
+
+      await onAddClinicMedia({
+        id: createStudioId('cmedia'),
+        title: `${item.title} (Tratada IA)`.slice(0, 120),
+        category: item.category,
+        description: item.description
+          ? `${item.description} · Tratamento de luz e enquadramento IA`
+          : 'Foto real aprimorada com iluminação natural de estúdio',
+        tags: [...item.tags, 'ia-aprimorada'].slice(0, 10),
+        dataUrl: enhanced.url,
+        thumbnailDataUrl: enhanced.url,
+        mimeType: enhanced.mimeType || 'image/png',
+        width: item.width || 1080,
+        height: item.height || 1350,
+        autoUseInAI: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      setUploadError(err?.message || 'Falha ao aprimorar foto com IA.');
+    } finally {
+      setEnhancingId(null);
+    }
+  };
 
   const activeAiCount = useMemo(
     () => clinicMedia.filter((item) => item.autoUseInAI).length,
@@ -643,6 +687,20 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
                         </div>
                       ) : (
                         <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={enhancingId === item.id || clinicMedia.length >= MAX_STUDIO_CLINIC_MEDIA_ITEMS}
+                            onClick={() => handleEnhancePhoto(item)}
+                            title="Melhorar luz e enquadramento com IA (salva cópia)"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-bg hover:border-accent text-[11px] font-medium text-text-primary disabled:opacity-50 cursor-pointer"
+                          >
+                            {enhancingId === item.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-accent" />
+                            ) : (
+                              <Wand2 className="w-3 h-3 text-accent" strokeWidth={1.5} />
+                            )}
+                            {enhancingId === item.id ? 'Tratando...' : 'Melhorar IA'}
+                          </button>
                           <button
                             type="button"
                             onClick={() => startEditing(item)}

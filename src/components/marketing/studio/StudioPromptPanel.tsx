@@ -52,6 +52,9 @@ interface StudioPromptPanelProps {
     prompt: string,
     tone?: StudioTemplateTone
   ) => Promise<void>;
+  onRunThreeDirections?: (prompt: string, tone?: StudioTemplateTone) => Promise<void>;
+  threeDirsLoading?: boolean;
+  initialPromptSeed?: { prompt: string; nonce: number } | null;
   onExtractStyleFromLink: (params: {
     urls: string[];
     extraNotes?: string;
@@ -118,6 +121,9 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
   onRemoveAsset,
   onApplyAssetToActiveScene,
   onRunPrompt,
+  onRunThreeDirections,
+  threeDirsLoading = false,
+  initialPromptSeed,
   onExtractStyleFromLink,
   onToggleApplyStyleToNewTemplates,
   onApplyExtractedStyle,
@@ -131,6 +137,13 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (initialPromptSeed?.prompt) {
+      setPromptMode('create');
+      setPromptText(initialPromptSeed.prompt);
+    }
+  }, [initialPromptSeed?.nonce]);
 
   const showCfoTopicNote = PROMO_CFO_PATTERN.test(promptText);
 
@@ -282,7 +295,7 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
 
           <button
             type="submit"
-            disabled={aiLoading || !promptText.trim()}
+            disabled={aiLoading || threeDirsLoading || !promptText.trim()}
             className="flex-1 h-9 inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             {aiLoading ? (
@@ -297,6 +310,25 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
               </>
             )}
           </button>
+
+          {promptMode === 'create' && onRunThreeDirections && (
+            <button
+              type="button"
+              disabled={aiLoading || threeDirsLoading || !promptText.trim()}
+              onClick={() => onRunThreeDirections(promptText, selectedTone)}
+              title="Gerar 3 variações visuais e de abordagem para escolher"
+              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              {threeDirsLoading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" strokeWidth={1.5} />
+                  3 direções...
+                </>
+              ) : (
+                '3 direções'
+              )}
+            </button>
+          )}
         </div>
 
         {aiError && (

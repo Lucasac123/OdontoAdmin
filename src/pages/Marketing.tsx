@@ -45,6 +45,7 @@ import {
   MarketingTemplateCategory,
   Patient,
   WhatsAppBotConfig,
+  WhatsAppConversation,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
@@ -61,7 +62,10 @@ import {
 import {
   BirthdayScope,
   buildPatientMarketingInsights,
+  computeMarketingFunnelByOrigin,
   computeMarketingMetrics,
+  computeMarketingOpportunities,
+  MarketingOpportunity,
   matchesSmartSegment,
   PreventiveMonths,
 } from '../utils/marketingAnalytics';
@@ -78,6 +82,7 @@ import { MarketingStudioTab } from '../components/marketing/studio/MarketingStud
 import {
   StudioBrandKit,
   StudioClinicMediaItem,
+  StudioFormat,
   StudioProject,
 } from '../types/marketingStudio';
 import {
@@ -90,7 +95,10 @@ import {
   MAX_STUDIO_CLINIC_MEDIA_ITEMS,
   sanitizeStudioClinicMediaItem,
 } from '../utils/studioMediaUtils';
-import { mergeWhatsAppBotConfig } from '../utils/whatsappScheduling';
+import {
+  AutomationCandidate,
+  mergeWhatsAppBotConfig,
+} from '../utils/whatsappScheduling';
 
 const MAX_STORED_LOGS = 400;
 
@@ -215,6 +223,12 @@ const Marketing = () => {
   const [studioClinicMedia, setStudioClinicMedia] = useState<
     StudioClinicMediaItem[]
   >([]);
+  const [conversations, setConversations] = useState<WhatsAppConversation[]>([]);
+  const [initialStudioSeed, setInitialStudioSeed] = useState<{
+    prompt: string;
+    format?: StudioFormat;
+    nonce: number;
+  } | null>(null);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
   const [messageTemplate, setMessageTemplate] = useState('');
 
@@ -418,6 +432,33 @@ const Marketing = () => {
     );
 
     return () => unsubscribe();
+  }, [user?.uid]);
+
+  // Subscribe to WhatsApp conversations for closed-loop funnel attribution
+  useEffect(() => {
+    if (!user?.uid) {
+      setConversations([]);
+      return;
+    }
+    const q = query(
+      collection(db, 'whatsapp_conversations'),
+      where('dentistId', '==', user.uid),
+      limit(250)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setConversations(
+          snap.docs.map(
+            (d) => ({ id: d.id, ...d.data() } as WhatsAppConversation)
+          )
+        );
+      },
+      () => {
+        // Non-fatal in offline mode
+      }
+    );
+    return () => unsub();
   }, [user?.uid]);
 
   // Subscribe to persistent clinic photo library in Firestore (studio_media)
@@ -702,6 +743,31 @@ const Marketing = () => {
     [marketingLogs, appointments, deals]
   );
 
+  const funnelRows = useMemo(
+    () =>
+      computeMarketingFunnelByOrigin({
+        logs: marketingLogs,
+        conversations,
+        appointments,
+        deals,
+        logOutcomes: metrics.logOutcomes,
+      }),
+    [marketingLogs, conversations, appointments, deals, metrics.logOutcomes]
+  );
+
+  const opportunities = useMemo(
+    () =>
+      computeMarketingOpportunities({
+        patients,
+        appointments,
+        deals,
+        logs: marketingLogs,
+        insights,
+        botConfig,
+      }),
+    [patients, appointments, deals, marketingLogs, insights, botConfig]
+  );
+
   const optOutCount = useMemo(
     () => patients.filter((p) => p.marketingOptOut).length,
     [patients]
@@ -938,6 +1004,8 @@ const Marketing = () => {
         tone: overrideTone || aiTone,
         customInstruction: overrideInstruction ?? aiInstruction,
         clinicProfile,
+        verbalIdentity: studioBrandKit.verbalIdentity,
+        brandVoiceNotes: studioBrandKit.brandVoiceNotes,
       });
       setAiVariations(results);
       setIsAiPanelOpen(true);
@@ -1066,6 +1134,48 @@ const Marketing = () => {
     setIsDispatchQueueOpen(true);
   };
 
+  const handleTriggerOpportunity = (opp: MarketingOpportunity) => {
+    if (opp.studioPrompt) {
+      setInitialStudioSeed({
+        prompt: opp.studioPrompt,
+        format: 'story',
+        nonce: Date.now(),
+      });
+      setActiveTab('studio');
+      return;
+    }
+    if (opp.segmentFilter) {
+      setSelectedFilters([opp.segmentFilter]);
+      if (opp.segmentFilter === 'birthdays') setBirthdayScope('week');
+      if (opp.segmentFilter === 'preventive') setPreventiveMonths(6);
+      const matchingTpl = templates.find(
+        (t) => t.category === SEGMENT_FILTER_TO_CATEGORY[opp.segmentFilter!]
+      );
+      if (matchingTpl) {
+        setActiveTemplateId(matchingTpl.id);
+        setMessageTemplate(matchingTpl.content);
+      }
+      setActiveTab('campaigns');
+    }
+  };
+
+  const handleReviewAutomationQueue = (candidates: AutomationCandidate[]) => {
+    const ids = candidates.map((c) => c.patient.id);
+    if (ids.length === 0) return;
+    setSelectedPatients(ids);
+    const firstRule = candidates[0]?.rule;
+    if (firstRule && SEGMENT_FILTER_TO_CATEGORY[firstRule]) {
+      const cat = SEGMENT_FILTER_TO_CATEGORY[firstRule];
+      const tpl = templates.find((t) => t.category === cat);
+      if (tpl) {
+        setActiveTemplateId(tpl.id);
+        setMessageTemplate(tpl.content);
+      }
+    }
+    setActiveTab('campaigns');
+    setIsDispatchQueueOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header & Google-style Underline Tabs */}
@@ -1180,11 +1290,13 @@ const Marketing = () => {
           onAddClinicMedia={handleAddClinicMedia}
           onUpdateClinicMedia={handleUpdateClinicMedia}
           onDeleteClinicMedia={handleDeleteClinicMedia}
+          initialStudioSeed={initialStudioSeed}
         />
       ) : activeTab === 'history' ? (
         <MarketingHistoryTab
           logs={marketingLogs}
           metrics={metrics}
+          funnelRows={funnelRows}
           onDeleteLog={handleDeleteLog}
         />
       ) : activeTab === 'whatsapp_bot' ? (
@@ -1196,6 +1308,9 @@ const Marketing = () => {
           patients={patients}
           appointments={appointments}
           onSaveConfig={handleSaveBotConfig}
+          verbalIdentity={studioBrandKit.verbalIdentity}
+          recentLogs={marketingLogs}
+          onReviewAutomationQueue={handleReviewAutomationQueue}
           onAppointmentCreated={(appt, newPatient) => {
             setAppointments((prev) => [...prev, appt]);
             if (newPatient) {
@@ -1214,7 +1329,44 @@ const Marketing = () => {
           }}
         />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-4">
+          {/* Opportunity Radar Strip */}
+          {opportunities.length > 0 && (
+            <section
+              aria-label="Radar de oportunidades da clínica"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+            >
+              {opportunities.map((opp) => (
+                <div
+                  key={opp.id}
+                  className="bg-surface border border-border-subtle rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-text-primary truncate">
+                        {opp.title}
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-accent shrink-0">
+                        {opp.metricValue}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-text-secondary truncate">
+                      {opp.detail}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerOpportunity(opp)}
+                    className="h-7 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-primary hover:border-accent transition-colors text-left cursor-pointer w-fit"
+                  >
+                    {opp.ctaLabel} →
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Smart Filters and Patient List */}
           <div className="lg:col-span-4 space-y-4">
             <div className="bg-surface p-4 rounded-xl border border-border-subtle space-y-4">
@@ -1798,6 +1950,7 @@ const Marketing = () => {
                 </div>
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

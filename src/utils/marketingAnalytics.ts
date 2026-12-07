@@ -2,11 +2,20 @@ import {
   Appointment,
   CRMDeal,
   MarketingContactLog,
+  MarketingOrigin,
   MarketingSegmentFilter,
   MarketingTemplateCategory,
   Patient,
+  WhatsAppBotConfig,
+  WhatsAppConversation,
 } from '../types';
 import { normalizeWhatsAppPhone } from '../data/marketingTemplates';
+import {
+  addDaysToDateStr,
+  formatDateBR,
+  getAvailableSlotsForDate,
+  getSaoPauloNowParts,
+} from './whatsappScheduling';
 
 export type BirthdayScope = 'today' | 'week' | 'month';
 export type PreventiveMonths = 4 | 6 | 12;
@@ -425,4 +434,277 @@ export function computeMarketingMetrics(
     byCategory,
     logOutcomes,
   };
+}
+
+export interface MarketingOpportunity {
+  id: string;
+  kind: 'free_slots' | 'preventive' | 'budget' | 'birthdays';
+  title: string;
+  detail: string;
+  metricValue: string;
+  ctaLabel: string;
+  segmentFilter?: MarketingSegmentFilter;
+  studioPrompt?: string;
+}
+
+export function computeMarketingOpportunities(params: {
+  patients: Patient[];
+  appointments: Appointment[];
+  deals: CRMDeal[];
+  logs: MarketingContactLog[];
+  insights: Map<string, PatientMarketingInsight>;
+  botConfig?: WhatsAppBotConfig;
+  now?: Date;
+}): MarketingOpportunity[] {
+  const now = params.now || new Date();
+  const nowMs = now.getTime();
+  const items: MarketingOpportunity[] = [];
+
+  // 1. Free slots tomorrow -> 1-click Story or waitlist reactivation
+  if (params.botConfig) {
+    const spNow = getSaoPauloNowParts(now);
+    const tomorrowStr = addDaysToDateStr(spNow.dateStr, 1);
+    const tomorrowAvailability = getAvailableSlotsForDate(
+      tomorrowStr,
+      params.botConfig,
+      params.appointments,
+      now
+    );
+    if (tomorrowAvailability.slots.length >= 2) {
+      const sampleSlots = tomorrowAvailability.slots.slice(0, 3).join(', ');
+      items.push({
+        id: `opp_slots_${tomorrowStr}`,
+        kind: 'free_slots',
+        title: `Amanhã (${tomorrowAvailability.dateBR})`,
+        detail: `${sampleSlots} disponíveis`,
+        metricValue: `${tomorrowAvailability.slots.length} horários livres`,
+        ctaLabel: 'Criar Story de horários',
+        studioPrompt: `Crie um Story clean e ético (sem mencionar preços ou descontos) informando que temos horários disponíveis para avaliação amanhã, ${tomorrowAvailability.dateBR} (${tomorrowAvailability.weekdayLabel}), nos períodos de ${sampleSlots}. Chamada direta para responder no WhatsApp.`,
+      });
+    }
+  }
+
+  // 2. Preventive 6+ months overdue
+  let preventiveCount = 0;
+  let birthdayWeekCount = 0;
+  for (const ins of params.insights.values()) {
+    if (!ins.hasValidPhone || ins.patient.marketingOptOut) continue;
+    if (
+      matchesSmartSegment(
+        ins,
+        'preventive',
+        { birthdayScope: 'week', preventiveMonths: 6 },
+        now
+      )
+    ) {
+      preventiveCount += 1;
+    }
+    if (
+      matchesSmartSegment(
+        ins,
+        'birthdays',
+        { birthdayScope: 'week', preventiveMonths: 6 },
+        now
+      )
+    ) {
+      birthdayWeekCount += 1;
+    }
+  }
+
+  if (preventiveCount > 0) {
+    items.push({
+      id: 'opp_preventive_6m',
+      kind: 'preventive',
+      title: 'Retorno preventivo (6m+)',
+      detail: 'Sem consulta futura agendada',
+      metricValue: `${preventiveCount} ${preventiveCount === 1 ? 'paciente' : 'pacientes'}`,
+      ctaLabel: 'Abrir campanha',
+      segmentFilter: 'preventive',
+    });
+  }
+
+  // 3. Open CRM deals stalled > 7 days
+  const sevenDaysMs = 7 * DAY_MS;
+  const openOldDeals = params.deals.filter((d) => {
+    if (d.status !== 'negotiation') return false;
+    const ms = safeTime(d.updatedAt) ?? safeTime(d.createdAt);
+    return ms !== null && nowMs - ms >= sevenDaysMs;
+  });
+  if (openOldDeals.length > 0) {
+    const totalVal = openOldDeals.reduce((sum, d) => sum + (Number(d.value) || 0), 0);
+    items.push({
+      id: 'opp_deals_7d',
+      kind: 'budget',
+      title: 'Orçamentos sem retorno (+7d)',
+      detail: `R$ ${Math.round(totalVal).toLocaleString('pt-BR')} em aberto`,
+      metricValue: `${openOldDeals.length} ${openOldDeals.length === 1 ? 'orçamento' : 'orçamentos'}`,
+      ctaLabel: 'Acompanhar',
+      segmentFilter: 'budget',
+    });
+  }
+
+  // 4. Birthdays this week
+  if (birthdayWeekCount > 0) {
+    items.push({
+      id: 'opp_birthdays_week',
+      kind: 'birthdays',
+      title: 'Aniversariantes da semana',
+      detail: 'Relacionamento humanizado',
+      metricValue: `${birthdayWeekCount} ${birthdayWeekCount === 1 ? 'paciente' : 'pacientes'}`,
+      ctaLabel: 'Parabenizar',
+      segmentFilter: 'birthdays',
+    });
+  }
+
+  return items;
+}
+
+export interface MarketingOriginFunnelRow {
+  origin: MarketingOrigin;
+  label: string;
+  touches: number;
+  conversations: number;
+  appointments: number;
+  approvedDeals: number;
+  revenue: number;
+}
+
+export function extractTrackingOriginFromText(text: string): {
+  origin?: MarketingOrigin;
+  sourceProjectId?: string;
+  sourceLabel?: string;
+} {
+  if (!text) return {};
+  const stMatch = text.match(/\[Ref:\s*(ST|CP)-([A-Za-z0-9_-]{3,40})\]/i);
+  if (stMatch) {
+    const prefix = stMatch[1].toUpperCase();
+    const id = stMatch[2];
+    return {
+      origin: prefix === 'ST' ? 'studio' : 'campaign',
+      sourceProjectId: prefix === 'ST' ? id : undefined,
+      sourceLabel: prefix === 'ST' ? `Estúdio (${id})` : `Campanha (${id})`,
+    };
+  }
+  return {};
+}
+
+export function buildTrackableWhatsAppUrl(params: {
+  phone?: string;
+  origin: 'studio' | 'campaign';
+  sourceId: string;
+  prefillMessage: string;
+}): string {
+  const digits = normalizeWhatsAppPhone(params.phone || '');
+  const prefix = params.origin === 'studio' ? 'ST' : 'CP';
+  const cleanId = params.sourceId.replace(/[^A-Za-z0-9_-]/g, '').slice(-24) || 'post';
+  const tag = `[Ref: ${prefix}-${cleanId}]`;
+  const text = params.prefillMessage.includes('[Ref:')
+    ? params.prefillMessage
+    : `${params.prefillMessage.trim()} ${tag}`;
+  if (digits) {
+    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  }
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+export function computeMarketingFunnelByOrigin(params: {
+  logs: MarketingContactLog[];
+  conversations: WhatsAppConversation[];
+  appointments: Appointment[];
+  deals: CRMDeal[];
+  logOutcomes: Record<string, MarketingLogOutcome>;
+  now?: Date;
+}): MarketingOriginFunnelRow[] {
+  const nowMs = (params.now || new Date()).getTime();
+  const thirtyDaysAgoMs = nowMs - 30 * DAY_MS;
+
+  const buckets = new Map<
+    MarketingOrigin,
+    {
+      touches: number;
+      patientIds: Set<string>;
+      conversations: number;
+      appointments: number;
+      approvedDeals: number;
+      revenue: number;
+    }
+  >();
+
+  const getBucket = (origin: MarketingOrigin) => {
+    let b = buckets.get(origin);
+    if (!b) {
+      b = {
+        touches: 0,
+        patientIds: new Set<string>(),
+        conversations: 0,
+        appointments: 0,
+        approvedDeals: 0,
+        revenue: 0,
+      };
+      buckets.set(origin, b);
+    }
+    return b;
+  };
+
+  for (const log of params.logs) {
+    const ms = safeTime(log.sentAt);
+    if (ms === null || ms < thirtyDaysAgoMs) continue;
+    const origin: MarketingOrigin = log.origin || 'campaign';
+    const b = getBucket(origin);
+    b.touches += 1;
+    if (log.patientId) b.patientIds.add(log.patientId);
+
+    const outcome = params.logOutcomes[log.id];
+    if (outcome?.bookedAppointmentAt) b.appointments += 1;
+    if (outcome?.approvedDealValue) {
+      b.approvedDeals += 1;
+      b.revenue += outcome.approvedDealValue;
+    }
+  }
+
+  for (const conv of params.conversations) {
+    const ms = safeTime(conv.lastMessageAt) ?? safeTime(conv.updatedAt);
+    if (ms === null || ms < thirtyDaysAgoMs) continue;
+    const origin: MarketingOrigin = conv.origin || 'organic';
+    const b = getBucket(origin);
+    b.conversations += 1;
+    if (origin === 'studio' || origin === 'organic') {
+      if (conv.status === 'scheduled' || conv.lastAppointmentId) {
+        b.appointments += 1;
+      }
+      if (conv.patientId) {
+        const patientDeals = params.deals.filter(
+          (d) => d.patientId === conv.patientId && d.status === 'approved'
+        );
+        for (const pd of patientDeals) {
+          const dMs = safeTime(pd.updatedAt) ?? safeTime(pd.createdAt);
+          if (dMs !== null && dMs >= ms) {
+            b.approvedDeals += 1;
+            b.revenue += Number(pd.value) || 0;
+          }
+        }
+      }
+    }
+  }
+
+  const LABELS: Record<MarketingOrigin, string> = {
+    campaign: 'Campanhas ativas',
+    studio: 'Posts e Stories (Estúdio)',
+    automation: 'Automações contínuas',
+    organic: 'WhatsApp orgânico (IA)',
+  };
+
+  const order: MarketingOrigin[] = ['campaign', 'studio', 'automation', 'organic'];
+  return order.map((origin) => {
+    const b = getBucket(origin);
+    return {
+      origin,
+      label: LABELS[origin],
+      touches: b.touches,
+      conversations: b.conversations,
+      appointments: b.appointments,
+      approvedDeals: b.approvedDeals,
+      revenue: b.revenue,
+    };
+  });
 }

@@ -11,6 +11,7 @@ import {
   Instagram,
   Loader2,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   Share2,
@@ -23,6 +24,7 @@ import {
   StudioExportPlatform,
   StudioMediaAsset,
   StudioProject,
+  StudioScene,
 } from '../../../../types/marketingStudio';
 import {
   formatTimecode,
@@ -57,6 +59,7 @@ interface StudioHyperframesStageProps {
   sourceVideoEl?: HTMLVideoElement | null;
   instagramConnected?: boolean;
   onUpdateProjectMeta?: (patch: Partial<StudioProject>) => void;
+  onUpdateScene?: (index: number, patch: Partial<StudioScene>) => void;
   onExportFeedback: (feedback: {
     type: 'success' | 'error' | 'info';
     text: string;
@@ -78,6 +81,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   sourceVideoEl,
   instagramConnected,
   onUpdateProjectMeta,
+  onUpdateScene,
   onExportFeedback,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -88,6 +92,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [showSafeZones, setShowSafeZones] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [inlineEditing, setInlineEditing] = useState(false);
 
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [isExportingVideo, setIsExportingVideo] = useState(false);
@@ -562,6 +567,21 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {!isVideoEditMode && onUpdateScene && (
+            <button
+              type="button"
+              onClick={() => setInlineEditing((v) => !v)}
+              title="Editar textos da cena atual direto na prévia"
+              className={`h-7 px-2 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
+                inlineEditing
+                  ? 'border-accent/40 bg-accent/10 text-accent'
+                  : 'border-border-subtle bg-bg text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <Pencil className="w-3 h-3" strokeWidth={1.5} />
+              Editar na tela
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setIsMuted((m) => !m)}
@@ -618,6 +638,52 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
           />
         </div>
       </div>
+
+      {/* Quick Inline Stage Editor */}
+      {inlineEditing && !isVideoEditMode && onUpdateScene && project.scenes[selectedSceneIndex] && (
+        <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-text-secondary">
+            <span>Edição direta · Cena {selectedSceneIndex + 1}</span>
+            <button
+              type="button"
+              onClick={() => setInlineEditing(false)}
+              className="text-accent hover:underline cursor-pointer"
+            >
+              Concluir
+            </button>
+          </div>
+          <input
+            type="text"
+            maxLength={36}
+            value={project.scenes[selectedSceneIndex].badgeText || ''}
+            onChange={(e) =>
+              onUpdateScene(selectedSceneIndex, { badgeText: e.target.value })
+            }
+            placeholder="Rótulo / Kicker"
+            className="w-full rounded-md border border-border-subtle bg-surface px-2.5 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+          />
+          <input
+            type="text"
+            maxLength={110}
+            value={project.scenes[selectedSceneIndex].title}
+            onChange={(e) =>
+              onUpdateScene(selectedSceneIndex, { title: e.target.value })
+            }
+            placeholder="Título principal na tela"
+            className="w-full rounded-md border border-border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary focus:border-accent focus:outline-none"
+          />
+          <textarea
+            rows={2}
+            maxLength={220}
+            value={project.scenes[selectedSceneIndex].subtitle}
+            onChange={(e) =>
+              onUpdateScene(selectedSceneIndex, { subtitle: e.target.value })
+            }
+            placeholder="Subtítulo de apoio"
+            className="w-full rounded-md border border-border-subtle bg-surface px-2.5 py-1.5 text-xs text-text-primary resize-none focus:border-accent focus:outline-none"
+          />
+        </div>
+      )}
 
       {/* Layout Overlap / Readability Warnings */}
       {compiled.layoutWarnings.length > 0 && (

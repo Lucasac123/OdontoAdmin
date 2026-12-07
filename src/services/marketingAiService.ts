@@ -1,4 +1,5 @@
 import { MarketingTemplateCategory } from '../types';
+import { StudioVerbalIdentity } from '../types/marketingStudio';
 import { ClinicProfile } from '../hooks/useClinicProfile';
 import { MARKETING_TEMPLATE_CATEGORIES } from '../data/marketingTemplates';
 import { generateContentRouterStream } from './aiRouter';
@@ -98,6 +99,8 @@ export async function generateMarketingVariationsWithAI({
   tone,
   customInstruction,
   clinicProfile,
+  verbalIdentity,
+  brandVoiceNotes,
   signal,
 }: {
   baseText: string;
@@ -105,11 +108,22 @@ export async function generateMarketingVariationsWithAI({
   tone: MarketingAiTone;
   customInstruction?: string;
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'phone'>;
+  verbalIdentity?: StudioVerbalIdentity;
+  brandVoiceNotes?: string;
   signal?: AbortSignal;
 }): Promise<string[]> {
   const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
   const categoryLabel =
     MARKETING_TEMPLATE_CATEGORIES[category]?.label || 'Relacionamento';
+
+  const verbalParts = [
+    verbalIdentity?.instagramHandle ? `Instagram: ${verbalIdentity.instagramHandle}` : '',
+    verbalIdentity?.neighborhoodCity ? `Localização: ${verbalIdentity.neighborhoodCity}` : '',
+    verbalIdentity?.signature ? `Assinatura: ${verbalIdentity.signature}` : '',
+    verbalIdentity?.differentials ? `Diferenciais: ${verbalIdentity.differentials}` : '',
+    verbalIdentity?.avoidWords ? `EVITAR expressões: ${verbalIdentity.avoidWords}` : '',
+    brandVoiceNotes ? `Tom visual/marca: ${brandVoiceNotes}` : '',
+  ].filter(Boolean);
 
   const systemInstruction = `Você é especialista em relacionamento e comunicação ética com pacientes odontológicos no Brasil.
 REGRAS OBRIGATÓRIAS (Código de Ética Odontológica - Resolução CFO-118/2012):
@@ -123,6 +137,7 @@ REGRAS OBRIGATÓRIAS (Código de Ética Odontológica - Resolução CFO-118/2012
     `Categoria da campanha: ${categoryLabel}.`,
     `Tom desejado: ${TONE_INSTRUCTIONS[tone]}`,
     `Clínica de referência: ${clinicProfile.clinicName} | Dentista: ${clinicProfile.dentistName}.`,
+    verbalParts.length > 0 ? `Identidade verbal da clínica:\n${verbalParts.join('\n')}` : '',
     baseText.trim()
       ? `Texto base atual (use como referência e melhore/adapte, corrigindo qualquer termo antiético se houver):\n"""\n${baseText.trim()}\n"""`
       : 'Não há texto base; crie 3 opções originais para esta categoria.',

@@ -14,11 +14,19 @@ import { getApiUrl } from './gemini';
 import { buildInventoryAiRouterConfig } from './inventoryAiService';
 import {
   applyBrandKitToProject,
+  brandKitToCustomStyle,
+  computeContrastTextColor,
+  createProjectFromPreset,
   createStudioId,
   parseExtractedStyleFromAI,
   parseStudioProjectFromAI,
+  sanitizeHexColor,
+  sanitizeStudioBrandKit,
   STUDIO_BODY_FONT_OPTIONS,
+  STUDIO_FONT_PAIRINGS,
   STUDIO_HEADING_FONT_OPTIONS,
+  STUDIO_PRESET_TEMPLATES,
+  STUDIO_SURFACE_STYLES,
   STUDIO_TEMPLATE_TONES,
   STUDIO_THEMES,
 } from '../utils/marketingStudioUtils';
@@ -321,7 +329,18 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO (sem texto extra) no formato:
       "subtitle": "Subtítulo complementar",
       "caption": "Legenda curta estilo Reels exibida na parte inferior",
       "durationSec": 3.5,
-      "layout": "hook" | "media-focus" | "split" | "educational" | "quote" | "cta",
+      "layout": "hook" | "media-focus" | "split" | "educational" | "quote" | "cta" | "myth-truth" | "checklist" | "ig-question" | "metric-stat" | "review-quote" | "cta-profile",
+      "textAlign": "left" | "center",
+      "blockData": {
+        "myth": "Mito comum (opcional para myth-truth)",
+        "truth": "Verdade clínica (opcional para myth-truth)",
+        "checklistItems": ["Passo 1", "Passo 2", "Passo 3"],
+        "questionPrompt": "Pergunta para caixinha (opcional para ig-question)",
+        "statValue": "6 meses (opcional para metric-stat)",
+        "statLabel": "Descrição curta do dado (opcional para metric-stat)",
+        "reviewQuote": "Relato humanizado (opcional para review-quote)",
+        "ctaLabel": "Agendar avaliação pelo WhatsApp (opcional para cta-profile)"
+      },
       "animation": "fade-up" | "kinetic-pop" | "slide-left" | "none",
       "transition": "fade" | "slide-up" | "zoom" | "cut",
       "assetId": "id_do_asset_ou_null",
@@ -339,18 +358,32 @@ function describeClinicBrandKit(
   clinicName?: string
 ): string {
   if (!brandKit || !brandKit.enabled) return '';
+  const safe = sanitizeStudioBrandKit(brandKit);
   const headingLabel =
-    STUDIO_HEADING_FONT_OPTIONS.find((f) => f.id === brandKit.headingFont)?.label ||
-    brandKit.headingFont;
+    STUDIO_HEADING_FONT_OPTIONS.find((f) => f.id === safe.headingFont)?.label ||
+    safe.headingFont;
   const bodyLabel =
-    STUDIO_BODY_FONT_OPTIONS.find((f) => f.id === brandKit.bodyFont)?.label ||
-    brandKit.bodyFont;
-  return `IDENTIDADE VISUAL SALVA DA CLÍNICA (${clinicName || 'Clínica'} — aplicar automaticamente):
-- Paleta oficial: destaque ${brandKit.palette.primary}, fundo principal ${brandKit.palette.background}, fundo secundário ${brandKit.palette.secondary}, texto ${brandKit.palette.text} (${brandKit.palette.isDark ? 'fundo escuro' : 'fundo claro'})
-- Tipografia oficial: títulos em ${headingLabel}, textos e legendas em ${bodyLabel}
-- Logotipo: ativo no ${brandKit.logoPosition === 'top' ? 'topo' : 'rodapé'} das artes
-${brandKit.brandVoiceNotes ? `- Diretrizes visuais da marca: ${brandKit.brandVoiceNotes}` : ''}
-Respeite a identidade visual oficial da clínica na estrutura, no tom e na sugestão de layout.`;
+    STUDIO_BODY_FONT_OPTIONS.find((f) => f.id === safe.bodyFont)?.label ||
+    safe.bodyFont;
+  const pairMeta = STUDIO_FONT_PAIRINGS.find((p) => p.id === safe.fontPairing);
+  const surfaceMeta = STUDIO_SURFACE_STYLES.find((s) => s.id === safe.surfaceStyle);
+  const vi = safe.verbalIdentity;
+  const verbalParts = [
+    vi?.instagramHandle ? `Instagram oficial: ${vi.instagramHandle}` : '',
+    vi?.neighborhoodCity ? `Localização: ${vi.neighborhoodCity}` : '',
+    vi?.signature ? `Assinatura da clínica: ${vi.signature}` : '',
+    vi?.differentials ? `Diferenciais: ${vi.differentials}` : '',
+    vi?.avoidWords ? `Palavras/abordagens a EVITAR: ${vi.avoidWords}` : '',
+  ].filter(Boolean);
+
+  return `IDENTIDADE VISUAL E VERBAL DA CLÍNICA (${clinicName || 'Clínica'} — aplicar automaticamente):
+- Paleta oficial: destaque ${safe.palette.primary}, fundo principal ${safe.palette.background}, fundo secundário ${safe.palette.secondary}, texto ${safe.palette.text} (${safe.palette.isDark ? 'fundo escuro' : 'fundo claro'})
+- Tipografia e acabamento: ${pairMeta ? `${pairMeta.label} (${pairMeta.description})` : `${headingLabel} + ${bodyLabel}`} · Superfície ${surfaceMeta?.label || 'Limpa'}
+- Logotipo: ativo no ${safe.logoPosition === 'top' ? 'topo' : 'rodapé'} das artes
+${safe.photoDirection ? `- Direção fotográfica padrão: ${safe.photoDirection}` : ''}
+${safe.brandVoiceNotes ? `- Diretrizes visuais da marca: ${safe.brandVoiceNotes}` : ''}
+${verbalParts.length > 0 ? `- Identidade verbal: ${verbalParts.join(' | ')}` : ''}
+Respeite rigorosamente essa identidade visual e verbal na estrutura, no tom, nas legendas e na sugestão de layout.`;
 }
 
 function describeActiveReferenceStyle(style?: StudioExtractedStyle | null): string {
@@ -885,4 +918,353 @@ export async function runStudioDirectorWithAI({
   }
 
   return { project: finalProject, summary: parsed.summary };
+}
+
+export async function extractBrandSystemWithAI({
+  clinicProfile,
+  logoDataUrl,
+  referenceUrls,
+  screenshotDataUrls,
+  notes,
+  signal,
+}: {
+  clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'specialty'> & {
+    city?: string;
+  };
+  logoDataUrl?: string | null;
+  referenceUrls?: string[];
+  screenshotDataUrls?: string[];
+  notes?: string;
+  signal?: AbortSignal;
+}): Promise<Partial<StudioBrandKit>> {
+  const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
+  const validPairIds = STUDIO_FONT_PAIRINGS.map((p) => `${p.id} (${p.description})`).join(', ');
+  const validSurfaceIds = STUDIO_SURFACE_STYLES.map((s) => s.id).join(' | ');
+
+  const systemInstruction = `Você é um Diretor de Arte especialista em identidade visual para clínicas odontológicas brasileiras.
+Analise o logotipo, as imagens/prints de referência (Instagram/site) e o contexto da clínica para sintetizar um Brand System coeso e com contraste WCAG AA (>= 4.5:1 entre background e text).
+RETORNE ESTRITAMENTE JSON VÁLIDO:
+{
+  "palette": {
+    "primary": "#9A4A17",
+    "secondary": "#ECE4D8",
+    "background": "#F7F3EC",
+    "text": "#1C1917",
+    "isDark": false
+  },
+  "fontPairing": "editorial-sereno" | "clinica-contemporanea" | "boutique-classica" | "moderna-direta" | "humanizada-suave",
+  "surfaceStyle": ${validSurfaceIds.split(' | ').map((s) => `"${s}"`).join(' | ')},
+  "photoDirection": "Prompt fixo curto de fotografia da clínica (iluminação, ambiente, lente, paleta natural, sem estética artificial)",
+  "brandVoiceNotes": "Diretriz visual e de posicionamento em até 160 caracteres"
+}`;
+
+  const textParts = [
+    `Clínica: ${clinicProfile.clinicName} | Dentista: ${clinicProfile.dentistName} (${clinicProfile.specialty}) | Cidade: ${clinicProfile.city || 'Brasil'}.`,
+    `Pares tipográficos permitidos: ${validPairIds}.`,
+    referenceUrls && referenceUrls.length > 0 ? `Links de referência: ${referenceUrls.join(', ')}` : '',
+    notes?.trim() ? `Preferências informadas: ${notes.trim()}` : '',
+    'Extraia cores harmônicas do logotipo/referências garantindo legibilidade máxima entre background e text.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const parts: any[] = [{ text: textParts }];
+  const images = [logoDataUrl, ...(screenshotDataUrls || [])].filter(
+    (u): u is string => typeof u === 'string' && u.startsWith('data:image/')
+  );
+  for (const img of images.slice(0, 4)) {
+    const match = img.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (match) {
+      parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+    }
+  }
+
+  let fullText = '';
+  const stream = generateContentRouterStream(
+    providersPriority,
+    apiKeys,
+    [{ role: 'user', parts }],
+    systemInstruction,
+    signal,
+    { responseMimeType: 'application/json', temperature: 0.35 }
+  );
+  for await (const chunk of stream) {
+    if (chunk.text) fullText += chunk.text;
+  }
+
+  const jsonMatch = fullText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error('Não foi possível sintetizar a identidade visual. Tente novamente.');
+  }
+  const parsed = JSON.parse(jsonMatch[0]);
+  const sanitized = sanitizeStudioBrandKit({
+    palette: {
+      primary: sanitizeHexColor(parsed?.palette?.primary, '#9A4A17'),
+      secondary: sanitizeHexColor(parsed?.palette?.secondary, '#ECE4D8'),
+      background: sanitizeHexColor(parsed?.palette?.background, '#F7F3EC'),
+      text: sanitizeHexColor(
+        parsed?.palette?.text,
+        computeContrastTextColor(parsed?.palette?.background || '#F7F3EC')
+      ),
+      isDark: Boolean(parsed?.palette?.isDark),
+    },
+    fontPairing: parsed?.fontPairing,
+    surfaceStyle: parsed?.surfaceStyle,
+    photoDirection: parsed?.photoDirection,
+    brandVoiceNotes: parsed?.brandVoiceNotes,
+  });
+
+  const pairMeta =
+    STUDIO_FONT_PAIRINGS.find((p) => p.id === sanitized.fontPairing) ||
+    STUDIO_FONT_PAIRINGS[0];
+
+  return {
+    palette: sanitized.palette,
+    fontPairing: sanitized.fontPairing,
+    headingFont: pairMeta.headingFont,
+    bodyFont: pairMeta.bodyFont,
+    surfaceStyle: sanitized.surfaceStyle,
+    photoDirection: sanitized.photoDirection,
+    brandVoiceNotes: sanitized.brandVoiceNotes,
+  };
+}
+
+export async function generateThreeDirectionsWithAI({
+  prompt,
+  targetFormat,
+  currentProject,
+  assets,
+  autoUseClinicMedia = true,
+  clinicProfile,
+  brandKit,
+  signal,
+}: {
+  prompt: string;
+  targetFormat: StudioFormat;
+  currentProject: StudioProject;
+  assets: StudioMediaAsset[];
+  autoUseClinicMedia?: boolean;
+  clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'specialty' | 'phone'>;
+  brandKit?: StudioBrandKit | null;
+  signal?: AbortSignal;
+}): Promise<{ project: StudioProject; directionLabel: string; summary: string }[]> {
+  const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
+  const eligibleAssets = autoUseClinicMedia
+    ? selectRelevantClinicMediaForTopic(prompt, assets, 6)
+    : assets.filter((a) => a.source !== 'library');
+
+  const assetCatalog =
+    eligibleAssets.length > 0
+      ? eligibleAssets.map((a) => `id="${a.id}" (${a.name})`).join(', ')
+      : 'nenhuma mídia anexada';
+
+  const systemInstruction = `Você cria 3 direções criativas distintas (ex: 1. Editorial Direta, 2. Didática com Bloco Mito/Checklist, 3. Humanizada/Autoridade) para um mesmo tema odontológico ético (CFO-118/2012 — zero preços, descontos, promoções ou "antes e depois").
+RETORNE ESTRITAMENTE JSON VÁLIDO:
+{
+  "directions": [
+    {
+      "directionLabel": "Nome curto da direção criativa",
+      "project": { ...mesma estrutura de StudioProject JSON com title, format, theme, summary, layoutSuggestionReason, instagramCaption, hashtags, scenes... }
+    }
+  ]
+}`;
+
+  const userPrompt = [
+    `Clínica: ${clinicProfile.clinicName} | Profissional: ${clinicProfile.dentistName} (${clinicProfile.specialty}) | CRO: ${clinicProfile.cro || 'a informar'}`,
+    `Formato: ${targetFormat}.`,
+    describeClinicBrandKit(brandKit, clinicProfile.clinicName),
+    `Mídias disponíveis: ${assetCatalog}`,
+    `TEMA / BRIEFING PARA GERAR 3 DIREÇÕES DISTINTAS:\n"${prompt.trim()}"`,
+    'Varie temas visuais, ângulos narrativos e use blocos ricos (myth-truth, checklist, metric-stat, ig-question, review-quote, cta-profile) quando enriquecer o conteúdo.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  let fullText = '';
+  const stream = generateContentRouterStream(
+    providersPriority,
+    apiKeys,
+    [{ role: 'user', parts: [{ text: userPrompt }] }],
+    systemInstruction,
+    signal,
+    { responseMimeType: 'application/json', temperature: 0.8 }
+  );
+  for await (const chunk of stream) {
+    if (chunk.text) fullText += chunk.text;
+  }
+
+  const jsonMatch = fullText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error('A IA não retornou as 3 direções criativas.');
+  }
+  const parsedRoot = JSON.parse(jsonMatch[0]);
+  const rawDirs: any[] = Array.isArray(parsedRoot?.directions) ? parsedRoot.directions : [];
+  if (rawDirs.length === 0) {
+    throw new Error('Nenhuma direção criativa válida foi retornada.');
+  }
+
+  return rawDirs.slice(0, 3).map((d, idx) => {
+    const rawProj = d?.project || d;
+    const baseCopy = {
+      ...currentProject,
+      id: createStudioId('studio'),
+      format: targetFormat,
+    };
+    const { project, summary } = parseStudioProjectFromAI(
+      JSON.stringify(rawProj),
+      baseCopy,
+      assets
+    );
+    let finalProj = project;
+    if (autoUseClinicMedia && eligibleAssets.length > 0) {
+      finalProj = ensureClinicMediaIntegratedInProject(finalProj, eligibleAssets);
+    }
+    if (brandKit?.enabled) {
+      finalProj = applyBrandKitToProject(finalProj, brandKit, clinicProfile.clinicName);
+    }
+    return {
+      project: finalProj,
+      directionLabel:
+        typeof d?.directionLabel === 'string' && d.directionLabel.trim()
+          ? d.directionLabel.trim().slice(0, 40)
+          : `Direção ${idx + 1}`,
+      summary,
+    };
+  });
+}
+
+export async function generateBatchEditorialCalendarWithAI({
+  horizon,
+  postsPerWeek,
+  focusThemes,
+  startDate,
+  clinicProfile,
+  brandKit,
+  assets,
+  autoUseClinicMedia = true,
+  signal,
+}: {
+  horizon: 'week' | 'month';
+  postsPerWeek: 2 | 3 | 5;
+  focusThemes: string;
+  startDate: string;
+  clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'specialty' | 'phone'>;
+  brandKit?: StudioBrandKit | null;
+  assets: StudioMediaAsset[];
+  autoUseClinicMedia?: boolean;
+  signal?: AbortSignal;
+}): Promise<StudioProject[]> {
+  const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
+  const totalPosts = horizon === 'week' ? postsPerWeek : Math.min(12, postsPerWeek * 4);
+  const eligibleAssets = autoUseClinicMedia ? assets.slice(0, 10) : [];
+  const assetList =
+    eligibleAssets.length > 0
+      ? eligibleAssets.map((a) => `id="${a.id}" (${a.name}, ${a.category || 'clinic'})`).join('\n')
+      : 'Sem fotos cadastradas — usar composição editorial limpa.';
+
+  const systemInstruction = `Você é Estrategista de Conteúdo Odontológico (CFO-118/2012).
+Planeje ${totalPosts} rascunhos completos e variados (Posts, Carrosséis, Stories e Reels educativos) para o calendário editorial.
+REGRAS CFO: ZERO preços, descontos, promoções, brindes ou "antes e depois".
+RETORNE ESTRITAMENTE JSON VÁLIDO:
+{
+  "posts": [
+    {
+      "dayOffset": 0,
+      "recommendedTime": "18:00",
+      "project": { "title": "...", "format": "carousel" | "post" | "reels" | "story", "theme": "editorial-warm", "instagramCaption": "...", "hashtags": ["#saudebucal"], "scenes": [ { "title": "...", "subtitle": "...", "caption": "...", "durationSec": 4, "layout": "hook" | "educational" | "myth-truth" | "checklist" | "cta-profile", "animation": "fade-up", "transition": "fade", "assetId": null, "overlayOpacity": 0.45, "badgeText": "Educativo", "blockData": {} } ] }
+    }
+  ]
+}`;
+
+  const prompt = [
+    `Clínica: ${clinicProfile.clinicName} | Dentista: ${clinicProfile.dentistName} (${clinicProfile.specialty}) | CRO: ${clinicProfile.cro || 'a informar'}`,
+    `Quantidade exata de publicações no array "posts": ${totalPosts} distribuídas ao longo de ${horizon === 'week' ? '7 dias' : '28 dias'}.`,
+    `Foco editorial pedido: ${focusThemes.trim() || 'Prevenção, bastidores da clínica, tirar dúvidas e posicionamento ético.'}`,
+    describeClinicBrandKit(brandKit, clinicProfile.clinicName),
+    `Fotos da clínica para distribuir nos posts:\n${assetList}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  let fullText = '';
+  const stream = generateContentRouterStream(
+    providersPriority,
+    apiKeys,
+    [{ role: 'user', parts: [{ text: prompt }] }],
+    systemInstruction,
+    signal,
+    { responseMimeType: 'application/json', temperature: 0.7 }
+  );
+  for await (const chunk of stream) {
+    if (chunk.text) fullText += chunk.text;
+  }
+
+  const jsonMatch = fullText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error('A IA não retornou uma pauta válida em lote.');
+  }
+  const parsed = JSON.parse(jsonMatch[0]);
+  const rawPosts: any[] = Array.isArray(parsed?.posts) ? parsed.posts : [];
+  if (rawPosts.length === 0) {
+    throw new Error('Nenhum rascunho foi gerado para a pauta.');
+  }
+
+  const totalDaysSpan = horizon === 'week' ? 7 : 28;
+  const baseDate = new Date(`${startDate}T12:00:00-03:00`);
+
+  return rawPosts.slice(0, totalPosts).map((entry, idx) => {
+    const fallbackOffset = Math.round((idx * totalDaysSpan) / Math.max(1, totalPosts));
+    const offset =
+      typeof entry?.dayOffset === 'number' && entry.dayOffset >= 0 && entry.dayOffset < 35
+        ? Math.round(entry.dayOffset)
+        : fallbackOffset;
+    const d = new Date(baseDate);
+    d.setUTCDate(d.getUTCDate() + offset);
+    const yyyy = d.getUTCFullYear();
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const scheduledDate = `${yyyy}-${mm}-${dd}`;
+    const scheduledTime =
+      typeof entry?.recommendedTime === 'string' && /^\d{2}:\d{2}$/.test(entry.recommendedTime)
+        ? entry.recommendedTime
+        : '18:00';
+
+    const rawProj = entry?.project || entry;
+    const basePreset = createProjectFromPreset(STUDIO_PRESET_TEMPLATES[0]);
+    const templateBase: StudioProject = {
+      ...basePreset,
+      format: (['reels', 'post', 'carousel', 'story'].includes(rawProj?.format)
+        ? rawProj.format
+        : 'carousel') as StudioFormat,
+      title: clinicProfile.clinicName
+        ? `${clinicProfile.clinicName} · Rascunho`
+        : basePreset.title,
+    };
+
+    const { project } = parseStudioProjectFromAI(
+      JSON.stringify(rawProj),
+      { ...templateBase, scheduledDate, scheduledTime, publishStatus: 'draft' },
+      assets
+    );
+
+    let finalProj: StudioProject = {
+      ...project,
+      scheduledDate,
+      scheduledTime,
+      publishStatus: 'draft',
+    };
+    if (autoUseClinicMedia && eligibleAssets.length > 0) {
+      finalProj = ensureClinicMediaIntegratedInProject(finalProj, eligibleAssets);
+    }
+    if (brandKit?.enabled) {
+      finalProj = applyBrandKitToProject(finalProj, brandKit, clinicProfile.clinicName);
+    }
+    if (brandKit?.surfaceStyle || brandKit?.fontPairing) {
+      finalProj = {
+        ...finalProj,
+        customStyle: brandKitToCustomStyle(brandKit, clinicProfile.clinicName),
+      };
+    }
+    return finalProj;
+  });
 }

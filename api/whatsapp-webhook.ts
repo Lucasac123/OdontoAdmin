@@ -157,11 +157,35 @@ export async function POST(request: Request) {
       return jsonResponse({ error: 'Webhook secret inválido.' }, 401);
     }
 
+function detectTrackingOriginFromText(text: string): {
+  origin?: 'studio' | 'campaign';
+  sourceProjectId?: string;
+  sourceLabel?: string;
+} {
+  if (!text) return {};
+  const m = text.match(/\[Ref:\s*(ST|CP)-([A-Za-z0-9_-]{3,40})\]/i);
+  if (!m) return {};
+  const prefix = m[1].toUpperCase();
+  const id = m[2];
+  return {
+    origin: prefix === 'ST' ? 'studio' : 'campaign',
+    sourceProjectId: prefix === 'ST' ? id : undefined,
+    sourceLabel: prefix === 'ST' ? `Estúdio (${id})` : `Campanha (${id})`,
+  };
+}
+
     const convId = `${dentistId}_${incoming.fromPhone}`;
     const existingConv = await fsGetDoc<WhatsAppConversation>(
       'whatsapp_conversations',
       convId
     );
+    const detectedOrigin = detectTrackingOriginFromText(incoming.text);
+    const resolvedOrigin =
+      detectedOrigin.origin || existingConv?.origin || 'organic';
+    const resolvedSourceProjectId =
+      detectedOrigin.sourceProjectId || existingConv?.sourceProjectId;
+    const resolvedSourceLabel =
+      detectedOrigin.sourceLabel || existingConv?.sourceLabel;
     const nowIso = new Date().toISOString();
 
     const patientMsg: WhatsAppConversationMessage = {
@@ -277,6 +301,7 @@ export async function POST(request: Request) {
       patients,
       appointments,
       matchedPatient,
+      verbalIdentity: userDoc?.marketingStudioBrandKit?.verbalIdentity,
     });
 
     const activeProvider = botConfig.provider || incoming.provider;
@@ -314,6 +339,9 @@ export async function POST(request: Request) {
       patientId: agentResult.patientId || existingConv?.patientId || '',
       patientName: agentResult.patientName,
       status: nextStatus,
+      origin: resolvedOrigin,
+      ...(resolvedSourceProjectId ? { sourceProjectId: resolvedSourceProjectId } : {}),
+      ...(resolvedSourceLabel ? { sourceLabel: resolvedSourceLabel } : {}),
       ...(agentResult.handoffReason
         ? { handoffReason: agentResult.handoffReason }
         : {}),

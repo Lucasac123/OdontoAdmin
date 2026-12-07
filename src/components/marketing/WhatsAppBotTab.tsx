@@ -41,6 +41,7 @@ import { auth, db } from '../../firebase';
 import {
   Appointment,
   Dentist,
+  MarketingContactLog,
   Patient,
   WhatsAppBotBookingMode,
   WhatsAppBotConfig,
@@ -49,11 +50,15 @@ import {
   WhatsAppConversationStatus,
   WhatsAppProviderType,
 } from '../../types';
+import { StudioVerbalIdentity } from '../../types/marketingStudio';
 import { ClinicProfile } from '../../hooks/useClinicProfile';
 import {
+  AutomationCandidate,
+  DEFAULT_WHATSAPP_AUTOMATIONS_CONFIG,
   DEFAULT_WHATSAPP_REMINDERS_CONFIG,
   getAppointmentsEligibleForReminder,
   mergeWhatsAppBotConfig,
+  selectAutomationCandidates,
   WEEKDAY_LABELS,
   WeekdayKey,
 } from '../../utils/whatsappScheduling';
@@ -71,6 +76,9 @@ interface WhatsAppBotTabProps {
   onAppointmentCreated?: (appt: Appointment, newPatient?: Patient) => void;
   onAppointmentCancelled?: (id: string) => void;
   onAppointmentRescheduled?: (id: string, date: string) => void;
+  verbalIdentity?: StudioVerbalIdentity;
+  recentLogs?: MarketingContactLog[];
+  onReviewAutomationQueue?: (candidates: AutomationCandidate[]) => void;
 }
 
 const QUICK_SIMULATION_PROMPTS = [
@@ -93,6 +101,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
   onAppointmentCreated,
   onAppointmentCancelled,
   onAppointmentRescheduled,
+  verbalIdentity,
+  recentLogs = [],
+  onReviewAutomationQueue,
 }) => {
   const [subView, setSubView] = useState<BotSubView>(() => {
     if (typeof window !== 'undefined') {
@@ -184,6 +195,52 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
         ? 'zapi'
         : 'evolution';
   const remindersDraft = draft.reminders || DEFAULT_WHATSAPP_REMINDERS_CONFIG;
+  const automationsDraft = draft.automations || DEFAULT_WHATSAPP_AUTOMATIONS_CONFIG;
+
+  const todayAutomationCandidates = useMemo(() => {
+    const cooldownMs = 15 * 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const recentIds = new Set<string>();
+    for (const log of recentLogs) {
+      const ms = new Date(log.sentAt).getTime();
+      if (Number.isFinite(ms) && nowMs - ms <= cooldownMs && log.patientId) {
+        recentIds.add(log.patientId);
+      }
+    }
+
+    const combined: AutomationCandidate[] = [];
+    const seen = new Set<string>(recentIds);
+    const rules: ('birthdays' | 'postop' | 'cancelled' | 'preventive')[] = [];
+    if (automationsDraft.birthdaysEnabled) rules.push('birthdays');
+    if (automationsDraft.postOpEnabled) rules.push('postop');
+    if (automationsDraft.rescheduleEnabled) rules.push('cancelled');
+    if (automationsDraft.preventiveEnabled) rules.push('preventive');
+
+    for (const rule of rules) {
+      const list = selectAutomationCandidates({
+        rule,
+        patients,
+        appointments,
+        preventiveMonths: automationsDraft.preventiveMonths,
+        recentlyContactedPatientIds: seen,
+      });
+      for (const c of list) {
+        if (seen.has(c.patient.id)) continue;
+        seen.add(c.patient.id);
+        combined.push(c);
+      }
+    }
+    return combined;
+  }, [
+    patients,
+    appointments,
+    recentLogs,
+    automationsDraft.birthdaysEnabled,
+    automationsDraft.postOpEnabled,
+    automationsDraft.rescheduleEnabled,
+    automationsDraft.preventiveEnabled,
+    automationsDraft.preventiveMonths,
+  ]);
 
   const eligibleReminders = useMemo(
     () =>
@@ -520,6 +577,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
         patients,
         appointments,
         persistToFirestore: simPersistReal,
+        verbalIdentity,
       });
 
       const botMsg: WhatsAppConversationMessage = {
@@ -840,8 +898,17 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                         <p className="text-xs text-text-secondary truncate mt-1">
                           {conv.lastMessageText}
                         </p>
-                        <p className="text-[11px] text-text-muted tabular-nums mt-1">
-                          {conv.phone}
+                        <p className="text-[11px] text-text-muted tabular-nums mt-1 flex items-center justify-between gap-2">
+                          <span>{conv.phone}</span>
+                          {conv.origin && conv.origin !== 'organic' && (
+                            <span className="text-[10px] text-accent">
+                              {conv.origin === 'studio'
+                                ? 'Origem: Estúdio'
+                                : conv.origin === 'campaign'
+                                  ? 'Origem: Campanha'
+                                  : 'Origem: Automação'}
+                            </span>
+                          )}
                         </p>
                       </button>
                     );
@@ -1320,6 +1387,156 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                     {reminderFeedback.text}
                   </p>
                 )}
+              </section>
+
+              {/* Continuous Relationship Automations */}
+              <section className="bg-surface p-5 rounded-xl border border-border-subtle space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-medium text-text-primary flex items-center gap-2">
+                      <CalendarCheck className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+                      Automações de relacionamento contínuo
+                    </h3>
+                    <p className="text-xs text-text-secondary mt-0.5">
+                      Monitoramento automático com trava anti-spam de 15 dias e respeito ao opt-out
+                    </p>
+                  </div>
+
+                  <select
+                    aria-label="Modo de aprovação das automações"
+                    value={automationsDraft.approvalMode}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        automations: {
+                          ...automationsDraft,
+                          approvalMode: e.target.value as 'review_queue' | 'auto_send',
+                        },
+                      }))
+                    }
+                    className="h-8 px-2.5 bg-bg border border-border-subtle rounded-lg text-xs text-text-primary focus:border-accent outline-none"
+                  >
+                    <option value="review_queue">Aprovar fila em 1 clique</option>
+                    <option value="auto_send">Envio automático diário (Cron)</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <label className="flex items-center justify-between gap-2 p-3 rounded-lg bg-bg border border-border-subtle cursor-pointer">
+                    <span className="text-text-primary">Aniversariantes do dia</span>
+                    <input
+                      type="checkbox"
+                      checked={automationsDraft.birthdaysEnabled}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          automations: {
+                            ...automationsDraft,
+                            birthdaysEnabled: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="accent-accent"
+                    />
+                  </label>
+
+                  <div className="flex items-center justify-between gap-2 p-3 rounded-lg bg-bg border border-border-subtle">
+                    <label className="flex items-center gap-2 cursor-pointer flex-1">
+                      <input
+                        type="checkbox"
+                        checked={automationsDraft.preventiveEnabled}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            automations: {
+                              ...automationsDraft,
+                              preventiveEnabled: e.target.checked,
+                            },
+                          }))
+                        }
+                        className="accent-accent"
+                      />
+                      <span className="text-text-primary">Retorno preventivo</span>
+                    </label>
+                    <select
+                      aria-label="Meses para retorno preventivo"
+                      value={automationsDraft.preventiveMonths}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          automations: {
+                            ...automationsDraft,
+                            preventiveMonths: Number(e.target.value) as 4 | 6 | 12,
+                          },
+                        }))
+                      }
+                      className="h-7 px-2 bg-surface border border-border-subtle rounded text-[11px] text-text-secondary"
+                    >
+                      <option value={4}>4m+</option>
+                      <option value={6}>6m+</option>
+                      <option value={12}>12m+</option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 p-3 rounded-lg bg-bg border border-border-subtle cursor-pointer">
+                    <span className="text-text-primary">Pós-atendimento 24h</span>
+                    <input
+                      type="checkbox"
+                      checked={automationsDraft.postOpEnabled}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          automations: {
+                            ...automationsDraft,
+                            postOpEnabled: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="accent-accent"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 p-3 rounded-lg bg-bg border border-border-subtle cursor-pointer">
+                    <span className="text-text-primary">Recuperar cancelamentos</span>
+                    <input
+                      type="checkbox"
+                      checked={automationsDraft.rescheduleEnabled}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          automations: {
+                            ...automationsDraft,
+                            rescheduleEnabled: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="accent-accent"
+                    />
+                  </label>
+                </div>
+
+                <div className="pt-3 border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-xs text-text-secondary tabular-nums">
+                    <span className="font-mono font-medium text-text-primary">
+                      {todayAutomationCandidates.length}
+                    </span>{' '}
+                    {todayAutomationCandidates.length === 1
+                      ? 'paciente elegível na fila de hoje'
+                      : 'pacientes elegíveis na fila de hoje'}
+                  </div>
+
+                  {onReviewAutomationQueue && (
+                    <button
+                      type="button"
+                      disabled={todayAutomationCandidates.length === 0}
+                      onClick={() => onReviewAutomationQueue(todayAutomationCandidates)}
+                      className="h-9 px-3.5 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-40 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Aprovar fila do dia ({todayAutomationCandidates.length})
+                    </button>
+                  )}
+                </div>
               </section>
             </div>
 

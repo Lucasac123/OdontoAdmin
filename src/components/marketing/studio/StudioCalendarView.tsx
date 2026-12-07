@@ -14,11 +14,15 @@ import {
   Loader2,
   Plus,
 } from 'lucide-react';
+import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
+  StudioBrandKit,
   StudioFormat,
+  StudioMediaAsset,
   StudioProject,
   StudioPublishStatus,
 } from '../../../types/marketingStudio';
+import { generateBatchEditorialCalendarWithAI } from '../../../services/marketingStudioAiService';
 import {
   CALENDAR_WEEKDAYS_SHORT,
   formatCalendarHeading,
@@ -52,6 +56,10 @@ interface StudioCalendarViewProps {
   onPublishProjectNow?: (proj: StudioProject) => Promise<void>;
   instagramConnected?: boolean;
   onOpenProjectInEditor: (proj: StudioProject) => void;
+  clinicProfile?: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'specialty' | 'phone'>;
+  brandKit?: StudioBrandKit;
+  assets?: StudioMediaAsset[];
+  onSaveBatchProjects?: (batch: StudioProject[]) => Promise<void>;
 }
 
 const FORMAT_META: Record<
@@ -74,6 +82,10 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   onPublishProjectNow,
   instagramConnected,
   onOpenProjectInEditor,
+  clinicProfile,
+  brandKit,
+  assets = [],
+  onSaveBatchProjects,
 }) => {
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const [viewMode, setViewMode] = useState<StudioCalendarMode>('month');
@@ -98,6 +110,38 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   const [autoPublish, setAutoPublish] = useState(false);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
+  const [showBatchDrawer, setShowBatchDrawer] = useState(false);
+  const [batchHorizon, setBatchHorizon] = useState<'week' | 'month'>('week');
+  const [batchPostsPerWeek, setBatchPostsPerWeek] = useState<2 | 3 | 5>(3);
+  const [batchFocus, setBatchFocus] = useState('');
+  const [generatingBatch, setGeneratingBatch] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
+
+  const handleGenerateBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clinicProfile || !onSaveBatchProjects) return;
+    setGeneratingBatch(true);
+    setBatchError(null);
+    try {
+      const drafts = await generateBatchEditorialCalendarWithAI({
+        horizon: batchHorizon,
+        postsPerWeek: batchPostsPerWeek,
+        focusThemes: batchFocus,
+        startDate: selectedDateKey || todayKey,
+        clinicProfile,
+        brandKit,
+        assets,
+        autoUseClinicMedia: true,
+      });
+      await onSaveBatchProjects(drafts);
+      setShowBatchDrawer(false);
+      setBatchFocus('');
+    } catch (err: any) {
+      setBatchError(err?.message || 'Não foi possível gerar a pauta em lote.');
+    } finally {
+      setGeneratingBatch(false);
+    }
+  };
 
   // Keep selectedProjectId valid if projects change
   useEffect(() => {
@@ -273,8 +317,115 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
               Mês
             </button>
           </div>
+
+          {onSaveBatchProjects && clinicProfile && (
+            <button
+              type="button"
+              onClick={() => setShowBatchDrawer((v) => !v)}
+              className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                showBatchDrawer
+                  ? 'border-accent bg-accent/10 text-accent'
+                  : 'border-border-subtle bg-bg hover:bg-surface-raised text-text-primary'
+              }`}
+            >
+              <CalendarPlus className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
+              Gerar pauta em lote
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Batch Editorial Calendar Planner Drawer */}
+      {showBatchDrawer && onSaveBatchProjects && (
+        <form
+          onSubmit={handleGenerateBatch}
+          className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-medium text-text-primary">
+                Planejador automático de pauta (CFO-118/2012)
+              </h4>
+              <p className="text-xs text-text-secondary mt-0.5">
+                Gera rascunhos prontos já distribuídos a partir de {formatShortDateBr(selectedDateKey)} usando sua identidade visual e fotos reais
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBatchDrawer(false)}
+              className="text-xs text-text-muted hover:text-text-primary cursor-pointer"
+            >
+              Fechar
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                Período
+              </label>
+              <select
+                value={batchHorizon}
+                onChange={(e) => setBatchHorizon(e.target.value as 'week' | 'month')}
+                className={inputClass}
+              >
+                <option value="week">1 semana</option>
+                <option value="month">1 mês (4 semanas)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                Frequência
+              </label>
+              <select
+                value={batchPostsPerWeek}
+                onChange={(e) => setBatchPostsPerWeek(Number(e.target.value) as 2 | 3 | 5)}
+                className={inputClass}
+              >
+                <option value={2}>2 posts / semana</option>
+                <option value={3}>3 posts / semana</option>
+                <option value={5}>5 posts / semana</option>
+              </select>
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                Foco clínico (opcional)
+              </label>
+              <input
+                type="text"
+                value={batchFocus}
+                onChange={(e) => setBatchFocus(e.target.value)}
+                placeholder="Ex: Clareamento, rotina de prevenção e bastidores da equipe"
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          {batchError && (
+            <p className="text-xs text-red-600 dark:text-red-400">{batchError}</p>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={generatingBatch}
+              className="h-9 inline-flex items-center gap-2 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
+            >
+              {generatingBatch ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
+                  Montando pauta no calendário...
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  Criar rascunhos no calendário
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Main Split: Calendar Grid (8 cols) + Day & Scheduling Sidebar (4 cols) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">

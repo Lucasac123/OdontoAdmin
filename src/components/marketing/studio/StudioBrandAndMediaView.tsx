@@ -296,6 +296,8 @@ export const StudioBrandAndMediaView: React.FC<
           onUpdateClinicMedia={onUpdateClinicMedia}
           onDeleteClinicMedia={onDeleteClinicMedia}
           onUseMediaInActiveScene={onUseMediaInActiveScene}
+          clinicProfile={clinicProfile}
+          photoDirection={brandKit.photoDirection}
         />
       )}
 

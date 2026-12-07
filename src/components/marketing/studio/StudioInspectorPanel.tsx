@@ -1,10 +1,14 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  AlignCenter,
+  AlignLeft,
   Check,
   Copy,
   FolderOpen,
   Info,
+  Link2,
+  Music,
   Save,
   ShieldCheck,
   SlidersHorizontal,
@@ -12,22 +16,26 @@ import {
 } from 'lucide-react';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
+  StudioAmbientMusicTrack,
   StudioAnimation,
   StudioBrandOverlay,
   StudioComplianceIssue,
   StudioMediaAsset,
   StudioProject,
   StudioScene,
+  StudioSceneBlock,
   StudioSceneLayout,
   StudioTransition,
   StudioVisualTheme,
 } from '../../../types/marketingStudio';
 import {
+  STUDIO_AMBIENT_MUSIC_TRACKS,
   STUDIO_ANIMATION_OPTIONS,
   STUDIO_LAYOUT_OPTIONS,
   STUDIO_THEMES,
   STUDIO_TRANSITION_OPTIONS,
 } from '../../../utils/marketingStudioUtils';
+import { buildTrackableWhatsAppUrl } from '../../../utils/marketingAnalytics';
 import { formatShortDateBr } from '../../../utils/studioCalendarUtils';
 
 interface StudioInspectorPanelProps {
@@ -45,6 +53,149 @@ interface StudioInspectorPanelProps {
   onLoadProject: (proj: StudioProject) => void;
   onDeleteSavedProject: (id: string) => Promise<void>;
   onCreateNewProject: () => void;
+}
+
+function studioSceneBlockEditor(
+  scene: StudioScene,
+  sceneIndex: number,
+  inputClass: string,
+  onUpdateScene: (index: number, patch: Partial<StudioScene>) => void
+) {
+  const bd: StudioSceneBlock = scene.blockData || {};
+  const patchBlock = (next: Partial<StudioSceneBlock>) =>
+    onUpdateScene(sceneIndex, { blockData: { ...bd, ...next } });
+
+  if (scene.layout === 'myth-truth') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">Bloco Mito vs. Verdade</p>
+        <input
+          type="text"
+          maxLength={140}
+          value={bd.myth || ''}
+          onChange={(e) => patchBlock({ myth: e.target.value })}
+          placeholder="Mito: o que os pacientes acreditam"
+          className={inputClass}
+        />
+        <input
+          type="text"
+          maxLength={160}
+          value={bd.truth || ''}
+          onChange={(e) => patchBlock({ truth: e.target.value })}
+          placeholder="Verdade clínica: explicação ética"
+          className={inputClass}
+        />
+      </div>
+    );
+  }
+  if (scene.layout === 'checklist') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">
+          Itens do Checklist (um por linha)
+        </p>
+        <textarea
+          rows={3}
+          value={(bd.checklistItems || []).join('\n')}
+          onChange={(e) =>
+            patchBlock({
+              checklistItems: e.target.value
+                .split('\n')
+                .map((l) => l.trim())
+                .slice(0, 5),
+            })
+          }
+          placeholder={'Escovar com cerdas macias\nFio dental diário\nRevisão a cada 6 meses'}
+          className={`${inputClass} resize-none`}
+        />
+      </div>
+    );
+  }
+  if (scene.layout === 'ig-question') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">Caixinha de Perguntas</p>
+        <input
+          type="text"
+          maxLength={120}
+          value={bd.questionPrompt || ''}
+          onChange={(e) => patchBlock({ questionPrompt: e.target.value })}
+          placeholder="Pergunta da caixinha"
+          className={inputClass}
+        />
+        <input
+          type="text"
+          maxLength={60}
+          value={bd.questionPlaceholder || ''}
+          onChange={(e) => patchBlock({ questionPlaceholder: e.target.value })}
+          placeholder="Texto de exemplo na resposta"
+          className={inputClass}
+        />
+      </div>
+    );
+  }
+  if (scene.layout === 'metric-stat') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">Dado / Estatística</p>
+        <input
+          type="text"
+          maxLength={24}
+          value={bd.statValue || ''}
+          onChange={(e) => patchBlock({ statValue: e.target.value })}
+          placeholder="Ex: 6 meses"
+          className={inputClass}
+        />
+        <input
+          type="text"
+          maxLength={120}
+          value={bd.statLabel || ''}
+          onChange={(e) => patchBlock({ statLabel: e.target.value })}
+          placeholder="Descrição breve do indicador"
+          className={inputClass}
+        />
+      </div>
+    );
+  }
+  if (scene.layout === 'review-quote') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">Depoimento ético</p>
+        <textarea
+          rows={2}
+          maxLength={200}
+          value={bd.reviewQuote || ''}
+          onChange={(e) => patchBlock({ reviewQuote: e.target.value })}
+          placeholder="Relato sobre acolhimento ou clareza no atendimento"
+          className={`${inputClass} resize-none`}
+        />
+        <input
+          type="text"
+          maxLength={50}
+          value={bd.reviewAuthor || ''}
+          onChange={(e) => patchBlock({ reviewAuthor: e.target.value })}
+          placeholder="Autor ou iniciais (ex: Paciente · M.S.)"
+          className={inputClass}
+        />
+      </div>
+    );
+  }
+  if (scene.layout === 'cta-profile') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">Botão de Chamada (CTA)</p>
+        <input
+          type="text"
+          maxLength={50}
+          value={bd.ctaLabel || ''}
+          onChange={(e) => patchBlock({ ctaLabel: e.target.value })}
+          placeholder="Ex: Agendar avaliação pelo WhatsApp"
+          className={inputClass}
+        />
+      </div>
+    );
+  }
+  return null;
 }
 
 export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
@@ -67,6 +218,24 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
     'scene'
   );
   const [copiedCaption, setCopiedCaption] = useState(false);
+  const [copiedTrackLink, setCopiedTrackLink] = useState(false);
+
+  const trackableLink = buildTrackableWhatsAppUrl({
+    phone: clinicProfile.phone,
+    origin: 'studio',
+    sourceId: project.trackingCode || project.id,
+    prefillMessage: `Olá! Vi o conteúdo "${project.title}" no Instagram e gostaria de verificar horários para avaliação.`,
+  });
+
+  const handleCopyTrackLink = async () => {
+    try {
+      await navigator.clipboard.writeText(trackableLink);
+      setCopiedTrackLink(true);
+      setTimeout(() => setCopiedTrackLink(false), 2000);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
 
   const scene = project.scenes[selectedSceneIndex] || project.scenes[0];
   const linkedAsset = scene?.assetId
@@ -350,6 +519,138 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
           </div>
 
           <div className="space-y-2.5 pt-2 border-t border-border-subtle">
+            {studioSceneBlockEditor(scene, selectedSceneIndex, inputClass, onUpdateScene)}
+
+            {/* Text Alignment & Scale */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div>
+                <span className="block text-[11px] font-medium text-text-secondary mb-1">
+                  Alinhamento
+                </span>
+                <div className="inline-flex w-full p-0.5 rounded-lg bg-bg border border-border-subtle">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateScene(selectedSceneIndex, { textAlign: 'left' })
+                    }
+                    className={`flex-1 h-7 inline-flex items-center justify-center gap-1 rounded-md text-xs cursor-pointer ${
+                      (scene.textAlign || 'left') === 'left'
+                        ? 'bg-surface text-text-primary border border-border-subtle'
+                        : 'text-text-secondary'
+                    }`}
+                  >
+                    <AlignLeft className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    Esq
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateScene(selectedSceneIndex, { textAlign: 'center' })
+                    }
+                    className={`flex-1 h-7 inline-flex items-center justify-center gap-1 rounded-md text-xs cursor-pointer ${
+                      scene.textAlign === 'center'
+                        ? 'bg-surface text-text-primary border border-border-subtle'
+                        : 'text-text-secondary'
+                    }`}
+                  >
+                    <AlignCenter className="w-3.5 h-3.5" strokeWidth={1.5} />
+                    Centro
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[11px] text-text-secondary mb-1">
+                  <label htmlFor="scene-font-scale">Tamanho do texto</label>
+                  <span className="font-mono tabular-nums">
+                    {Math.round((scene.fontScale ?? 1) * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="scene-font-scale"
+                  type="range"
+                  min={0.85}
+                  max={1.25}
+                  step={0.05}
+                  value={scene.fontScale ?? 1}
+                  onChange={(e) =>
+                    onUpdateScene(selectedSceneIndex, {
+                      fontScale: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-accent cursor-pointer h-1.5 mt-2"
+                />
+              </div>
+            </div>
+
+            {(project.format === 'reels' || project.format === 'story') && (
+              <div className="pt-2 border-t border-border-subtle space-y-2.5">
+                <label className="flex items-center justify-between text-xs text-text-primary cursor-pointer">
+                  <span>Legenda palavra por palavra (dinâmica)</span>
+                  <input
+                    type="checkbox"
+                    checked={scene.dynamicSubtitles !== false}
+                    onChange={(e) =>
+                      onUpdateScene(selectedSceneIndex, {
+                        dynamicSubtitles: e.target.checked,
+                      })
+                    }
+                    className="accent-accent"
+                  />
+                </label>
+
+                <div>
+                  <label
+                    htmlFor="project-ambient-music"
+                    className="flex items-center gap-1.5 text-[11px] font-medium text-text-secondary mb-1"
+                  >
+                    <Music className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                    Trilha sonora ambiente (com auto-ducking na voz)
+                  </label>
+                  <select
+                    id="project-ambient-music"
+                    value={project.ambientMusicTrack || 'none'}
+                    onChange={(e) =>
+                      onUpdateProjectMeta({
+                        ambientMusicTrack: e.target.value as StudioAmbientMusicTrack,
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    {STUDIO_AMBIENT_MUSIC_TRACKS.map((tr) => (
+                      <option key={tr.id} value={tr.id}>
+                        {tr.label} — {tr.description}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {(project.ambientMusicTrack || 'none') !== 'none' && (
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-text-secondary mb-1">
+                      <span>Volume da trilha ambiente</span>
+                      <span className="font-mono tabular-nums">
+                        {Math.round((project.ambientMusicVolume ?? 0.22) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={0.5}
+                      step={0.05}
+                      value={project.ambientMusicVolume ?? 0.22}
+                      onChange={(e) =>
+                        onUpdateProjectMeta({
+                          ambientMusicVolume: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-accent cursor-pointer h-1.5"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="scene-badge-input"
@@ -427,6 +728,36 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
                 className={inputClass}
               />
             </div>
+
+            {/* Trackable WhatsApp Link for Closed-Loop Funnel */}
+            <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-text-primary flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
+                  Link rastreável para Bio / Story
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyTrackLink}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface border border-border-subtle text-[11px] text-text-primary hover:border-accent cursor-pointer"
+                >
+                  {copiedTrackLink ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-600" />
+                      Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-accent" />
+                      Copiar link
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="text-[10px] text-text-muted leading-snug">
+                Quando um paciente chama por este link, o funil identifica automaticamente que ele veio deste post.
+              </p>
+            </div>
           </div>
 
           {/* Media binding & Video Trim */}
@@ -497,6 +828,69 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
                   }
                   className="w-full accent-accent cursor-pointer h-1.5"
                 />
+
+                {/* Focal Point & Zoom */}
+                <div className="grid grid-cols-3 gap-2 pt-2">
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] text-text-muted">
+                      <span>Foco X</span>
+                      <span className="font-mono tabular-nums">{scene.mediaFocusX ?? 50}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={scene.mediaFocusX ?? 50}
+                      onChange={(e) =>
+                        onUpdateScene(selectedSceneIndex, {
+                          mediaFocusX: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-accent cursor-pointer h-1"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] text-text-muted">
+                      <span>Foco Y</span>
+                      <span className="font-mono tabular-nums">{scene.mediaFocusY ?? 50}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={scene.mediaFocusY ?? 50}
+                      onChange={(e) =>
+                        onUpdateScene(selectedSceneIndex, {
+                          mediaFocusY: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-accent cursor-pointer h-1"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] text-text-muted">
+                      <span>Zoom</span>
+                      <span className="font-mono tabular-nums">
+                        {(scene.mediaZoom ?? 1).toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={1.6}
+                      step={0.05}
+                      value={scene.mediaZoom ?? 1}
+                      onChange={(e) =>
+                        onUpdateScene(selectedSceneIndex, {
+                          mediaZoom: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-accent cursor-pointer h-1"
+                    />
+                  </div>
+                </div>
               </div>
             )}
 
@@ -617,6 +1011,36 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
                 }
                 className={inputClass}
               />
+            </div>
+
+            {/* Trackable WhatsApp Link for Closed-Loop Funnel */}
+            <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-text-primary flex items-center gap-1.5">
+                  <Link2 className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
+                  Link rastreável para Bio / Story
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyTrackLink}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface border border-border-subtle text-[11px] text-text-primary hover:border-accent cursor-pointer"
+                >
+                  {copiedTrackLink ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-600" />
+                      Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-accent" />
+                      Copiar link
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="text-[10px] text-text-muted leading-snug">
+                Quando um paciente chama por este link, o funil identifica automaticamente que ele veio deste post.
+              </p>
             </div>
           </div>
 

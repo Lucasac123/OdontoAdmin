@@ -59,6 +59,7 @@ import { LoadedStudioMedia } from '../../../utils/marketingStudioRenderer';
 import {
   extractMediaAssetFromFile,
   extractVisualStyleFromLinkWithAI,
+  generateThreeDirectionsWithAI,
   runStudioDirectorWithAI,
 } from '../../../services/marketingStudioAiService';
 import {
@@ -112,6 +113,7 @@ interface MarketingStudioTabProps {
     >
   ) => Promise<void>;
   onDeleteClinicMedia?: (id: string) => Promise<void>;
+  initialStudioSeed?: { prompt: string; format?: StudioFormat; nonce: number } | null;
 }
 
 function getInitialStudioView(): {
@@ -149,6 +151,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   onAddClinicMedia,
   onUpdateClinicMedia,
   onDeleteClinicMedia,
+  initialStudioSeed,
 }) => {
   const initialRoute = useMemo(() => getInitialStudioView(), []);
 
@@ -208,6 +211,10 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   const [fishAudioReady, setFishAudioReady] = useState(false);
 
   // AI Media Bar state (Nano Banana 2.1, Omni 1.2 Flash, Voiceover)
+  const [threeDirsLoading, setThreeDirsLoading] = useState(false);
+  const [threeDirections, setThreeDirections] = useState<
+    { project: StudioProject; directionLabel: string; summary: string }[]
+  >([]);
   const [activeAiDrawer, setActiveAiDrawer] = useState<'none' | 'image' | 'video' | 'voice'>('none');
   const [imagePrompt, setImagePrompt] = useState('');
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
@@ -267,6 +274,20 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       setVoiceEngine('gemini_cloned');
     }
   }, [brandKit.clonedVoice?.voiceId]);
+
+  useEffect(() => {
+    if (!initialStudioSeed?.prompt) return;
+    setStudioView('create');
+    if (initialStudioSeed.format) {
+      const targetFmt = initialStudioSeed.format;
+      setProject((prev) => ({
+        ...prev,
+        mode: 'composition',
+        format: targetFmt,
+      }));
+      setCreateMode(targetFmt === 'reels' || targetFmt === 'story' ? 'reels_story' : 'post_carousel');
+    }
+  }, [initialStudioSeed?.nonce]);
 
   const libraryAssets = useMemo(
     () => clinicMedia.map(studioClinicMediaToAsset),
@@ -719,6 +740,41 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       );
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  const handleRunThreeDirections = async (prompt: string, tone?: StudioTemplateTone) => {
+    setThreeDirsLoading(true);
+    setAiError(null);
+    setBanner(null);
+    try {
+      const toneHint =
+        tone && tone !== 'educativo'
+          ? `\nTom solicitado: ${tone.toUpperCase()}.`
+          : '';
+      const dirs = await generateThreeDirectionsWithAI({
+        prompt: `${prompt.trim()}${toneHint}`,
+        targetFormat: project.format,
+        currentProject: project,
+        assets,
+        autoUseClinicMedia,
+        clinicProfile,
+        brandKit,
+      });
+      setThreeDirections(dirs);
+      if (dirs[0]) {
+        pushUndoSnapshot(project);
+        setProject({ ...dirs[0].project, mode: 'composition' });
+        setSelectedSceneIndex(0);
+      }
+      setBanner({
+        type: 'info',
+        text: `${dirs.length} direções criativas geradas. Escolha a variação preferida acima do palco.`,
+      });
+    } catch (err: any) {
+      setAiError(err?.message || 'Não foi possível gerar as 3 direções criativas.');
+    } finally {
+      setThreeDirsLoading(false);
     }
   };
 
@@ -1182,7 +1238,9 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           prompt: sceneSpecificPrompt,
           aspectRatio: targetAspect,
           referenceImageUrls: refUrls,
-          brandContext: brandKit.brandVoiceNotes,
+          brandContext: [brandKit.photoDirection, brandKit.brandVoiceNotes]
+            .filter(Boolean)
+            .join(' · '),
           clinicProfile,
         });
 
@@ -1770,6 +1828,21 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           onTogglePublishStatus={handleTogglePublishStatus}
           onPublishProjectNow={handlePublishProjectNowFromCalendar}
           instagramConnected={instagramConnected}
+          clinicProfile={clinicProfile}
+          brandKit={brandKit}
+          assets={assets}
+          onSaveBatchProjects={async (batch) => {
+            const existingIds = new Set(batch.map((b) => b.id));
+            const nextList = [
+              ...batch,
+              ...savedProjects.filter((p) => !existingIds.has(p.id)),
+            ];
+            await onSaveProjects(nextList);
+            setBanner({
+              type: 'success',
+              text: `${batch.length} rascunhos adicionados ao calendário editorial.`,
+            });
+          }}
           onOpenProjectInEditor={(loaded) => {
             pushUndoSnapshot(project);
             setProject(loaded);
@@ -2141,6 +2214,52 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             />
           )}
 
+          {/* 3 Creative Directions Picker */}
+          {threeDirections.length > 0 && createMode !== 'video_edit' && (
+            <div className="p-3 rounded-xl bg-surface border border-border-subtle space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium text-text-primary">
+                  3 direções criativas — clique para pré-visualizar
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setThreeDirections([])}
+                  className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
+                >
+                  Dispensar
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {threeDirections.map((dir, idx) => {
+                  const isActive = project.id === dir.project.id;
+                  return (
+                    <button
+                      key={dir.project.id}
+                      type="button"
+                      onClick={() => {
+                        pushUndoSnapshot(project);
+                        setProject({ ...dir.project, mode: 'composition' });
+                        setSelectedSceneIndex(0);
+                      }}
+                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-accent bg-accent/10'
+                          : 'border-border-subtle bg-bg hover:bg-surface-raised'
+                      }`}
+                    >
+                      <p className="text-xs font-medium text-text-primary truncate">
+                        {idx + 1}. {dir.directionLabel}
+                      </p>
+                      <p className="text-[11px] text-text-muted line-clamp-2 mt-0.5">
+                        {dir.project.title}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Main 3-Column Studio Workspace */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
             {/* LEFT COLUMN: Prompt OR Recorded Video Controls */}
@@ -2448,6 +2567,9 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   onRemoveAsset={handleRemoveAsset}
                   onApplyAssetToActiveScene={handleApplyAssetToActiveScene}
                   onRunPrompt={handleRunPrompt}
+                  onRunThreeDirections={handleRunThreeDirections}
+                  threeDirsLoading={threeDirsLoading}
+                  initialPromptSeed={initialStudioSeed}
                   onExtractStyleFromLink={handleExtractStyleFromLink}
                   onToggleApplyStyleToNewTemplates={setApplyStyleToNewTemplates}
                   onApplyExtractedStyle={handleApplyExtractedStyle}
@@ -2474,6 +2596,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                 sourceVideoEl={sourceVideoElRef.current}
                 instagramConnected={instagramConnected}
                 onUpdateProjectMeta={handleUpdateProjectMeta}
+                onUpdateScene={handleUpdateScene}
                 onExportFeedback={setBanner}
               />
             </div>

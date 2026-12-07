@@ -1,5 +1,7 @@
 import {
   Appointment,
+  Patient,
+  WhatsAppAutomationsConfig,
   WhatsAppBotConfig,
   WhatsAppDaySchedule,
 } from '../types';
@@ -65,6 +67,16 @@ export const DEFAULT_WHATSAPP_REMINDERS_CONFIG = {
   metaTemplateLanguage: 'pt_BR',
 };
 
+export const DEFAULT_WHATSAPP_AUTOMATIONS_CONFIG: WhatsAppAutomationsConfig = {
+  birthdaysEnabled: false,
+  preventiveEnabled: false,
+  preventiveMonths: 6,
+  postOpEnabled: false,
+  rescheduleEnabled: false,
+  approvalMode: 'review_queue',
+  lastRunDate: '',
+};
+
 export const DEFAULT_WHATSAPP_BOT_CONFIG: WhatsAppBotConfig = {
   enabled: false,
   provider: 'evolution',
@@ -95,6 +107,7 @@ export const DEFAULT_WHATSAPP_BOT_CONFIG: WhatsAppBotConfig = {
   ],
   webhookSecret: '',
   reminders: { ...DEFAULT_WHATSAPP_REMINDERS_CONFIG },
+  automations: { ...DEFAULT_WHATSAPP_AUTOMATIONS_CONFIG },
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
@@ -107,6 +120,7 @@ export function mergeWhatsAppBotConfig(
       workingHours: { ...DEFAULT_WORKING_HOURS },
       handoffKeywords: [...DEFAULT_WHATSAPP_BOT_CONFIG.handoffKeywords],
       reminders: { ...DEFAULT_WHATSAPP_REMINDERS_CONFIG },
+      automations: { ...DEFAULT_WHATSAPP_AUTOMATIONS_CONFIG },
     };
   }
 
@@ -173,6 +187,22 @@ export function mergeWhatsAppBotConfig(
         savedRem.metaTemplateLanguage.trim().length > 0
           ? savedRem.metaTemplateLanguage.trim()
           : 'pt_BR',
+    },
+    automations: {
+      birthdaysEnabled: Boolean(saved.automations?.birthdaysEnabled),
+      preventiveEnabled: Boolean(saved.automations?.preventiveEnabled),
+      preventiveMonths:
+        saved.automations?.preventiveMonths === 4 || saved.automations?.preventiveMonths === 12
+          ? saved.automations.preventiveMonths
+          : 6,
+      postOpEnabled: Boolean(saved.automations?.postOpEnabled),
+      rescheduleEnabled: Boolean(saved.automations?.rescheduleEnabled),
+      approvalMode:
+        saved.automations?.approvalMode === 'auto_send' ? 'auto_send' : 'review_queue',
+      lastRunDate:
+        typeof saved.automations?.lastRunDate === 'string'
+          ? saved.automations.lastRunDate
+          : '',
     },
   };
 }
@@ -507,5 +537,131 @@ export function getAppointmentsEligibleForReminder<
       return apptMs >= minMs && apptMs <= maxMs;
     })
     .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+}
+
+export interface AutomationCandidate {
+  rule: 'birthdays' | 'preventive' | 'postop' | 'cancelled';
+  patient: Patient;
+  phoneDigits: string;
+  contextLabel: string;
+}
+
+/**
+ * Pure helper shared between the client Daily Review Queue and Vercel Cron automations.
+ * Respects `marketingOptOut` and a 15-day global cooldown against recent completed/reminder contacts.
+ */
+export function selectAutomationCandidates(params: {
+  rule: 'birthdays' | 'preventive' | 'postop' | 'cancelled';
+  patients: Patient[];
+  appointments: Appointment[];
+  preventiveMonths?: 4 | 6 | 12;
+  recentlyContactedPatientIds?: Set<string>;
+  now?: Date;
+}): AutomationCandidate[] {
+  const now = params.now || new Date();
+  const nowMs = now.getTime();
+  const spNow = getSaoPauloNowParts(now);
+  const [, nowMonthStr, nowDayStr] = spNow.dateStr.split('-');
+  const todayMonth = Number(nowMonthStr);
+  const todayDay = Number(nowDayStr);
+
+  const apptsByPatient = new Map<string, Appointment[]>();
+  for (const a of params.appointments) {
+    if (!a.patientId) continue;
+    const list = apptsByPatient.get(a.patientId) || [];
+    list.push(a);
+    apptsByPatient.set(a.patientId, list);
+  }
+
+  const results: AutomationCandidate[] = [];
+  const prevMonths = params.preventiveMonths || 6;
+
+  for (const patient of params.patients) {
+    if ((patient as { marketingOptOut?: boolean }).marketingOptOut) continue;
+    if (params.recentlyContactedPatientIds?.has(patient.id)) continue;
+
+    const digits = normalizeDigitsPhone(patient.phone);
+    if (digits.length < 10) continue;
+
+    const pAppts = apptsByPatient.get(patient.id) || [];
+    const hasFutureScheduled = pAppts.some(
+      (a) => a.status === 'scheduled' && new Date(a.date).getTime() > nowMs
+    );
+
+    if (params.rule === 'birthdays') {
+      const m = patient.dob?.trim().match(/^\d{4}-(\d{1,2})-(\d{1,2})/);
+      if (m && Number(m[1]) === todayMonth && Number(m[2]) === todayDay) {
+        results.push({
+          rule: 'birthdays',
+          patient,
+          phoneDigits: digits,
+          contextLabel: 'Aniversário hoje',
+        });
+      }
+      continue;
+    }
+
+    if (params.rule === 'postop') {
+      const recentCompleted = pAppts.find((a) => {
+        if (a.status !== 'completed') return false;
+        const ms = new Date(a.date).getTime();
+        const deltaH = (nowMs - ms) / (60 * 60 * 1000);
+        if (deltaH < 12 || deltaH > 48) return false;
+        const notes = `${a.notes || ''} ${(a as { type?: string }).type || ''}`.toLowerCase();
+        return /extra|siso|implante|cirurg|canal|endo|enxerto|sutura/.test(notes) || deltaH <= 36;
+      });
+      if (recentCompleted) {
+        results.push({
+          rule: 'postop',
+          patient,
+          phoneDigits: digits,
+          contextLabel: 'Pós-atendimento 24h',
+        });
+      }
+      continue;
+    }
+
+    if (params.rule === 'cancelled') {
+      if (hasFutureScheduled) continue;
+      const thirtyDaysAgo = nowMs - 30 * 24 * 60 * 60 * 1000;
+      const recentCancelled = pAppts.find((a) => {
+        if (a.status !== 'cancelled') return false;
+        const ms = new Date(a.date).getTime();
+        return ms <= nowMs && ms >= thirtyDaysAgo;
+      });
+      if (recentCancelled) {
+        results.push({
+          rule: 'cancelled',
+          patient,
+          phoneDigits: digits,
+          contextLabel: 'Reagendamento pendente',
+        });
+      }
+      continue;
+    }
+
+    if (params.rule === 'preventive') {
+      if (patient.status === 'Inativo' || hasFutureScheduled) continue;
+      const completed = pAppts
+        .filter((a) => a.status === 'completed' && new Date(a.date).getTime() <= nowMs)
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      const refStr = completed[0]?.date || patient.updatedAt || patient.createdAt;
+      if (!refStr) continue;
+      const refMs = new Date(refStr).getTime();
+      if (!Number.isFinite(refMs)) continue;
+      const cutoff = new Date(now);
+      cutoff.setMonth(cutoff.getMonth() - prevMonths);
+      if (refMs < cutoff.getTime()) {
+        results.push({
+          rule: 'preventive',
+          patient,
+          phoneDigits: digits,
+          contextLabel: `Retorno ${prevMonths}+ meses`,
+        });
+      }
+    }
+  }
+
+  return results;
 }
 

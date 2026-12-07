@@ -1,21 +1,26 @@
 import {
   ReferenceLinkMetadata,
+  StudioAmbientMusicTrack,
   StudioAnimation,
   StudioBodyFont,
   StudioBrandKit,
   StudioBrandOverlay,
+  StudioBrandSurfaceStyle,
   StudioComplianceIssue,
   StudioExtractedStyle,
+  StudioFontPairingId,
   StudioFontStyle,
   StudioFormat,
   StudioMediaAsset,
   StudioProject,
   StudioScene,
+  StudioSceneBlock,
   StudioSceneLayout,
   StudioTemplateTone,
   StudioThemePalette,
   StudioTopicOption,
   StudioTransition,
+  StudioVerbalIdentity,
   StudioVisualTheme,
 } from '../types/marketingStudio';
 import { checkCfoCompliance } from '../data/marketingTemplates';
@@ -164,6 +169,12 @@ export const STUDIO_LAYOUT_OPTIONS: { id: StudioSceneLayout; label: string }[] =
   { id: 'educational', label: 'Educativo / Dica' },
   { id: 'quote', label: 'Frase / Destaque' },
   { id: 'cta', label: 'Encerramento / CTA' },
+  { id: 'myth-truth', label: 'Bloco Mito vs. Verdade' },
+  { id: 'checklist', label: 'Bloco Checklist / Passo a Passo' },
+  { id: 'ig-question', label: 'Bloco Caixinha de Pergunta' },
+  { id: 'metric-stat', label: 'Bloco Número / Dado Clínico' },
+  { id: 'review-quote', label: 'Bloco Depoimento Ético' },
+  { id: 'cta-profile', label: 'Bloco Rodapé / Agendar' },
 ];
 
 export const STUDIO_ANIMATION_OPTIONS: { id: StudioAnimation; label: string }[] = [
@@ -195,6 +206,12 @@ const VALID_LAYOUTS = new Set<StudioSceneLayout>([
   'educational',
   'quote',
   'cta',
+  'myth-truth',
+  'checklist',
+  'ig-question',
+  'metric-stat',
+  'review-quote',
+  'cta-profile',
 ]);
 const VALID_ANIMATIONS = new Set<StudioAnimation>([
   'fade-up',
@@ -346,6 +363,16 @@ export const DEFAULT_STUDIO_BRAND_KIT: StudioBrandKit = {
   },
   headingFont: 'modern-sans',
   bodyFont: 'inter',
+  fontPairing: 'editorial-sereno',
+  surfaceStyle: 'editorial-clean',
+  photoDirection: '',
+  verbalIdentity: {
+    instagramHandle: '',
+    neighborhoodCity: '',
+    signature: '',
+    differentials: '',
+    avoidWords: '',
+  },
   useClinicLogo: true,
   customLogoDataUrl: null,
   logoPosition: 'bottom',
@@ -455,11 +482,46 @@ function sanitizeLogoDataUrl(value: unknown): string | null {
 
 export function sanitizeStudioBrandKit(raw: unknown): StudioBrandKit {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_STUDIO_BRAND_KIT, palette: { ...DEFAULT_STUDIO_BRAND_KIT.palette } };
+    return {
+      ...DEFAULT_STUDIO_BRAND_KIT,
+      palette: { ...DEFAULT_STUDIO_BRAND_KIT.palette },
+      verbalIdentity: { ...DEFAULT_STUDIO_BRAND_KIT.verbalIdentity },
+    };
   }
   const obj = raw as Record<string, any>;
   const rawPal = obj.palette && typeof obj.palette === 'object' ? obj.palette : {};
   const isDark = Boolean(rawPal.isDark);
+  const validPairIds = new Set(STUDIO_FONT_PAIRINGS.map((p) => p.id));
+  const validSurfaceIds = new Set(STUDIO_SURFACE_STYLES.map((s) => s.id));
+  const fontPairing: StudioFontPairingId | undefined = validPairIds.has(obj.fontPairing)
+    ? obj.fontPairing
+    : undefined;
+  const surfaceStyle: StudioBrandSurfaceStyle = validSurfaceIds.has(obj.surfaceStyle)
+    ? obj.surfaceStyle
+    : 'editorial-clean';
+  const rawVerbal = obj.verbalIdentity && typeof obj.verbalIdentity === 'object' ? obj.verbalIdentity : {};
+  const verbalIdentity: StudioVerbalIdentity = {
+    instagramHandle:
+      typeof rawVerbal.instagramHandle === 'string'
+        ? rawVerbal.instagramHandle.trim().slice(0, 60)
+        : '',
+    neighborhoodCity:
+      typeof rawVerbal.neighborhoodCity === 'string'
+        ? rawVerbal.neighborhoodCity.trim().slice(0, 80)
+        : '',
+    signature:
+      typeof rawVerbal.signature === 'string'
+        ? rawVerbal.signature.trim().slice(0, 140)
+        : '',
+    differentials:
+      typeof rawVerbal.differentials === 'string'
+        ? rawVerbal.differentials.trim().slice(0, 220)
+        : '',
+    avoidWords:
+      typeof rawVerbal.avoidWords === 'string'
+        ? rawVerbal.avoidWords.trim().slice(0, 180)
+        : '',
+  };
 
   return {
     enabled: obj.enabled === undefined ? true : Boolean(obj.enabled),
@@ -485,6 +547,13 @@ export function sanitizeStudioBrandKit(raw: unknown): StudioBrandKit {
     bodyFont: VALID_BODY_FONTS.has(obj.bodyFont)
       ? obj.bodyFont
       : DEFAULT_STUDIO_BRAND_KIT.bodyFont,
+    fontPairing,
+    surfaceStyle,
+    photoDirection:
+      typeof obj.photoDirection === 'string'
+        ? obj.photoDirection.trim().slice(0, 260)
+        : '',
+    verbalIdentity,
     useClinicLogo: obj.useClinicLogo === undefined ? true : Boolean(obj.useClinicLogo),
     customLogoDataUrl: sanitizeLogoDataUrl(obj.customLogoDataUrl),
     logoPosition: obj.logoPosition === 'top' ? 'top' : 'bottom',
@@ -528,6 +597,10 @@ export function brandKitToCustomStyle(
     STUDIO_BODY_FONT_OPTIONS.find((f) => f.id === safe.bodyFont) ||
     STUDIO_BODY_FONT_OPTIONS[0];
 
+  const pairMeta = safe.fontPairing
+    ? STUDIO_FONT_PAIRINGS.find((p) => p.id === safe.fontPairing)
+    : undefined;
+
   return {
     sourceUrl: 'brand-kit://clinic',
     platform: 'Identidade da Clínica',
@@ -535,9 +608,10 @@ export function brandKitToCustomStyle(
     styleName: `Identidade · ${clinicName || 'Clínica'}`,
     styleNotes:
       safe.brandVoiceNotes ||
-      `Paleta e tipografia oficiais salvas da clínica (${headingMeta.label} + ${bodyMeta.label}).`,
+      `Paleta e tipografia oficiais salvas da clínica (${pairMeta?.description || `${headingMeta.label} + ${bodyMeta.label}`}).`,
     typographyNotes: `Títulos em ${headingMeta.label} e textos em ${bodyMeta.label}.`,
     imageStyle:
+      safe.photoDirection ||
       'Visual alinhado à identidade oficial da clínica com logotipo e contraste legível.',
     palette: {
       bgPrimary: safe.palette.background,
@@ -554,6 +628,8 @@ export function brandKitToCustomStyle(
     recommendedPaceSec: 3.5,
     fontStyle: safe.headingFont,
     bodyFont: safe.bodyFont,
+    ...(safe.fontPairing ? { fontPairing: safe.fontPairing } : {}),
+    surfaceStyle: safe.surfaceStyle || 'editorial-clean',
   };
 }
 
@@ -1005,6 +1081,12 @@ export function createBlankScene(index: number): StudioScene {
     animation: 'fade-up',
     transition: 'fade',
     assetId: null,
+    mediaFocusX: 50,
+    mediaFocusY: 50,
+    mediaZoom: 1,
+    textAlign: 'left',
+    fontScale: 1,
+    dynamicSubtitles: true,
     overlayOpacity: 0.45,
     badgeText: `Cena 0${index + 1}`,
   };
@@ -1085,6 +1167,124 @@ export function clampNumber(
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.min(max, Math.max(min, num));
+}
+
+export const STUDIO_FONT_PAIRINGS: {
+  id: StudioFontPairingId;
+  label: string;
+  description: string;
+  headingCss: string;
+  bodyCss: string;
+  headingFont: StudioFontStyle;
+  bodyFont: StudioBodyFont;
+}[] = [
+  {
+    id: 'editorial-sereno',
+    label: 'Editorial Sereno',
+    description: 'Source Serif 4 + Inter',
+    headingCss: '"Source Serif 4", Georgia, serif',
+    bodyCss: '"Inter", system-ui, sans-serif',
+    headingFont: 'editorial-serif',
+    bodyFont: 'inter',
+  },
+  {
+    id: 'clinica-contemporanea',
+    label: 'Clínica Contemporânea',
+    description: 'Outfit + Inter',
+    headingCss: '"Outfit", "Inter", sans-serif',
+    bodyCss: '"Inter", system-ui, sans-serif',
+    headingFont: 'modern-sans',
+    bodyFont: 'inter',
+  },
+  {
+    id: 'boutique-classica',
+    label: 'Boutique Clássica',
+    description: 'Playfair Display + DM Sans',
+    headingCss: '"Playfair Display", Georgia, serif',
+    bodyCss: '"DM Sans", system-ui, sans-serif',
+    headingFont: 'editorial-serif',
+    bodyFont: 'inter',
+  },
+  {
+    id: 'moderna-direta',
+    label: 'Moderna Direta',
+    description: 'Montserrat + Plus Jakarta Sans',
+    headingCss: '"Montserrat", "Outfit", sans-serif',
+    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headingFont: 'bold-condensed',
+    bodyFont: 'outfit',
+  },
+  {
+    id: 'humanizada-suave',
+    label: 'Humanizada Suave',
+    description: 'Cormorant Garamond + Plus Jakarta Sans',
+    headingCss: '"Cormorant Garamond", Georgia, serif',
+    bodyCss: '"Plus Jakarta Sans", system-ui, sans-serif',
+    headingFont: 'editorial-serif',
+    bodyFont: 'outfit',
+  },
+];
+
+export const STUDIO_SURFACE_STYLES: {
+  id: StudioBrandSurfaceStyle;
+  label: string;
+  description: string;
+  radiusPx: number;
+}[] = [
+  { id: 'editorial-clean', label: 'Limpo', description: 'Sem moldura pesada, foco em respiro', radiusPx: 14 },
+  { id: 'framed', label: 'Emoldurado', description: 'Cartões com filete sutil de contraste', radiusPx: 12 },
+  { id: 'sharp', label: 'Reto', description: 'Cantos retos e estética arquitetônica', radiusPx: 4 },
+  { id: 'organic', label: 'Orgânico', description: 'Cantos suaves e acolhedores', radiusPx: 22 },
+];
+
+export const STUDIO_AMBIENT_MUSIC_TRACKS: {
+  id: StudioAmbientMusicTrack;
+  label: string;
+  description: string;
+}[] = [
+  { id: 'none', label: 'Sem trilha', description: 'Apenas áudio original ou narração' },
+  { id: 'calm-piano', label: 'Piano calmo', description: 'Acorde suave para conteúdos educativos' },
+  { id: 'warm-acoustic', label: 'Acústico leve', description: 'Ambiência acolhedora com redução automática na voz' },
+  { id: 'minimal-pulse', label: 'Pulso minimalista', description: 'Ritmo sutil para Reels dinâmicos' },
+];
+
+export function sanitizeSceneBlock(raw: unknown): StudioSceneBlock | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const checklistItems = Array.isArray(r.checklistItems)
+    ? r.checklistItems
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        .map((item) => item.trim().slice(0, 90))
+        .slice(0, 5)
+    : undefined;
+
+  const block: StudioSceneBlock = {};
+  if (typeof r.myth === 'string' && r.myth.trim()) block.myth = r.myth.trim().slice(0, 140);
+  if (typeof r.truth === 'string' && r.truth.trim()) block.truth = r.truth.trim().slice(0, 160);
+  if (checklistItems && checklistItems.length > 0) block.checklistItems = checklistItems;
+  if (typeof r.questionPrompt === 'string' && r.questionPrompt.trim()) {
+    block.questionPrompt = r.questionPrompt.trim().slice(0, 120);
+  }
+  if (typeof r.questionPlaceholder === 'string' && r.questionPlaceholder.trim()) {
+    block.questionPlaceholder = r.questionPlaceholder.trim().slice(0, 60);
+  }
+  if (typeof r.statValue === 'string' && r.statValue.trim()) {
+    block.statValue = r.statValue.trim().slice(0, 24);
+  }
+  if (typeof r.statLabel === 'string' && r.statLabel.trim()) {
+    block.statLabel = r.statLabel.trim().slice(0, 120);
+  }
+  if (typeof r.reviewQuote === 'string' && r.reviewQuote.trim()) {
+    block.reviewQuote = r.reviewQuote.trim().slice(0, 200);
+  }
+  if (typeof r.reviewAuthor === 'string' && r.reviewAuthor.trim()) {
+    block.reviewAuthor = r.reviewAuthor.trim().slice(0, 50);
+  }
+  if (typeof r.ctaLabel === 'string' && r.ctaLabel.trim()) {
+    block.ctaLabel = r.ctaLabel.trim().slice(0, 50);
+  }
+
+  return Object.keys(block).length > 0 ? block : undefined;
 }
 
 function extractJsonString(rawText: string): string {
@@ -1187,6 +1387,16 @@ export function parseStudioProjectFromAI(
         assetId: resolvedAssetId,
         mediaTrimStartSec,
         mediaTrimEndSec,
+        mediaFocusX: clampNumber(item?.mediaFocusX, 0, 100, existingScene?.mediaFocusX ?? 50),
+        mediaFocusY: clampNumber(item?.mediaFocusY, 0, 100, existingScene?.mediaFocusY ?? 50),
+        mediaZoom: Number(clampNumber(item?.mediaZoom, 1, 1.8, existingScene?.mediaZoom ?? 1).toFixed(2)),
+        textAlign: item?.textAlign === 'center' ? 'center' : existingScene?.textAlign === 'center' ? 'center' : 'left',
+        fontScale: Number(clampNumber(item?.fontScale, 0.8, 1.35, existingScene?.fontScale ?? 1).toFixed(2)),
+        dynamicSubtitles:
+          typeof item?.dynamicSubtitles === 'boolean'
+            ? item.dynamicSubtitles
+            : existingScene?.dynamicSubtitles ?? true,
+        ...(sanitizeSceneBlock(item?.blockData) ? { blockData: sanitizeSceneBlock(item?.blockData) } : {}),
         overlayOpacity: Number(clampNumber(item?.overlayOpacity, 0.15, 0.85, 0.45).toFixed(2)),
         badgeText:
           typeof item?.badgeText === 'string'
@@ -1263,7 +1473,25 @@ export function auditStudioProjectCompliance(
       project.format === 'carousel' || project.format === 'post'
         ? `Slide ${index + 1}`
         : `Cena ${index + 1}`;
-    const combined = [scene.badgeText, scene.title, scene.subtitle, scene.caption]
+    const blockStrings = scene.blockData
+      ? [
+          scene.blockData.myth,
+          scene.blockData.truth,
+          ...(scene.blockData.checklistItems || []),
+          scene.blockData.questionPrompt,
+          scene.blockData.statValue,
+          scene.blockData.statLabel,
+          scene.blockData.reviewQuote,
+          scene.blockData.ctaLabel,
+        ]
+      : [];
+    const combined = [
+      scene.badgeText,
+      scene.title,
+      scene.subtitle,
+      scene.caption,
+      ...blockStrings,
+    ]
       .filter(Boolean)
       .join(' ');
     pushWarnings(label, combined);
@@ -1398,6 +1626,13 @@ export function serializeStudioProjectsForStorage(
       ...(typeof proj.voiceoverVolume === 'number'
         ? { voiceoverVolume: clampNumber(proj.voiceoverVolume, 0, 1, 1) }
         : {}),
+      ...(proj.ambientMusicTrack ? { ambientMusicTrack: proj.ambientMusicTrack } : {}),
+      ...(typeof proj.ambientMusicVolume === 'number'
+        ? { ambientMusicVolume: clampNumber(proj.ambientMusicVolume, 0, 1, 0.25) }
+        : {}),
+      ...(typeof proj.trackingCode === 'string' && proj.trackingCode.trim()
+        ? { trackingCode: proj.trackingCode.trim().slice(0, 48) }
+        : {}),
       customStyle: serializedCustomStyle,
       scenes: proj.scenes.slice(0, 8).map((scene) => {
         const cleanScene: StudioScene = {
@@ -1406,7 +1641,7 @@ export function serializeStudioProjectsForStorage(
           subtitle: scene.subtitle.slice(0, 220),
           caption: scene.caption.slice(0, 120),
           durationSec: scene.durationSec,
-          layout: scene.layout,
+          layout: VALID_LAYOUTS.has(scene.layout) ? scene.layout : 'educational',
           animation: scene.animation,
           transition: scene.transition,
           assetId: scene.assetId ?? null,
@@ -1417,6 +1652,28 @@ export function serializeStudioProjectsForStorage(
         }
         if (typeof scene.mediaTrimEndSec === 'number') {
           cleanScene.mediaTrimEndSec = scene.mediaTrimEndSec;
+        }
+        if (typeof scene.mediaFocusX === 'number') {
+          cleanScene.mediaFocusX = clampNumber(scene.mediaFocusX, 0, 100, 50);
+        }
+        if (typeof scene.mediaFocusY === 'number') {
+          cleanScene.mediaFocusY = clampNumber(scene.mediaFocusY, 0, 100, 50);
+        }
+        if (typeof scene.mediaZoom === 'number') {
+          cleanScene.mediaZoom = Number(clampNumber(scene.mediaZoom, 1, 1.8, 1).toFixed(2));
+        }
+        if (scene.textAlign === 'center' || scene.textAlign === 'left') {
+          cleanScene.textAlign = scene.textAlign;
+        }
+        if (typeof scene.fontScale === 'number') {
+          cleanScene.fontScale = Number(clampNumber(scene.fontScale, 0.8, 1.35, 1).toFixed(2));
+        }
+        if (typeof scene.dynamicSubtitles === 'boolean') {
+          cleanScene.dynamicSubtitles = scene.dynamicSubtitles;
+        }
+        const safeBlock = sanitizeSceneBlock(scene.blockData);
+        if (safeBlock) {
+          cleanScene.blockData = safeBlock;
         }
         if (typeof scene.badgeText === 'string' && scene.badgeText.trim()) {
           cleanScene.badgeText = scene.badgeText.trim().slice(0, 36);

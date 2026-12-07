@@ -96,7 +96,9 @@ function drawCoverMedia(
   y: number,
   w: number,
   h: number,
-  zoomFactor: number
+  zoomFactor: number,
+  focusXPercent = 50,
+  focusYPercent = 50
 ) {
   const srcW =
     media.kind === 'video'
@@ -122,8 +124,10 @@ function drawCoverMedia(
     drawH = drawW / srcRatio;
   }
 
-  const dx = x + (w - drawW) / 2;
-  const dy = y + (h - drawH) / 2;
+  const fx = Math.max(0, Math.min(1, focusXPercent / 100));
+  const fy = Math.max(0, Math.min(1, focusYPercent / 100));
+  const dx = x + (w - drawW) * fx;
+  const dy = y + (h - drawH) * fy;
 
   ctx.save();
   ctx.beginPath();
@@ -413,9 +417,13 @@ export function renderStudioFrame(
   // 1. Backdrop / Full-Bleed Media
   drawArchitecturalBackdrop(ctx, w, h, palette, progress);
 
+  const focusX = typeof scene.mediaFocusX === 'number' ? scene.mediaFocusX : 50;
+  const focusY = typeof scene.mediaFocusY === 'number' ? scene.mediaFocusY : 50;
+  const customZoom = typeof scene.mediaZoom === 'number' ? scene.mediaZoom : 1;
+
   if (hasFullBleedMedia && media) {
-    const kenBurns = 1.0 + progress * 0.07;
-    drawCoverMedia(ctx, media, 0, 0, w, h, kenBurns);
+    const kenBurns = (1.0 + progress * 0.07) * customZoom;
+    drawCoverMedia(ctx, media, 0, 0, w, h, kenBurns, focusX, focusY);
 
     // Measured contrast scrim so typography always meets WCAG AA
     const scrim = ctx.createLinearGradient(0, 0, 0, h);
@@ -433,7 +441,17 @@ export function renderStudioFrame(
     ctx.save();
     drawRoundedRect(ctx, mediaX, mediaY, mediaW, mediaH, 32);
     ctx.clip();
-    drawCoverMedia(ctx, media, mediaX, mediaY, mediaW, mediaH, 1.0 + progress * 0.05);
+    drawCoverMedia(
+      ctx,
+      media,
+      mediaX,
+      mediaY,
+      mediaW,
+      mediaH,
+      (1.0 + progress * 0.05) * customZoom,
+      focusX,
+      focusY
+    );
     ctx.restore();
     ctx.strokeStyle = palette.border;
     ctx.lineWidth = 2;
@@ -475,8 +493,10 @@ export function renderStudioFrame(
   if (scene.layout === 'media-focus') blockY = isVertical ? 1040 : 760;
   if (scene.layout === 'split') blockY = isVertical ? 1020 : 710;
   if (scene.layout === 'educational') blockY = isVertical ? 480 : 280;
-  if (scene.layout === 'quote') blockY = isVertical ? 560 : 340;
-  if (scene.layout === 'cta') blockY = isVertical ? 620 : 360;
+  if (scene.layout === 'quote' || scene.layout === 'review-quote') blockY = isVertical ? 540 : 320;
+  if (scene.layout === 'cta' || scene.layout === 'cta-profile') blockY = isVertical ? 600 : 350;
+  if (scene.layout === 'myth-truth' || scene.layout === 'checklist') blockY = isVertical ? 430 : 250;
+  if (scene.layout === 'metric-stat' || scene.layout === 'ig-question') blockY = isVertical ? 510 : 300;
 
   // Optional clean unboxed kicker (editorial typography, never candy pill)
   const kickerParts: string[] = [];
@@ -504,10 +524,12 @@ export function renderStudioFrame(
   }
 
   // Main Headline
+  const fontScale = typeof scene.fontScale === 'number' ? scene.fontScale : 1;
   const baseTitleSize =
     scene.layout === 'hook' ? 76 : scene.layout === 'media-focus' ? 62 : 68;
+  const scaledTitleSize = Math.round(baseTitleSize * fontScale);
   const titleSize =
-    activeFontStyle === 'bold-condensed' ? Math.round(baseTitleSize * 1.06) : baseTitleSize;
+    activeFontStyle === 'bold-condensed' ? Math.round(scaledTitleSize * 1.06) : scaledTitleSize;
   ctx.fillStyle = fgPrimary;
   ctx.font =
     scene.layout === 'quote' || activeFontStyle === 'editorial-serif'
@@ -543,11 +565,14 @@ export function renderStudioFrame(
     blockY += 34;
   }
 
-  // CTA button visual block on CTA layout
-  if (scene.layout === 'cta') {
-    const ctaText = clinicProfile.phone?.trim()
-      ? `Agendar avaliação  ·  ${clinicProfile.phone.trim()}`
-      : 'Agendar avaliação pelo WhatsApp';
+  // CTA & Rich Dental Blocks
+  const bd = scene.blockData;
+  if (scene.layout === 'cta' || scene.layout === 'cta-profile') {
+    const ctaText =
+      bd?.ctaLabel?.trim() ||
+      (clinicProfile.phone?.trim()
+        ? `Agendar avaliação  ·  ${clinicProfile.phone.trim()}`
+        : 'Agendar avaliação pelo WhatsApp');
     ctx.font = '700 30px "Outfit", sans-serif';
     const textW = ctx.measureText(ctaText).width;
     const btnW = Math.min(contentWidth, textW + 72);
@@ -559,6 +584,63 @@ export function renderStudioFrame(
     ctx.textBaseline = 'middle';
     ctx.fillText(ctaText, padX + 36, blockY + 8 + btnH / 2);
     blockY += btnH + 34;
+  } else if (scene.layout === 'myth-truth' && (bd?.myth || bd?.truth)) {
+    const colW = (contentWidth - 24) / 2;
+    const cardH = 220;
+    drawRoundedRect(ctx, padX, blockY, colW, cardH, 16);
+    ctx.fillStyle = hasFullBleedMedia ? 'rgba(18,20,24,0.78)' : palette.bgSecondary;
+    ctx.fill();
+    ctx.fillStyle = '#E11D48';
+    ctx.font = '700 24px "Outfit", sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText('MITO', padX + 22, blockY + 22);
+    ctx.fillStyle = fgPrimary;
+    ctx.font = `500 24px ${bodyFontFamily}`;
+    wrapTextLines(ctx, bd?.myth || '', colW - 44, 4).forEach((ln, i) => {
+      ctx.fillText(ln, padX + 22, blockY + 60 + i * 32);
+    });
+
+    const rightX = padX + colW + 24;
+    drawRoundedRect(ctx, rightX, blockY, colW, cardH, 16);
+    ctx.fillStyle = hasFullBleedMedia ? 'rgba(18,20,24,0.78)' : palette.bgSecondary;
+    ctx.fill();
+    ctx.fillStyle = palette.accent;
+    ctx.font = '700 24px "Outfit", sans-serif';
+    ctx.fillText('VERDADE', rightX + 22, blockY + 22);
+    ctx.fillStyle = fgPrimary;
+    ctx.font = `500 24px ${bodyFontFamily}`;
+    wrapTextLines(ctx, bd?.truth || '', colW - 44, 4).forEach((ln, i) => {
+      ctx.fillText(ln, rightX + 22, blockY + 60 + i * 32);
+    });
+    blockY += cardH + 28;
+  } else if (scene.layout === 'checklist' && bd?.checklistItems?.length) {
+    const items = bd.checklistItems.slice(0, 4);
+    items.forEach((item, idx) => {
+      ctx.fillStyle = palette.accent;
+      ctx.font = '700 28px "Outfit", sans-serif';
+      ctx.textBaseline = 'top';
+      ctx.fillText(`${idx + 1}.`, padX, blockY);
+      ctx.fillStyle = fgPrimary;
+      ctx.font = `500 28px ${bodyFontFamily}`;
+      ctx.fillText(item.slice(0, 68), padX + 44, blockY);
+      blockY += 48;
+    });
+    blockY += 16;
+  } else if (scene.layout === 'metric-stat' && (bd?.statValue || bd?.statLabel)) {
+    ctx.fillStyle = palette.accent;
+    ctx.font = '800 84px "Outfit", sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText(bd?.statValue || '', padX, blockY);
+    blockY += 96;
+    if (bd?.statLabel) {
+      ctx.fillStyle = fgSecondary;
+      ctx.font = `500 32px ${bodyFontFamily}`;
+      wrapTextLines(ctx, bd.statLabel, contentWidth, 3).forEach((ln) => {
+        ctx.fillText(ln, padX, blockY);
+        blockY += 42;
+      });
+    }
+    blockY += 20;
   }
 
   // Dynamic Reels Caption Bar (high contrast bottom subtitle strip)

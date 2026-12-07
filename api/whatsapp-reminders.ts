@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import type {
   Appointment,
   Dentist,
+  MarketingContactLog,
   Patient,
   WhatsAppBotConfig,
   WhatsAppConversation,
@@ -15,8 +16,10 @@ import {
   getSaoPauloNowParts,
   mergeWhatsAppBotConfig,
   normalizeDigitsPhone,
+  selectAutomationCandidates,
 } from '../src/utils/whatsappScheduling.js';
 import {
+  fsAddDoc,
   fsGetDoc,
   fsListCollection,
   fsPatchDoc,
@@ -269,6 +272,164 @@ async function processDentistReminders(
   return { sentCount, skippedCount, errorCount, details };
 }
 
+function buildAutomationMessage(
+  rule: 'birthdays' | 'preventive' | 'postop' | 'cancelled',
+  patientName: string,
+  clinicName: string,
+  dentistName: string
+): string {
+  const firstName = patientName.trim().split(/\s+/)[0] || patientName;
+  if (rule === 'birthdays') {
+    return `Olá, ${firstName}! Toda a equipe da ${clinicName} deseja um feliz aniversário com muita saúde e alegrias. Seguimos à disposição quando precisar cuidar do seu sorriso!`;
+  }
+  if (rule === 'postop') {
+    return `Olá, ${firstName}! Aqui é da ${clinicName} (${dentistName}). Passando para saber como você está se sentindo após seu atendimento de ontem. Qualquer dúvida ou desconforto, é só responder por aqui.`;
+  }
+  if (rule === 'cancelled') {
+    return `Olá, ${firstName}! Notamos que sua última consulta na ${clinicName} precisou ser desmarcada. Caso deseje remarcar para um novo dia e horário com ${dentistName}, me avise por aqui que já verifico a agenda.`;
+  }
+  return `Olá, ${firstName}! Já faz algum tempo desde sua última revisão preventiva na ${clinicName}. Manter o acompanhamento em dia ajuda na saúde bucal com tranquilidade. Gostaria que eu verificasse nossos próximos horários?`;
+}
+
+async function processDentistAutomations(
+  dentistId: string,
+  userDoc: Record<string, any>,
+  forceRun = false
+): Promise<{ sentCount: number; skippedCount: number; errorCount: number }> {
+  const botConfig = mergeWhatsAppBotConfig(userDoc?.whatsappBotConfig);
+  const auto = botConfig.automations;
+  if (!auto) return { sentCount: 0, skippedCount: 0, errorCount: 0 };
+
+  const anyRuleEnabled =
+    auto.birthdaysEnabled ||
+    auto.preventiveEnabled ||
+    auto.postOpEnabled ||
+    auto.rescheduleEnabled;
+
+  if (!anyRuleEnabled || (!forceRun && auto.approvalMode !== 'auto_send')) {
+    return { sentCount: 0, skippedCount: 0, errorCount: 0 };
+  }
+
+  const now = new Date();
+  const spNow = getSaoPauloNowParts(now);
+  if (!forceRun && auto.lastRunDate === spNow.dateStr) {
+    return { sentCount: 0, skippedCount: 0, errorCount: 0 };
+  }
+
+  const [patients, appointments, recentLogs] = await Promise.all([
+    fsQueryByField<Patient>('patients', 'dentistId', dentistId),
+    fsQueryByField<Appointment>('appointments', 'dentistId', dentistId),
+    fsQueryByField<MarketingContactLog>('marketingLogs', 'dentistId', dentistId),
+  ]);
+
+  const cooldownMs = 15 * 24 * 60 * 60 * 1000;
+  const nowMs = now.getTime();
+  const recentPatientIds = new Set<string>();
+  for (const log of recentLogs) {
+    const ms = new Date(log.sentAt).getTime();
+    if (Number.isFinite(ms) && nowMs - ms <= cooldownMs && log.patientId) {
+      recentPatientIds.add(log.patientId);
+    }
+  }
+
+  const rules: ('birthdays' | 'postop' | 'cancelled' | 'preventive')[] = [];
+  if (auto.birthdaysEnabled) rules.push('birthdays');
+  if (auto.postOpEnabled) rules.push('postop');
+  if (auto.rescheduleEnabled) rules.push('cancelled');
+  if (auto.preventiveEnabled) rules.push('preventive');
+
+  const candidates: ReturnType<typeof selectAutomationCandidates> = [];
+  const pickedIds = new Set<string>(recentPatientIds);
+
+  for (const rule of rules) {
+    const list = selectAutomationCandidates({
+      rule,
+      patients,
+      appointments,
+      preventiveMonths: auto.preventiveMonths,
+      recentlyContactedPatientIds: pickedIds,
+      now,
+    });
+    for (const c of list) {
+      if (pickedIds.has(c.patient.id)) continue;
+      pickedIds.add(c.patient.id);
+      candidates.push(c);
+      if (candidates.length >= 15) break;
+    }
+    if (candidates.length >= 15) break;
+  }
+
+  if (candidates.length === 0) {
+    return { sentCount: 0, skippedCount: 0, errorCount: 0 };
+  }
+
+  const clinicName =
+    String(userDoc?.clinicName || '').trim() || 'Clínica Odontológica';
+  const dentistName = String(userDoc?.name || '').trim() || 'nossa equipe';
+  const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+    botConfig.provider
+  )
+    ? botConfig.provider
+    : 'evolution';
+  const resolvedCreds = await resolveWhatsAppCredentials(
+    dentistId,
+    botConfig.webhookSecret
+  );
+
+  let sentCount = 0;
+  let errorCount = 0;
+
+  for (const candidate of candidates) {
+    const msg = buildAutomationMessage(
+      candidate.rule,
+      candidate.patient.name,
+      clinicName,
+      dentistName
+    );
+    const res = await sendWhatsAppReply(
+      provider,
+      candidate.phoneDigits,
+      msg,
+      resolvedCreds
+    );
+    if (!res.ok) {
+      errorCount++;
+      continue;
+    }
+    sentCount++;
+    await fsAddDoc('marketingLogs', {
+      dentistId,
+      patientId: candidate.patient.id,
+      patientName: candidate.patient.name,
+      templateName: `Automação · ${candidate.contextLabel}`,
+      category:
+        candidate.rule === 'postop'
+          ? 'postop'
+          : candidate.rule === 'birthdays'
+            ? 'birthdays'
+            : candidate.rule === 'cancelled'
+              ? 'reschedule'
+              : 'preventive',
+      channel: 'whatsapp',
+      origin: 'automation',
+      messagePreview: msg.slice(0, 140),
+      sentAt: new Date().toISOString(),
+    }).catch(() => {});
+  }
+
+  await fsPatchDoc('users', dentistId, {
+    whatsappBotConfig: {
+      ...(userDoc?.whatsappBotConfig || {}),
+      automations: {
+        ...auto,
+        lastRunDate: spNow.dateStr,
+      },
+    },
+  }).catch(() => {});
+
+  return { sentCount, skippedCount: 0, errorCount };
+}
+
 async function handleReminderExecution(request: Request) {
   const url = new URL(request.url);
   const body =
@@ -363,11 +524,16 @@ async function handleReminderExecution(request: Request) {
       }
 
       const result = await processDentistReminders(dentistId, userDoc, true);
+      const autoRes =
+        body?.action === 'run_automations'
+          ? await processDentistAutomations(dentistId, userDoc, true)
+          : { sentCount: 0, skippedCount: 0, errorCount: 0 };
       return jsonResponse({
         ok: true,
         mode: 'manual',
         processedDentists: 1,
         ...result,
+        automationsSentCount: autoRes.sentCount,
       });
     }
   }
@@ -407,11 +573,17 @@ async function handleReminderExecution(request: Request) {
       userDoc,
       false
     );
+    const autoRes = await processDentistAutomations(
+      targetDentistId,
+      userDoc,
+      false
+    );
     return jsonResponse({
       ok: true,
       mode: 'cron_single',
       processedDentists: 1,
       ...result,
+      automationsSentCount: autoRes.sentCount,
     });
   }
 
@@ -435,13 +607,30 @@ async function handleReminderExecution(request: Request) {
 
   for (const userDoc of users) {
     const remEnabled = Boolean(userDoc?.whatsappBotConfig?.reminders?.enabled);
-    if (!remEnabled) continue;
+    const autoCfg = userDoc?.whatsappBotConfig?.automations;
+    const autoEnabled =
+      autoCfg?.approvalMode === 'auto_send' &&
+      Boolean(
+        autoCfg?.birthdaysEnabled ||
+          autoCfg?.preventiveEnabled ||
+          autoCfg?.postOpEnabled ||
+          autoCfg?.rescheduleEnabled
+      );
+
+    if (!remEnabled && !autoEnabled) continue;
     processedDentists++;
-    const res = await processDentistReminders(userDoc.id, userDoc, false);
-    totalSent += res.sentCount;
-    totalSkipped += res.skippedCount;
-    totalErrors += res.errorCount;
-    allDetails.push(...res.details);
+    if (remEnabled) {
+      const res = await processDentistReminders(userDoc.id, userDoc, false);
+      totalSent += res.sentCount;
+      totalSkipped += res.skippedCount;
+      totalErrors += res.errorCount;
+      allDetails.push(...res.details);
+    }
+    if (autoEnabled) {
+      const autoRes = await processDentistAutomations(userDoc.id, userDoc, false);
+      totalSent += autoRes.sentCount;
+      totalErrors += autoRes.errorCount;
+    }
   }
 
   return jsonResponse({
