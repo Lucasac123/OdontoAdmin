@@ -11,6 +11,7 @@ import {
   Upload,
   Volume2,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
@@ -203,89 +204,30 @@ export const StudioBrandAndMediaView: React.FC<
 
   return (
     <div className="space-y-5">
-      <div
-        role="tablist"
-        aria-label="Seções de Marca e mídia"
-        className="flex items-center gap-5 border-b border-border-subtle overflow-x-auto hide-scrollbar"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'media'}
-          onClick={() => setSection('media')}
-          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            section === 'media'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <Images className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-          <span>Mídia da clínica</span>
-          <span className="font-mono text-[11px] tabular-nums text-text-muted">
-            {clinicMedia.length}
-          </span>
-          {section === 'media' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'brand'}
-          onClick={() => setSection('brand')}
-          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            section === 'brand'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <Palette className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-          <span>Identidade visual</span>
-          {section === 'brand' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'voice'}
-          onClick={() => setSection('voice')}
-          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            section === 'voice'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <Mic className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-          <span>Minha voz IA</span>
-          {brandKit.clonedVoice?.voiceId && (
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Voz clonada ativa" />
-          )}
-          {section === 'voice' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={section === 'connections'}
-          onClick={() => setSection('connections')}
-          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-            section === 'connections'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <Link2 className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-          <span>Conexões</span>
-          {section === 'connections' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-      </div>
+      <MarketingSegmentedSwitch
+        variant="segmented"
+        wrapOnMobile
+        ariaLabel="Seções de Marca e mídia"
+        value={section}
+        onChange={setSection}
+        options={[
+          {
+            id: 'media',
+            label: 'Mídia da clínica',
+            icon: Images,
+            badge: clinicMedia.length,
+          },
+          { id: 'brand', label: 'Identidade visual', icon: Palette },
+          {
+            id: 'voice',
+            label: 'Minha voz IA',
+            icon: Mic,
+            statusDot: Boolean(brandKit.clonedVoice?.voiceId),
+            statusTitle: 'Voz clonada ativa',
+          },
+          { id: 'connections', label: 'Conexões', icon: Link2 },
+        ]}
+      />
 
       {section === 'media' && (
         <StudioMediaLibraryView

@@ -34,6 +34,7 @@ import {
   Settings2,
   Wand2,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../components/marketing/MarketingSegmentedSwitch';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Appointment,
@@ -1178,8 +1179,8 @@ const Marketing = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header & Google-style Underline Tabs */}
-      <header className="space-y-4 border-b border-border-subtle">
+      {/* Header & High-Contrast Navigation Bar */}
+      <header className="space-y-4">
         <div>
           <h1 className="font-display text-2xl font-medium text-text-primary tracking-tight">
             Marketing
@@ -1189,94 +1190,32 @@ const Marketing = () => {
           </p>
         </div>
 
-        <nav
-          role="tablist"
-          aria-label="Seções de Marketing"
-          className="flex items-center gap-6 overflow-x-auto hide-scrollbar -mb-px"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'campaigns'}
-            onClick={() => setActiveTab('campaigns')}
-            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'campaigns'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <MessageSquare className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-            <span>Campanhas</span>
-            {activeTab === 'campaigns' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'studio'}
-            onClick={() => setActiveTab('studio')}
-            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'studio'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <Clapperboard className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-            <span>Estúdio</span>
-            {activeTab === 'studio' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'history'}
-            onClick={() => setActiveTab('history')}
-            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'history'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <LineChart className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-            <span>Histórico e métricas</span>
-            {metrics.contactsLast30Days > 0 && (
-              <span className="font-mono text-xs tabular-nums text-text-muted">
-                {metrics.contactsLast30Days}
-              </span>
-            )}
-            {activeTab === 'history' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'whatsapp_bot'}
-            onClick={() => setActiveTab('whatsapp_bot')}
-            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'whatsapp_bot'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <Bot className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
-            <span>Atendente IA</span>
-            {botConfig.enabled && (
-              <span
-                className="w-2 h-2 rounded-full bg-emerald-500"
-                title="Atendente ativo"
-              />
-            )}
-            {activeTab === 'whatsapp_bot' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-        </nav>
+        <MarketingSegmentedSwitch
+          variant="header-bar"
+          ariaLabel="Seções de Marketing"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { id: 'campaigns', label: 'Campanhas', icon: MessageSquare },
+            { id: 'studio', label: 'Estúdio', icon: Clapperboard },
+            {
+              id: 'history',
+              label: 'Histórico e métricas',
+              icon: LineChart,
+              badge:
+                metrics.contactsLast30Days > 0
+                  ? metrics.contactsLast30Days
+                  : undefined,
+            },
+            {
+              id: 'whatsapp_bot',
+              label: 'Atendente IA',
+              icon: Bot,
+              statusDot: botConfig.enabled,
+              statusTitle: 'Atendente ativo',
+            },
+          ]}
+        />
       </header>
 
       {activeTab === 'studio' ? (

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioAmbientMusicTrack,
@@ -267,71 +268,25 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
       aria-label="Propriedades da cena, legenda e projetos"
       className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4"
     >
-      {/* Inspector Tab Switcher (Google underline style) */}
-      <div
-        role="tablist"
-        aria-label="Seções do inspetor"
-        className="flex items-center gap-5 border-b border-border-subtle -mx-4 px-4"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={inspectorTab === 'scene'}
-          onClick={() => setInspectorTab('scene')}
-          className={`relative pb-2.5 text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-            inspectorTab === 'scene'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-          Cena
-          {inspectorTab === 'scene' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={inspectorTab === 'caption'}
-          onClick={() => setInspectorTab('caption')}
-          className={`relative pb-2.5 text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-            inspectorTab === 'caption'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-          Legenda e CFO
-          {warningCount > 0 && (
-            <span className="text-[11px] font-mono tabular-nums text-amber-600 dark:text-amber-400">
-              {warningCount}
-            </span>
-          )}
-          {inspectorTab === 'caption' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={inspectorTab === 'projects'}
-          onClick={() => setInspectorTab('projects')}
-          className={`relative pb-2.5 text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-            inspectorTab === 'projects'
-              ? 'text-text-primary font-medium'
-              : 'text-text-secondary hover:text-text-primary font-normal'
-          }`}
-        >
-          <FolderOpen className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-          Projetos
-          {inspectorTab === 'projects' && (
-            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-          )}
-        </button>
-      </div>
+      {/* Inspector Tab Switcher */}
+      <MarketingSegmentedSwitch
+        variant="segmented"
+        fullWidth
+        ariaLabel="Seções do inspetor"
+        value={inspectorTab}
+        onChange={setInspectorTab}
+        options={[
+          { id: 'scene', label: 'Cena', icon: SlidersHorizontal },
+          {
+            id: 'caption',
+            label: 'Legenda e CFO',
+            icon: ShieldCheck,
+            badge: warningCount > 0 ? warningCount : undefined,
+            badgeTone: 'warning',
+          },
+          { id: 'projects', label: 'Projetos', icon: FolderOpen },
+        ]}
+      />
 
       {/* TAB 1: SCENE INSPECTOR */}
       {inspectorTab === 'scene' && scene && (

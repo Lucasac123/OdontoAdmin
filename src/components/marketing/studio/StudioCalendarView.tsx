@@ -14,6 +14,7 @@ import {
   Loader2,
   Plus,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
@@ -279,44 +280,19 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
             sem data
           </p>
 
-          <div
-            role="tablist"
-            aria-label="Modo de visualização do calendário"
-            className="inline-flex p-0.5 rounded-lg bg-bg border border-border-subtle"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'week'}
-              onClick={() => {
-                setViewMode('week');
-                setAnchorDateKey(selectedDateKey);
-              }}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                viewMode === 'week'
-                  ? 'bg-surface text-text-primary border border-border-subtle'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              Semana
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'month'}
-              onClick={() => {
-                setViewMode('month');
-                setAnchorDateKey(selectedDateKey);
-              }}
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                viewMode === 'month'
-                  ? 'bg-surface text-text-primary border border-border-subtle'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              Mês
-            </button>
-          </div>
+          <MarketingSegmentedSwitch
+            variant="compact"
+            ariaLabel="Modo de visualização do calendário"
+            value={viewMode}
+            onChange={(mode) => {
+              setViewMode(mode);
+              setAnchorDateKey(selectedDateKey);
+            }}
+            options={[
+              { id: 'week', label: 'Semana' },
+              { id: 'month', label: 'Mês' },
+            ]}
+          />
 
           {onSaveBatchProjects && clinicProfile && (
             <button

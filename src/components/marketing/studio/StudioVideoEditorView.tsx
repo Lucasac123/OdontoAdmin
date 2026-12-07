@@ -29,6 +29,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
@@ -1188,54 +1189,32 @@ export const StudioVideoEditorView: React.FC<StudioVideoEditorViewProps> = ({
 
         {/* RIGHT COLUMN: Tabbed Inspector (Cortes | Legendas | Estilo & CFO) */}
         <div className="xl:col-span-4 bg-surface border border-border-subtle rounded-2xl p-4 space-y-4">
-          <div
-            role="tablist"
-            aria-label="Inspetor de edição de vídeo"
-            className="grid grid-cols-3 p-1 rounded-xl bg-bg border border-border-subtle gap-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === 'clips'}
-              onClick={() => setInspectorTab('clips')}
-              className={`px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                inspectorTab === 'clips'
-                  ? 'bg-surface text-text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Scissors className="w-3.5 h-3.5 text-accent" />
-              Cortes ({project.clips.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === 'subtitles'}
-              onClick={() => setInspectorTab('subtitles')}
-              className={`px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                inspectorTab === 'subtitles'
-                  ? 'bg-surface text-text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Subtitles className="w-3.5 h-3.5 text-accent" />
-              Legendas ({project.subtitles.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === 'style'}
-              onClick={() => setInspectorTab('style')}
-              className={`px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
-                inspectorTab === 'style'
-                  ? 'bg-surface text-text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-accent" />
-              Estilo
-            </button>
-          </div>
+          <MarketingSegmentedSwitch
+            variant="segmented"
+            fullWidth
+            ariaLabel="Inspetor de edição de vídeo"
+            value={inspectorTab}
+            onChange={setInspectorTab}
+            options={[
+              {
+                id: 'clips',
+                label: 'Cortes',
+                icon: Scissors,
+                badge: project.clips.length,
+              },
+              {
+                id: 'subtitles',
+                label: 'Legendas',
+                icon: Subtitles,
+                badge: project.subtitles.length,
+              },
+              {
+                id: 'style',
+                label: 'Estilo',
+                icon: SlidersHorizontal,
+              },
+            ]}
+          />
 
           {/* INSPECTOR TAB 1: CLIPS */}
           {inspectorTab === 'clips' && activeClip && (

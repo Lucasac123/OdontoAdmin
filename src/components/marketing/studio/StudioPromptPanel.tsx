@@ -13,6 +13,7 @@ import {
   Upload,
   Wand2,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
@@ -185,38 +186,16 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
       {/* Unified Google AI Studio Prompt Composer */}
       <form onSubmit={handlePromptSubmit} className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div
-            role="tablist"
-            aria-label="Modo de direção"
-            className="inline-flex p-0.5 rounded-lg bg-bg border border-border-subtle"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={promptMode === 'create'}
-              onClick={() => setPromptMode('create')}
-              className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                promptMode === 'create'
-                  ? 'bg-surface text-text-primary border border-border-subtle'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              Criar novo
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={promptMode === 'edit'}
-              onClick={() => setPromptMode('edit')}
-              className={`h-7 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                promptMode === 'edit'
-                  ? 'bg-surface text-text-primary border border-border-subtle'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              Editar atual
-            </button>
-          </div>
+          <MarketingSegmentedSwitch
+            variant="compact"
+            ariaLabel="Modo de direção"
+            value={promptMode}
+            onChange={setPromptMode}
+            options={[
+              { id: 'create', label: 'Criar novo' },
+              { id: 'edit', label: 'Editar atual' },
+            ]}
+          />
 
           {canUndo && (
             <button

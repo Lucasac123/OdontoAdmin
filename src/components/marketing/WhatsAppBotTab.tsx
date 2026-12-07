@@ -37,6 +37,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from './MarketingSegmentedSwitch';
 import { auth, db } from '../../firebase';
 import {
   Appointment,
@@ -685,90 +686,31 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Google Settings-style Underline Navigation + Quiet Inline Status */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border-subtle pb-3">
-        <div
-          role="tablist"
-          aria-label="Seções do Atendente IA"
-          className="flex items-center gap-5 overflow-x-auto hide-scrollbar"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'inbox'}
-            onClick={() => setSubView('inbox')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              subView === 'inbox'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <Inbox className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-            <span>Conversas</span>
-            {handoffCount > 0 && (
-              <span className="font-mono text-[11px] tabular-nums text-amber-600 dark:text-amber-400">
-                {handoffCount}
-              </span>
-            )}
-            {subView === 'inbox' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'behavior'}
-            onClick={() => setSubView('behavior')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              subView === 'behavior'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-            <span>Atendimento e horários</span>
-            {subView === 'behavior' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'simulator'}
-            onClick={() => setSubView('simulator')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              subView === 'simulator'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <Wand2 className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-            <span>Simulador</span>
-            {subView === 'simulator' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subView === 'connections'}
-            onClick={() => setSubView('connections')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              subView === 'connections'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <KeyRound className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-            <span>Conexões</span>
-            {subView === 'connections' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-        </div>
+      {/* High-Contrast Segmented Navigation + Quiet Inline Status */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <MarketingSegmentedSwitch
+          variant="segmented"
+          wrapOnMobile
+          ariaLabel="Seções do Atendente IA"
+          value={subView}
+          onChange={setSubView}
+          options={[
+            {
+              id: 'inbox',
+              label: 'Conversas',
+              icon: Inbox,
+              badge: handoffCount > 0 ? handoffCount : undefined,
+              badgeTone: 'warning',
+            },
+            {
+              id: 'behavior',
+              label: 'Atendimento e horários',
+              icon: Settings,
+            },
+            { id: 'simulator', label: 'Simulador', icon: Wand2 },
+            { id: 'connections', label: 'Conexões', icon: KeyRound },
+          ]}
+        />
 
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-text-secondary">
           <span

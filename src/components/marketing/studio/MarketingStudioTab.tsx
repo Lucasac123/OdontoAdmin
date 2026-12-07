@@ -14,6 +14,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { auth } from '../../../firebase';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
@@ -1615,119 +1616,50 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   return (
     <div className="space-y-5">
       {/* Unified 1-Row Studio Workspace Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border-subtle pb-3">
-        <div
-          role="tablist"
-          aria-label="Áreas do Estúdio"
-          className="flex items-center gap-5 overflow-x-auto hide-scrollbar"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={studioView === 'create'}
-            onClick={() => setStudioView('create')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              studioView === 'create'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <span>Criar</span>
-            {studioView === 'create' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={studioView === 'calendar'}
-            onClick={() => setStudioView('calendar')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              studioView === 'calendar'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <CalendarDays className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-            <span>Calendário</span>
-            {scheduledCount > 0 && (
-              <span className="font-mono text-[11px] tabular-nums text-text-muted">
-                {scheduledCount}
-              </span>
-            )}
-            {studioView === 'calendar' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={studioView === 'brand_media'}
-            onClick={() => setStudioView('brand_media')}
-            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              studioView === 'brand_media'
-                ? 'text-text-primary font-medium'
-                : 'text-text-secondary hover:text-text-primary font-normal'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-            <span>Marca e mídia</span>
-            {clinicMedia.length > 0 && (
-              <span className="font-mono text-[11px] tabular-nums text-text-muted">
-                {clinicMedia.length}
-              </span>
-            )}
-            {studioView === 'brand_media' && (
-              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
-            )}
-          </button>
-        </div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <MarketingSegmentedSwitch
+          variant="segmented"
+          wrapOnMobile
+          ariaLabel="Áreas do Estúdio"
+          value={studioView}
+          onChange={setStudioView}
+          options={[
+            { id: 'create', label: 'Criar' },
+            {
+              id: 'calendar',
+              label: 'Calendário',
+              icon: CalendarDays,
+              badge: scheduledCount > 0 ? scheduledCount : undefined,
+            },
+            {
+              id: 'brand_media',
+              label: 'Marca e mídia',
+              icon: Palette,
+              badge: clinicMedia.length > 0 ? clinicMedia.length : undefined,
+            },
+          ]}
+        />
 
         {studioView === 'create' && (
           <div className="flex items-center gap-2 flex-wrap">
             {/* Single unified format selector */}
-            <div
-              role="group"
-              aria-label="Formato do conteúdo"
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-bg border border-border-subtle overflow-x-auto max-w-full"
-            >
-              {(
-                [
-                  { id: 'post', label: 'Post' },
-                  { id: 'carousel', label: 'Carrossel' },
-                  { id: 'reels', label: 'Reels' },
-                  { id: 'story', label: 'Story' },
-                ] as const
-              ).map((fmt) => {
-                const isActive =
-                  createMode !== 'video_edit' && project.format === fmt.id;
-                return (
-                  <button
-                    key={fmt.id}
-                    type="button"
-                    onClick={() => handleChangeFormat(fmt.id)}
-                    className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-surface text-text-primary border border-border-subtle'
-                        : 'text-text-secondary hover:text-text-primary'
-                    }`}
-                  >
-                    {fmt.label}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => handleSwitchCreateMode('video_edit')}
-                className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                  createMode === 'video_edit'
-                    ? 'bg-surface text-text-primary border border-border-subtle'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Vídeo gravado
-              </button>
-            </div>
+            <MarketingSegmentedSwitch
+              variant="compact"
+              wrapOnMobile
+              ariaLabel="Formato do conteúdo"
+              value={createMode === 'video_edit' ? 'video_edit' : project.format}
+              onChange={(id) => {
+                if (id === 'video_edit') handleSwitchCreateMode('video_edit');
+                else handleChangeFormat(id);
+              }}
+              options={[
+                { id: 'post', label: 'Post' },
+                { id: 'carousel', label: 'Carrossel' },
+                { id: 'reels', label: 'Reels' },
+                { id: 'story', label: 'Story' },
+                { id: 'video_edit', label: 'Vídeo gravado' },
+              ]}
+            />
 
             <button
               type="button"
