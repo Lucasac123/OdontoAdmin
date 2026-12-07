@@ -8,41 +8,87 @@ export interface FirebaseAppletConfigValues {
   firestoreDatabaseId: string;
 }
 
+export interface ServerGeminiKeyEntry {
+  envName: string;
+  key: string;
+}
+
+// Public Firebase Web config fallback (identical to firebase-applet-config.json)
+// Ensures Vercel serverless functions never fail auth verification if NFT bundling shifts relative file paths.
+const PUBLIC_FIREBASE_FALLBACK: FirebaseAppletConfigValues = {
+  apiKey: 'AIzaSyCr5TDqbUrHjb6QHgzHM9k2Tf_RgKKbB_4',
+  projectId: 'gen-lang-client-0836656699',
+  firestoreDatabaseId: 'ai-studio-odontoadmin-661122ea-b2ff-42a6-9e42-d0f06d382235',
+};
+
+const SERVER_GEMINI_ENV_NAMES = [
+  'GEMINI_API_KEY',
+  'CUSTOM_GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+  'GOOGLE_GEMINI_API_KEY',
+  'GOOGLE_GENERATIVE_AI_API_KEY',
+  'VITE_GEMINI_API_KEY',
+  'API_KEY',
+] as const;
+
 let cachedAppletConfig: FirebaseAppletConfigValues | null = null;
 
 /**
- * Normalizes environment variables and header values by trimming whitespace
- * and removing accidental surrounding quotes (common when pasting into Vercel).
+ * Normalizes environment variables and header values by trimming whitespace,
+ * control characters, and removing accidental surrounding quotes (common when pasting into Vercel).
  */
 export function sanitizeEnvValue(value: unknown): string {
   if (typeof value !== 'string') return '';
-  const trimmed = value.trim().replace(/^["']|["']$/g, '').trim();
+  const trimmed = value
+    .replace(/[\r\n\t]+/g, '')
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
   if (!trimmed || trimmed === 'undefined' || trimmed === 'null') return '';
   return trimmed;
 }
 
 /**
- * Resolves server-side Gemini API keys in priority order.
- * Prefers server-only variables (GEMINI_API_KEY, CUSTOM_GEMINI_API_KEY).
+ * Resolves server-side Gemini API keys in priority order alongside their env variable names.
+ * Supports standard Vercel / Google / AI Studio variable names without exposing key values.
  */
-export function getServerGeminiKeys(): string[] {
-  const keys = [
-    process.env.GEMINI_API_KEY,
-    process.env.CUSTOM_GEMINI_API_KEY,
-    process.env.VITE_GEMINI_API_KEY,
-  ]
-    .map((k) => sanitizeEnvValue(k))
-    .filter(Boolean);
+export function getServerGeminiKeyEntries(
+  env: Record<string, string | undefined> = process.env
+): ServerGeminiKeyEntry[] {
+  const seen = new Set<string>();
+  const entries: ServerGeminiKeyEntry[] = [];
 
-  return Array.from(new Set(keys));
+  for (const envName of SERVER_GEMINI_ENV_NAMES) {
+    const cleaned = sanitizeEnvValue(env[envName]);
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      entries.push({ envName, key: cleaned });
+    }
+  }
+
+  return entries;
 }
 
-export function getPrimaryServerGeminiKey(): string {
-  return getServerGeminiKeys()[0] || '';
+/**
+ * Resolves server-side Gemini API keys in priority order.
+ * Prefers server-only variables (GEMINI_API_KEY, CUSTOM_GEMINI_API_KEY, GOOGLE_API_KEY, etc.).
+ */
+export function getServerGeminiKeys(
+  env: Record<string, string | undefined> = process.env
+): string[] {
+  return getServerGeminiKeyEntries(env).map((entry) => entry.key);
 }
 
-export function hasServerGeminiKey(): boolean {
-  return getServerGeminiKeys().length > 0;
+export function getPrimaryServerGeminiKey(
+  env: Record<string, string | undefined> = process.env
+): string {
+  return getServerGeminiKeys(env)[0] || '';
+}
+
+export function hasServerGeminiKey(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return getServerGeminiKeys(env).length > 0;
 }
 
 export type GeminiApiBackend = 'vertex-express' | 'gemini-developer';
@@ -56,15 +102,12 @@ export function isVertexExpressApiKey(apiKey: string): boolean {
 
 /**
  * Returns the ordered upstream backends to try for a given API key.
- * - `AQ.*` keys try Vertex AI Express Mode first, then fall back to Gemini Developer API
- *   in case the key was issued for Google AI Studio.
- * - Legacy `AIza*` keys target Gemini Developer API directly.
+ * Both `AIza*` and `AQ.*` keys try Gemini Developer API first (which supports live `/v1beta/models`
+ * discovery and current Gemini 3.x/4.x models), and automatically fall back to Vertex AI Express
+ * if the key is restricted to `aiplatform.googleapis.com`.
  */
-export function getGeminiBackendsForKey(apiKey: string): GeminiApiBackend[] {
-  if (isVertexExpressApiKey(apiKey)) {
-    return ['vertex-express', 'gemini-developer'];
-  }
-  return ['gemini-developer'];
+export function getGeminiBackendsForKey(_apiKey: string): GeminiApiBackend[] {
+  return ['gemini-developer', 'vertex-express'];
 }
 
 export function buildGeminiEndpointUrl(
@@ -82,15 +125,25 @@ export function buildGeminiEndpointUrl(
 
 /**
  * Reads public Firebase Web client configuration from firebase-applet-config.json
- * bundled with Vercel Serverless Functions (`includeFiles`) and local dev server.
+ * bundled with Vercel Serverless Functions (`includeFiles`) and local dev server,
+ * with a safe public fallback if the bundler relocates the file.
  */
 export function readFirebaseAppletConfigFile(): FirebaseAppletConfigValues {
   if (cachedAppletConfig) return cachedAppletConfig;
 
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  let currentDir = process.cwd();
+  try {
+    currentDir = path.dirname(fileURLToPath(import.meta.url));
+  } catch {
+    // Fallback to process.cwd() if import.meta.url is non-file
+  }
+
   const candidatePaths = [
     path.join(process.cwd(), 'firebase-applet-config.json'),
     path.resolve(currentDir, '../../firebase-applet-config.json'),
+    path.resolve(currentDir, '../firebase-applet-config.json'),
+    path.resolve(currentDir, 'firebase-applet-config.json'),
+    '/var/task/firebase-applet-config.json',
   ];
 
   for (const configPath of candidatePaths) {
@@ -101,7 +154,12 @@ export function readFirebaseAppletConfigFile(): FirebaseAppletConfigValues {
         const projectId = sanitizeEnvValue(parsed?.projectId);
         const firestoreDatabaseId = sanitizeEnvValue(parsed?.firestoreDatabaseId);
         if (apiKey || projectId || firestoreDatabaseId) {
-          cachedAppletConfig = { apiKey, projectId, firestoreDatabaseId };
+          cachedAppletConfig = {
+            apiKey: apiKey || PUBLIC_FIREBASE_FALLBACK.apiKey,
+            projectId: projectId || PUBLIC_FIREBASE_FALLBACK.projectId,
+            firestoreDatabaseId:
+              firestoreDatabaseId || PUBLIC_FIREBASE_FALLBACK.firestoreDatabaseId,
+          };
           return cachedAppletConfig;
         }
       }
@@ -110,5 +168,6 @@ export function readFirebaseAppletConfigFile(): FirebaseAppletConfigValues {
     }
   }
 
-  return { apiKey: '', projectId: '', firestoreDatabaseId: '' };
+  cachedAppletConfig = { ...PUBLIC_FIREBASE_FALLBACK };
+  return cachedAppletConfig;
 }

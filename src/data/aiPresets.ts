@@ -10,25 +10,32 @@ export interface AIModelOption {
 
 export const MODELS: AIModelOption[] = [
   {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
-    shortName: '2.5 Flash',
-    badge: 'Padrão',
-    description: 'Rápido, preciso e multimodal para dia a dia clínico e leitura automática de arquivos.',
+    id: 'auto',
+    name: 'Automático',
+    shortName: 'Auto',
+    badge: 'Recomendado',
+    description: 'Alterna sozinho entre econômico, equilibrado e avançado conforme a tarefa.',
   },
   {
-    id: 'gemini-3.1-pro-preview',
-    name: 'Gemini 3.1 Pro',
-    shortName: '3.1 Pro',
-    badge: 'Raciocínio Avançado',
-    description: 'Diagnósticos diferenciais complexos e planejamento multidisciplinar aprofundado.',
+    id: 'tier:lite',
+    name: 'Ultra-econômico',
+    shortName: 'Econômico',
+    badge: 'Menor custo',
+    description: 'Escolhe automaticamente na API o modelo mais leve e econômico em tokens.',
   },
   {
-    id: 'gemini-3.1-flash-lite-preview',
-    name: 'Gemini 3.1 Flash Lite',
-    shortName: '3.1 Lite',
-    badge: 'Ultra-rápido',
-    description: 'Respostas instantâneas para dúvidas pontuais e posologias.',
+    id: 'tier:balanced',
+    name: 'Equilibrado',
+    shortName: 'Equilibrado',
+    badge: 'Versátil',
+    description: 'Escolhe automaticamente na API o melhor modelo intermediário em custo-benefício.',
+  },
+  {
+    id: 'tier:pro',
+    name: 'Avançado',
+    shortName: 'Avançado',
+    badge: 'Raciocínio',
+    description: 'Escolhe automaticamente na API o modelo mais capaz para análises complexas.',
   },
 ];
 

@@ -196,12 +196,25 @@ export function normalizeFindingType(
 }
 
 export function resolveVisualModel(
-  requested?: string
-): 'gemini-3.1-pro-preview' | 'gemini-2.5-flash' {
-  if (requested === 'gemini-2.5-pro' || requested === 'gemini-3.1-pro-preview') {
-    return 'gemini-3.1-pro-preview';
+  requested?: string,
+  userQuestion = ''
+): 'tier:pro' | 'tier:balanced' {
+  if (
+    requested === 'tier:pro' ||
+    requested === 'gemini-2.5-pro' ||
+    requested === 'gemini-3.1-pro-preview'
+  ) {
+    return 'tier:pro';
   }
-  return 'gemini-2.5-flash';
+  if (!requested || requested === 'auto') {
+    const complexVisualCue =
+      /(diagn[oó]stico\s+diferencial|planejamento\s+(?:cir[uú]rgico|reabilitador|implant)|les[aã]o\s+(?:extensa|c[ií]stica|tumoral)|tomografia\s+complexa)/i;
+    if (complexVisualCue.test(userQuestion) || userQuestion.length >= 450) {
+      return 'tier:pro';
+    }
+    return 'tier:balanced';
+  }
+  return 'tier:balanced';
 }
 
 function clampCoord(v: number): number {
@@ -1730,8 +1743,8 @@ export async function analyzeVisualExamWithAI(
   } = params;
 
   const isStl = fileType === 'stl';
-  const effectiveModel = resolveVisualModel(model);
-  const thinkingBudget = effectiveModel === 'gemini-3.1-pro-preview' ? 2048 : 1024;
+  const effectiveModel = resolveVisualModel(model, userQuestion);
+  const thinkingBudget = effectiveModel === 'tier:pro' ? 2048 : 1024;
 
   // Step 0: Auto-crop dark/white letterbox bars before AI inference
   let aiBase64 = base64;
@@ -2160,7 +2173,7 @@ INSTRUÇÕES:
       label,
       probability: prob,
       confidenceLabel:
-        effectiveModel === 'gemini-3.1-pro-preview' ? 'IA Multimodal Pro' : 'Segmentação Nativa IA',
+        effectiveModel === 'tier:pro' ? 'IA Multimodal Avançada' : 'Segmentação Nativa IA',
       severity: f?.severity || 'moderate',
       locationDesc,
       anatomicalProximityAlert: f?.proximityAlert || undefined,

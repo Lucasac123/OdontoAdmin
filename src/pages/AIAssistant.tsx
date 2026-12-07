@@ -69,11 +69,21 @@ import {
   clearRememberedAISession,
   pickSessionToRestore,
 } from '../utils/aiSessionMemory';
+import {
+  AUTO_MODEL_ID,
+  normalizeLegacyGeminiModel,
+  selectOptimalGeminiModel,
+} from '../utils/aiModelOrchestrator';
+import {
+  type UniversalProviderId,
+  detectProviderFromApiKey,
+  normalizeCustomApiBaseUrl,
+} from '../utils/universalModelCatalog';
 
 import {
   AIAssistantSettings,
+  AIKeyMode,
   ResponseLength,
-  PreferredProvider,
 } from '../components/AIAssistantSettings';
 import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
 import { ClinicalReportModal } from '../components/ClinicalReportModal';
@@ -265,32 +275,70 @@ export const AIAssistant: React.FC = () => {
     );
   }, [patientsList, patientSearchQuery]);
 
-  // Settings State
-  const [selectedModel, setSelectedModel] = useState(() => {
-    const saved = localStorage.getItem('odontoadmin_gemini_model') || 'gemini-2.5-flash';
-    if (saved === 'gemini-2.5-pro') return 'gemini-3.1-pro-preview';
-    if (saved === 'gemini-2.5-flash-lite') return 'gemini-3.1-flash-lite-preview';
-    return saved;
+  // Settings State (Future-proof token-tier mode + Native/Custom key switch)
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    const saved = localStorage.getItem('odontoadmin_gemini_model');
+    const migratedToAuto = localStorage.getItem('odontoadmin_auto_model_v1');
+    if (!migratedToAuto) {
+      localStorage.setItem('odontoadmin_auto_model_v1', '1');
+      if (!saved || saved === 'gemini-2.5-flash') {
+        return AUTO_MODEL_ID;
+      }
+    }
+    return normalizeLegacyGeminiModel(saved || AUTO_MODEL_ID);
   });
-  const [preferredProvider, setPreferredProvider] = useState<PreferredProvider>(
-    () =>
-      (localStorage.getItem('odontoadmin_preferred_provider') as PreferredProvider) || 'gemini'
+
+  const [universalApiKey, setUniversalApiKey] = useState(() => {
+    const existingUniversal = localStorage.getItem('odontoadmin_universal_api_key');
+    if (existingUniversal !== null) return existingUniversal;
+    // Migrate seamlessly from any legacy stored personal key
+    const legacyPref = localStorage.getItem('odontoadmin_preferred_provider') || 'gemini';
+    const legacyMap: Record<string, string> = {
+      gemini: localStorage.getItem('odontoadmin_custom_gemini_api_key') || '',
+      openai: localStorage.getItem('odontoadmin_openai_api_key') || '',
+      anthropic: localStorage.getItem('odontoadmin_anthropic_api_key') || '',
+      groq: localStorage.getItem('odontoadmin_groq_api_key') || '',
+      deepseek: localStorage.getItem('odontoadmin_deepseek_api_key') || '',
+    };
+    return (
+      legacyMap[legacyPref] ||
+      Object.values(legacyMap).find((k) => Boolean(k.trim())) ||
+      ''
+    );
+  });
+
+  const [customBaseUrl, setCustomBaseUrl] = useState(
+    () => localStorage.getItem('odontoadmin_universal_base_url') || ''
   );
-  const [customApiKey, setCustomApiKey] = useState(
-    () => localStorage.getItem('odontoadmin_custom_gemini_api_key') || ''
-  );
-  const [groqApiKey, setGroqApiKey] = useState(
-    () => localStorage.getItem('odontoadmin_groq_api_key') || ''
-  );
-  const [openaiApiKey, setOpenaiApiKey] = useState(
-    () => localStorage.getItem('odontoadmin_openai_api_key') || ''
-  );
-  const [anthropicApiKey, setAnthropicApiKey] = useState(
-    () => localStorage.getItem('odontoadmin_anthropic_api_key') || ''
-  );
-  const [deepseekApiKey, setDeepseekApiKey] = useState(
-    () => localStorage.getItem('odontoadmin_deepseek_api_key') || ''
-  );
+
+  const [keyMode, setKeyMode] = useState<AIKeyMode>(() => {
+    const saved = localStorage.getItem('odontoadmin_ai_key_mode');
+    if (saved === 'native' || saved === 'custom') return saved;
+    const hasLegacyKey = Boolean(
+      (localStorage.getItem('odontoadmin_universal_api_key') || '').trim() ||
+        (localStorage.getItem('odontoadmin_custom_gemini_api_key') || '').trim() ||
+        (localStorage.getItem('odontoadmin_openai_api_key') || '').trim() ||
+        (localStorage.getItem('odontoadmin_anthropic_api_key') || '').trim() ||
+        (localStorage.getItem('odontoadmin_groq_api_key') || '').trim() ||
+        (localStorage.getItem('odontoadmin_deepseek_api_key') || '').trim()
+    );
+    return hasLegacyKey ? 'custom' : 'native';
+  });
+
+  const [detectedProvider, setDetectedProvider] = useState<UniversalProviderId>(() => {
+    const savedKey =
+      localStorage.getItem('odontoadmin_universal_api_key') ||
+      localStorage.getItem('odontoadmin_custom_gemini_api_key') ||
+      '';
+    const savedUrl = localStorage.getItem('odontoadmin_universal_base_url') || '';
+    const instant = detectProviderFromApiKey(savedKey, savedUrl);
+    if (instant.confidence === 'high') return instant.providerId;
+    const savedProvider = localStorage.getItem('odontoadmin_universal_provider') as
+      | UniversalProviderId
+      | null;
+    return savedProvider || instant.providerId || 'custom';
+  });
+
   const [actionPermission, setActionPermission] = useState<'ask' | 'direct'>('ask');
   const [responseLength, setResponseLength] = useState<ResponseLength>(() => {
     const saved = localStorage.getItem('odontoadmin_response_length');
@@ -301,34 +349,36 @@ export const AIAssistant: React.FC = () => {
     localStorage.setItem('odontoadmin_gemini_model', selectedModel);
   }, [selectedModel]);
   useEffect(() => {
-    localStorage.setItem('odontoadmin_preferred_provider', preferredProvider);
-  }, [preferredProvider]);
+    localStorage.setItem('odontoadmin_ai_key_mode', keyMode);
+  }, [keyMode]);
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_universal_api_key', universalApiKey);
+  }, [universalApiKey]);
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_universal_provider', detectedProvider);
+  }, [detectedProvider]);
+  useEffect(() => {
+    localStorage.setItem('odontoadmin_universal_base_url', customBaseUrl);
+  }, [customBaseUrl]);
   useEffect(() => {
     localStorage.setItem('odontoadmin_response_length', responseLength);
   }, [responseLength]);
-  useEffect(() => {
-    localStorage.setItem('odontoadmin_custom_gemini_api_key', customApiKey);
-  }, [customApiKey]);
-  useEffect(() => {
-    localStorage.setItem('odontoadmin_groq_api_key', groqApiKey);
-  }, [groqApiKey]);
-  useEffect(() => {
-    localStorage.setItem('odontoadmin_openai_api_key', openaiApiKey);
-  }, [openaiApiKey]);
-  useEffect(() => {
-    localStorage.setItem('odontoadmin_anthropic_api_key', anthropicApiKey);
-  }, [anthropicApiKey]);
-  useEffect(() => {
-    localStorage.setItem('odontoadmin_deepseek_api_key', deepseekApiKey);
-  }, [deepseekApiKey]);
 
-  const hasAnyProviderConfigured =
-    serverGeminiConfigured === true ||
-    Boolean(customApiKey.trim()) ||
-    Boolean(groqApiKey.trim()) ||
-    Boolean(openaiApiKey.trim()) ||
-    Boolean(deepseekApiKey.trim()) ||
-    Boolean(anthropicApiKey.trim());
+  // Keep legacy Gemini custom key synchronized so gemini.ts proxy obeys Native vs Custom cleanly
+  useEffect(() => {
+    if (keyMode === 'custom' && detectedProvider === 'gemini' && universalApiKey.trim()) {
+      localStorage.setItem('odontoadmin_custom_gemini_api_key', universalApiKey.trim());
+    } else {
+      localStorage.removeItem('odontoadmin_custom_gemini_api_key');
+    }
+  }, [keyMode, detectedProvider, universalApiKey]);
+
+  const hasCustomKeyReady =
+    keyMode === 'custom' &&
+    (Boolean(universalApiKey.trim()) ||
+      (Boolean(customBaseUrl.trim()) && normalizeCustomApiBaseUrl(customBaseUrl).valid));
+
+  const hasAnyProviderConfigured = serverGeminiConfigured === true || hasCustomKeyReady;
 
   // Attached File State
   const [chatFilePreview, setChatFilePreview] = useState<string | null>(null);
@@ -943,9 +993,15 @@ export const AIAssistant: React.FC = () => {
         text: '**Sem conexão:** Conecte-se à internet para consultar a inteligência artificial.',
       };
     }
-    if (code === 'MISSING_API_KEY' || status === 401 || code === 'INVALID_API_KEY') {
+    if (code === 'UNAUTHORIZED') {
       return {
-        code: code || 'MISSING_API_KEY',
+        code: 'UNAUTHORIZED',
+        text: `**Sessão expirada ou não autenticada (401):** ${msg} Saia e entre novamente no aplicativo.`,
+      };
+    }
+    if (code === 'MISSING_API_KEY' || code === 'INVALID_API_KEY' || status === 401 || status === 403) {
+      return {
+        code: code || 'INVALID_API_KEY',
         text: `**Chave de API inválida ou ausente:** ${msg}`,
       };
     }
@@ -1145,7 +1201,9 @@ export const AIAssistant: React.FC = () => {
 
           try {
             const headers: Record<string, string> = {};
-            if (customApiKey.trim()) headers['x-gemini-api-key'] = customApiKey.trim();
+            if (keyMode === 'custom' && detectedProvider === 'gemini' && universalApiKey.trim()) {
+              headers['x-gemini-api-key'] = universalApiKey.trim();
+            }
             await auth.authStateReady().catch(() => {});
             const idToken = await auth.currentUser?.getIdToken().catch(() => null);
             if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
@@ -1217,13 +1275,33 @@ export const AIAssistant: React.FC = () => {
           { role: 'user', parts: currentTurnParts },
         ];
 
+        const routeDecision = selectOptimalGeminiModel({
+          requestedModel: selectedModel,
+          promptText: userMsgObj.text || '',
+          hasAttachment: Boolean(userMsgObj.fileBase64 || userMsgObj.fileType),
+          fileType: userMsgObj.fileType,
+          deepResearch: deepResearchFlag,
+          hasPatientContext: Boolean(patientCtx),
+          responseLength,
+          historyLength: baseHistory.length,
+        });
+
+        const activeCustomKey = keyMode === 'custom' ? universalApiKey.trim() : '';
+        const activeCustomUrl = keyMode === 'custom' ? customBaseUrl.trim() : '';
+        const effectiveCustomProvider: UniversalProviderId = activeCustomUrl
+          ? 'custom'
+          : detectedProvider;
+
         const apiKeys: Record<string, string> = {
-          groq: groqApiKey,
-          openai: openaiApiKey,
-          deepseek: deepseekApiKey,
-          anthropic: anthropicApiKey,
-          gemini: customApiKey || 'default',
-          geminiModel: selectedModel || 'gemini-2.5-flash',
+          gemini:
+            keyMode === 'custom' && effectiveCustomProvider === 'gemini'
+              ? activeCustomKey
+              : 'default',
+          geminiModel: routeDecision.model,
+          ...(keyMode === 'custom' && effectiveCustomProvider !== 'gemini'
+            ? { [effectiveCustomProvider]: activeCustomKey }
+            : {}),
+          ...(activeCustomUrl ? { customBaseUrl: activeCustomUrl } : {}),
         };
 
         const requiresGemini =
@@ -1232,15 +1310,25 @@ export const AIAssistant: React.FC = () => {
           userMsgObj.fileType === 'audio';
 
         const providersPriority: string[] = [];
-        if (!requiresGemini && preferredProvider !== 'gemini' && apiKeys[preferredProvider]?.trim()) {
-          providersPriority.push(preferredProvider);
+        if (
+          !requiresGemini &&
+          keyMode === 'custom' &&
+          effectiveCustomProvider !== 'gemini' &&
+          (activeCustomKey || (effectiveCustomProvider === 'custom' && activeCustomUrl))
+        ) {
+          providersPriority.push(effectiveCustomProvider);
         }
         providersPriority.push('gemini');
 
-        // Enable native Google Search grounding on Gemini seamlessly (like gemini.google.com)
+        // Apply orchestrator token-efficiency settings universally across all providers
         const extraConfig: any = {
-          tools: [{ googleSearch: {} }],
+          modelTier: routeDecision.tier,
+          maxHistoryTurns: routeDecision.historyTurns,
+          thinkingConfig: { thinkingLevel: routeDecision.thinkingLevel },
         };
+        if (routeDecision.useGoogleSearch) {
+          extraConfig.tools = [{ googleSearch: {} }];
+        }
 
         let fullRepliedText = '';
         let isFirstTextChunk = true;
@@ -1255,8 +1343,17 @@ export const AIAssistant: React.FC = () => {
             extraConfig
           );
 
+          let notifiedServerFallback = false;
           for await (const chunk of stream) {
             if (signal.aborted) break;
+
+            if (chunk.meta?.usedServerFallback && !notifiedServerFallback) {
+              notifiedServerFallback = true;
+              showToast(
+                'Sua chave pessoal falhou; a resposta foi gerada usando a chave configurada no servidor Vercel.',
+                'info'
+              );
+            }
 
             if (chunk.groundingMetadata?.groundingChunks) {
               for (const c of chunk.groundingMetadata.groundingChunks) {
@@ -1378,19 +1475,17 @@ export const AIAssistant: React.FC = () => {
     },
     [
       actionPermission,
-      anthropicApiKey,
       buildPatientContextString,
-      customApiKey,
-      deepseekApiKey,
+      customBaseUrl,
+      detectedProvider,
       extractProceduresFromText,
-      groqApiKey,
-      openaiApiKey,
+      keyMode,
       persistSessions,
-      preferredProvider,
       responseLength,
       selectedModel,
       selectedPatient,
       selectedPatientId,
+      universalApiKey,
     ]
   );
 
@@ -1913,7 +2008,7 @@ export const AIAssistant: React.FC = () => {
                     className="absolute left-0 top-12 w-72 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl z-50 p-2 space-y-1"
                   >
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      Modelo Gemini
+                      Modo de Consumo de Tokens
                     </div>
                     {MODELS.map((m) => {
                       const isSel = m.id === selectedModel;
@@ -1932,7 +2027,14 @@ export const AIAssistant: React.FC = () => {
                           }`}
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-bold">{m.name}</p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="text-xs font-bold">{m.name}</p>
+                              {m.id === AUTO_MODEL_ID && (
+                                <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300">
+                                  {m.badge}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-snug">
                               {m.description}
                             </p>
@@ -2639,21 +2741,17 @@ export const AIAssistant: React.FC = () => {
         onClose={() => setIsSettingsOpen(false)}
         selectedModel={selectedModel}
         setSelectedModel={setSelectedModel}
-        preferredProvider={preferredProvider}
-        setPreferredProvider={setPreferredProvider}
+        keyMode={keyMode}
+        setKeyMode={setKeyMode}
+        universalApiKey={universalApiKey}
+        setUniversalApiKey={setUniversalApiKey}
+        detectedProvider={detectedProvider}
+        setDetectedProvider={setDetectedProvider}
+        customBaseUrl={customBaseUrl}
+        setCustomBaseUrl={setCustomBaseUrl}
         serverGeminiConfigured={serverGeminiConfigured}
         responseLength={responseLength}
         setResponseLength={setResponseLength}
-        customApiKey={customApiKey}
-        setCustomApiKey={setCustomApiKey}
-        groqApiKey={groqApiKey}
-        setGroqApiKey={setGroqApiKey}
-        openaiApiKey={openaiApiKey}
-        setOpenaiApiKey={setOpenaiApiKey}
-        anthropicApiKey={anthropicApiKey}
-        setAnthropicApiKey={setAnthropicApiKey}
-        deepseekApiKey={deepseekApiKey}
-        setDeepseekApiKey={setDeepseekApiKey}
         actionPermission={actionPermission}
         setActionPermission={setActionPermission}
         models={MODELS}

@@ -4,7 +4,7 @@ import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
 import {
   buildGeminiEndpointUrl,
   getGeminiBackendsForKey,
-  getPrimaryServerGeminiKey,
+  getServerGeminiKeys,
   sanitizeEnvValue,
 } from './_lib/envKeys.js';
 
@@ -70,11 +70,11 @@ export async function GET(request: Request) {
       }
     }
 
-    const serverKey = getPrimaryServerGeminiKey();
-    const apiKey = customKey || serverKey;
+    const serverKeys = getServerGeminiKeys();
+    const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
 
     // Strategy 1: Google Search Grounding via Gemini API (supports both AIza and AQ. keys)
-    if (apiKey) {
+    keyLoop: for (const apiKey of candidateKeys) {
       const backends = getGeminiBackendsForKey(apiKey);
       for (const backend of backends) {
         const upstream = createUpstreamSignal(request.signal, 20000);
@@ -90,6 +90,7 @@ export async function GET(request: Request) {
             headers: {
               'Content-Type': 'application/json',
               'x-goog-api-key': apiKey,
+              'User-Agent': 'aistudio-build',
             },
             body: JSON.stringify({
               contents: [
@@ -134,7 +135,7 @@ export async function GET(request: Request) {
                 snippet: text.slice(0, 320),
               });
             }
-            if (results.length > 0) break;
+            if (results.length > 0) break keyLoop;
           }
         } catch (searchErr) {
           if (request.signal?.aborted) {

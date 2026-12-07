@@ -1,3 +1,13 @@
+import {
+  type ModelTier,
+  parseTierFromModeId,
+} from '../../api/_lib/modelClassifier';
+import {
+  BUILTIN_PROVIDER_ENDPOINTS,
+  normalizeCustomApiBaseUrl,
+  resolveExternalProviderCandidates,
+} from '../utils/universalModelCatalog';
+
 export interface AIProviderConfig {
   id: string;
   name: string;
@@ -11,35 +21,26 @@ export const PROVIDERS: Record<string, AIProviderConfig> = {
     id: 'gemini',
     name: 'Google Gemini',
     apiKey: '',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'tier:balanced',
   },
-  groq: {
-    id: 'groq',
-    name: 'Groq',
+  ...Object.fromEntries(
+    Object.values(BUILTIN_PROVIDER_ENDPOINTS).map((meta) => [
+      meta.id,
+      {
+        id: meta.id,
+        name: meta.name,
+        apiKey: '',
+        baseUrl: meta.chatUrl,
+        defaultModel: '',
+      },
+    ])
+  ),
+  custom: {
+    id: 'custom',
+    name: 'API Compatível (OpenAI)',
     apiKey: '',
-    baseUrl: 'https://api.groq.com/openai/v1/chat/completions',
-    defaultModel: 'llama-3.3-70b-versatile',
-  },
-  openai: {
-    id: 'openai',
-    name: 'OpenAI',
-    apiKey: '',
-    baseUrl: 'https://api.openai.com/v1/chat/completions',
-    defaultModel: 'gpt-4o-mini',
-  },
-  deepseek: {
-    id: 'deepseek',
-    name: 'DeepSeek',
-    apiKey: '',
-    baseUrl: 'https://api.deepseek.com/v1/chat/completions',
-    defaultModel: 'deepseek-chat',
-  },
-  anthropic: {
-    id: 'anthropic',
-    name: 'Anthropic',
-    apiKey: '',
-    baseUrl: 'https://api.anthropic.com/v1/messages',
-    defaultModel: 'claude-3-5-haiku-latest',
+    baseUrl: '',
+    defaultModel: '',
   },
 };
 
@@ -249,6 +250,22 @@ async function* streamAnthropicMessages(
   }
 }
 
+function resolveRequestedTier(extraConfig?: any, geminiModelHint?: string): ModelTier {
+  if (
+    extraConfig?.modelTier === 'lite' ||
+    extraConfig?.modelTier === 'balanced' ||
+    extraConfig?.modelTier === 'pro'
+  ) {
+    return extraConfig.modelTier;
+  }
+  const fromHint = parseTierFromModeId((geminiModelHint || '').trim().toLowerCase());
+  if (fromHint) return fromHint;
+  const lower = (geminiModelHint || '').toLowerCase();
+  if (/\b(lite|mini|nano|haiku)\b|flash-?lite/i.test(lower)) return 'lite';
+  if (/\b(pro|opus|reasoner)\b/i.test(lower)) return 'pro';
+  return 'balanced';
+}
+
 export async function* generateContentRouterStream(
   providersPriority: string[],
   apiKeys: Record<string, string>,
@@ -257,7 +274,12 @@ export async function* generateContentRouterStream(
   signal?: AbortSignal,
   extraConfig?: any
 ): AsyncGenerator<{ text: string; [key: string]: any }, void, unknown> {
-  const optimizedMessages = pruneMessagesForTokenEfficiency(messages, 8);
+  const maxHistoryTurns =
+    typeof extraConfig?.maxHistoryTurns === 'number' && extraConfig.maxHistoryTurns > 0
+      ? extraConfig.maxHistoryTurns
+      : 8;
+  const optimizedMessages = pruneMessagesForTokenEfficiency(messages, maxHistoryTurns);
+  const activeTier = resolveRequestedTier(extraConfig, apiKeys['geminiModel']);
 
   let lastError: any = null;
 
@@ -278,7 +300,7 @@ export async function* generateContentRouterStream(
 
       try {
         const { generateContentStream } = await import('./gemini');
-        const geminiModel = apiKeys['geminiModel'] || PROVIDERS.gemini.defaultModel;
+        const geminiModel = apiKeys['geminiModel'] || `tier:${activeTier}`;
 
         const geminiConfig: any = {};
         if (systemInstruction) geminiConfig.systemInstruction = systemInstruction;
@@ -299,13 +321,15 @@ export async function* generateContentRouterStream(
         );
 
         resetChunkTimeout();
-        let yieldedAny = false;
+        let yieldedContent = false;
         for await (const chunk of geminiStream) {
           resetChunkTimeout();
-          yieldedAny = true;
+          if (chunk?.text || chunk?.groundingMetadata) {
+            yieldedContent = true;
+          }
           yield chunk;
         }
-        if (yieldedAny) {
+        if (yieldedContent) {
           return;
         }
       } catch (geminiError: any) {
@@ -323,7 +347,22 @@ export async function* generateContentRouterStream(
     if (!config) continue;
 
     const apiKey = (apiKeys[providerId] || '').trim();
-    if (!apiKey) continue;
+    const customBaseUrl = (apiKeys['customBaseUrl'] || '').trim();
+    const customModelOverride = (apiKeys['customModel'] || '').trim();
+
+    if (providerId === 'custom') {
+      const normalizedCustom = normalizeCustomApiBaseUrl(customBaseUrl);
+      if (!normalizedCustom.valid) {
+        continue;
+      }
+      // Allow keyless requests only for local endpoints (e.g., Ollama / LM Studio on localhost)
+      const isLocal = normalizedCustom.baseUrl.startsWith('http://');
+      if (!apiKey && !isLocal) {
+        continue;
+      }
+    } else if (!apiKey) {
+      continue;
+    }
 
     const providerController = new AbortController();
     const abortListener = () => providerController.abort();
@@ -332,122 +371,192 @@ export async function* generateContentRouterStream(
     let chunkTimeoutId: ReturnType<typeof setTimeout> | undefined;
     const resetChunkTimeout = () => {
       if (chunkTimeoutId) clearTimeout(chunkTimeoutId);
-      chunkTimeoutId = setTimeout(() => providerController.abort(), 30000);
+      chunkTimeoutId = setTimeout(() => providerController.abort(), 35000);
     };
 
     try {
       resetChunkTimeout();
 
-      if (providerId === 'anthropic') {
-        yield {
-          text: '',
-          meta: {
-            provider: 'anthropic',
-            modelUsed: config.defaultModel,
-            isFallback: isFallbackProvider,
-          },
-        };
-        let yieldedAnthropic = false;
-        for await (const chunk of streamAnthropicMessages(
-          apiKey,
-          config.defaultModel,
-          optimizedMessages,
-          systemInstruction,
-          providerController.signal,
-          resetChunkTimeout
-        )) {
-          yieldedAnthropic = true;
-          yield chunk;
-        }
-        if (yieldedAnthropic) return;
-        continue;
-      }
-
-      const formattedMessages = buildOpenAIMessages(
-        optimizedMessages,
-        systemInstruction,
-        providerId === 'openai'
-      );
-
-      const response = await fetch(config.baseUrl!, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        signal: providerController.signal,
-        body: JSON.stringify({
-          model: config.defaultModel,
-          messages: formattedMessages,
-          stream: true,
-          temperature: extraConfig?.temperature ?? 0.3,
-          ...(extraConfig?.maxOutputTokens ? { max_tokens: extraConfig.maxOutputTokens } : {}),
-          ...(extraConfig?.responseMimeType === 'application/json'
-            ? { response_format: { type: 'json_object' } }
-            : {}),
-        }),
+      // Dynamically discover & rank live models from the provider's `/models` API for the active tier
+      const resolved = await resolveExternalProviderCandidates({
+        providerId,
+        tier: activeTier,
+        apiKey,
+        customBaseUrl: providerId === 'custom' ? customBaseUrl : undefined,
+        explicitModel: providerId === 'custom' ? customModelOverride : undefined,
       });
 
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => null);
-        const errMsg =
-          errBody?.error?.message ||
-          errBody?.message ||
-          `Erro no provedor ${config.name} (HTTP ${response.status})`;
-        throw new ProviderRequestError(errMsg, response.status, errBody?.error?.code);
+      const candidateModels =
+        resolved.candidates.length > 0
+          ? resolved.candidates.slice(0, 3)
+          : config.defaultModel
+            ? [config.defaultModel]
+            : [];
+
+      if (candidateModels.length === 0) {
+        throw new ProviderRequestError(
+          `Nenhum modelo de chat encontrado na API ${config.name}. Verifique a URL base ou informe um modelo opcional.`,
+          404
+        );
       }
 
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new ProviderRequestError('Stream vazio do provedor.', 502);
-      }
+      const targetChatUrl = resolved.chatUrl || config.baseUrl!;
+      const endpointMeta = (BUILTIN_PROVIDER_ENDPOINTS as Record<string, any>)[providerId];
+      const supportsImages = Boolean(endpointMeta?.supportsImages);
 
-      yield {
-        text: '',
-        meta: {
-          provider: providerId,
-          modelUsed: config.defaultModel,
-          isFallback: isFallbackProvider,
-        },
-      };
+      for (let mIdx = 0; mIdx < candidateModels.length; mIdx++) {
+        const candidateModel = candidateModels[mIdx];
+        const hasNextCandidate = mIdx < candidateModels.length - 1;
 
-      const decoder = new TextDecoder();
-      let buffer = '';
+        try {
+          if (resolved.protocol === 'anthropic') {
+            let yieldedAnthropic = false;
+            for await (const chunk of streamAnthropicMessages(
+              apiKey,
+              candidateModel,
+              optimizedMessages,
+              systemInstruction,
+              providerController.signal,
+              resetChunkTimeout
+            )) {
+              if (!yieldedAnthropic) {
+                yield {
+                  text: '',
+                  meta: {
+                    provider: 'anthropic',
+                    modelUsed: candidateModel,
+                    tierUsed: activeTier,
+                    discoveredFromApi: resolved.discoveredFromApi,
+                    isFallback: isFallbackProvider || mIdx > 0,
+                  },
+                };
+              }
+              yieldedAnthropic = true;
+              yield chunk;
+            }
+            if (yieldedAnthropic) return;
+            continue;
+          }
 
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          resetChunkTimeout();
-          if (done) break;
+          const formattedMessages = buildOpenAIMessages(
+            optimizedMessages,
+            systemInstruction,
+            supportsImages
+          );
 
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+          };
+          if (apiKey) {
+            headers['Authorization'] = `Bearer ${apiKey}`;
+          }
 
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed === 'data: [DONE]') continue;
+          const isReasoningModel = /\b(o[1-9]|reasoner|r1)\b/i.test(candidateModel);
+          const payload: Record<string, any> = {
+            model: candidateModel,
+            messages: formattedMessages,
+            stream: true,
+          };
+          if (!isReasoningModel) {
+            payload.temperature = extraConfig?.temperature ?? 0.3;
+          }
+          if (extraConfig?.maxOutputTokens) {
+            payload.max_tokens = extraConfig.maxOutputTokens;
+          }
+          if (extraConfig?.responseMimeType === 'application/json') {
+            payload.response_format = { type: 'json_object' };
+          }
 
-            if (trimmed.startsWith('data: ')) {
-              try {
-                const data = JSON.parse(trimmed.slice(6));
-                const chunk = data.choices?.[0]?.delta?.content;
-                if (chunk) {
-                  yield { text: chunk };
+          const response = await fetch(targetChatUrl, {
+            method: 'POST',
+            headers,
+            signal: providerController.signal,
+            body: JSON.stringify(payload),
+          });
+
+          if (!response.ok) {
+            const errBody = await response.json().catch(() => null);
+            const errMsg =
+              errBody?.error?.message ||
+              errBody?.message ||
+              `Erro no provedor ${config.name} (HTTP ${response.status})`;
+            const err = new ProviderRequestError(errMsg, response.status, errBody?.error?.code);
+            // Auth error (401/403) won't be fixed by trying another model on the same key
+            if (response.status === 401 || response.status === 403 || !hasNextCandidate) {
+              throw err;
+            }
+            console.warn(
+              `[aiRouter] Model ${candidateModel} on ${providerId} returned ${response.status}, trying next ranked model.`
+            );
+            lastError = err;
+            continue;
+          }
+
+          const reader = response.body?.getReader();
+          if (!reader) {
+            throw new ProviderRequestError('Stream vazio do provedor.', 502);
+          }
+
+          yield {
+            text: '',
+            meta: {
+              provider: providerId,
+              modelUsed: candidateModel,
+              tierUsed: activeTier,
+              discoveredFromApi: resolved.discoveredFromApi,
+              isFallback: isFallbackProvider || mIdx > 0,
+            },
+          };
+
+          const decoder = new TextDecoder();
+          let buffer = '';
+
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              resetChunkTimeout();
+              if (done) break;
+
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() || '';
+
+              for (const line of lines) {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed === 'data: [DONE]') continue;
+
+                if (trimmed.startsWith('data: ')) {
+                  try {
+                    const data = JSON.parse(trimmed.slice(6));
+                    const chunk = data.choices?.[0]?.delta?.content;
+                    if (chunk) {
+                      yield { text: chunk };
+                    }
+                  } catch {
+                    // Ignore incomplete chunks
+                  }
                 }
-              } catch {
-                // Ignore incomplete chunks
               }
             }
+          } finally {
+            try {
+              reader.releaseLock();
+            } catch {}
           }
-        }
-      } finally {
-        try {
-          reader.releaseLock();
-        } catch {}
-      }
 
-      return;
+          return;
+        } catch (candidateErr: any) {
+          if (signal?.aborted) throw candidateErr;
+          if (
+            !hasNextCandidate ||
+            candidateErr?.status === 401 ||
+            candidateErr?.status === 403
+          ) {
+            throw candidateErr;
+          }
+          lastError = candidateErr;
+        }
+      }
     } catch (error: any) {
       if (signal?.aborted) throw error;
       lastError = error;

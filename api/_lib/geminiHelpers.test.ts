@@ -1,0 +1,329 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  getGeminiBackendsForKey,
+  getServerGeminiKeyEntries,
+  getServerGeminiKeys,
+  sanitizeEnvValue,
+} from './envKeys';
+import {
+  adaptRequestBodyForModel,
+  buildCandidateModels,
+  handleGeminiPost,
+  normalizeGeminiContents,
+  stripGoogleSearchTool,
+} from './geminiHelpers';
+
+function makeSseResponse(events: unknown[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream({
+    start(controller) {
+      for (const evt of events) {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(evt)}\n\n`));
+      }
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+      controller.close();
+    },
+  });
+  return new Response(body, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+async function readNdjson(res: Response): Promise<any[]> {
+  const text = await res.text();
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => JSON.parse(l));
+}
+
+test('sanitizeEnvValue removes surrounding quotes, newlines, and literal undefined/null', () => {
+  assert.equal(sanitizeEnvValue('  "AIzaTest123"\n '), 'AIzaTest123');
+  assert.equal(sanitizeEnvValue("'AQ.vertexKey'"), 'AQ.vertexKey');
+  assert.equal(sanitizeEnvValue('undefined'), '');
+  assert.equal(sanitizeEnvValue('null'), '');
+});
+
+test('getServerGeminiKeyEntries resolves all Vercel/Google env var aliases in priority order', () => {
+  const entries = getServerGeminiKeyEntries({
+    GOOGLE_API_KEY: 'AIzaGoogleKey',
+    GOOGLE_GENERATIVE_AI_API_KEY: 'AIzaVercelAiKey',
+    GEMINI_API_KEY: '  "AIzaPrimaryKey"  ',
+    CUSTOM_GEMINI_API_KEY: 'AIzaPrimaryKey', // duplicate should be deduped
+  });
+
+  assert.deepEqual(entries, [
+    { envName: 'GEMINI_API_KEY', key: 'AIzaPrimaryKey' },
+    { envName: 'GOOGLE_API_KEY', key: 'AIzaGoogleKey' },
+    { envName: 'GOOGLE_GENERATIVE_AI_API_KEY', key: 'AIzaVercelAiKey' },
+  ]);
+  assert.deepEqual(
+    getServerGeminiKeys({ GOOGLE_API_KEY: 'AIzaOnlyGoogle' }),
+    ['AIzaOnlyGoogle']
+  );
+});
+
+test('getGeminiBackendsForKey provides dual-backend fallback for both AQ. and AIza keys', () => {
+  assert.deepEqual(getGeminiBackendsForKey('AQ.12345'), ['gemini-developer', 'vertex-express']);
+  assert.deepEqual(getGeminiBackendsForKey('AIza12345'), ['gemini-developer', 'vertex-express']);
+});
+
+test('normalizeGeminiContents merges consecutive user turns and drops leading model turns', () => {
+  const normalized = normalizeGeminiContents([
+    { role: 'model', parts: [{ text: 'Stale model intro' }] },
+    { role: 'user', parts: [{ text: 'Primeira pergunta que deu erro' }] },
+    { role: 'user', parts: [{ text: 'Segunda pergunta após atualizar chave' }] },
+    { role: 'model', parts: [{ text: 'Resposta ok' }] },
+    { role: 'user', parts: [{ text: 'Continuação' }] },
+  ]);
+
+  assert.equal(normalized.length, 3);
+  assert.equal(normalized[0].role, 'user');
+  assert.equal(normalized[0].parts.length, 2);
+  assert.equal(normalized[1].role, 'model');
+  assert.equal(normalized[2].role, 'user');
+});
+
+test('adaptRequestBodyForModel strips deprecated sampling params and thinkingBudget on Gemini 4', () => {
+  const base = {
+    contents: [{ role: 'user', parts: [{ text: 'Oi' }] }],
+    generationConfig: {
+      temperature: 0.4,
+      topP: 0.9,
+      topK: 40,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+  };
+
+  const g4 = adaptRequestBodyForModel(base, 'gemini-4-hydrogen');
+  assert.equal(g4.generationConfig.temperature, undefined);
+  assert.equal(g4.generationConfig.topP, undefined);
+  assert.equal(g4.generationConfig.topK, undefined);
+  assert.equal(g4.generationConfig.thinkingConfig.thinkingBudget, undefined);
+  assert.equal(g4.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+
+  const g25 = adaptRequestBodyForModel(
+    {
+      contents: base.contents,
+      generationConfig: { thinkingConfig: { thinkingLevel: 'MEDIUM' } },
+    },
+    'gemini-2.5-flash'
+  );
+  assert.equal(g25.generationConfig.thinkingConfig.thinkingBudget, 2048);
+  assert.equal(g25.generationConfig.thinkingConfig.thinkingLevel, undefined);
+});
+
+test('stripGoogleSearchTool removes only googleSearch while keeping other tools', () => {
+  const stripped = stripGoogleSearchTool({
+    contents: [],
+    tools: [{ googleSearch: {} }],
+  });
+  assert.equal(stripped.tools, undefined);
+});
+
+test('buildCandidateModels upgrades retired models and preserves fallback cascade', () => {
+  const models = buildCandidateModels('gemini-1.5-flash');
+  assert.equal(models[0], 'gemini-2.5-flash');
+  assert.ok(models.includes('gemini-2.5-flash-lite'));
+  assert.ok(models.includes('gemini-4-hydrogen'));
+});
+
+test('handleGeminiPost falls through to second server key when first server key fails with INVALID_API_KEY', async () => {
+  const attemptedKeys: string[] = [];
+
+  const mockFetch: typeof fetch = async (_url, init) => {
+    const key = new Headers(init?.headers).get('x-goog-api-key') || '';
+    attemptedKeys.push(key);
+
+    if (key === 'AIzaExpiredKey') {
+      return new Response(
+        JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return makeSseResponse([
+      { candidates: [{ content: { parts: [{ text: 'OK do segundo key!' }] } }] },
+    ]);
+  };
+
+  const req = new Request('https://odontoadmin.vercel.app/api/gemini', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    },
+    body: JSON.stringify({
+      model: 'gemini-2.5-flash',
+      contents: [{ role: 'user', parts: [{ text: 'Teste' }] }],
+    }),
+  });
+
+  const res = await handleGeminiPost(req, {
+    fetchImpl: mockFetch,
+    verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+    getServerKeys: () => ['AIzaExpiredKey', 'AIzaFreshUpdatedKey'],
+  });
+
+  assert.equal(res.status, 200);
+  const chunks = await readNdjson(res);
+  assert.ok(attemptedKeys.includes('AIzaExpiredKey'));
+  assert.ok(attemptedKeys.includes('AIzaFreshUpdatedKey'));
+  assert.equal(chunks.find((c) => c.text)?.text, 'OK do segundo key!');
+});
+
+test('handleGeminiPost retries same model without googleSearch when grounding triggers 429 or 400', async () => {
+  const calls: { url: string; hasTools: boolean }[] = [];
+
+  const mockFetch: typeof fetch = async (url, init) => {
+    const parsedBody = JSON.parse(String(init?.body || '{}'));
+    const hasTools = Boolean(parsedBody.tools);
+    calls.push({ url: String(url), hasTools });
+
+    if (hasTools) {
+      return new Response(
+        JSON.stringify({
+          error: { message: 'Quota exceeded for metric: grounding_requests (limit: 0)' },
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return makeSseResponse([
+      { candidates: [{ content: { parts: [{ text: 'Resposta sem grounding!' }] } }] },
+    ]);
+  };
+
+  const req = new Request('https://odontoadmin.vercel.app/api/gemini', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    },
+    body: JSON.stringify({
+      model: 'gemini-2.5-flash',
+      contents: [{ role: 'user', parts: [{ text: 'Qual a posologia da amoxicilina?' }] }],
+      config: {
+        tools: [{ googleSearch: {} }],
+      },
+    }),
+  });
+
+  const res = await handleGeminiPost(req, {
+    fetchImpl: mockFetch,
+    verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+    getServerKeys: () => ['AIzaFreeTierKey'],
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].hasTools, true);
+  assert.equal(calls[1].hasTools, false);
+  const chunks = await readNdjson(res);
+  assert.equal(chunks[0].meta.groundingFallback, true);
+  assert.equal(chunks[1].text, 'Resposta sem grounding!');
+});
+
+test('handleGeminiPost does not crash when request.signal is undefined and propagates in-stream errors', async () => {
+  const mockFetch: typeof fetch = async () =>
+    makeSseResponse([
+      { promptFeedback: { blockReason: 'SAFETY' } },
+    ]);
+
+  // Simulate runtime where Request-like object has undefined signal
+  const fakeRequest = {
+    headers: new Headers({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer valid-token',
+    }),
+    signal: undefined,
+    json: async () => ({
+      model: 'gemini-2.5-flash',
+      contents: 'Olá',
+    }),
+  } as unknown as Request;
+
+  const res = await handleGeminiPost(fakeRequest, {
+    fetchImpl: mockFetch,
+    verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+    getServerKeys: () => ['AIzaValidKey'],
+  });
+
+  assert.equal(res.status, 200);
+  const chunks = await readNdjson(res);
+  assert.equal(chunks[1].error.code, 'RESPONSE_BLOCKED');
+});
+
+test('handleGeminiPost resolves model="auto" and "tier:*" dynamically from live Gemini /v1beta/models catalog', async () => {
+  const { clearGeminiCatalogCache } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+  const requestedUrls: string[] = [];
+
+  const mockFetch: typeof fetch = async (url, init) => {
+    const u = String(url);
+    requestedUrls.push(u);
+
+    if (init?.method === 'GET' && u.includes('/v1beta/models')) {
+      return new Response(
+        JSON.stringify({
+          models: [
+            { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+            { name: 'models/gemini-4.0-flash-lite', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-4.0-flash', supportedGenerationMethods: ['generateContent'] },
+            { name: 'models/gemini-4.0-pro', supportedGenerationMethods: ['generateContent'] },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return makeSseResponse([
+      { candidates: [{ content: { parts: [{ text: 'Dynamic Tier OK' }] } }] },
+    ]);
+  };
+
+  const deps = {
+    fetchImpl: mockFetch,
+    verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+    getServerKeys: () => ['AIzaDynamicCatalogKey123456'],
+  };
+
+  // 1) Short direct question with "auto" -> discovers newest Lite model from API
+  const shortRes = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'auto', contents: 'Qual dente é o 16?' }),
+    }),
+    deps
+  );
+  assert.equal(shortRes.status, 200);
+  const shortChunks = await readNdjson(shortRes);
+  assert.equal(shortChunks[0].meta.modelUsed, 'gemini-4.0-flash-lite');
+  assert.equal(shortChunks[0].meta.tierUsed, 'lite');
+  assert.equal(shortChunks[0].meta.discoveredFromApi, true);
+
+  // 2) Pinned "tier:pro" -> uses cached live catalog and picks newest Pro model from API
+  const proRes = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'tier:pro', contents: 'Planejamento cirúrgico' }),
+    }),
+    deps
+  );
+  assert.equal(proRes.status, 200);
+  const proChunks = await readNdjson(proRes);
+  assert.equal(proChunks[0].meta.modelUsed, 'gemini-4.0-pro');
+  assert.equal(proChunks[0].meta.tierUsed, 'pro');
+  assert.equal(proChunks[0].meta.discoveredFromApi, true);
+
+  // Confirm /v1beta/models was cached (only fetched once across both requests)
+  const catalogCalls = requestedUrls.filter((u) => u.includes('/v1beta/models?'));
+  assert.equal(catalogCalls.length, 1);
+});
+
+

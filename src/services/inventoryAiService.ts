@@ -5,6 +5,8 @@ import {
   InventoryCategoryId,
 } from '../data/inventoryCatalog';
 import { generateContentRouterStream } from './aiRouter';
+import { resolveStoredGeminiModel } from '../utils/aiModelOrchestrator';
+import { detectProviderFromApiKey } from '../utils/universalModelCatalog';
 
 export type AiKitScope = 'consumables' | 'consumables_and_instruments' | 'complete';
 export type AiBrandProfile = 'economy' | 'clinical' | 'premium';
@@ -363,16 +365,32 @@ export function buildInventoryAiRouterConfig(preferGeminiForSearch = false): {
   const readStorage = (key: string) =>
     typeof window !== 'undefined' ? (localStorage.getItem(key) || '').trim() : '';
 
-  const preferredProvider = readStorage('odontoadmin_preferred_provider') || 'gemini';
-  const geminiModel = readStorage('odontoadmin_gemini_model') || 'gemini-2.5-flash';
+  const keyMode = readStorage('odontoadmin_ai_key_mode') || 'native';
+  const universalKey = readStorage('odontoadmin_universal_api_key');
+  const customBaseUrl = readStorage('odontoadmin_universal_base_url');
+  const savedProvider = readStorage('odontoadmin_universal_provider');
+  const detected = detectProviderFromApiKey(universalKey, customBaseUrl);
+  const customProviderId = customBaseUrl
+    ? 'custom'
+    : detected.confidence === 'high'
+      ? detected.providerId
+      : savedProvider || detected.providerId || 'gemini';
+
+  const geminiModel = resolveStoredGeminiModel(
+    readStorage('odontoadmin_gemini_model'),
+    'inventory'
+  );
 
   const apiKeys: Record<string, string> = {
-    gemini: readStorage('odontoadmin_custom_gemini_api_key') || 'default',
+    gemini:
+      keyMode === 'custom' && customProviderId === 'gemini' && universalKey
+        ? universalKey
+        : 'default',
     geminiModel,
-    groq: readStorage('odontoadmin_groq_api_key'),
-    openai: readStorage('odontoadmin_openai_api_key'),
-    deepseek: readStorage('odontoadmin_deepseek_api_key'),
-    anthropic: readStorage('odontoadmin_anthropic_api_key'),
+    ...(keyMode === 'custom' && customProviderId !== 'gemini' && universalKey
+      ? { [customProviderId]: universalKey }
+      : {}),
+    ...(keyMode === 'custom' && customBaseUrl ? { customBaseUrl } : {}),
   };
 
   const ordered: string[] = [];
@@ -382,15 +400,15 @@ export function buildInventoryAiRouterConfig(preferGeminiForSearch = false): {
 
   if (preferGeminiForSearch) {
     pushUnique('gemini');
-  } else if (preferredProvider === 'gemini' || apiKeys[preferredProvider]) {
-    pushUnique(preferredProvider);
+  } else if (
+    keyMode === 'custom' &&
+    customProviderId !== 'gemini' &&
+    (universalKey || (customProviderId === 'custom' && customBaseUrl))
+  ) {
+    pushUnique(customProviderId);
   }
 
-  for (const fallbackId of ['gemini', 'openai', 'anthropic', 'groq', 'deepseek']) {
-    if (fallbackId === 'gemini' || apiKeys[fallbackId]) {
-      pushUnique(fallbackId);
-    }
-  }
+  pushUnique('gemini');
 
   return {
     providersPriority: ordered,

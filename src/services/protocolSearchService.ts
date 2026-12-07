@@ -3,6 +3,8 @@ import { ClinicalDrug, ClinicalProtocol } from '../data/clinicalProtocols';
 import { Patient } from '../types';
 import { generateContentStream, getApiUrl, getCustomApiKey } from './gemini';
 import { generateContentRouterStream } from './aiRouter';
+import { resolveStoredGeminiModel } from '../utils/aiModelOrchestrator';
+import { detectProviderFromApiKey } from '../utils/universalModelCatalog';
 
 export interface WebSource {
   title: string;
@@ -241,9 +243,9 @@ async function runGroundedJsonSearch(
     }
   };
 
-  const geminiModel =
-    (typeof window !== 'undefined' && localStorage.getItem('odontoadmin_gemini_model')) ||
-    'gemini-2.5-flash';
+  const savedModel =
+    typeof window !== 'undefined' ? localStorage.getItem('odontoadmin_gemini_model') : null;
+  const geminiModel = resolveStoredGeminiModel(savedModel, 'protocol_search', prompt);
 
   let primaryError: any = null;
 
@@ -320,21 +322,31 @@ async function runGroundedJsonSearch(
   }
 
   const storage = typeof window !== 'undefined' ? window.localStorage : null;
-  const apiKeys: Record<string, string> = {
-    groq: storage?.getItem('odontoadmin_groq_api_key') || '',
-    openai: storage?.getItem('odontoadmin_openai_api_key') || '',
-    anthropic: storage?.getItem('odontoadmin_anthropic_api_key') || '',
-    deepseek: storage?.getItem('odontoadmin_deepseek_api_key') || '',
-    geminiModel,
-  };
-  const preferredProvider = storage?.getItem('odontoadmin_preferred_provider') || '';
-  const altProviders = ['groq', 'openai', 'anthropic', 'deepseek'].filter((p) =>
-    Boolean(apiKeys[p]?.trim())
-  );
+  const keyMode = storage?.getItem('odontoadmin_ai_key_mode') || 'native';
+  const universalKey = (storage?.getItem('odontoadmin_universal_api_key') || '').trim();
+  const customBaseUrl = (storage?.getItem('odontoadmin_universal_base_url') || '').trim();
+  const savedProvider = (storage?.getItem('odontoadmin_universal_provider') || '').trim();
+  const detected = detectProviderFromApiKey(universalKey, customBaseUrl);
+  const customProviderId = customBaseUrl
+    ? 'custom'
+    : detected.confidence === 'high'
+      ? detected.providerId
+      : savedProvider || detected.providerId || 'gemini';
 
-  if (preferredProvider && altProviders.includes(preferredProvider)) {
-    altProviders.sort((a, b) => (a === preferredProvider ? -1 : b === preferredProvider ? 1 : 0));
-  }
+  const apiKeys: Record<string, string> = {
+    geminiModel,
+    ...(keyMode === 'custom' && customProviderId !== 'gemini' && universalKey
+      ? { [customProviderId]: universalKey }
+      : {}),
+    ...(keyMode === 'custom' && customBaseUrl ? { customBaseUrl } : {}),
+  };
+
+  const altProviders =
+    keyMode === 'custom' &&
+    customProviderId !== 'gemini' &&
+    (Boolean(universalKey) || (customProviderId === 'custom' && Boolean(customBaseUrl)))
+      ? [customProviderId]
+      : [];
 
   if (altProviders.length > 0) {
     let fallbackText = '';

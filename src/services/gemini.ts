@@ -7,7 +7,17 @@ import { auth } from '../firebase';
 
 export function getCustomApiKey(): string {
   if (typeof window === 'undefined') return '';
-  return (localStorage.getItem('odontoadmin_custom_gemini_api_key') || '').trim();
+  if (localStorage.getItem('odontoadmin_ai_key_mode') === 'native') {
+    return '';
+  }
+  const raw = localStorage.getItem('odontoadmin_custom_gemini_api_key') || '';
+  const cleaned = raw
+    .replace(/[\r\n\t]+/g, '')
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+  if (!cleaned || cleaned === 'undefined' || cleaned === 'null') return '';
+  return cleaned;
 }
 
 export class GeminiError extends Error {
@@ -51,6 +61,8 @@ export function getApiUrl(path: string): string {
 export async function checkServerAIHealth(): Promise<{
   ok: boolean;
   geminiConfigured: boolean;
+  geminiKeySource?: string | null;
+  geminiBackend?: string | null;
 }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, geminiConfigured: false };
@@ -69,6 +81,8 @@ export async function checkServerAIHealth(): Promise<{
     return {
       ok: data?.status === 'ok',
       geminiConfigured: Boolean(data?.geminiConfigured),
+      geminiKeySource: data?.geminiKeySource ?? null,
+      geminiBackend: data?.geminiBackend ?? null,
     };
   } catch {
     return { ok: false, geminiConfigured: false };
@@ -133,34 +147,48 @@ export async function* generateContentStream(
   }
 
   const normalizedModel = model;
-
   const customKey = getCustomApiKey();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-
-  if (customKey) {
-    headers['x-gemini-api-key'] = customKey;
-  }
-
-  await auth.authStateReady().catch(() => {});
-  const idToken = await auth.currentUser?.getIdToken().catch(() => null);
-  if (idToken) {
-    headers['Authorization'] = `Bearer ${idToken}`;
-  }
-
   const normalizedContents = normalizeClientContents(contents);
 
-  const res = await fetch(getApiUrl('/api/gemini'), {
-    method: 'POST',
-    headers,
-    signal,
-    body: JSON.stringify({
-      model: normalizedModel,
-      contents: normalizedContents,
-      config,
-    }),
-  });
+  await auth.authStateReady().catch(() => {});
+
+  const executeRequest = async (forceRefreshToken: boolean): Promise<Response> => {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (customKey) {
+      headers['x-gemini-api-key'] = customKey;
+    }
+    const idToken = await auth.currentUser?.getIdToken(forceRefreshToken).catch(() => null);
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+
+    return fetch(getApiUrl('/api/gemini'), {
+      method: 'POST',
+      headers,
+      signal,
+      body: JSON.stringify({
+        model: normalizedModel,
+        contents: normalizedContents,
+        config,
+      }),
+    });
+  };
+
+  let res = await executeRequest(false);
+
+  // If Firebase token was stale/expired, force-refresh it once and retry seamlessly
+  if (res.status === 401 && auth.currentUser) {
+    let previewErr: any = null;
+    try {
+      const clonedText = await res.clone().text();
+      previewErr = clonedText ? JSON.parse(clonedText) : null;
+    } catch {}
+    if (previewErr?.error?.code === 'UNAUTHORIZED') {
+      res = await executeRequest(true);
+    }
+  }
 
   if (!res.ok) {
     if (res.status === 413) {
@@ -213,6 +241,18 @@ export async function* generateContentStream(
   const decoder = new TextDecoder();
   let buffer = '';
 
+  const parseChunkOrThrow = (jsonStr: string) => {
+    const parsed = JSON.parse(jsonStr);
+    if (parsed?.error) {
+      throw new GeminiError(
+        parsed.error.message || 'Erro durante a geração da resposta.',
+        parsed.error.code || 'STREAM_ERROR',
+        502
+      );
+    }
+    return parsed;
+  };
+
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -220,11 +260,13 @@ export async function* generateContentStream(
         const trailing = buffer.trim();
         if (trailing && trailing !== 'data: [DONE]' && trailing !== '[DONE]') {
           const jsonStr = trailing.startsWith('data: ') ? trailing.slice(6) : trailing;
+          let parsed: any = null;
           try {
-            yield JSON.parse(jsonStr);
-          } catch {
-            // ignore incomplete final chunk
+            parsed = parseChunkOrThrow(jsonStr);
+          } catch (e) {
+            if (e instanceof GeminiError) throw e;
           }
+          if (parsed) yield parsed;
         }
         break;
       }
@@ -237,11 +279,13 @@ export async function* generateContentStream(
         const trimmed = line.trim();
         if (!trimmed || trimmed === 'data: [DONE]' || trimmed === '[DONE]') continue;
         const jsonStr = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+        let parsed: any = null;
         try {
-          yield JSON.parse(jsonStr);
-        } catch {
-          // Ignore malformed chunks or non-json lines
+          parsed = parseChunkOrThrow(jsonStr);
+        } catch (e) {
+          if (e instanceof GeminiError) throw e;
         }
+        if (parsed) yield parsed;
       }
     }
   } finally {

@@ -1,0 +1,182 @@
+/**
+ * Dynamic Gemini API Model Catalog Discovery with TTL cache & unhealthy-model cooldown.
+ *
+ * Queries the live Gemini API `/v1beta/models` catalog for the active key
+ * and selects the best available model(s) for a requested token-usage tier
+ * (`lite` | `balanced` | `pro`), automatically demoting models that recently
+ * returned 404 (retired), 429 (quota), or 503 (high demand) so follow-up calls
+ * hit a healthy model immediately.
+ */
+
+import { createHash } from 'crypto';
+import type { GeminiApiBackend } from './envKeys.js';
+import {
+  type DiscoveredModel,
+  type ModelTier,
+  parseModelsApiPayload,
+  rankModelsForTier,
+} from './modelClassifier.js';
+
+const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const DISCOVERY_TIMEOUT_MS = 3500;
+const COOLDOWN_404_MS = 30 * 60 * 1000; // 30 minutes for retired/unavailable models
+const COOLDOWN_TRANSIENT_MS = 2 * 60 * 1000; // 2 minutes for 429/503 spikes
+
+interface CatalogCacheEntry {
+  fetchedAt: number;
+  models: DiscoveredModel[];
+}
+
+const catalogCache = new Map<string, CatalogCacheEntry>();
+const unhealthyModelUntil = new Map<string, number>();
+
+export const STATIC_GEMINI_TIER_FALLBACKS: Record<ModelTier, readonly string[]> = {
+  lite: [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.1-flash-lite-preview',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash',
+    'gemini-3-flash-preview',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+  ],
+  balanced: [
+    'gemini-3.8-flash',
+    'gemini-3.7-flash',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash',
+    'gemini-3-flash-preview',
+    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+  ],
+  pro: [
+    'gemini-3.1-pro-preview',
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3.5-flash',
+    'gemini-3-flash-preview',
+    'gemini-2.5-flash',
+  ],
+};
+
+function fingerprintCacheKey(apiKey: string, backend: GeminiApiBackend): string {
+  const hash = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
+  return `${backend}:${hash}`;
+}
+
+export function clearGeminiCatalogCache(): void {
+  catalogCache.clear();
+  unhealthyModelUntil.clear();
+}
+
+export function markGeminiModelUnhealthy(
+  apiKey: string,
+  backend: GeminiApiBackend,
+  model: string,
+  status: number
+): void {
+  if (!apiKey || !model) return;
+  const keyFp = fingerprintCacheKey(apiKey, backend);
+  const ttl = status === 404 ? COOLDOWN_404_MS : COOLDOWN_TRANSIENT_MS;
+  unhealthyModelUntil.set(`${keyFp}:${model}`, Date.now() + ttl);
+}
+
+export function sortByModelHealth(
+  candidates: string[],
+  apiKey: string,
+  backend: GeminiApiBackend
+): string[] {
+  const keyFp = fingerprintCacheKey(apiKey, backend);
+  const now = Date.now();
+  const healthy: string[] = [];
+  const cooling: string[] = [];
+
+  for (const model of candidates) {
+    const until = unhealthyModelUntil.get(`${keyFp}:${model}`) || 0;
+    if (until > now) {
+      cooling.push(model);
+    } else {
+      if (until > 0) unhealthyModelUntil.delete(`${keyFp}:${model}`);
+      healthy.push(model);
+    }
+  }
+
+  return [...healthy, ...cooling];
+}
+
+export async function discoverGeminiModelsForKey(
+  apiKey: string,
+  backend: GeminiApiBackend,
+  fetchFn: typeof fetch = fetch
+): Promise<DiscoveredModel[]> {
+  if (backend !== 'gemini-developer' || !apiKey) {
+    return [];
+  }
+
+  const cacheKey = fingerprintCacheKey(apiKey, backend);
+  const cached = catalogCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+    return cached.models;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
+
+  try {
+    const res = await fetchFn(
+      'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',
+      {
+        method: 'GET',
+        headers: {
+          'x-goog-api-key': apiKey,
+          'User-Agent': 'aistudio-build',
+        },
+        signal: controller.signal,
+      }
+    );
+
+    if (!res.ok) {
+      return [];
+    }
+
+    const payload = await res.json();
+    const models = parseModelsApiPayload(payload);
+    if (models.length > 0) {
+      catalogCache.set(cacheKey, { fetchedAt: Date.now(), models });
+    }
+    return models;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function resolveGeminiCandidatesForTier(
+  tier: ModelTier,
+  apiKey: string,
+  backend: GeminiApiBackend,
+  fetchFn: typeof fetch = fetch
+): Promise<{ candidates: string[]; discoveredFromApi: boolean }> {
+  const discovered = await discoverGeminiModelsForKey(apiKey, backend, fetchFn);
+  const staticFallbacks = STATIC_GEMINI_TIER_FALLBACKS[tier];
+
+  if (discovered.length > 0) {
+    const ranked = rankModelsForTier(discovered, tier, 10).map((r) => r.id);
+    if (ranked.length > 0) {
+      const merged = Array.from(new Set([...ranked, ...staticFallbacks]));
+      return {
+        candidates: sortByModelHealth(merged, apiKey, backend),
+        discoveredFromApi: true,
+      };
+    }
+  }
+
+  return {
+    candidates: sortByModelHealth([...staticFallbacks], apiKey, backend),
+    discoveredFromApi: false,
+  };
+}

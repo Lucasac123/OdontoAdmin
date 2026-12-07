@@ -52,9 +52,9 @@ function decodeBase64Url(segment: string): Buffer {
   return Buffer.from(pad ? normalized + '='.repeat(4 - pad) : normalized, 'base64');
 }
 
-async function getGooglePublicCerts(): Promise<Record<string, string> | null> {
+async function getGooglePublicCerts(forceRefresh = false): Promise<Record<string, string> | null> {
   const now = Date.now();
-  if (cachedCerts && cachedCerts.expiresAt > now) {
+  if (!forceRefresh && cachedCerts && cachedCerts.expiresAt > now) {
     return cachedCerts.certs;
   }
 
@@ -99,6 +99,7 @@ async function verifyJwtWithGoogleCerts(
   }
 
   const nowSec = Math.floor(Date.now() / 1000);
+  const CLOCK_SKEW_SEC = 60;
   if (
     header?.alg !== 'RS256' ||
     !header?.kid ||
@@ -107,7 +108,7 @@ async function verifyJwtWithGoogleCerts(
     typeof payload?.sub !== 'string' ||
     !payload.sub ||
     typeof payload?.exp !== 'number' ||
-    payload.exp <= nowSec
+    payload.exp <= nowSec - CLOCK_SKEW_SEC
   ) {
     return {
       ok: false,
@@ -117,8 +118,13 @@ async function verifyJwtWithGoogleCerts(
     };
   }
 
-  const certs = await getGooglePublicCerts();
-  const cert = certs?.[String(header.kid)];
+  let certs = await getGooglePublicCerts(false);
+  let cert = certs?.[String(header.kid)];
+  if (!cert) {
+    // Google may have rotated signing keys while cachedCerts was warm in Lambda memory
+    certs = await getGooglePublicCerts(true);
+    cert = certs?.[String(header.kid)];
+  }
   if (!cert) {
     return {
       ok: false,

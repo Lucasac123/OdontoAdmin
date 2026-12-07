@@ -30,6 +30,10 @@
       "maxDuration": 60,
       "includeFiles": "firebase-applet-config.json"
     },
+    "api/studio-reference.ts": {
+      "maxDuration": 30,
+      "includeFiles": "firebase-applet-config.json"
+    },
     "api/health.ts": {
       "maxDuration": 15,
       "includeFiles": "firebase-applet-config.json"

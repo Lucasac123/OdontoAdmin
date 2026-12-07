@@ -1,7 +1,8 @@
 export const maxDuration = 15;
 
 import {
-  hasServerGeminiKey,
+  getServerGeminiKeyEntries,
+  isVertexExpressApiKey,
   readFirebaseAppletConfigFile,
   sanitizeEnvValue,
 } from './_lib/envKeys.js';
@@ -16,7 +17,9 @@ export async function HEAD() {
 }
 
 export async function GET() {
-  const geminiConfigured = hasServerGeminiKey();
+  const keyEntries = getServerGeminiKeyEntries();
+  const geminiConfigured = keyEntries.length > 0;
+  const primaryEntry = keyEntries[0] || null;
   const appletConfig = readFirebaseAppletConfigFile();
   const firebaseConfigured = Boolean(
     sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
@@ -29,6 +32,13 @@ export async function GET() {
       status: 'ok',
       service: 'OdontoAdmin API',
       geminiConfigured,
+      geminiKeyCount: keyEntries.length,
+      geminiKeySource: primaryEntry ? primaryEntry.envName : null,
+      geminiBackend: primaryEntry
+        ? isVertexExpressApiKey(primaryEntry.key)
+          ? 'vertex-express'
+          : 'gemini-developer'
+        : null,
       firebaseConfigured,
       region: process.env.VERCEL_REGION || 'local',
       environment: process.env.VERCEL_ENV || 'development',
