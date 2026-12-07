@@ -3,13 +3,12 @@ import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, writeBatc
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../../firebase';
 import { Patient, FileRecord } from '../../types';
 import { useNavigate } from 'react-router-dom';
-import { Upload, FileImage, FileText, Trash2, Download, Eye, X, ZoomIn, ZoomOut, RotateCcw, Music, Clock, Calendar, Printer, Link as LinkIcon, ExternalLink, Box, Activity as DicomIcon, Layers, Share2, Scan, Sparkles } from 'lucide-react';
+import { Upload, FileImage, FileText, Trash2, Download, Eye, X, ZoomIn, ZoomOut, RotateCcw, Music, Clock, Calendar, Printer, Link as LinkIcon, ExternalLink, Box, Activity as DicomIcon, Layers, Scan, Sparkles } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../ConfirmModal';
 import { useSync } from '../../context/SyncContext';
 import { usePrint } from '../../context/PrintContext';
 import { FileImagePrint } from '../print/templates/FileImagePrint';
-import { googlePickerService } from '../../services/googlePickerService';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls, Stage } from '@react-three/drei';
 import { STLLoader } from 'three-stdlib';
@@ -253,39 +252,6 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
     setLinkName('');
     setLinkUrl('');
   };
-  
-  const handleGoogleDriveSelect = async () => {
-    try {
-      await googlePickerService.openPicker(async (file) => {
-        if (!auth.currentUser) return;
-        
-        const now = new Date();
-        let expiresAt: string | null = null;
-        if (expirationDays !== '0') {
-          const expirationDate = new Date(now);
-          expirationDate.setDate(now.getDate() + parseInt(expirationDays));
-          expiresAt = expirationDate.toISOString();
-        }
-
-        const savePromise = addDoc(collection(db, 'files'), {
-          dentistId: auth.currentUser.uid,
-          patientId: patient.id,
-          name: file.name,
-          url: file.url,
-          type: uploadType,
-          uploadedAt: now.toISOString(),
-          isLink: true,
-          ...(expiresAt && { expiresAt })
-        }).catch(error => {
-          handleFirestoreError(error, OperationType.CREATE, 'files');
-        });
-
-        addSyncTask(savePromise);
-      });
-    } catch (error: any) {
-      showToast(error.message);
-    }
-  };
 
   const handleDelete = async (file: FileRecord) => {
     setFileToDelete(file);
@@ -416,12 +382,6 @@ export const FilesTab = ({ patient }: { patient: Patient }) => {
                 className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-800 text-text-primary px-4 py-2.5 rounded-xl hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors font-medium text-sm"
               >
                 <LinkIcon className="w-4 h-4" /> Link
-              </button>
-              <button 
-                onClick={handleGoogleDriveSelect}
-                className="flex-1 lg:flex-none flex items-center justify-center gap-2 bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 px-4 py-2.5 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-500/20 transition-colors font-medium text-sm"
-              >
-                <Share2 className="w-4 h-4" /> Drive
               </button>
               <div className="relative flex-1 lg:flex-none">
                 <input 

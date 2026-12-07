@@ -17,6 +17,10 @@
       "maxDuration": 120,
       "includeFiles": "firebase-applet-config.json"
     },
+    "api/whatsapp-reminders.ts": {
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
+    },
     "api/search.ts": {
       "maxDuration": 60,
       "supportsCancellation": true,
@@ -27,9 +31,16 @@
       "includeFiles": "firebase-applet-config.json"
     },
     "api/health.ts": {
-      "maxDuration": 15
+      "maxDuration": 15,
+      "includeFiles": "firebase-applet-config.json"
     }
   },
+  "crons": [
+    {
+      "path": "/api/whatsapp-reminders",
+      "schedule": "0 11 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",

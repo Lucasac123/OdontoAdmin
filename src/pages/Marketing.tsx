@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -15,6 +18,7 @@ import {
   Calendar,
   CalendarX,
   Check,
+  Clapperboard,
   Copy,
   DollarSign,
   Filter,
@@ -72,6 +76,22 @@ import { MessageTemplatesModal } from '../components/marketing/MessageTemplatesM
 import { DispatchQueueModal } from '../components/marketing/DispatchQueueModal';
 import { MarketingHistoryTab } from '../components/marketing/MarketingHistoryTab';
 import { WhatsAppBotTab } from '../components/marketing/WhatsAppBotTab';
+import { MarketingStudioTab } from '../components/marketing/studio/MarketingStudioTab';
+import {
+  StudioBrandKit,
+  StudioClinicMediaItem,
+  StudioProject,
+} from '../types/marketingStudio';
+import {
+  DEFAULT_STUDIO_BRAND_KIT,
+  hydrateStoredStudioProjects,
+  sanitizeStudioBrandKit,
+  serializeStudioProjectsForStorage,
+} from '../utils/marketingStudioUtils';
+import {
+  MAX_STUDIO_CLINIC_MEDIA_ITEMS,
+  sanitizeStudioClinicMediaItem,
+} from '../utils/studioMediaUtils';
 import { mergeWhatsAppBotConfig } from '../utils/whatsappScheduling';
 
 const MAX_STORED_LOGS = 400;
@@ -82,6 +102,10 @@ const getLogsStorageKey = (uid: string) =>
   `odontoadmin_marketing_logs_${uid}`;
 const getBotConfigStorageKey = (uid: string) =>
   `odontoadmin_whatsapp_bot_${uid}`;
+const getStudioProjectsStorageKey = (uid: string) =>
+  `odontoadmin_marketing_studio_${uid}`;
+const getStudioBrandKitStorageKey = (uid: string) =>
+  `odontoadmin_marketing_studio_brand_kit_${uid}`;
 
 const SEGMENT_FILTER_TO_CATEGORY: Record<
   MarketingSegmentFilter,
@@ -147,8 +171,16 @@ const Marketing = () => {
   const clinicProfile = useClinicProfile();
 
   const [activeTab, setActiveTab] = useState<
-    'campaigns' | 'history' | 'whatsapp_bot'
-  >('campaigns');
+    'campaigns' | 'studio' | 'history' | 'whatsapp_bot'
+  >(() => {
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (tab === 'studio' || tab === 'history' || tab === 'whatsapp_bot') {
+        return tab;
+      }
+    }
+    return 'campaigns';
+  });
 
   // Core data
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -179,6 +211,13 @@ const Marketing = () => {
   const [botConfig, setBotConfig] = useState<WhatsAppBotConfig>(() =>
     mergeWhatsAppBotConfig(null)
   );
+  const [studioProjects, setStudioProjects] = useState<StudioProject[]>([]);
+  const [studioBrandKit, setStudioBrandKit] = useState<StudioBrandKit>(() =>
+    sanitizeStudioBrandKit(DEFAULT_STUDIO_BRAND_KIT)
+  );
+  const [studioClinicMedia, setStudioClinicMedia] = useState<
+    StudioClinicMediaItem[]
+  >([]);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
   const [messageTemplate, setMessageTemplate] = useState('');
 
@@ -294,6 +333,8 @@ const Marketing = () => {
     const templatesKey = getTemplatesStorageKey(user.uid);
     const logsKey = getLogsStorageKey(user.uid);
     const botKey = getBotConfigStorageKey(user.uid);
+    const studioKey = getStudioProjectsStorageKey(user.uid);
+    const brandKitKey = getStudioBrandKitStorageKey(user.uid);
 
     try {
       const cachedTemplates = window.localStorage.getItem(templatesKey);
@@ -316,6 +357,14 @@ const Marketing = () => {
         setBotConfig(
           mergeWhatsAppBotConfig(JSON.parse(cachedBot) as WhatsAppBotConfig)
         );
+      }
+      const cachedStudio = window.localStorage.getItem(studioKey);
+      if (cachedStudio) {
+        setStudioProjects(hydrateStoredStudioProjects(JSON.parse(cachedStudio)));
+      }
+      const cachedBrandKit = window.localStorage.getItem(brandKitKey);
+      if (cachedBrandKit) {
+        setStudioBrandKit(sanitizeStudioBrandKit(JSON.parse(cachedBrandKit)));
       }
     } catch {
       // Ignore malformed localStorage entries
@@ -343,6 +392,16 @@ const Marketing = () => {
         );
         setBotConfig(mergedBot);
 
+        const hydratedStudio = hydrateStoredStudioProjects(
+          data?.marketingStudioProjects
+        );
+        setStudioProjects(hydratedStudio);
+
+        const hydratedBrandKit = sanitizeStudioBrandKit(
+          data?.marketingStudioBrandKit
+        );
+        setStudioBrandKit(hydratedBrandKit);
+
         try {
           window.localStorage.setItem(
             templatesKey,
@@ -350,12 +409,49 @@ const Marketing = () => {
           );
           window.localStorage.setItem(logsKey, JSON.stringify(rawLogs));
           window.localStorage.setItem(botKey, JSON.stringify(mergedBot));
+          window.localStorage.setItem(studioKey, JSON.stringify(hydratedStudio));
+          window.localStorage.setItem(brandKitKey, JSON.stringify(hydratedBrandKit));
         } catch {
           // Ignore storage quota errors
         }
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [user?.uid]);
+
+  // Subscribe to persistent clinic photo library in Firestore (studio_media)
+  useEffect(() => {
+    if (!user?.uid) {
+      setStudioClinicMedia([]);
+      return;
+    }
+
+    const mediaQuery = query(
+      collection(db, 'studio_media'),
+      where('dentistId', '==', user.uid),
+      limit(MAX_STUDIO_CLINIC_MEDIA_ITEMS)
+    );
+
+    const unsubscribe = onSnapshot(
+      mediaQuery,
+      (snapshot) => {
+        const items: StudioClinicMediaItem[] = [];
+        snapshot.forEach((docSnap) => {
+          const sanitized = sanitizeStudioClinicMediaItem({
+            ...docSnap.data(),
+            id: docSnap.id,
+          });
+          if (sanitized) items.push(sanitized);
+        });
+        items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setStudioClinicMedia(items);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, 'studio_media');
       }
     );
 
@@ -414,6 +510,139 @@ const Marketing = () => {
       );
       addSyncTask(savePromise);
       await savePromise;
+    }
+  };
+
+  const handleSaveStudioProjects = async (nextProjects: StudioProject[]) => {
+    const serialized = serializeStudioProjectsForStorage(nextProjects);
+    setStudioProjects(serialized);
+
+    if (user?.uid) {
+      try {
+        window.localStorage.setItem(
+          getStudioProjectsStorageKey(user.uid),
+          JSON.stringify(serialized)
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const savePromise = setDoc(
+        doc(db, 'users', user.uid),
+        { marketingStudioProjects: serialized },
+        { merge: true }
+      );
+      addSyncTask(savePromise);
+      await savePromise;
+    }
+  };
+
+  const handleSaveStudioBrandKit = async (nextKit: StudioBrandKit) => {
+    const sanitized = sanitizeStudioBrandKit({
+      ...nextKit,
+      updatedAt: new Date().toISOString(),
+    });
+    setStudioBrandKit(sanitized);
+
+    if (user?.uid) {
+      try {
+        window.localStorage.setItem(
+          getStudioBrandKitStorageKey(user.uid),
+          JSON.stringify(sanitized)
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+
+      const savePromise = setDoc(
+        doc(db, 'users', user.uid),
+        { marketingStudioBrandKit: sanitized },
+        { merge: true }
+      );
+      addSyncTask(savePromise);
+      await savePromise;
+    }
+  };
+
+  const handleAddClinicMedia = async (item: StudioClinicMediaItem) => {
+    const sanitized = sanitizeStudioClinicMediaItem({
+      ...item,
+      dentistId: user?.uid || 'local',
+    });
+    if (!sanitized) {
+      throw new Error('Imagem inválida ou acima do limite permitido.');
+    }
+
+    setStudioClinicMedia((prev) => [
+      sanitized,
+      ...prev.filter((existing) => existing.id !== sanitized.id),
+    ].slice(0, MAX_STUDIO_CLINIC_MEDIA_ITEMS));
+
+    if (user?.uid) {
+      try {
+        const savePromise = setDoc(doc(db, 'studio_media', sanitized.id), {
+          ...sanitized,
+          dentistId: user.uid,
+        });
+        addSyncTask(savePromise);
+        await savePromise;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `studio_media/${sanitized.id}`);
+        throw error;
+      }
+    }
+  };
+
+  const handleUpdateClinicMedia = async (
+    id: string,
+    patch: Partial<Pick<StudioClinicMediaItem, 'title' | 'category' | 'description' | 'tags' | 'autoUseInAI'>>
+  ) => {
+    const existing = studioClinicMedia.find((item) => item.id === id);
+    if (!existing) return;
+
+    const updatedAt = new Date().toISOString();
+    const merged = sanitizeStudioClinicMediaItem({
+      ...existing,
+      ...patch,
+      updatedAt,
+    });
+    if (!merged) return;
+
+    setStudioClinicMedia((prev) =>
+      prev.map((item) => (item.id === id ? merged : item))
+    );
+
+    if (user?.uid) {
+      try {
+        const updatePromise = updateDoc(doc(db, 'studio_media', id), {
+          title: merged.title,
+          category: merged.category,
+          description: merged.description,
+          tags: merged.tags,
+          autoUseInAI: merged.autoUseInAI,
+          updatedAt: merged.updatedAt,
+        });
+        addSyncTask(updatePromise);
+        await updatePromise;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `studio_media/${id}`);
+        throw error;
+      }
+    }
+  };
+
+  const handleDeleteClinicMedia = async (id: string) => {
+    setStudioClinicMedia((prev) => prev.filter((item) => item.id !== id));
+
+    if (user?.uid) {
+      try {
+        const delPromise = deleteDoc(doc(db, 'studio_media', id));
+        addSyncTask(delPromise);
+        await delPromise;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `studio_media/${id}`);
+        throw error;
+      }
     }
   };
 
@@ -846,16 +1075,16 @@ const Marketing = () => {
             Marketing e Relacionamento
           </h1>
           <p className="text-sm text-text-secondary mt-1">
-            Segmente pacientes pela agenda e orçamentos, dispare via WhatsApp 1 a 1 e acompanhe o retorno.
+            Segmente pacientes, crie Reels e posts no Estúdio, dispare via WhatsApp e acompanhe o retorno.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex bg-surface p-1 rounded-xl border border-border-subtle shadow-sm">
+        <div className="flex flex-wrap items-center gap-2.5 max-w-full">
+          <div className="inline-flex bg-surface p-1 rounded-xl border border-border-subtle shadow-sm overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => setActiveTab('campaigns')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'campaigns'
                   ? 'bg-accent text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary'
@@ -866,8 +1095,20 @@ const Marketing = () => {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('studio')}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === 'studio'
+                  ? 'bg-accent text-white shadow-sm'
+                  : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <Clapperboard className="w-3.5 h-3.5" />
+              Estúdio
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('history')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'history'
                   ? 'bg-accent text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary'
@@ -877,7 +1118,7 @@ const Marketing = () => {
               Histórico e Métricas
               {metrics.contactsLast30Days > 0 && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
                     activeTab === 'history'
                       ? 'bg-white/20 text-white'
                       : 'bg-bg text-text-secondary'
@@ -890,7 +1131,7 @@ const Marketing = () => {
             <button
               type="button"
               onClick={() => setActiveTab('whatsapp_bot')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'whatsapp_bot'
                   ? 'bg-accent text-white shadow-sm'
                   : 'text-text-secondary hover:text-text-primary'
@@ -921,7 +1162,19 @@ const Marketing = () => {
         </div>
       </div>
 
-      {activeTab === 'history' ? (
+      {activeTab === 'studio' ? (
+        <MarketingStudioTab
+          clinicProfile={clinicProfile}
+          savedProjects={studioProjects}
+          brandKit={studioBrandKit}
+          clinicMedia={studioClinicMedia}
+          onSaveProjects={handleSaveStudioProjects}
+          onSaveBrandKit={handleSaveStudioBrandKit}
+          onAddClinicMedia={handleAddClinicMedia}
+          onUpdateClinicMedia={handleUpdateClinicMedia}
+          onDeleteClinicMedia={handleDeleteClinicMedia}
+        />
+      ) : activeTab === 'history' ? (
         <MarketingHistoryTab
           logs={marketingLogs}
           metrics={metrics}

@@ -1,5 +1,11 @@
 export const maxDuration = 15;
 
+import {
+  hasServerGeminiKey,
+  readFirebaseAppletConfigFile,
+  sanitizeEnvValue,
+} from './_lib/envKeys.js';
+
 export async function HEAD() {
   return new Response(null, {
     status: 200,
@@ -10,13 +16,12 @@ export async function HEAD() {
 }
 
 export async function GET() {
-  const geminiConfigured = Boolean(
-    (
-      process.env.GEMINI_API_KEY ||
-      process.env.CUSTOM_GEMINI_API_KEY ||
-      process.env.VITE_GEMINI_API_KEY ||
-      ''
-    ).trim()
+  const geminiConfigured = hasServerGeminiKey();
+  const appletConfig = readFirebaseAppletConfigFile();
+  const firebaseConfigured = Boolean(
+    sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
+      sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID) ||
+      appletConfig.projectId
   );
 
   return new Response(
@@ -24,6 +29,7 @@ export async function GET() {
       status: 'ok',
       service: 'OdontoAdmin API',
       geminiConfigured,
+      firebaseConfigured,
       region: process.env.VERCEL_REGION || 'local',
       environment: process.env.VERCEL_ENV || 'development',
       timestamp: new Date().toISOString(),

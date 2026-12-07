@@ -1,0 +1,298 @@
+export type StudioFormat = 'reels' | 'post' | 'carousel' | 'story';
+
+export type StudioVisualTheme =
+  | 'editorial-warm'
+  | 'clinical-dark'
+  | 'clean-light'
+  | 'emerald-care'
+  | 'minimal-contrast';
+
+export type StudioSceneLayout =
+  | 'hook'
+  | 'media-focus'
+  | 'split'
+  | 'educational'
+  | 'quote'
+  | 'cta';
+
+export type StudioTransition = 'fade' | 'slide-up' | 'zoom' | 'cut';
+
+export type StudioAnimation = 'fade-up' | 'kinetic-pop' | 'slide-left' | 'none';
+
+export type StudioFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-condensed';
+
+export type StudioBodyFont = 'inter' | 'outfit' | 'serif';
+
+export interface StudioBrandKit {
+  enabled: boolean;
+  palette: {
+    primary: string;
+    secondary: string;
+    background: string;
+    text: string;
+    isDark: boolean;
+  };
+  headingFont: StudioFontStyle;
+  bodyFont: StudioBodyFont;
+  useClinicLogo: boolean;
+  customLogoDataUrl: string | null;
+  logoPosition: 'top' | 'bottom';
+  brandVoiceNotes: string;
+  updatedAt: string;
+}
+
+export type StudioTemplateTone =
+  | 'educativo'
+  | 'acolhedor'
+  | 'autoridade'
+  | 'moderno'
+  | 'institucional';
+
+export interface StudioCustomPalette {
+  bgPrimary: string;
+  bgSecondary: string;
+  textPrimary: string;
+  textSecondary: string;
+  accent: string;
+  accentText: string;
+  isDark: boolean;
+}
+
+export interface StudioExtractedStyle {
+  sourceUrl: string;
+  sourceUrls?: string[];
+  platform: string;
+  referenceTitle: string;
+  thumbnailDataUrl?: string;
+  styleName: string;
+  styleNotes: string;
+  typographyNotes: string;
+  imageStyle: string;
+  palette: StudioCustomPalette;
+  recommendedFormat?: StudioFormat;
+  recommendedLayout: StudioSceneLayout;
+  recommendedAnimation: StudioAnimation;
+  recommendedTransition: StudioTransition;
+  recommendedPaceSec: number;
+  fontStyle: StudioFontStyle;
+  bodyFont?: StudioBodyFont;
+}
+
+export interface ReferenceLinkMetadata {
+  url: string;
+  platform: string;
+  formatHint: StudioFormat;
+  title: string;
+  description: string;
+  authorName?: string;
+  themeColor?: string;
+  thumbnailDataUrl?: string;
+  metadataRestricted: boolean;
+}
+
+export interface StudioTopicOption {
+  id: string;
+  label: string;
+  category: string;
+  defaultFormat: StudioFormat;
+  cfoNote?: string;
+  brief: string;
+}
+
+export type StudioClinicMediaCategory =
+  | 'clinic'
+  | 'team'
+  | 'equipment'
+  | 'care'
+  | 'other';
+
+export interface StudioClinicMediaItem {
+  id: string;
+  dentistId?: string;
+  title: string;
+  category: StudioClinicMediaCategory;
+  description: string;
+  tags: string[];
+  /** Compressed JPEG/WebP data URL (<= 960px, capped <= 440KB for Firestore safety) */
+  dataUrl: string;
+  /** Lightweight JPEG thumbnail data URL (<= 360px) for fast gallery & multimodal AI */
+  thumbnailDataUrl: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  /** When true, AI automatically considers and integrates this photo into generated templates */
+  autoUseInAI: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudioMediaAsset {
+  id: string;
+  name: string;
+  kind: 'image' | 'video';
+  /** Runtime object URL, persistent data URL, or remote URL */
+  url: string;
+  /** Lightweight JPEG base64 data URL used for thumbnails and multimodal AI context */
+  thumbnailDataUrl?: string;
+  mimeType: string;
+  durationSec?: number;
+  width?: number;
+  height?: number;
+  /** Optional metadata when asset comes from the persistent clinic Media Library */
+  source?: 'session' | 'library';
+  category?: StudioClinicMediaCategory;
+  description?: string;
+  tags?: string[];
+  autoUseInAI?: boolean;
+}
+
+export interface StudioScene {
+  id: string;
+  title: string;
+  subtitle: string;
+  caption: string;
+  durationSec: number;
+  layout: StudioSceneLayout;
+  animation: StudioAnimation;
+  transition: StudioTransition;
+  assetId?: string | null;
+  mediaTrimStartSec?: number;
+  mediaTrimEndSec?: number;
+  overlayOpacity: number;
+  badgeText?: string;
+}
+
+export interface StudioBrandOverlay {
+  showLogo: boolean;
+  showClinicName: boolean;
+  showCro: boolean;
+  showPhone: boolean;
+  position: 'top' | 'bottom';
+}
+
+export interface StudioChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+  appliedSummary?: string;
+}
+
+export type StudioPublishStatus = 'draft' | 'scheduled' | 'published';
+
+export interface StudioProject {
+  id: string;
+  title: string;
+  format: StudioFormat;
+  theme: StudioVisualTheme;
+  customStyle?: StudioExtractedStyle | null;
+  layoutSuggestionReason?: string;
+  scheduledDate?: string | null;
+  scheduledTime?: string | null;
+  publishStatus?: StudioPublishStatus;
+  fps: number;
+  scenes: StudioScene[];
+  brandOverlay: StudioBrandOverlay;
+  instagramCaption: string;
+  hashtags: string[];
+  promptHistory: StudioChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudioThemePalette {
+  id: StudioVisualTheme;
+  label: string;
+  description: string;
+  bgPrimary: string;
+  bgSecondary: string;
+  surfaceCard: string;
+  textPrimary: string;
+  textSecondary: string;
+  accent: string;
+  accentText: string;
+  border: string;
+  scrimTop: string;
+  scrimBottom: string;
+  isDark: boolean;
+}
+
+export interface StudioComplianceIssue {
+  source: string;
+  rule: string;
+  matched: string;
+  suggestion: string;
+  severity: 'warning' | 'info';
+}
+
+export type StudioSubtitleStyle =
+  | 'reels-highlight'
+  | 'classic-bar'
+  | 'minimal-editorial'
+  | 'bold-outline';
+
+export type StudioVideoFilter =
+  | 'none'
+  | 'warm-clinic'
+  | 'crisp-bright'
+  | 'editorial-contrast';
+
+export interface StudioVideoClip {
+  id: string;
+  label: string;
+  sourceStartSec: number;
+  sourceEndSec: number;
+  speed: number;
+  zoom: number;
+  transition: 'cut' | 'fade' | 'zoom';
+  muted?: boolean;
+}
+
+export interface StudioSubtitleCue {
+  id: string;
+  startSec: number;
+  endSec: number;
+  text: string;
+  highlightWord?: string;
+}
+
+export interface StudioVideoKeyframe {
+  timeSec: number;
+  dataUrl: string;
+}
+
+export interface StudioVideoEditProject {
+  id: string;
+  title: string;
+  aspectRatio: '9:16' | '4:5' | '1:1';
+  sourceDurationSec: number;
+  clips: StudioVideoClip[];
+  subtitles: StudioSubtitleCue[];
+  captionStyle: StudioSubtitleStyle;
+  captionPosition: 'bottom' | 'center' | 'top';
+  filter: StudioVideoFilter;
+  overlayTitle: string;
+  showBrandFooter: boolean;
+  instagramCaption: string;
+  hashtags: string[];
+  lastAiSummary?: string;
+  updatedAt: string;
+}
+
+export type StudioExportPlatform = 'reels' | 'tiktok';
+
+export interface StudioPlatformExportPreset {
+  id: StudioExportPlatform;
+  label: string;
+  shortLabel: string;
+  aspectRatio: '9:16';
+  targetWidth: number;
+  targetHeight: number;
+  fps: number;
+  videoBitsPerSecond: number;
+  maxDurationSec: number;
+  filenameSuffix: string;
+  safeZoneNote: string;
+}
+
+

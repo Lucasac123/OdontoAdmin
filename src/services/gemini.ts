@@ -32,11 +32,17 @@ export function getApiUrl(path: string): string {
       /android|iphone|ipad/i.test(navigator.userAgent));
 
   if (isCapacitor) {
-    const savedOrigin = localStorage.getItem('odontoadmin_server_origin');
+    const savedOrigin = (localStorage.getItem('odontoadmin_server_origin') || '').trim();
     if (savedOrigin) {
-      return `${savedOrigin.replace(/\/$/, '')}${path}`;
+      return `${savedOrigin.replace(/\/+$/, '')}${path}`;
     }
-    return `https://ais-dev-lk7thysw5ywefzdqe6bhnz-134581723884.us-east5.run.app${path}`;
+    const envOrigin = (import.meta.env.VITE_API_BASE_URL || '')
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .replace(/\/+$/, '');
+    if (envOrigin) {
+      return `${envOrigin}${path}`;
+    }
   }
 
   return path;

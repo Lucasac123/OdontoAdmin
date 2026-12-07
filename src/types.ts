@@ -84,6 +84,9 @@ export interface Appointment {
   duration?: number;
   notes?: string;
   status: 'scheduled' | 'completed' | 'cancelled';
+  confirmationStatus?: 'pending' | 'reminded' | 'confirmed';
+  reminderSentAt?: string;
+  confirmedAt?: string;
   googleCalendarLink?: string;
   googleCalendarEventId?: string;
   createdAt: string;
@@ -162,7 +165,7 @@ export interface NotificationSettings {
   id?: string;
   dentistId: string;
   enabled: boolean;
-  type: 'sms' | 'email' | 'whatsapp' | 'both' | 'all';
+  type: 'email' | 'whatsapp' | 'all';
   hoursBefore: number | '';
   messageTemplate: string;
   senderEmail?: string;
@@ -174,7 +177,10 @@ export interface QuickNote {
   id: string;
   dentistId: string;
   content: string;
+  pinned?: boolean;
+  completed?: boolean;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface TrashItem {
@@ -472,6 +478,14 @@ export interface WhatsAppDaySchedule {
   lunchEnd?: string;
 }
 
+export interface WhatsAppRemindersConfig {
+  enabled: boolean;
+  hoursBefore: number;
+  messageTemplate: string;
+  metaTemplateName?: string;
+  metaTemplateLanguage?: string;
+}
+
 export interface WhatsAppBotConfig {
   enabled: boolean;
   provider: WhatsAppProviderType;
@@ -486,6 +500,7 @@ export interface WhatsAppBotConfig {
   clinicInfo: string;
   handoffKeywords: string[];
   webhookSecret?: string;
+  reminders?: WhatsAppRemindersConfig;
   updatedAt: string;
 }
 

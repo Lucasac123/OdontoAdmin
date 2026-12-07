@@ -43,6 +43,7 @@ export interface SimulatorTurnResult {
   simulatedPatient?: Patient;
   cancelledAppointmentId?: string;
   rescheduledAppointment?: { id: string; date: string };
+  confirmedAppointmentId?: string;
 }
 
 interface ParsedAiActionResponse {
@@ -52,6 +53,7 @@ interface ParsedAiActionResponse {
       | 'none'
       | 'check_slots'
       | 'book'
+      | 'confirm'
       | 'list_appointments'
       | 'cancel'
       | 'reschedule'
@@ -118,10 +120,11 @@ export async function runWhatsAppBotSimulationTurn(
   let simulatedPatient: Patient | undefined;
   let cancelledAppointmentId: string | undefined;
   let rescheduledAppointment: { id: string; date: string } | undefined;
+  let confirmedAppointmentId: string | undefined;
 
   const bookingRule =
     params.config.bookingMode === 'auto_schedule'
-      ? 'Você PODE confirmar agendamentos usando action.type="book".'
+      ? 'Você PODE confirmar agendamentos (book), confirmar presença (confirm), remarcar (reschedule) e cancelar (cancel).'
       : params.config.bookingMode === 'pending_confirmation'
         ? 'Você PODE registrar pré-agendamentos usando action.type="book" avisando que a recepção confirmará.'
         : 'Modo info_only: NÃO agende diretamente; use action.type="handoff" se o paciente pedir agendamento.';
@@ -143,11 +146,12 @@ REGRAS ÉTICAS (CFO-118/2012):
 1. NUNCA invente horários. Antes de sugerir ou confirmar horários, chame action.type="check_slots".
 2. NUNCA informe preços, descontos, promoções ou parcelas. Se perguntarem valores, responda educadamente que são definidos após avaliação clínica presencial e ofereça agendar avaliação ou transferir para recepção.
 3. NUNCA faça diagnóstico ou prescreva medicamentos. Em casos de dor intensa/urgência, use action.type="handoff".
+4. Se o paciente confirmar presença em uma consulta já marcada (ex: "Sim", "Confirmo"), chame action.type="confirm".
 
 FORMATO OBRIGATÓRIO DE RESPOSTA (APENAS JSON VÁLIDO):
 {
   "action": {
-    "type": "none" | "check_slots" | "book" | "list_appointments" | "cancel" | "reschedule" | "handoff",
+    "type": "none" | "check_slots" | "book" | "confirm" | "list_appointments" | "cancel" | "reschedule" | "handoff",
     "date": "AAAA-MM-DD (opcional)",
     "time": "HH:mm (opcional)",
     "patientName": "Nome completo (opcional)",
@@ -358,6 +362,50 @@ FORMATO OBRIGATÓRIO DE RESPOSTA (APENAS JSON VÁLIDO):
           };
         });
       toolFeedback = JSON.stringify({ consultas: list });
+    } else if (actionType === 'confirm') {
+      const nowMs = now.getTime();
+      const target = localAppointments
+        .filter((a) => {
+          if (a.status !== 'scheduled') return false;
+          const ms = new Date(a.date).getTime();
+          return (
+            Number.isFinite(ms) &&
+            ms >= nowMs &&
+            matchedPatient &&
+            a.patientId === matchedPatient.id
+          );
+        })
+        .sort(
+          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+        )[0];
+
+      if (!target) {
+        toolFeedback = JSON.stringify({
+          sucesso: false,
+          erro: 'Nenhuma consulta futura encontrada para este paciente.',
+        });
+      } else {
+        const confirmedAtIso = new Date().toISOString();
+        if (params.persistToFirestore) {
+          await updateDoc(doc(db, 'appointments', target.id), {
+            confirmationStatus: 'confirmed',
+            confirmedAt: confirmedAtIso,
+          });
+        }
+        target.confirmationStatus = 'confirmed';
+        target.confirmedAt = confirmedAtIso;
+        confirmedAppointmentId = target.id;
+        const sp = getSaoPauloNowParts(new Date(target.date));
+        toolFeedback = JSON.stringify({
+          sucesso: true,
+          acao: 'confirmada',
+          dataBR: formatDateBR(sp.dateStr),
+          horario: `${String(Math.floor(sp.minutesOfDay / 60)).padStart(
+            2,
+            '0'
+          )}:${String(sp.minutesOfDay % 60).padStart(2, '0')}`,
+        });
+      }
     } else if (actionType === 'cancel' || actionType === 'reschedule') {
       const nowMs = now.getTime();
       const target = localAppointments
@@ -480,5 +528,6 @@ FORMATO OBRIGATÓRIO DE RESPOSTA (APENAS JSON VÁLIDO):
     simulatedPatient,
     cancelledAppointmentId,
     rescheduledAppointment,
+    confirmedAppointmentId,
   };
 }

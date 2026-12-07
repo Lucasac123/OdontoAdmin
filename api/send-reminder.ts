@@ -130,63 +130,6 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Google Chat Integration
-    const chatWebhook = process.env.GOOGLE_CHAT_WEBHOOK_URL;
-    if (type === 'sms' || type === 'both' || type === 'all') {
-      try {
-        const chatMessage = {
-          text: `🔔 *Lembrete de Consulta*:  \n*Paciente:* ${patient?.name}  \n*Data:* ${date} às ${time}  \n*Mensagem:* ${message}`,
-        };
-
-        if (chatWebhook) {
-          const chatRes = await fetch(chatWebhook, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(chatMessage),
-          });
-          results.push({ channel: 'google_chats', status: chatRes.ok ? 'success' : 'error' });
-        } else {
-          const spacesRes = await fetch('https://chat.googleapis.com/v1/spaces', {
-            headers: { Authorization: `Bearer ${googleToken}` },
-          });
-          if (spacesRes.ok) {
-            const spacesData = await spacesRes.json();
-            if (spacesData.spaces && spacesData.spaces.length > 0) {
-              const spaceName = spacesData.spaces[0].name;
-              const postChatRes = await fetch(`https://chat.googleapis.com/v1/${spaceName}/messages`, {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${googleToken}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(chatMessage),
-              });
-              results.push({
-                channel: 'google_chats',
-                status: postChatRes.ok ? 'success' : 'error',
-                detail: 'Enviado para primeira sala ativa',
-              });
-            } else {
-              results.push({
-                channel: 'google_chats',
-                status: 'skipped',
-                detail: 'Nenhuma sala aberta. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.',
-              });
-            }
-          } else {
-            results.push({
-              channel: 'google_chats',
-              status: 'skipped',
-              detail: 'Sem salas ativas. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.',
-            });
-          }
-        }
-      } catch (chatErr) {
-        console.error('Error sending message to Google Chat:', chatErr);
-        results.push({ channel: 'google_chats', status: 'error', message: String(chatErr) });
-      }
-    }
-
     return jsonResponse({ success: true, results }, 200);
   } catch (error) {
     console.error('Error in /api/send-reminder:', error);

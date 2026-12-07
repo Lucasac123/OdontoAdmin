@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -38,7 +38,10 @@ import {
   computeRetentionData,
   parseSafeDate,
 } from '../utils/dashboardMetrics';
-import { googleKeepService, KeepNote } from '../services/googleKeepService';
+import {
+  isQuickNoteContentChanged,
+  sanitizeQuickNoteContent,
+} from '../utils/quickNotesUtils';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { QuickAccessSettingsModal } from '../components/QuickAccessSettingsModal';
 import { DashboardHeader } from '../components/dashboard/DashboardHeader';
@@ -72,8 +75,6 @@ export const Dashboard: React.FC = () => {
   const [finances, setFinances] = useState<Finance[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [quickNotes, setQuickNotes] = useState<QuickNote[]>([]);
-  const [keepNotes, setKeepNotes] = useState<KeepNote[]>([]);
-  const [isKeepLoading, setIsKeepLoading] = useState(false);
   const [deals, setDeals] = useState<CRMDeal[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [labJobs, setLabJobs] = useState<LabJob[]>([]);
@@ -81,6 +82,7 @@ export const Dashboard: React.FC = () => {
 
   const [newNote, setNewNote] = useState('');
   const [isAddingNote, setIsAddingNote] = useState(false);
+  const [updatingNoteId, setUpdatingNoteId] = useState<string | null>(null);
   const [noteToDelete, setNoteToDelete] = useState<QuickNote | null>(null);
   const [updatingApptId, setUpdatingApptId] = useState<string | null>(null);
   const [updatingDealId, setUpdatingDealId] = useState<string | null>(null);
@@ -169,54 +171,96 @@ export const Dashboard: React.FC = () => {
     };
   }, [user?.uid]);
 
-  const fetchKeepNotes = useCallback(async () => {
-    const token = sessionStorage.getItem('gdrive_access_token');
-    if (!token) return;
-
-    setIsKeepLoading(true);
-    try {
-      const notes = await googleKeepService.listNotes();
-      setKeepNotes(notes);
-    } catch (error) {
-      console.warn('Notas do Google Keep não disponíveis:', error);
-    } finally {
-      setIsKeepLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchKeepNotes();
-  }, [fetchKeepNotes]);
-
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user?.uid || !newNote.trim() || isAddingNote) return;
+    const content = sanitizeQuickNoteContent(newNote);
+    if (!user?.uid || !content || isAddingNote) return;
 
     setIsAddingNote(true);
     try {
       const addPromise = addDoc(collection(db, 'quickNotes'), {
         dentistId: user.uid,
-        content: newNote.trim(),
+        content,
+        pinned: false,
+        completed: false,
         createdAt: new Date().toISOString(),
       });
       addSyncTask(addPromise);
       await addPromise;
-
-      const token = sessionStorage.getItem('gdrive_access_token');
-      if (token) {
-        try {
-          await googleKeepService.createNote(newNote.trim(), 'Nota OdontoAdmin');
-          fetchKeepNotes();
-        } catch (keepError) {
-          console.warn('Sincronização com Google Keep não disponível:', keepError);
-        }
-      }
-
       setNewNote('');
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'quickNotes');
     } finally {
       setIsAddingNote(false);
+    }
+  };
+
+  const handleUpdateNoteContent = async (note: QuickNote, nextContent: string) => {
+    if (!user?.uid || updatingNoteId === note.id) return;
+    if (!isQuickNoteContentChanged(note.content, nextContent)) return;
+
+    const sanitized = sanitizeQuickNoteContent(nextContent);
+    setUpdatingNoteId(note.id);
+    try {
+      const updatePromise = updateDoc(doc(db, 'quickNotes', note.id), {
+        content: sanitized,
+        updatedAt: new Date().toISOString(),
+      });
+      addSyncTask(updatePromise, {
+        collection: 'quickNotes',
+        docId: note.id,
+        action: 'update',
+        description: 'Atualizar texto da nota interna',
+      });
+      await updatePromise;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `quickNotes/${note.id}`);
+    } finally {
+      setUpdatingNoteId(null);
+    }
+  };
+
+  const handleToggleNotePin = async (note: QuickNote) => {
+    if (!user?.uid || updatingNoteId === note.id) return;
+    setUpdatingNoteId(note.id);
+    try {
+      const updatePromise = updateDoc(doc(db, 'quickNotes', note.id), {
+        pinned: !note.pinned,
+        updatedAt: new Date().toISOString(),
+      });
+      addSyncTask(updatePromise, {
+        collection: 'quickNotes',
+        docId: note.id,
+        action: 'update',
+        description: !note.pinned ? 'Fixar nota interna' : 'Desafixar nota interna',
+      });
+      await updatePromise;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `quickNotes/${note.id}`);
+    } finally {
+      setUpdatingNoteId(null);
+    }
+  };
+
+  const handleToggleNoteCompleted = async (note: QuickNote) => {
+    if (!user?.uid || updatingNoteId === note.id) return;
+    setUpdatingNoteId(note.id);
+    try {
+      const updatePromise = updateDoc(doc(db, 'quickNotes', note.id), {
+        completed: !note.completed,
+        updatedAt: new Date().toISOString(),
+      });
+      addSyncTask(updatePromise, {
+        collection: 'quickNotes',
+        docId: note.id,
+        action: 'update',
+        description: !note.completed ? 'Concluir nota interna' : 'Reabrir nota interna',
+      });
+      await updatePromise;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `quickNotes/${note.id}`);
+    } finally {
+      setUpdatingNoteId(null);
     }
   };
 
@@ -226,19 +270,14 @@ export const Dashboard: React.FC = () => {
     setNoteToDelete(null);
 
     try {
-      if (target.id.startsWith('notes/')) {
-        await googleKeepService.deleteNote(target.id);
-        setKeepNotes((prev) => prev.filter((n) => n.name !== target.id));
-      } else {
-        const trashPromise = moveToTrash('quickNotes', target.id, target);
-        addSyncTask(trashPromise, {
-          collection: 'quickNotes',
-          docId: target.id,
-          action: 'delete',
-          description: 'Mover nota rápida para a lixeira',
-        });
-        await trashPromise;
-      }
+      const trashPromise = moveToTrash('quickNotes', target.id, target);
+      addSyncTask(trashPromise, {
+        collection: 'quickNotes',
+        docId: target.id,
+        action: 'delete',
+        description: 'Mover nota rápida para a lixeira',
+      });
+      await trashPromise;
     } catch (error) {
       console.error('Erro ao excluir nota:', error);
       handleFirestoreError(error, OperationType.DELETE, `quickNotes/${target.id}`);
@@ -457,14 +496,15 @@ export const Dashboard: React.FC = () => {
         />
 
         <QuickNotesCard
-          userId={user?.uid || ''}
           quickNotes={quickNotes}
-          keepNotes={keepNotes}
-          isKeepLoading={isKeepLoading}
           newNote={newNote}
           isAddingNote={isAddingNote}
+          updatingNoteId={updatingNoteId}
           onChangeNewNote={setNewNote}
           onAddNote={handleAddNote}
+          onUpdateNoteContent={handleUpdateNoteContent}
+          onTogglePinNote={handleToggleNotePin}
+          onToggleCompleteNote={handleToggleNoteCompleted}
           onRequestDeleteNote={(note) => setNoteToDelete(note)}
         />
       </div>
@@ -472,11 +512,7 @@ export const Dashboard: React.FC = () => {
       <ConfirmModal
         isOpen={!!noteToDelete}
         title="Excluir Nota"
-        message={
-          noteToDelete?.id.startsWith('notes/')
-            ? 'Tem certeza que deseja excluir esta nota do Google Keep?'
-            : 'Tem certeza que deseja apagar esta nota? Ela será movida para a lixeira.'
-        }
+        message="Tem certeza que deseja apagar esta nota? Ela será movida para a lixeira."
         confirmLabel="Excluir"
         cancelLabel="Cancelar"
         onConfirm={confirmDeleteNote}

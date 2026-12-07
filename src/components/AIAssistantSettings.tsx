@@ -83,7 +83,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
     {
       id: 'gemini' as const,
       name: 'Google Gemini',
-      placeholder: 'AIzaSy...',
+      placeholder: 'AIzaSy... ou AQ....',
       value: customApiKey,
       setValue: setCustomApiKey,
     },

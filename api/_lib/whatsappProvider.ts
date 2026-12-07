@@ -264,3 +264,102 @@ export async function sendWhatsAppReply(
 
   return { ok: false, error: `Provedor desconhecido: ${provider}` };
 }
+
+export function getWhatsAppProviderStatus(): {
+  evolutionReady: boolean;
+  metaReady: boolean;
+  zapiReady: boolean;
+} {
+  return {
+    evolutionReady: Boolean(
+      (process.env.EVOLUTION_API_URL || '').trim() &&
+        (process.env.EVOLUTION_API_KEY || '').trim() &&
+        (process.env.EVOLUTION_INSTANCE || '').trim()
+    ),
+    metaReady: Boolean(
+      (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim() &&
+        (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
+    ),
+    zapiReady: Boolean(
+      (process.env.ZAPI_INSTANCE_ID || '').trim() &&
+        (process.env.ZAPI_TOKEN || '').trim()
+    ),
+  };
+}
+
+export async function sendWhatsAppReminderMessage(
+  provider: WhatsAppProviderType,
+  toPhone: string,
+  text: string,
+  metaTemplate?: {
+    name?: string;
+    language?: string;
+    bodyParams?: string[];
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  if (provider === 'meta' && metaTemplate?.name && metaTemplate.name.trim()) {
+    const targetPhone = normalizeOutboundPhone(toPhone);
+    if (!targetPhone) {
+      return { ok: false, error: 'Número de destino inválido.' };
+    }
+    const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+    const accessToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+    if (!phoneNumberId || !accessToken) {
+      return {
+        ok: false,
+        error:
+          'Variáveis WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN não configuradas.',
+      };
+    }
+
+    const params = (metaTemplate.bodyParams || []).map((val) => ({
+      type: 'text',
+      text: String(val || ''),
+    }));
+
+    const res = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(
+        phoneNumberId
+      )}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: targetPhone,
+          type: 'template',
+          template: {
+            name: metaTemplate.name.trim(),
+            language: { code: (metaTemplate.language || 'pt_BR').trim() },
+            ...(params.length > 0
+              ? {
+                  components: [
+                    {
+                      type: 'body',
+                      parameters: params,
+                    },
+                  ],
+                }
+              : {}),
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      return {
+        ok: false,
+        error: `Meta Template HTTP ${res.status}: ${errBody}`,
+      };
+    }
+    return { ok: true };
+  }
+
+  return sendWhatsAppReply(provider, toPhone, text);
+}
+

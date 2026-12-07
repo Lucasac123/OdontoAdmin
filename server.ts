@@ -7,29 +7,44 @@ import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai.js";
 import { adaptRequestBodyForModel, buildGeminiRequestBody, normalizeModelName } from "./api/gemini.js";
 import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook.js";
+import { GET as whatsappRemindersGet, POST as whatsappRemindersPost } from "./api/whatsapp-reminders.js";
+import { POST as studioReferencePost } from "./api/studio-reference.js";
 import { verifyFirebaseIdToken, sanitizeMimeHeader, escapeHtml } from "./api/_lib/verifyFirebaseAuth.js";
+import {
+  buildGeminiEndpointUrl,
+  getGeminiBackendsForKey,
+  getPrimaryServerGeminiKey,
+  getServerGeminiKeys,
+  hasServerGeminiKey,
+  readFirebaseAppletConfigFile,
+  sanitizeEnvValue,
+} from "./api/_lib/envKeys.js";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');
 
 async function startServer() {
-  // Load environment variables from .env manually
+  // Load local environment files (.env.local takes precedence over .env, without overriding system env vars)
   try {
-    const envPath = path.join(process.cwd(), '.env');
-    if (fs.existsSync(envPath)) {
-      const envContent = fs.readFileSync(envPath, 'utf8');
-      envContent.split(/\r?\n/).forEach(line => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) return;
-        const [key, ...valueParts] = trimmed.split('=');
-        if (key && valueParts.length > 0) {
-          const value = valueParts.join('=').trim().replace(/^["']|["']$/g, '');
-          process.env[key.trim()] = value;
-        }
-      });
+    for (const envFile of ['.env.local', '.env']) {
+      const envPath = path.join(process.cwd(), envFile);
+      if (fs.existsSync(envPath)) {
+        const envContent = fs.readFileSync(envPath, 'utf8');
+        envContent.split(/\r?\n/).forEach(line => {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith('#')) return;
+          const eqIdx = trimmed.indexOf('=');
+          if (eqIdx <= 0) return;
+          const key = trimmed.slice(0, eqIdx).trim();
+          const value = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, '');
+          if (key && process.env[key] === undefined) {
+            process.env[key] = value;
+          }
+        });
+      }
     }
   } catch (e) {
-    console.error("Failed to load .env file manually:", e);
+    console.error("Failed to load local .env files:", e);
   }
 
   const app = express();
@@ -44,18 +59,18 @@ process.on('unhandledRejection', (reason, promise) => {
 
   // API routes FIRST
   app.get("/api/health", (req, res) => {
-    const geminiConfigured = Boolean(
-      (
-        process.env.GEMINI_API_KEY ||
-        process.env.CUSTOM_GEMINI_API_KEY ||
-        process.env.VITE_GEMINI_API_KEY ||
-        ''
-      ).trim()
+    const geminiConfigured = hasServerGeminiKey();
+    const appletConfig = readFirebaseAppletConfigFile();
+    const firebaseConfigured = Boolean(
+      sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
+        sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID) ||
+        appletConfig.projectId
     );
     res.json({
       status: "ok",
       service: "OdontoAdmin API",
       geminiConfigured,
+      firebaseConfigured,
       timestamp: new Date().toISOString()
     });
   });
@@ -69,7 +84,7 @@ process.on('unhandledRejection', (reason, promise) => {
         return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'Parâmetros obrigatórios ausentes: model e contents.' } });
       }
 
-      const customKey = ((req.headers['x-gemini-api-key'] as string) || '').trim();
+      const customKey = sanitizeEnvValue(req.headers['x-gemini-api-key']);
       const authHeader = req.headers.authorization;
       if (!customKey) {
         const authCheck = await verifyFirebaseIdToken(authHeader);
@@ -80,11 +95,7 @@ process.on('unhandledRejection', (reason, promise) => {
         }
       }
 
-      const serverKeys = [
-        process.env.GEMINI_API_KEY,
-        process.env.CUSTOM_GEMINI_API_KEY,
-        process.env.VITE_GEMINI_API_KEY
-      ].map(k => (k || '').trim()).filter(Boolean);
+      const serverKeys = getServerGeminiKeys();
       const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
 
       if (candidateKeys.length === 0) {
@@ -125,128 +136,146 @@ process.on('unhandledRejection', (reason, promise) => {
           }
         }
 
-        for (const currentModel of candidateModels) {
-          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?key=${apiKey}&alt=sse`;
+        const backends = getGeminiBackendsForKey(apiKey);
 
-          const proxyAbort = new AbortController();
-          const proxyTimeout = setTimeout(() => proxyAbort.abort(), 45000);
-          const modelRequestBody = adaptRequestBodyForModel(requestBody, currentModel);
+        for (let backendIdx = 0; backendIdx < backends.length; backendIdx++) {
+          const backend = backends[backendIdx];
+          const hasNextBackend = backendIdx < backends.length - 1;
 
-          try {
-            const geminiResponse = await fetch(geminiUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(modelRequestBody),
-              signal: proxyAbort.signal,
-            });
-            clearTimeout(proxyTimeout);
+          for (const currentModel of candidateModels) {
+            const geminiUrl = buildGeminiEndpointUrl(backend, currentModel, 'streamGenerateContent');
 
-            if (!geminiResponse.ok) {
-              let errBody: any = {};
-              try { errBody = await geminiResponse.json(); } catch {}
-              const upstreamMsg: string = errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`;
-              const lowerMsg = upstreamMsg.toLowerCase();
-              const isKeyError =
-                geminiResponse.status === 401 ||
-                geminiResponse.status === 403 ||
-                (geminiResponse.status === 400 && (lowerMsg.includes('api key') || lowerMsg.includes('api_key_invalid')));
+            const proxyAbort = new AbortController();
+            const proxyTimeout = setTimeout(() => proxyAbort.abort(), 45000);
+            const modelRequestBody = adaptRequestBodyForModel(requestBody, currentModel);
 
-              lastError = {
-                status: geminiResponse.status,
-                code: isKeyError
-                  ? 'INVALID_API_KEY'
-                  : geminiResponse.status === 429
-                    ? 'RATE_LIMIT'
-                    : geminiResponse.status === 400
-                      ? 'INVALID_REQUEST'
-                      : (errBody?.error?.code || 'GEMINI_ERROR'),
-                message: upstreamMsg
-              };
+            try {
+              const geminiResponse = await fetch(geminiUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey,
+                },
+                body: JSON.stringify(modelRequestBody),
+                signal: proxyAbort.signal,
+              });
+              clearTimeout(proxyTimeout);
 
-              if (isKeyError && hasServerFallback) {
-                console.warn(`[Gemini Proxy] Custom key failed (${geminiResponse.status}), falling back to server GEMINI_API_KEY...`);
-                continue keyLoop;
+              if (!geminiResponse.ok) {
+                let errBody: any = {};
+                try { errBody = await geminiResponse.json(); } catch {}
+                const upstreamMsg: string = errBody?.error?.message || `Erro da API Gemini (HTTP ${geminiResponse.status})`;
+                const lowerMsg = upstreamMsg.toLowerCase();
+                const isKeyError =
+                  geminiResponse.status === 401 ||
+                  geminiResponse.status === 403 ||
+                  (geminiResponse.status === 400 && (lowerMsg.includes('api key') || lowerMsg.includes('api_key_invalid')));
+
+                lastError = {
+                  status: geminiResponse.status,
+                  code: isKeyError
+                    ? 'INVALID_API_KEY'
+                    : geminiResponse.status === 429
+                      ? 'RATE_LIMIT'
+                      : geminiResponse.status === 400
+                        ? 'INVALID_REQUEST'
+                        : (errBody?.error?.code || 'GEMINI_ERROR'),
+                  message: upstreamMsg
+                };
+
+                if (isKeyError) {
+                  if (hasNextBackend) {
+                    console.warn(`[Gemini Proxy] Key rejected on ${backend} (${geminiResponse.status}), trying alternate endpoint...`);
+                    break;
+                  }
+                  if (hasServerFallback) {
+                    console.warn(`[Gemini Proxy] Custom key failed (${geminiResponse.status}), falling back to server GEMINI_API_KEY...`);
+                    continue keyLoop;
+                  }
+                  return res.status(geminiResponse.status).json({ error: lastError });
+                }
+
+                if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
+                  console.warn(`[Gemini Proxy] Model ${currentModel} on ${backend} returned ${geminiResponse.status}, trying fallback model...`);
+                  continue;
+                }
+
+                return res.status(geminiResponse.status).json({ error: lastError });
               }
 
-              if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
-                console.warn(`[Gemini Proxy] Model ${currentModel} returned ${geminiResponse.status}, trying fallback model...`);
+              const reader = geminiResponse.body?.getReader();
+              if (!reader) {
+                lastError = { status: 502, code: 'EMPTY_STREAM', message: 'Stream vazio retornado pela API Gemini.' };
                 continue;
               }
 
-              return res.status(geminiResponse.status).json({ error: lastError });
-            }
+              res.setHeader('Content-Type', 'application/x-ndjson');
+              res.setHeader('Cache-Control', 'no-cache, no-transform');
+              res.setHeader('X-Accel-Buffering', 'no');
+              streamEstablished = true;
 
-            const reader = geminiResponse.body?.getReader();
-            if (!reader) {
-              lastError = { status: 502, code: 'EMPTY_STREAM', message: 'Stream vazio retornado pela API Gemini.' };
-              continue;
-            }
+              res.write(JSON.stringify({
+                meta: {
+                  modelUsed: currentModel,
+                  isFallback: currentModel !== normalizedModel,
+                  usedServerFallback,
+                  provider: 'gemini',
+                  apiBackend: backend,
+                }
+              }) + '\n');
 
-            res.setHeader('Content-Type', 'application/x-ndjson');
-            res.setHeader('Cache-Control', 'no-cache, no-transform');
-            res.setHeader('X-Accel-Buffering', 'no');
-            streamEstablished = true;
+              const decoder = new TextDecoder();
+              let sseBuffer = '';
 
-            res.write(JSON.stringify({
-              meta: {
-                modelUsed: currentModel,
-                isFallback: currentModel !== normalizedModel,
-                usedServerFallback,
-                provider: 'gemini'
-              }
-            }) + '\n');
-
-            const decoder = new TextDecoder();
-            let sseBuffer = '';
-
-            const emitSseLine = (line: string) => {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed === 'data: [DONE]') return;
-              const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
-              try {
-                const parsed = JSON.parse(data);
-                const candidate = parsed?.candidates?.[0];
-                const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
-                let text = '';
-                for (const part of parts) {
-                  if (part && part.thought !== true && typeof part.text === 'string') {
-                    text += part.text;
+              const emitSseLine = (line: string) => {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed === 'data: [DONE]') return;
+                const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+                try {
+                  const parsed = JSON.parse(data);
+                  const candidate = parsed?.candidates?.[0];
+                  const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+                  let text = '';
+                  for (const part of parts) {
+                    if (part && part.thought !== true && typeof part.text === 'string') {
+                      text += part.text;
+                    }
                   }
+                  const groundingMetadata = candidate?.groundingMetadata || parsed?.groundingMetadata;
+                  if (text || groundingMetadata) {
+                    res.write(JSON.stringify({ text, groundingMetadata }) + '\n');
+                  }
+                } catch {
+                  // Ignore malformed SSE chunks
                 }
-                const groundingMetadata = candidate?.groundingMetadata || parsed?.groundingMetadata;
-                if (text || groundingMetadata) {
-                  res.write(JSON.stringify({ text, groundingMetadata }) + '\n');
-                }
-              } catch {
-                // Ignore malformed SSE chunks
+              };
+
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                sseBuffer += decoder.decode(value, { stream: true });
+                const lines = sseBuffer.split('\n');
+                sseBuffer = lines.pop() || '';
+                for (const line of lines) emitSseLine(line);
               }
-            };
 
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
+              if (sseBuffer.trim()) {
+                emitSseLine(sseBuffer);
+              }
 
-              sseBuffer += decoder.decode(value, { stream: true });
-              const lines = sseBuffer.split('\n');
-              sseBuffer = lines.pop() || '';
-              for (const line of lines) emitSseLine(line);
+              reader.releaseLock();
+              res.end();
+              return;
+            } catch (err: any) {
+              clearTimeout(proxyTimeout);
+              if (err.name === 'AbortError') {
+                lastError = { status: 504, code: 'TIMEOUT_ERROR', message: `Tempo limite esgotado no modelo ${currentModel}.` };
+              } else {
+                lastError = { status: 502, code: 'NETWORK_ERROR', message: `Erro de conexão com modelo ${currentModel}: ${err.message}` };
+              }
+              console.warn(`[Gemini Proxy] Failed on model ${currentModel} (${backend}):`, err.message);
             }
-
-            if (sseBuffer.trim()) {
-              emitSseLine(sseBuffer);
-            }
-
-            reader.releaseLock();
-            res.end();
-            return;
-          } catch (err: any) {
-            clearTimeout(proxyTimeout);
-            if (err.name === 'AbortError') {
-              lastError = { status: 504, code: 'TIMEOUT_ERROR', message: `Tempo limite esgotado no modelo ${currentModel}.` };
-            } else {
-              lastError = { status: 502, code: 'NETWORK_ERROR', message: `Erro de conexão com modelo ${currentModel}: ${err.message}` };
-            }
-            console.warn(`[Gemini Proxy] Failed on model ${currentModel}:`, err.message);
           }
         }
       }
@@ -308,67 +337,73 @@ process.on('unhandledRejection', (reason, promise) => {
       if (!query) return res.status(400).json({ error: "Query is required" });
 
       const results: { title: string; url: string; snippet: string }[] = [];
-      const customKey = ((req.headers["x-gemini-api-key"] as string) || "").trim();
+      const customKey = sanitizeEnvValue(req.headers["x-gemini-api-key"]);
       if (!customKey) {
         const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
         if (!authCheck.ok) {
           return res.status(authCheck.status).json({ error: authCheck.message, results: [] });
         }
       }
-      const serverKey = (
-        process.env.GEMINI_API_KEY ||
-        process.env.CUSTOM_GEMINI_API_KEY ||
-        process.env.VITE_GEMINI_API_KEY ||
-        ""
-      ).trim();
+      const serverKey = getPrimaryServerGeminiKey();
       const apiKey = customKey || serverKey;
 
-      // Strategy 1: Google Search Grounding via Gemini API (official live search)
+      // Strategy 1: Google Search Grounding via Gemini API (supports both AIza and AQ. keys)
       if (apiKey) {
-        try {
-          const geminiSearchUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-          const gAbort = new AbortController();
-          const gTimeout = setTimeout(() => gAbort.abort(), 28000);
+        for (const backend of getGeminiBackendsForKey(apiKey)) {
+          try {
+            const geminiSearchUrl = buildGeminiEndpointUrl(
+              backend,
+              "gemini-2.5-flash",
+              "generateContent"
+            );
+            const gAbort = new AbortController();
+            const gTimeout = setTimeout(() => gAbort.abort(), 28000);
 
-          const geminiRes = await fetch(geminiSearchUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{
-                parts: [{ text: `Pesquise na internet em tempo real informações atualizadas sobre: "${query}". Forneça dados objetivos, valores, resoluções e links oficiais relevantes em português do Brasil.` }]
-              }],
-              tools: [{ googleSearch: {} }]
-            }),
-            signal: gAbort.signal
-          });
-          clearTimeout(gTimeout);
+            const geminiRes = await fetch(geminiSearchUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": apiKey,
+              },
+              body: JSON.stringify({
+                contents: [{
+                  role: "user",
+                  parts: [{ text: `Pesquise na internet em tempo real informações atualizadas sobre: "${query}". Forneça dados objetivos, valores, resoluções e links oficiais relevantes em português do Brasil.` }]
+                }],
+                tools: [{ googleSearch: {} }]
+              }),
+              signal: gAbort.signal
+            });
+            clearTimeout(gTimeout);
 
-          if (geminiRes.ok) {
-            const data = await geminiRes.json();
-            const candidate = data.candidates?.[0];
-            const text = candidate?.content?.parts?.[0]?.text || "";
-            const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+            if (geminiRes.ok) {
+              const data = await geminiRes.json();
+              const candidate = data.candidates?.[0];
+              const text = candidate?.content?.parts?.[0]?.text || "";
+              const chunks = candidate?.groundingMetadata?.groundingChunks || [];
 
-            if (chunks.length > 0) {
-              chunks.forEach((c: any) => {
-                if (c.web?.uri) {
-                  results.push({
-                    title: c.web.title || `Fonte Web: ${query}`,
-                    url: c.web.uri,
-                    snippet: text ? text.slice(0, 260) + "..." : (c.web.title || query)
-                  });
-                }
-              });
-            } else if (text) {
-              results.push({
-                title: `Informações Oficiais: ${query}`,
-                url: "https://cfo.org.br",
-                snippet: text.slice(0, 320)
-              });
+              if (chunks.length > 0) {
+                chunks.forEach((c: any) => {
+                  if (c.web?.uri) {
+                    results.push({
+                      title: c.web.title || `Fonte Web: ${query}`,
+                      url: c.web.uri,
+                      snippet: text ? text.slice(0, 260) + "..." : (c.web.title || query)
+                    });
+                  }
+                });
+              } else if (text) {
+                results.push({
+                  title: `Informações Oficiais: ${query}`,
+                  url: "https://cfo.org.br",
+                  snippet: text.slice(0, 320)
+                });
+              }
+              if (results.length > 0) break;
             }
+          } catch (searchErr) {
+            console.warn(`[/api/search] Gemini Search Grounding attempt failed on ${backend}, trying fallback...`, searchErr);
           }
-        } catch (searchErr) {
-          console.warn("[/api/search] Gemini Search Grounding attempt failed, trying fallback...", searchErr);
         }
       }
 
@@ -537,51 +572,6 @@ process.on('unhandledRejection', (reason, promise) => {
         }
       }
 
-      // 4. Google Chat Integration
-      const chatWebhook = process.env.GOOGLE_CHAT_WEBHOOK_URL;
-      if (type === 'sms' || type === 'both' || type === 'all') {
-        try {
-          const chatMessage = {
-            text: `🔔 *Lembrete de Consulta*:  \n*Paciente:* ${patient.name}  \n*Data:* ${date} às ${time}  \n*Mensagem:* ${message}`
-          };
-
-          if (chatWebhook) {
-            const chatRes = await fetch(chatWebhook, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(chatMessage)
-            });
-            results.push({ channel: 'google_chats', status: chatRes.ok ? 'success' : 'error' });
-          } else {
-            const spacesRes = await fetch('https://chat.googleapis.com/v1/spaces', {
-              headers: { 'Authorization': `Bearer ${googleToken}` }
-            });
-            if (spacesRes.ok) {
-              const spacesData = await spacesRes.json();
-              if (spacesData.spaces && spacesData.spaces.length > 0) {
-                const spaceName = spacesData.spaces[0].name;
-                const postChatRes = await fetch(`https://chat.googleapis.com/v1/${spaceName}/messages`, {
-                  method: 'POST',
-                  headers: {
-                    'Authorization': `Bearer ${googleToken}`,
-                    'Content-Type': 'application/json'
-                  },
-                  body: JSON.stringify(chatMessage)
-                });
-                results.push({ channel: 'google_chats', status: postChatRes.ok ? 'success' : 'error', detail: 'Enviado para primeira sala ativa' });
-              } else {
-                results.push({ channel: 'google_chats', status: 'skipped', detail: 'Nenhuma sala aberta. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.' });
-              }
-            } else {
-              results.push({ channel: 'google_chats', status: 'skipped', detail: 'Sem salas ativas. Configure GOOGLE_CHAT_WEBHOOK_URL para alertas.' });
-            }
-          }
-        } catch (chatErr) {
-          console.error("Error sending message to Google Chat:", chatErr);
-          results.push({ channel: 'google_chats', status: 'error', message: String(chatErr) });
-        }
-      }
-
       res.json({ success: true, results });
     } catch (error) {
       console.error("Error in /api/send-reminder:", error);
@@ -624,6 +614,71 @@ process.on('unhandledRejection', (reason, promise) => {
     } catch (error) {
       console.error("Error in POST /api/whatsapp-webhook:", error);
       res.status(500).json({ error: "Erro interno no webhook POST." });
+    }
+  });
+
+  app.get("/api/whatsapp-reminders", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, { method: 'GET', headers });
+      const webRes = await whatsappRemindersGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/whatsapp-reminders:", error);
+      res.status(500).json({ error: "Erro interno ao processar lembretes WhatsApp." });
+    }
+  });
+
+  app.post("/api/whatsapp-reminders", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await whatsappRemindersPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/whatsapp-reminders:", error);
+      res.status(500).json({ error: "Erro interno ao enviar lembretes WhatsApp." });
+    }
+  });
+
+  app.post("/api/studio-reference", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await studioReferencePost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/studio-reference:", error);
+      res.status(500).json({ error: "Erro interno ao analisar link de referência." });
     }
   });
 

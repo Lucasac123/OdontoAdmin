@@ -1,0 +1,463 @@
+import * as crypto from 'node:crypto';
+import type {
+  Appointment,
+  Dentist,
+  Patient,
+  WhatsAppBotConfig,
+  WhatsAppConversation,
+  WhatsAppConversationMessage,
+  WhatsAppProviderType,
+} from '../src/types.js';
+import {
+  formatDateBR,
+  formatWhatsAppReminderMessage,
+  getAppointmentsEligibleForReminder,
+  getSaoPauloNowParts,
+  mergeWhatsAppBotConfig,
+  normalizeDigitsPhone,
+} from '../src/utils/whatsappScheduling.js';
+import {
+  fsGetDoc,
+  fsListCollection,
+  fsPatchDoc,
+  fsQueryByField,
+  fsSetDoc,
+  isFirestoreAdminConfigured,
+} from './_lib/firestoreRest.js';
+import {
+  sendWhatsAppReminderMessage,
+  sendWhatsAppReply,
+} from './_lib/whatsappProvider.js';
+import { sanitizeEnvValue } from './_lib/envKeys.js';
+import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
+
+export const maxDuration = 60;
+
+const ALLOWED_PROVIDERS: readonly WhatsAppProviderType[] = [
+  'evolution',
+  'meta',
+  'zapi',
+];
+
+function jsonResponse(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function safeTimingEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isValidCronRequest(
+  request: Request,
+  url: URL,
+  dentistSecret?: string
+): boolean {
+  const bearer = (request.headers.get('authorization') || '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+  const headerSecret = (request.headers.get('x-cron-secret') || '').trim();
+  const querySecret = (url.searchParams.get('secret') || '').trim();
+  const supplied = [bearer, headerSecret, querySecret].filter(Boolean);
+  if (supplied.length === 0) return false;
+
+  const expectedSecrets = [
+    sanitizeEnvValue(process.env.CRON_SECRET),
+    sanitizeEnvValue(process.env.WHATSAPP_CRON_SECRET),
+    sanitizeEnvValue(process.env.WHATSAPP_WEBHOOK_SECRET),
+    (dentistSecret || '').trim(),
+  ].filter(Boolean);
+
+  for (const candidate of supplied) {
+    for (const expected of expectedSecrets) {
+      if (safeTimingEqual(candidate, expected)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+interface ReminderDispatchItem {
+  appointmentId: string;
+  patientName: string;
+  status: 'sent' | 'skipped' | 'error';
+  detail?: string;
+}
+
+async function processDentistReminders(
+  dentistId: string,
+  userDoc: Record<string, any>,
+  forceRun = false
+): Promise<{
+  sentCount: number;
+  skippedCount: number;
+  errorCount: number;
+  details: ReminderDispatchItem[];
+}> {
+  const botConfig: WhatsAppBotConfig = mergeWhatsAppBotConfig(
+    userDoc?.whatsappBotConfig
+  );
+  const remindersCfg = botConfig.reminders;
+  if (!forceRun && (!remindersCfg || !remindersCfg.enabled)) {
+    return { sentCount: 0, skippedCount: 0, errorCount: 0, details: [] };
+  }
+
+  const [patients, appointments, dentists] = await Promise.all([
+    fsQueryByField<Patient>('patients', 'dentistId', dentistId),
+    fsQueryByField<Appointment>('appointments', 'dentistId', dentistId),
+    fsQueryByField<Dentist>('dentists', 'dentistId', dentistId),
+  ]);
+
+  const now = new Date();
+  const eligible = getAppointmentsEligibleForReminder(
+    appointments,
+    remindersCfg?.hoursBefore || 24,
+    now
+  );
+
+  const clinicName =
+    String(userDoc?.clinicName || '').trim() || 'Clínica Odontológica';
+  const defaultDentistName =
+    String(userDoc?.name || '').trim() || 'seu dentista';
+  const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+    botConfig.provider
+  )
+    ? botConfig.provider
+    : 'evolution';
+
+  let sentCount = 0;
+  let skippedCount = 0;
+  let errorCount = 0;
+  const details: ReminderDispatchItem[] = [];
+
+  for (const appt of eligible) {
+    const patient = patients.find((p) => p.id === appt.patientId);
+    const phoneDigits = normalizeDigitsPhone(patient?.phone);
+    const patientName =
+      patient?.name || appt.patientName || 'Paciente';
+
+    if (!phoneDigits || phoneDigits.length < 8) {
+      skippedCount++;
+      details.push({
+        appointmentId: appt.id,
+        patientName,
+        status: 'skipped',
+        detail: 'Paciente sem telefone cadastrado.',
+      });
+      continue;
+    }
+
+    const responsibleDentist = dentists.find(
+      (d) => d.id === appt.responsibleDentistId
+    );
+    const dentistName = responsibleDentist?.name || defaultDentistName;
+
+    const sp = getSaoPauloNowParts(new Date(appt.date));
+    const dateBR = formatDateBR(sp.dateStr);
+    const timeHHMM = `${String(Math.floor(sp.minutesOfDay / 60)).padStart(
+      2,
+      '0'
+    )}:${String(sp.minutesOfDay % 60).padStart(2, '0')}`;
+
+    const messageText = formatWhatsAppReminderMessage(
+      remindersCfg?.messageTemplate || '',
+      {
+        patientName,
+        dateBR,
+        timeHHMM,
+        dentistName,
+        clinicName,
+      }
+    );
+
+    const sendRes = await sendWhatsAppReminderMessage(
+      provider,
+      phoneDigits,
+      messageText,
+      provider === 'meta' && remindersCfg?.metaTemplateName
+        ? {
+            name: remindersCfg.metaTemplateName,
+            language: remindersCfg.metaTemplateLanguage || 'pt_BR',
+            bodyParams: [patientName, dateBR, timeHHMM],
+          }
+        : undefined
+    );
+
+    if (!sendRes.ok) {
+      errorCount++;
+      details.push({
+        appointmentId: appt.id,
+        patientName,
+        status: 'error',
+        detail: sendRes.error || 'Falha ao enviar via provedor WhatsApp.',
+      });
+      continue;
+    }
+
+    const sentIso = new Date().toISOString();
+    await fsPatchDoc('appointments', appt.id, {
+      confirmationStatus: 'reminded',
+      reminderSentAt: sentIso,
+    });
+
+    // Save reminder into conversation history so the AI knows which appointment
+    // the patient is confirming if they reply "Sim" / "Confirmado"
+    const normalizedConvPhone =
+      phoneDigits.length === 10 || phoneDigits.length === 11
+        ? `55${phoneDigits}`
+        : phoneDigits;
+    const convId = `${dentistId}_${normalizedConvPhone}`;
+    const existingConv = await fsGetDoc<WhatsAppConversation>(
+      'whatsapp_conversations',
+      convId
+    ).catch(() => null);
+    const existingMessages = Array.isArray(existingConv?.messages)
+      ? existingConv.messages
+      : [];
+
+    const reminderMsg: WhatsAppConversationMessage = {
+      id: `msg_rem_${Date.now()}_${appt.id.slice(-4)}`,
+      role: 'assistant',
+      text: messageText,
+      timestamp: sentIso,
+      toolUsed: 'auto_reminder_24h',
+    };
+
+    await fsSetDoc('whatsapp_conversations', convId, {
+      dentistId,
+      phone: normalizedConvPhone,
+      patientId: patient?.id || appt.patientId || '',
+      patientName,
+      status:
+        existingConv?.status === 'human_handoff'
+          ? 'human_handoff'
+          : 'ai_active',
+      lastAppointmentId: appt.id,
+      lastMessageText: messageText,
+      lastMessageAt: sentIso,
+      messages: [...existingMessages, reminderMsg].slice(-40),
+      updatedAt: sentIso,
+    }).catch((err) => {
+      console.warn('Falha ao registrar lembrete no histórico de conversa:', err);
+    });
+
+    sentCount++;
+    details.push({
+      appointmentId: appt.id,
+      patientName,
+      status: 'sent',
+      detail: `${dateBR} às ${timeHHMM}`,
+    });
+  }
+
+  return { sentCount, skippedCount, errorCount, details };
+}
+
+async function handleReminderExecution(request: Request) {
+  const url = new URL(request.url);
+  const body =
+    request.method === 'POST'
+      ? await request.json().catch(() => ({}))
+      : {};
+
+  // 1. Live Connection Test (authenticated dentist only)
+  if (request.method === 'POST' && body?.action === 'test') {
+    const authCheck = await verifyFirebaseIdToken(
+      request.headers.get('authorization')
+    );
+    if (!authCheck.ok) {
+      return jsonResponse({ error: authCheck.message }, authCheck.status);
+    }
+
+    const phoneDigits = normalizeDigitsPhone(String(body?.phone || ''));
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      return jsonResponse(
+        {
+          error:
+            'Informe um número válido com DDD (ex: 11999887766) para enviar o teste.',
+        },
+        400
+      );
+    }
+
+    const requestedProvider = String(body?.provider || 'evolution').trim() as WhatsAppProviderType;
+    const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+      requestedProvider
+    )
+      ? requestedProvider
+      : 'evolution';
+
+    const clinicName = String(body?.clinicName || 'OdontoAdmin').trim().slice(0, 80);
+    const testMessage = `✅ Teste de conexão realizado com sucesso! A Atendente IA da ${clinicName} está conectada via ${
+      provider === 'meta' ? 'Meta Cloud API' : 'Evolution API'
+    } e pronta para atender e confirmar consultas.`;
+
+    const sendRes = await sendWhatsAppReply(provider, phoneDigits, testMessage);
+    if (!sendRes.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          provider,
+          error: sendRes.error || 'Falha ao enviar mensagem de teste.',
+        },
+        502
+      );
+    }
+
+    return jsonResponse({
+      ok: true,
+      provider,
+      message: 'Mensagem de teste entregue com sucesso!',
+    });
+  }
+
+  // 2. Reminder Dispatch requires Firestore Admin
+  if (!isFirestoreAdminConfigured()) {
+    return jsonResponse(
+      {
+        error:
+          'Firestore Admin não configurado. Adicione FIREBASE_SERVICE_ACCOUNT_JSON nas variáveis de ambiente da Vercel.',
+      },
+      503
+    );
+  }
+
+  // 2a. Authenticated dentist manual dispatch (strictly scoped to caller's UID)
+  const authHeader = request.headers.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const authCheck = await verifyFirebaseIdToken(authHeader);
+    if (authCheck.ok) {
+      const dentistId = authCheck.uid;
+      const userDoc = await fsGetDoc<Record<string, any>>('users', dentistId);
+      if (!userDoc) {
+        return jsonResponse(
+          { error: 'Perfil do dentista não encontrado no Firestore.' },
+          404
+        );
+      }
+
+      const result = await processDentistReminders(dentistId, userDoc, true);
+      return jsonResponse({
+        ok: true,
+        mode: 'manual',
+        processedDentists: 1,
+        ...result,
+      });
+    }
+  }
+
+  // 2b. Automated Cron dispatch (Vercel Cron or cron-job.org with secret)
+  const targetDentistId = (
+    url.searchParams.get('dentistId') ||
+    (typeof body?.dentistId === 'string' ? body.dentistId : '') ||
+    sanitizeEnvValue(process.env.WHATSAPP_DEFAULT_DENTIST_ID)
+  ).trim();
+
+  if (targetDentistId) {
+    const userDoc = await fsGetDoc<Record<string, any>>(
+      'users',
+      targetDentistId
+    );
+    const dentistSecret = String(
+      userDoc?.whatsappBotConfig?.webhookSecret || ''
+    ).trim();
+
+    if (!isValidCronRequest(request, url, dentistSecret)) {
+      return jsonResponse(
+        {
+          error:
+            'Não autorizado. Configure WHATSAPP_CRON_SECRET (ou o segredo do webhook) na requisição.',
+        },
+        401
+      );
+    }
+
+    if (!userDoc) {
+      return jsonResponse({ error: 'Dentista não encontrado.' }, 404);
+    }
+
+    const result = await processDentistReminders(
+      targetDentistId,
+      userDoc,
+      false
+    );
+    return jsonResponse({
+      ok: true,
+      mode: 'cron_single',
+      processedDentists: 1,
+      ...result,
+    });
+  }
+
+  // Global Cron across all dentists with reminders enabled
+  if (!isValidCronRequest(request, url)) {
+    return jsonResponse(
+      {
+        error:
+          'Não autorizado. Defina CRON_SECRET ou WHATSAPP_CRON_SECRET na Vercel para acionar o cron global.',
+      },
+      401
+    );
+  }
+
+  const users = await fsListCollection<Record<string, any>>('users', 200);
+  let processedDentists = 0;
+  let totalSent = 0;
+  let totalSkipped = 0;
+  let totalErrors = 0;
+  const allDetails: ReminderDispatchItem[] = [];
+
+  for (const userDoc of users) {
+    const remEnabled = Boolean(userDoc?.whatsappBotConfig?.reminders?.enabled);
+    if (!remEnabled) continue;
+    processedDentists++;
+    const res = await processDentistReminders(userDoc.id, userDoc, false);
+    totalSent += res.sentCount;
+    totalSkipped += res.skippedCount;
+    totalErrors += res.errorCount;
+    allDetails.push(...res.details);
+  }
+
+  return jsonResponse({
+    ok: true,
+    mode: 'cron_global',
+    processedDentists,
+    sentCount: totalSent,
+    skippedCount: totalSkipped,
+    errorCount: totalErrors,
+    details: allDetails,
+  });
+}
+
+export async function GET(request: Request) {
+  try {
+    return await handleReminderExecution(request);
+  } catch (error: any) {
+    console.error('Erro em GET /api/whatsapp-reminders:', error);
+    return jsonResponse(
+      { error: error?.message || 'Erro interno ao processar lembretes.' },
+      500
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    return await handleReminderExecution(request);
+  } catch (error: any) {
+    console.error('Erro em POST /api/whatsapp-reminders:', error);
+    return jsonResponse(
+      { error: error?.message || 'Erro interno ao processar lembretes.' },
+      500
+    );
+  }
+}

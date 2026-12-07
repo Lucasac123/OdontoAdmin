@@ -1,6 +1,12 @@
 export const maxDuration = 60;
 
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
+import {
+  buildGeminiEndpointUrl,
+  getGeminiBackendsForKey,
+  getPrimaryServerGeminiKey,
+  sanitizeEnvValue,
+} from './_lib/envKeys.js';
 
 interface SearchResult {
   title: string;
@@ -52,7 +58,7 @@ export async function GET(request: Request) {
     }
 
     const results: SearchResult[] = [];
-    const customKey = (request.headers.get('x-gemini-api-key') || '').trim();
+    const customKey = sanitizeEnvValue(request.headers.get('x-gemini-api-key'));
 
     if (!customKey) {
       const authCheck = await verifyFirebaseIdToken(request.headers.get('authorization'));
@@ -64,77 +70,89 @@ export async function GET(request: Request) {
       }
     }
 
-    const serverKey = (
-      process.env.GEMINI_API_KEY ||
-      process.env.CUSTOM_GEMINI_API_KEY ||
-      process.env.VITE_GEMINI_API_KEY ||
-      ''
-    ).trim();
+    const serverKey = getPrimaryServerGeminiKey();
     const apiKey = customKey || serverKey;
 
-    // Strategy 1: Google Search Grounding via Gemini API
+    // Strategy 1: Google Search Grounding via Gemini API (supports both AIza and AQ. keys)
     if (apiKey) {
-      const upstream = createUpstreamSignal(request.signal, 20000);
-      try {
-        const geminiSearchUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+      const backends = getGeminiBackendsForKey(apiKey);
+      for (const backend of backends) {
+        const upstream = createUpstreamSignal(request.signal, 20000);
+        try {
+          const geminiSearchUrl = buildGeminiEndpointUrl(
+            backend,
+            'gemini-2.5-flash',
+            'generateContent'
+          );
 
-        const geminiRes = await fetch(geminiSearchUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: `Pesquise na internet em tempo real informações atualizadas sobre: "${query}". Forneça dados objetivos, valores, resoluções e links oficiais relevantes em português do Brasil.`,
-                  },
-                ],
-              },
-            ],
-            tools: [{ googleSearch: {} }],
-          }),
-          signal: upstream.signal,
-        });
-
-        if (geminiRes.ok) {
-          const data = await geminiRes.json();
-          const candidate = data?.candidates?.[0];
-          const text =
-            candidate?.content?.parts
-              ?.filter((p: any) => p && !p.thought && p.text)
-              .map((p: any) => p.text)
-              .join('') || '';
-          const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-
-          if (chunks.length > 0) {
-            for (const c of chunks) {
-              if (c.web?.uri) {
-                results.push({
-                  title: c.web.title || `Fonte Web: ${query}`,
-                  url: c.web.uri,
-                  snippet: text ? text.slice(0, 260) + '...' : c.web.title || query,
-                });
-              }
-            }
-          } else if (text) {
-            results.push({
-              title: `Informações Oficiais: ${query}`,
-              url: 'https://cfo.org.br',
-              snippet: text.slice(0, 320),
-            });
-          }
-        }
-      } catch (searchErr) {
-        if (request.signal?.aborted) {
-          return new Response(JSON.stringify({ error: 'Requisição cancelada pelo cliente.', results: [] }), {
-            status: 499,
-            headers: { 'Content-Type': 'application/json' },
+          const geminiRes = await fetch(geminiSearchUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: `Pesquise na internet em tempo real informações atualizadas sobre: "${query}". Forneça dados objetivos, valores, resoluções e links oficiais relevantes em português do Brasil.`,
+                    },
+                  ],
+                },
+              ],
+              tools: [{ googleSearch: {} }],
+            }),
+            signal: upstream.signal,
           });
+
+          if (geminiRes.ok) {
+            const data = await geminiRes.json();
+            const candidate = data?.candidates?.[0];
+            const text =
+              candidate?.content?.parts
+                ?.filter((p: any) => p && !p.thought && p.text)
+                .map((p: any) => p.text)
+                .join('') || '';
+            const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+
+            if (chunks.length > 0) {
+              for (const c of chunks) {
+                if (c.web?.uri) {
+                  results.push({
+                    title: c.web.title || `Fonte Web: ${query}`,
+                    url: c.web.uri,
+                    snippet: text ? text.slice(0, 260) + '...' : c.web.title || query,
+                  });
+                }
+              }
+            } else if (text) {
+              results.push({
+                title: `Informações Oficiais: ${query}`,
+                url: 'https://cfo.org.br',
+                snippet: text.slice(0, 320),
+              });
+            }
+            if (results.length > 0) break;
+          }
+        } catch (searchErr) {
+          if (request.signal?.aborted) {
+            return new Response(
+              JSON.stringify({ error: 'Requisição cancelada pelo cliente.', results: [] }),
+              {
+                status: 499,
+                headers: { 'Content-Type': 'application/json' },
+              }
+            );
+          }
+          console.warn(
+            `[api/search] Gemini Search Grounding failed on ${backend}, trying fallback:`,
+            searchErr
+          );
+        } finally {
+          upstream.cleanup();
         }
-        console.warn('[api/search] Gemini Search Grounding failed, trying fallback:', searchErr);
-      } finally {
-        upstream.cleanup();
       }
     }
 

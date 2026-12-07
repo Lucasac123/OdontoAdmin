@@ -56,9 +56,18 @@ const DEFAULT_WORKING_HOURS: Record<WeekdayKey, WhatsAppDaySchedule> = {
   '6': { enabled: true, start: '08:00', end: '12:00' },
 };
 
+export const DEFAULT_WHATSAPP_REMINDERS_CONFIG = {
+  enabled: true,
+  hoursBefore: 24,
+  messageTemplate:
+    'Olá {paciente}! Passando para lembrar da sua consulta na {clinica} amanhã, {data} às {hora}, com {dentista}. Podemos confirmar sua presença? Responda SIM para confirmar ou me avise se precisar remarcar.',
+  metaTemplateName: '',
+  metaTemplateLanguage: 'pt_BR',
+};
+
 export const DEFAULT_WHATSAPP_BOT_CONFIG: WhatsAppBotConfig = {
   enabled: false,
-  provider: 'meta',
+  provider: 'evolution',
   bookingMode: 'auto_schedule',
   defaultDentistId: '',
   appointmentDurationMinutes: 45,
@@ -67,7 +76,7 @@ export const DEFAULT_WHATSAPP_BOT_CONFIG: WhatsAppBotConfig = {
   timezone: 'America/Sao_Paulo',
   workingHours: DEFAULT_WORKING_HOURS,
   welcomeMessage:
-    'Olá! Sou o assistente virtual da clínica. Posso ajudar a verificar horários disponíveis e agendar ou remarcar sua consulta odontológica.',
+    'Olá! Sou a assistente virtual da clínica. Posso ajudar a consultar horários, agendar, confirmar, remarcar ou cancelar sua consulta odontológica.',
   clinicInfo:
     'Atendimento odontológico completo mediante avaliação clínica. Consulte horários disponíveis de segunda a sábado.',
   handoffKeywords: [
@@ -85,6 +94,7 @@ export const DEFAULT_WHATSAPP_BOT_CONFIG: WhatsAppBotConfig = {
     'valor',
   ],
   webhookSecret: '',
+  reminders: { ...DEFAULT_WHATSAPP_REMINDERS_CONFIG },
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
 
@@ -96,6 +106,7 @@ export function mergeWhatsAppBotConfig(
       ...DEFAULT_WHATSAPP_BOT_CONFIG,
       workingHours: { ...DEFAULT_WORKING_HOURS },
       handoffKeywords: [...DEFAULT_WHATSAPP_BOT_CONFIG.handoffKeywords],
+      reminders: { ...DEFAULT_WHATSAPP_REMINDERS_CONFIG },
     };
   }
 
@@ -113,6 +124,13 @@ export function mergeWhatsAppBotConfig(
       }
     });
   }
+
+  const savedRem = saved.reminders;
+  const rawHoursBefore = Number(savedRem?.hoursBefore);
+  const safeHoursBefore =
+    Number.isFinite(rawHoursBefore) && rawHoursBefore >= 1 && rawHoursBefore <= 72
+      ? Math.round(rawHoursBefore)
+      : DEFAULT_WHATSAPP_REMINDERS_CONFIG.hoursBefore;
 
   return {
     ...DEFAULT_WHATSAPP_BOT_CONFIG,
@@ -135,6 +153,27 @@ export function mergeWhatsAppBotConfig(
           (k): k is string => typeof k === 'string' && k.trim().length > 0
         )
       : [...DEFAULT_WHATSAPP_BOT_CONFIG.handoffKeywords],
+    reminders: {
+      enabled:
+        typeof savedRem?.enabled === 'boolean'
+          ? savedRem.enabled
+          : DEFAULT_WHATSAPP_REMINDERS_CONFIG.enabled,
+      hoursBefore: safeHoursBefore,
+      messageTemplate:
+        typeof savedRem?.messageTemplate === 'string' &&
+        savedRem.messageTemplate.trim().length > 0
+          ? savedRem.messageTemplate
+          : DEFAULT_WHATSAPP_REMINDERS_CONFIG.messageTemplate,
+      metaTemplateName:
+        typeof savedRem?.metaTemplateName === 'string'
+          ? savedRem.metaTemplateName.trim()
+          : '',
+      metaTemplateLanguage:
+        typeof savedRem?.metaTemplateLanguage === 'string' &&
+        savedRem.metaTemplateLanguage.trim().length > 0
+          ? savedRem.metaTemplateLanguage.trim()
+          : 'pt_BR',
+    },
   };
 }
 
@@ -423,3 +462,50 @@ export function phonesMatch(a?: string, b?: string): boolean {
   if (da.length < 8 || db.length < 8) return false;
   return da.slice(-8) === db.slice(-8);
 }
+
+export function formatWhatsAppReminderMessage(
+  template: string,
+  params: {
+    patientName: string;
+    dateBR: string;
+    timeHHMM: string;
+    dentistName: string;
+    clinicName: string;
+  }
+): string {
+  const base =
+    (template || '').trim() || DEFAULT_WHATSAPP_REMINDERS_CONFIG.messageTemplate;
+  return base
+    .replace(/\{paciente\}/gi, params.patientName || 'Paciente')
+    .replace(/\{data\}/gi, params.dateBR)
+    .replace(/\{hora\}/gi, params.timeHHMM)
+    .replace(/\{dentista\}/gi, params.dentistName || 'seu dentista')
+    .replace(/\{clinica\}/gi, params.clinicName || 'nossa clínica');
+}
+
+export function getAppointmentsEligibleForReminder<
+  T extends Pick<
+    Appointment,
+    'id' | 'date' | 'status' | 'confirmationStatus' | 'reminderSentAt'
+  >,
+>(appointments: T[], hoursBefore = 24, now: Date = new Date()): T[] {
+  const safeHours = Math.min(Math.max(Number(hoursBefore) || 24, 1), 72);
+  const nowMs = now.getTime();
+  // Minimum 30 minutes ahead so we don't remind someone already sitting in the chair
+  const minMs = nowMs + 30 * 60 * 1000;
+  const maxMs = nowMs + safeHours * 60 * 60 * 1000;
+
+  return appointments
+    .filter((appt) => {
+      if (appt.status !== 'scheduled') return false;
+      if (appt.confirmationStatus === 'confirmed') return false;
+      if (appt.reminderSentAt && String(appt.reminderSentAt).trim().length > 0) {
+        return false;
+      }
+      const apptMs = new Date(appt.date).getTime();
+      if (!Number.isFinite(apptMs)) return false;
+      return apptMs >= minMs && apptMs <= maxMs;
+    })
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+}
+

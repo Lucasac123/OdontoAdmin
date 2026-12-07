@@ -38,6 +38,91 @@ service cloud.firestore {
              data.type in ['income', 'expense'];
     }
 
+    function isValidId(id) {
+      return id is string &&
+             id.size() > 0 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidQuickNote(data) {
+      return data.keys().hasAll(['dentistId', 'content', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'dentistId', 'content', 'pinned', 'completed', 'createdAt', 'updatedAt']) &&
+             (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+             data.dentistId is string &&
+             data.dentistId == request.auth.uid &&
+             data.content is string &&
+             data.content.size() >= 1 &&
+             data.content.size() <= 2000 &&
+             data.createdAt is string &&
+             data.createdAt.size() <= 40 &&
+             (!('pinned' in data) || data.pinned is bool) &&
+             (!('completed' in data) || data.completed is bool) &&
+             (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    function isValidStudioMedia(data) {
+      return data.keys().hasAll([
+               'id',
+               'dentistId',
+               'title',
+               'category',
+               'description',
+               'tags',
+               'dataUrl',
+               'thumbnailDataUrl',
+               'mimeType',
+               'width',
+               'height',
+               'autoUseInAI',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id',
+               'dentistId',
+               'title',
+               'category',
+               'description',
+               'tags',
+               'dataUrl',
+               'thumbnailDataUrl',
+               'mimeType',
+               'width',
+               'height',
+               'autoUseInAI',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.dentistId is string &&
+             data.dentistId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.category in ['clinic', 'team', 'equipment', 'care', 'other'] &&
+             data.description is string &&
+             data.description.size() <= 240 &&
+             data.tags is list &&
+             data.tags.size() <= 8 &&
+             data.dataUrl is string &&
+             data.dataUrl.size() > 20 &&
+             data.dataUrl.size() <= 450000 &&
+             data.thumbnailDataUrl is string &&
+             data.thumbnailDataUrl.size() <= 120000 &&
+             data.mimeType is string &&
+             data.mimeType.size() <= 40 &&
+             data.width is number &&
+             data.width > 0 &&
+             data.height is number &&
+             data.height > 0 &&
+             data.autoUseInAI is bool &&
+             data.createdAt is string &&
+             data.createdAt.size() <= 40 &&
+             data.updatedAt is string &&
+             data.updatedAt.size() <= 40;
+    }
+
     // Connectivity health-check used by client in App.tsx
     match /test/connection {
       allow get: if true;
@@ -60,7 +145,7 @@ service cloud.firestore {
       allow get: if isOwner(existing());
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidPatient(incoming());
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow update: if isOwner(existing()) && isValidPatient(incoming()) && incoming().dentistId == existing().dentistId;
       allow delete: if isOwner(existing());
     }
 
@@ -68,7 +153,7 @@ service cloud.firestore {
       allow get: if isOwner(existing());
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidAppointment(incoming());
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow update: if isOwner(existing()) && isValidAppointment(incoming()) && incoming().dentistId == existing().dentistId;
       allow delete: if isOwner(existing());
     }
 
@@ -76,7 +161,7 @@ service cloud.firestore {
       allow get: if isOwner(existing());
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidFinance(incoming());
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow update: if isOwner(existing()) && isValidFinance(incoming()) && incoming().dentistId == existing().dentistId;
       allow delete: if isOwner(existing());
     }
 
@@ -182,8 +267,12 @@ service cloud.firestore {
     match /quickNotes/{noteId} {
       allow get, delete: if isOwner(existing());
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() && isValidQuickNote(incoming());
+      allow update: if isOwner(existing()) &&
+                       isValidQuickNote(incoming()) &&
+                       incoming().dentistId == existing().dentistId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'completed', 'updatedAt']);
     }
 
     match /trash/{trashId} {
@@ -224,6 +313,18 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
       allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+    }
+
+    match /studio_media/{mediaId} {
+      allow get, delete: if isValidId(mediaId) && isOwner(existing());
+      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
+      allow create: if isValidId(mediaId) && isSignedIn() && isValidStudioMedia(incoming()) && incoming().id == mediaId;
+      allow update: if isValidId(mediaId) &&
+                       isOwner(existing()) &&
+                       isValidStudioMedia(incoming()) &&
+                       incoming().id == existing().id &&
+                       incoming().dentistId == existing().dentistId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'tags', 'autoUseInAI', 'updatedAt']);
     }
   }
 }

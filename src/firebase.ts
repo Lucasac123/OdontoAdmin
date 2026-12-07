@@ -22,14 +22,19 @@ import configFromJson from '../firebase-applet-config.json';
 export { getDocFromCache };
 
 const getEnvVar = (val: string | undefined, fallback: string) => {
-  if (!val || val === 'undefined' || val === 'null' || val === '') return fallback;
-  return val;
+  if (!val) return fallback;
+  const cleaned = val.trim().replace(/^["']|["']$/g, '').trim();
+  if (!cleaned || cleaned === 'undefined' || cleaned === 'null') return fallback;
+  return cleaned;
 };
 
-// Determine if we are using a custom project from environment variables
-const isCustomProject = !!import.meta.env.VITE_FIREBASE_PROJECT_ID && import.meta.env.VITE_FIREBASE_PROJECT_ID !== configFromJson.projectId;
+const envProjectId = getEnvVar(import.meta.env.VITE_FIREBASE_PROJECT_ID, '');
+const isCustomProject = Boolean(envProjectId && envProjectId !== configFromJson.projectId);
+const defaultDatabaseId = isCustomProject
+  ? '(default)'
+  : (configFromJson as { firestoreDatabaseId?: string }).firestoreDatabaseId || '(default)';
 
-// Use environment variables if available, otherwise fallback to JSON config
+// Use Vercel/Vite environment overrides if explicitly provided, otherwise use firebase-applet-config.json
 const firebaseConfig = {
   apiKey: getEnvVar(import.meta.env.VITE_FIREBASE_API_KEY, configFromJson.apiKey),
   authDomain: getEnvVar(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN, configFromJson.authDomain),
@@ -37,7 +42,7 @@ const firebaseConfig = {
   storageBucket: getEnvVar(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET, configFromJson.storageBucket),
   messagingSenderId: getEnvVar(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID, configFromJson.messagingSenderId),
   appId: getEnvVar(import.meta.env.VITE_FIREBASE_APP_ID, configFromJson.appId),
-  firestoreDatabaseId: getEnvVar(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID, (configFromJson as any).firestoreDatabaseId || '(default)')
+  firestoreDatabaseId: getEnvVar(import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID, defaultDatabaseId),
 };
 
 const app = initializeApp(firebaseConfig);
@@ -77,8 +82,12 @@ try {
 
 export const db = dbInstance;
 
-
 export const firebaseProjectId = firebaseConfig.projectId;
+export const firebaseFirestoreDatabaseId = firebaseConfig.firestoreDatabaseId;
+export const firebaseOAuthClientId = getEnvVar(
+  import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID,
+  (configFromJson as { oAuthClientId?: string }).oAuthClientId || ''
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 export const storage = getStorage(app);

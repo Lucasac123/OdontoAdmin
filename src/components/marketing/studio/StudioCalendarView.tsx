@@ -1,0 +1,741 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Calendar as CalendarIcon,
+  CalendarPlus,
+  CalendarX2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  Plus,
+} from 'lucide-react';
+import {
+  StudioFormat,
+  StudioProject,
+  StudioPublishStatus,
+} from '../../../types/marketingStudio';
+import {
+  CALENDAR_WEEKDAYS_SHORT,
+  formatCalendarHeading,
+  formatSelectedDayLabel,
+  formatShortDateBr,
+  getMonthGridCells,
+  getTodayDateKey,
+  getUnscheduledProjects,
+  getWeekGridCells,
+  groupProjectsByDate,
+  shiftAnchorByMonth,
+  shiftDateKeyByDays,
+  StudioCalendarMode,
+} from '../../../utils/studioCalendarUtils';
+
+interface StudioCalendarViewProps {
+  currentProject: StudioProject;
+  savedProjects: StudioProject[];
+  isSaving: boolean;
+  onScheduleProject: (
+    projectId: string,
+    schedule: {
+      scheduledDate: string;
+      scheduledTime: string;
+      publishStatus: StudioPublishStatus;
+    }
+  ) => Promise<void>;
+  onUnscheduleProject: (projectId: string) => Promise<void>;
+  onTogglePublishStatus: (projectId: string) => Promise<void>;
+  onOpenProjectInEditor: (proj: StudioProject) => void;
+}
+
+const FORMAT_META: Record<
+  StudioFormat,
+  { label: string; dotClass: string }
+> = {
+  reels: { label: 'Reels', dotClass: 'bg-accent' },
+  carousel: { label: 'Carrossel', dotClass: 'bg-sky-600' },
+  post: { label: 'Post', dotClass: 'bg-emerald-600' },
+  story: { label: 'Story', dotClass: 'bg-amber-500' },
+};
+
+export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
+  currentProject,
+  savedProjects,
+  isSaving,
+  onScheduleProject,
+  onUnscheduleProject,
+  onTogglePublishStatus,
+  onOpenProjectInEditor,
+}) => {
+  const todayKey = useMemo(() => getTodayDateKey(), []);
+  const [viewMode, setViewMode] = useState<StudioCalendarMode>('month');
+  const [anchorDateKey, setAnchorDateKey] = useState<string>(todayKey);
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(
+    currentProject.scheduledDate || todayKey
+  );
+
+  // Merge currently open editor project with savedProjects so the dentist can schedule right away
+  const allProjects = useMemo(() => {
+    const existsInSaved = savedProjects.some((p) => p.id === currentProject.id);
+    return existsInSaved
+      ? savedProjects.map((p) => (p.id === currentProject.id ? currentProject : p))
+      : [currentProject, ...savedProjects];
+  }, [currentProject, savedProjects]);
+
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(currentProject.id);
+  const [scheduleTime, setScheduleTime] = useState<string>(
+    currentProject.scheduledTime || '18:00'
+  );
+  const [scheduleStatus, setScheduleStatus] = useState<StudioPublishStatus>('scheduled');
+
+  // Keep selectedProjectId valid if projects change
+  useEffect(() => {
+    if (!allProjects.some((p) => p.id === selectedProjectId)) {
+      setSelectedProjectId(currentProject.id);
+    }
+  }, [allProjects, selectedProjectId, currentProject.id]);
+
+  const projectsByDate = useMemo(
+    () => groupProjectsByDate(allProjects),
+    [allProjects]
+  );
+
+  const unscheduledProjects = useMemo(
+    () => getUnscheduledProjects(allProjects),
+    [allProjects]
+  );
+
+  const visibleCells = useMemo(
+    () =>
+      viewMode === 'month'
+        ? getMonthGridCells(anchorDateKey, todayKey)
+        : getWeekGridCells(anchorDateKey, todayKey),
+    [viewMode, anchorDateKey, todayKey]
+  );
+
+  const periodStats = useMemo(() => {
+    const visibleKeys = new Set(
+      visibleCells
+        .filter((c) => (viewMode === 'month' ? c.isCurrentMonth : true))
+        .map((c) => c.dateKey)
+    );
+    let scheduled = 0;
+    let published = 0;
+    for (const proj of allProjects) {
+      if (!proj.scheduledDate || !visibleKeys.has(proj.scheduledDate)) continue;
+      if (proj.publishStatus === 'published') published += 1;
+      else scheduled += 1;
+    }
+    return { scheduled, published };
+  }, [visibleCells, viewMode, allProjects]);
+
+  const postsOnSelectedDay = projectsByDate[selectedDateKey] || [];
+
+  const handlePrevPeriod = () => {
+    setAnchorDateKey((prev) =>
+      viewMode === 'month' ? shiftAnchorByMonth(prev, -1) : shiftDateKeyByDays(prev, -7)
+    );
+  };
+
+  const handleNextPeriod = () => {
+    setAnchorDateKey((prev) =>
+      viewMode === 'month' ? shiftAnchorByMonth(prev, 1) : shiftDateKeyByDays(prev, 7)
+    );
+  };
+
+  const handleGoToday = () => {
+    setAnchorDateKey(todayKey);
+    setSelectedDateKey(todayKey);
+  };
+
+  const handleSelectDay = (dateKey: string) => {
+    setSelectedDateKey(dateKey);
+    if (viewMode === 'week') {
+      setAnchorDateKey(dateKey);
+    }
+  };
+
+  const handleScheduleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProjectId || !selectedDateKey || isSaving) return;
+    await onScheduleProject(selectedProjectId, {
+      scheduledDate: selectedDateKey,
+      scheduledTime: scheduleTime || '18:00',
+      publishStatus: scheduleStatus,
+    });
+  };
+
+  const handleQuickScheduleDraft = async (proj: StudioProject) => {
+    if (isSaving) return;
+    await onScheduleProject(proj.id, {
+      scheduledDate: selectedDateKey,
+      scheduledTime: proj.scheduledTime || '18:00',
+      publishStatus: 'scheduled',
+    });
+  };
+
+  const inputClass =
+    'w-full rounded-xl border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none';
+
+  return (
+    <div className="space-y-4">
+      {/* Calendar Controls Bar */}
+      <div className="bg-surface border border-border-subtle rounded-2xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex items-center rounded-xl border border-border-subtle bg-bg p-0.5">
+            <button
+              type="button"
+              onClick={handlePrevPeriod}
+              aria-label={viewMode === 'month' ? 'Mês anterior' : 'Semana anterior'}
+              className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleGoToday}
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Hoje
+            </button>
+            <button
+              type="button"
+              onClick={handleNextPeriod}
+              aria-label={viewMode === 'month' ? 'Próximo mês' : 'Próxima semana'}
+              className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <h3 className="text-sm font-bold text-text-primary tracking-tight tabular-nums ml-1">
+            {formatCalendarHeading(viewMode, anchorDateKey)}
+          </h3>
+        </div>
+
+        <div className="flex items-center justify-between md:justify-end gap-4 flex-wrap">
+          <p className="text-xs text-text-secondary tabular-nums">
+            <span className="font-semibold text-text-primary">{periodStats.scheduled}</span>{' '}
+            {periodStats.scheduled === 1 ? 'agendado' : 'agendados'} ·{' '}
+            <span className="font-semibold text-text-primary">{periodStats.published}</span>{' '}
+            {periodStats.published === 1 ? 'publicado' : 'publicados'} ·{' '}
+            <span className="font-semibold text-text-primary">{unscheduledProjects.length}</span>{' '}
+            sem data
+          </p>
+
+          <div
+            role="tablist"
+            aria-label="Modo de visualização do calendário"
+            className="inline-flex p-0.5 rounded-xl bg-bg border border-border-subtle"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'week'}
+              onClick={() => {
+                setViewMode('week');
+                setAnchorDateKey(selectedDateKey);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'week'
+                  ? 'bg-surface text-text-primary shadow-xs'
+                  : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Semana
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'month'}
+              onClick={() => {
+                setViewMode('month');
+                setAnchorDateKey(selectedDateKey);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                viewMode === 'month'
+                  ? 'bg-surface text-text-primary shadow-xs'
+                  : 'text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              Mês
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Split: Calendar Grid (8 cols) + Day & Scheduling Sidebar (4 cols) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Calendar Grid */}
+        <section
+          aria-label="Calendário de publicações do Estúdio"
+          className="xl:col-span-8 bg-surface border border-border-subtle rounded-2xl p-4 space-y-3"
+        >
+          {/* Format Legend */}
+          <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-secondary">
+            <span>Clique em qualquer dia para agendar ou organizar suas postagens.</span>
+            <div className="flex items-center gap-3 flex-wrap">
+              {(Object.keys(FORMAT_META) as StudioFormat[]).map((fmt) => (
+                <span key={fmt} className="inline-flex items-center gap-1.5">
+                  <span className={`w-2 h-2 rounded-full ${FORMAT_META[fmt].dotClass}`} />
+                  {FORMAT_META[fmt].label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {viewMode === 'month' ? (
+            <div className="space-y-1.5">
+              {/* Weekday Headers */}
+              <div className="grid grid-cols-7 gap-1.5">
+                {CALENDAR_WEEKDAYS_SHORT.map((day) => (
+                  <div
+                    key={day}
+                    className="text-center text-[11px] font-semibold text-text-muted py-1"
+                  >
+                    {day}
+                  </div>
+                ))}
+              </div>
+
+              {/* Month Day Cells */}
+              <div className="grid grid-cols-7 gap-1.5">
+                {visibleCells.map((cell) => {
+                  const dayPosts = projectsByDate[cell.dateKey] || [];
+                  const isSelected = cell.dateKey === selectedDateKey;
+                  return (
+                    <div
+                      key={cell.dateKey}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelectDay(cell.dateKey)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectDay(cell.dateKey);
+                        }
+                      }}
+                      className={`min-h-[96px] sm:min-h-[108px] rounded-xl border p-1.5 sm:p-2 transition-colors text-left flex flex-col gap-1 cursor-pointer ${
+                        isSelected
+                          ? 'border-accent bg-accent/5 ring-1 ring-accent'
+                          : cell.isCurrentMonth
+                            ? 'border-border-subtle bg-bg hover:bg-surface-raised'
+                            : 'border-border-subtle/60 bg-bg/40 opacity-55 hover:opacity-80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className={`text-xs font-semibold tabular-nums leading-none w-6 h-6 rounded-full inline-flex items-center justify-center ${
+                            cell.isToday
+                              ? 'bg-accent text-white'
+                              : isSelected
+                                ? 'text-accent'
+                                : 'text-text-primary'
+                          }`}
+                        >
+                          {cell.dayNumber}
+                        </span>
+                        {dayPosts.length > 0 && (
+                          <span className="text-[10px] font-mono tabular-nums text-text-muted">
+                            {dayPosts.length}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1 flex-1 min-w-0">
+                        {dayPosts.slice(0, 2).map((post) => {
+                          const fmt = FORMAT_META[post.format] || FORMAT_META.post;
+                          const isPub = post.publishStatus === 'published';
+                          return (
+                            <div
+                              key={post.id}
+                              title={`${post.scheduledTime || ''} ${post.title}`}
+                              className={`px-1.5 py-1 rounded-md border text-[10px] leading-tight flex items-center gap-1 min-w-0 ${
+                                isPub
+                                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-900 dark:text-emerald-200'
+                                  : 'bg-surface border-border-subtle text-text-primary'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${fmt.dotClass}`}
+                              />
+                              <span className="truncate font-medium">
+                                {post.scheduledTime ? `${post.scheduledTime} ` : ''}
+                                {post.title}
+                              </span>
+                            </div>
+                          );
+                        })}
+                        {dayPosts.length > 2 && (
+                          <p className="text-[10px] text-text-muted pl-1 font-medium">
+                            +{dayPosts.length - 2} mais
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            /* Week View (7 Day Columns) */
+            <div className="grid grid-cols-1 md:grid-cols-7 gap-2">
+              {visibleCells.map((cell) => {
+                const dayPosts = projectsByDate[cell.dateKey] || [];
+                const isSelected = cell.dateKey === selectedDateKey;
+                return (
+                  <div
+                    key={cell.dateKey}
+                    onClick={() => handleSelectDay(cell.dateKey)}
+                    className={`rounded-xl border p-2.5 flex flex-col gap-2 min-h-[120px] md:min-h-[340px] transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-accent bg-accent/5 ring-1 ring-accent'
+                        : 'border-border-subtle bg-bg hover:bg-surface-raised/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-border-subtle">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-text-secondary">
+                          {CALENDAR_WEEKDAYS_SHORT[cell.weekdayIndex]}
+                        </span>
+                        <span
+                          className={`text-xs font-bold tabular-nums w-6 h-6 rounded-full inline-flex items-center justify-center ${
+                            cell.isToday
+                              ? 'bg-accent text-white'
+                              : 'text-text-primary'
+                          }`}
+                        >
+                          {cell.dayNumber}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectDay(cell.dateKey);
+                        }}
+                        aria-label={`Selecionar dia ${cell.dayNumber}`}
+                        className="p-1 rounded-md text-text-muted hover:text-accent hover:bg-surface cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {dayPosts.length === 0 ? (
+                      <p className="text-[11px] text-text-muted py-2">
+                        Livre
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {dayPosts.map((post) => {
+                          const fmt = FORMAT_META[post.format] || FORMAT_META.post;
+                          const isPub = post.publishStatus === 'published';
+                          return (
+                            <div
+                              key={post.id}
+                              className={`p-2 rounded-lg border space-y-1 ${
+                                isPub
+                                  ? 'bg-emerald-500/10 border-emerald-500/25'
+                                  : 'bg-surface border-border-subtle'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1 text-[10px]">
+                                <span className="inline-flex items-center gap-1 font-semibold text-text-secondary">
+                                  <span className={`w-1.5 h-1.5 rounded-full ${fmt.dotClass}`} />
+                                  {fmt.label}
+                                </span>
+                                {post.scheduledTime && (
+                                  <span className="font-mono tabular-nums text-text-muted">
+                                    {post.scheduledTime}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] font-semibold text-text-primary leading-snug line-clamp-2">
+                                {post.title}
+                              </p>
+                              <div className="flex items-center justify-between pt-0.5">
+                                <span
+                                  className={`text-[10px] font-medium ${
+                                    isPub
+                                      ? 'text-emerald-700 dark:text-emerald-300'
+                                      : 'text-text-muted'
+                                  }`}
+                                >
+                                  {isPub ? 'Publicado' : 'Agendado'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenProjectInEditor(post);
+                                  }}
+                                  className="text-[10px] font-semibold text-accent hover:underline cursor-pointer"
+                                >
+                                  Editar
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Right Column: Selected Day Scheduling & Unscheduled Drafts */}
+        <aside
+          aria-label="Agendamento do dia e rascunhos"
+          className="xl:col-span-4 space-y-4"
+        >
+          {/* Schedule Form Card */}
+          <form
+            onSubmit={handleScheduleSubmit}
+            className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3"
+          >
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-accent">
+                <CalendarIcon className="w-3.5 h-3.5" />
+                <span>Dia selecionado</span>
+              </div>
+              <h4 className="text-sm font-bold text-text-primary mt-0.5">
+                {formatSelectedDayLabel(selectedDateKey)}
+              </h4>
+            </div>
+
+            <div>
+              <label
+                htmlFor="calendar-project-select"
+                className="block text-[11px] font-semibold text-text-secondary mb-1"
+              >
+                Postagem para agendar
+              </label>
+              <select
+                id="calendar-project-select"
+                value={selectedProjectId}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+                className={inputClass}
+              >
+                {allProjects.map((proj) => (
+                  <option key={proj.id} value={proj.id}>
+                    {proj.id === currentProject.id ? '[Editor atual] ' : ''}
+                    {proj.title} ({FORMAT_META[proj.format]?.label || proj.format})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="calendar-date-input"
+                  className="block text-[11px] font-semibold text-text-secondary mb-1"
+                >
+                  Data
+                </label>
+                <input
+                  id="calendar-date-input"
+                  type="date"
+                  value={selectedDateKey}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setSelectedDateKey(e.target.value);
+                      setAnchorDateKey(e.target.value);
+                    }
+                  }}
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="calendar-time-input"
+                  className="block text-[11px] font-semibold text-text-secondary mb-1"
+                >
+                  Horário
+                </label>
+                <input
+                  id="calendar-time-input"
+                  type="time"
+                  value={scheduleTime}
+                  onChange={(e) => setScheduleTime(e.target.value)}
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-text-secondary font-medium">Status</span>
+              <div className="inline-flex p-0.5 rounded-lg bg-bg border border-border-subtle">
+                <button
+                  type="button"
+                  onClick={() => setScheduleStatus('scheduled')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                    scheduleStatus === 'scheduled'
+                      ? 'bg-surface text-text-primary shadow-xs'
+                      : 'text-text-secondary'
+                  }`}
+                >
+                  Agendado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleStatus('published')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                    scheduleStatus === 'published'
+                      ? 'bg-surface text-text-primary shadow-xs'
+                      : 'text-text-secondary'
+                  }`}
+                >
+                  Publicado
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSaving || !selectedProjectId}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <CalendarPlus className="w-4 h-4" />
+              {isSaving ? 'Salvando agenda...' : `Agendar em ${formatShortDateBr(selectedDateKey)}`}
+            </button>
+          </form>
+
+          {/* Posts Scheduled on Selected Day */}
+          <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-semibold text-text-primary">
+                Postagens de {formatShortDateBr(selectedDateKey)}
+              </h4>
+              <span className="text-[11px] font-mono tabular-nums text-text-muted">
+                {postsOnSelectedDay.length}
+              </span>
+            </div>
+
+            {postsOnSelectedDay.length === 0 ? (
+              <p className="text-xs text-text-secondary py-3 text-center bg-bg rounded-xl border border-border-subtle">
+                Nenhuma postagem agendada para este dia.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {postsOnSelectedDay.map((post) => {
+                  const fmt = FORMAT_META[post.format] || FORMAT_META.post;
+                  const isPub = post.publishStatus === 'published';
+                  return (
+                    <div
+                      key={post.id}
+                      className="p-3 rounded-xl border border-border-subtle bg-bg space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
+                            <span className={`w-2 h-2 rounded-full ${fmt.dotClass}`} />
+                            <span className="font-semibold text-text-secondary">{fmt.label}</span>
+                            {post.scheduledTime && (
+                              <>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                                  <Clock className="w-3 h-3" />
+                                  {post.scheduledTime}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                          <p className="text-xs font-semibold text-text-primary mt-1 leading-snug">
+                            {post.title}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-1 border-t border-border-subtle">
+                        <button
+                          type="button"
+                          onClick={() => onTogglePublishStatus(post.id)}
+                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            isPub
+                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : 'border-border-subtle bg-surface text-text-secondary hover:text-text-primary'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          {isPub ? 'Publicado' : 'Marcar publicado'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onOpenProjectInEditor(post)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-primary whitespace-nowrap cursor-pointer"
+                        >
+                          <ExternalLink className="w-3 h-3 text-accent" />
+                          Editor
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onUnscheduleProject(post.id)}
+                          title="Remover do calendário (mantém como rascunho)"
+                          aria-label={`Desagendar ${post.title}`}
+                          className="ml-auto p-1.5 rounded-lg text-text-muted hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <CalendarX2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Unscheduled Drafts Quick-Assign */}
+          {unscheduledProjects.length > 0 && (
+            <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold text-text-primary">
+                  Rascunhos sem data
+                </h4>
+                <span className="text-[11px] font-mono tabular-nums text-text-muted">
+                  {unscheduledProjects.length}
+                </span>
+              </div>
+
+              <div className="space-y-1.5 max-h-[200px] overflow-y-auto pr-0.5">
+                {unscheduledProjects.map((draft) => {
+                  const fmt = FORMAT_META[draft.format] || FORMAT_META.post;
+                  return (
+                    <div
+                      key={draft.id}
+                      className="p-2.5 rounded-xl border border-border-subtle bg-bg flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-text-primary truncate">
+                          {draft.title}
+                        </p>
+                        <p className="text-[10px] text-text-muted mt-0.5 flex items-center gap-1">
+                          <span className={`w-1.5 h-1.5 rounded-full ${fmt.dotClass}`} />
+                          {fmt.label} · {draft.scenes.length}{' '}
+                          {draft.scenes.length === 1 ? 'cena' : 'cenas'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickScheduleDraft(draft)}
+                        disabled={isSaving}
+                        className="px-2.5 py-1 rounded-lg bg-surface hover:bg-surface-raised border border-border-subtle text-[11px] font-semibold text-accent whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        + {formatShortDateBr(selectedDateKey)}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+};

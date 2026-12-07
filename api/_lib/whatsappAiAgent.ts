@@ -14,6 +14,12 @@ import {
   phonesMatch,
 } from '../../src/utils/whatsappScheduling.js';
 import { fsAddDoc, fsPatchDoc } from './firestoreRest.js';
+import {
+  buildGeminiEndpointUrl,
+  getGeminiBackendsForKey,
+  getPrimaryServerGeminiKey,
+  sanitizeEnvValue,
+} from './envKeys.js';
 
 export interface RunAgentInput {
   dentistId: string;
@@ -35,6 +41,7 @@ export interface RunAgentResult {
   patientName: string;
   appointmentId?: string;
   scheduledNow: boolean;
+  confirmedNow?: boolean;
   handoffTriggered: boolean;
   handoffReason?: string;
   toolUsed?: string;
@@ -94,6 +101,15 @@ const GEMINI_TOOLS = [
         },
       },
       {
+        name: 'confirmar_consulta',
+        description:
+          'Marca a próxima consulta futura do paciente como CONFIRMADA na agenda da clínica quando o paciente confirma presença (ex: respondendo "Sim", "Confirmado", "Estarei lá" a um lembrete).',
+        parameters: {
+          type: 'OBJECT',
+          properties: {},
+        },
+      },
+      {
         name: 'cancelar_ou_reagendar_consulta',
         description:
           'Cancela ou remarca a próxima consulta futura do paciente.',
@@ -136,12 +152,7 @@ const GEMINI_TOOLS = [
 ];
 
 function getServerGeminiKey(): string {
-  return (
-    process.env.GEMINI_API_KEY ||
-    process.env.CUSTOM_GEMINI_API_KEY ||
-    process.env.VITE_GEMINI_API_KEY ||
-    ''
-  ).trim();
+  return getPrimaryServerGeminiKey();
 }
 
 export async function runWhatsAppAiAgent(
@@ -161,6 +172,7 @@ export async function runWhatsAppAiAgent(
   const localAppointments = [...input.appointments];
 
   let scheduledNow = false;
+  let confirmedNow = false;
   let appointmentId: string | undefined;
   let handoffTriggered = false;
   let handoffReason: string | undefined;
@@ -168,7 +180,7 @@ export async function runWhatsAppAiAgent(
 
   const bookingBehaviorText =
     input.config.bookingMode === 'auto_schedule'
-      ? 'Você PODE confirmar agendamentos diretamente na agenda usando a ferramenta agendar_consulta.'
+      ? 'Você PODE confirmar agendamentos, confirmar presença, remarcar e cancelar diretamente na agenda usando as ferramentas disponíveis.'
       : input.config.bookingMode === 'pending_confirmation'
         ? 'Você PODE registrar pré-agendamentos usando agendar_consulta e deve informar ao paciente que a recepção confirmará o horário em breve.'
         : 'Você NÃO deve criar agendamentos diretamente; informe horários apenas para referência e use transferir_para_humano quando o paciente quiser marcar.';
@@ -192,7 +204,8 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
 3. NUNCA faça diagnóstico clínico ou prescreva medicamentos.
 4. Se o paciente relatar dor intensa, sangramento, inchaço ou trauma, priorize transferir_para_humano imediatamente.
 5. Para agendar, peça o nome completo (se ainda não tiver) e confirme data + horário antes de chamar agendar_consulta.
-6. Escreva respostas curtas, naturais e acolhedoras para WhatsApp em português do Brasil (máximo 3-4 frases por mensagem).`;
+6. Se o paciente confirmar presença de uma consulta já agendada (ex: respondendo "Sim", "Confirmo", "Estarei aí" a um lembrete), chame confirmar_consulta imediatamente para atualizar a agenda.
+7. Escreva respostas curtas, naturais e acolhedoras para WhatsApp em português do Brasil (máximo 3-4 frases por mensagem).`;
 
   const contents: any[] = input.history
     .slice(-12)
@@ -208,31 +221,58 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
   });
 
   const model =
-    (process.env.WHATSAPP_GEMINI_MODEL || '').trim() || 'gemini-2.5-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    sanitizeEnvValue(process.env.WHATSAPP_GEMINI_MODEL) || 'gemini-2.5-flash';
+  const candidateBackends = getGeminiBackendsForKey(apiKey);
+  let activeBackend = candidateBackends[0];
 
   let finalReply = '';
 
   for (let round = 0; round < 4; round++) {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-        tools: GEMINI_TOOLS,
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: 600,
-        },
-      }),
+    const requestPayload = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      tools: GEMINI_TOOLS,
+      generationConfig: {
+        temperature: 0.3,
+        maxOutputTokens: 600,
+      },
     });
 
-    if (!res.ok) {
-      const errTxt = await res.text().catch(() => '');
-      throw new Error(`Gemini HTTP ${res.status}: ${errTxt}`);
+    const backendsToTry =
+      round === 0 ? candidateBackends : [activeBackend];
+    let res: Response | null = null;
+    let lastErrTxt = '';
+
+    for (const backend of backendsToTry) {
+      const endpoint = buildGeminiEndpointUrl(backend, model, 'generateContent');
+      const attempt = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: requestPayload,
+      });
+
+      if (attempt.ok) {
+        activeBackend = backend;
+        res = attempt;
+        break;
+      }
+
+      lastErrTxt = await attempt.text().catch(() => '');
+      res = attempt;
+      const isAuthOrKeyErr =
+        attempt.status === 401 ||
+        attempt.status === 403 ||
+        (attempt.status === 400 && /api.?key/i.test(lastErrTxt));
+      if (!isAuthOrKeyErr) {
+        break;
+      }
+    }
+
+    if (!res || !res.ok) {
+      throw new Error(`Gemini HTTP ${res?.status || 502}: ${lastErrTxt}`);
     }
 
     const data = (await res.json()) as any;
@@ -390,6 +430,47 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
             };
           }),
         };
+      } else if (fnName === 'confirmar_consulta') {
+        const nowMs = now.getTime();
+        const targetAppt = localAppointments
+          .filter((a) => {
+            if (a.status !== 'scheduled') return false;
+            const ms = new Date(a.date).getTime();
+            if (!Number.isFinite(ms) || ms < nowMs) return false;
+            if (currentPatient && a.patientId === currentPatient.id) return true;
+            const p = input.patients.find((pt) => pt.id === a.patientId);
+            return Boolean(p && phonesMatch(p.phone, input.fromPhone));
+          })
+          .sort(
+            (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
+          )[0];
+
+        if (!targetAppt) {
+          toolOutput = {
+            sucesso: false,
+            erro: 'Nenhuma consulta futura encontrada para este número.',
+          };
+        } else {
+          const confirmedAtIso = new Date().toISOString();
+          await fsPatchDoc('appointments', targetAppt.id, {
+            confirmationStatus: 'confirmed',
+            confirmedAt: confirmedAtIso,
+          });
+          targetAppt.confirmationStatus = 'confirmed';
+          targetAppt.confirmedAt = confirmedAtIso;
+          confirmedNow = true;
+          appointmentId = targetAppt.id;
+          const sp = getSaoPauloNowParts(new Date(targetAppt.date));
+          toolOutput = {
+            sucesso: true,
+            acao: 'confirmada',
+            dataBR: formatDateBR(sp.dateStr),
+            horario: `${String(Math.floor(sp.minutesOfDay / 60)).padStart(
+              2,
+              '0'
+            )}:${String(sp.minutesOfDay % 60).padStart(2, '0')}`,
+          };
+        }
       } else if (fnName === 'cancelar_ou_reagendar_consulta') {
         const acao = String(args.acao || '').toLowerCase();
         const nowMs = now.getTime();
@@ -398,7 +479,9 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
             if (a.status !== 'scheduled') return false;
             const ms = new Date(a.date).getTime();
             if (!Number.isFinite(ms) || ms < nowMs) return false;
-            return currentPatient ? a.patientId === currentPatient.id : false;
+            if (currentPatient && a.patientId === currentPatient.id) return true;
+            const p = input.patients.find((pt) => pt.id === a.patientId);
+            return Boolean(p && phonesMatch(p.phone, input.fromPhone));
           })
           .sort(
             (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
@@ -445,8 +528,12 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
             ).toISOString();
             await fsPatchDoc('appointments', targetAppt.id, {
               date: newIso,
+              confirmationStatus: 'pending',
+              reminderSentAt: '',
             });
             targetAppt.date = newIso;
+            targetAppt.confirmationStatus = 'pending';
+            targetAppt.reminderSentAt = '';
             scheduledNow = true;
             appointmentId = targetAppt.id;
             toolOutput = {
@@ -491,6 +578,7 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
     patientName: currentPatientName,
     appointmentId,
     scheduledNow,
+    confirmedNow,
     handoffTriggered,
     handoffReason,
     toolUsed: toolsUsed.length > 0 ? Array.from(new Set(toolsUsed)).join(', ') : undefined,

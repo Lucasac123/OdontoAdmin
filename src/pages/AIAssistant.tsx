@@ -25,6 +25,7 @@ import {
   WifiOff,
   PanelLeft,
   PanelRight,
+  PanelRightClose,
   Paperclip,
   Upload,
   Telescope,
@@ -2069,7 +2070,7 @@ export const AIAssistant: React.FC = () => {
                     type="button"
                     onClick={() => setIsVisualInspectorOpen((prev) => !prev)}
                     aria-expanded={isVisualInspectorOpen}
-                    className={`ml-2 px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap border ${
+                    className={`ml-2 p-2 rounded-full flex items-center justify-center transition-colors cursor-pointer border ${
                       isVisualInspectorOpen
                         ? 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-500/30 hover:bg-indigo-100/80 dark:hover:bg-indigo-500/25'
                         : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200 border-zinc-200/80 dark:border-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-800'
@@ -2085,12 +2086,10 @@ export const AIAssistant: React.FC = () => {
                         : 'Maximizar Diagnóstico IA'
                     }
                   >
-                    <PanelRight className="w-4 h-4 shrink-0" />
-                    <span className="hidden xl:inline">Diagnóstico IA</span>
-                    {visualFindingsCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-indigo-600 text-white text-[10px] font-mono tabular-nums leading-tight">
-                        {visualFindingsCount}
-                      </span>
+                    {isVisualInspectorOpen ? (
+                      <PanelRightClose className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <PanelRight className="w-4 h-4 shrink-0" />
                     )}
                   </button>
                 </motion.div>
@@ -2686,13 +2685,13 @@ export const AIAssistant: React.FC = () => {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.96, pointerEvents: 'none' }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="mobile-floating-dock fixed inset-x-4 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+74px)] md:bottom-4 z-[55] lg:hidden no-print transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="mobile-floating-dock absolute inset-x-0 px-6 sm:px-10 bottom-1.5 md:bottom-4 z-[55] lg:hidden no-print pointer-events-none transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
           >
             <LayoutGroup id="visual-subdock">
               <div
                 role="tablist"
                 aria-label="Alternar visualização do diagnóstico"
-                className="max-w-[400px] mx-auto h-[48px] p-[4px] rounded-full bg-white/78 dark:bg-[#1c1a18]/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 dark:border-white/[0.14] ring-1 ring-black/[0.06] dark:ring-white/[0.04] shadow-[0_8px_24px_rgba(28,25,23,0.10),0_1px_4px_rgba(28,25,23,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center gap-1"
+                className="pointer-events-auto max-w-md w-full mx-auto h-[48px] p-[4px] rounded-full bg-white/78 dark:bg-[#1c1a18]/80 backdrop-blur-2xl backdrop-saturate-150 border border-white/80 dark:border-white/[0.14] ring-1 ring-black/[0.06] dark:ring-white/[0.04] shadow-[0_8px_24px_rgba(28,25,23,0.10),0_1px_4px_rgba(28,25,23,0.05),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.12)] flex items-center gap-1"
               >
                 <button
                   type="button"

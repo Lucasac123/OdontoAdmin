@@ -18,10 +18,12 @@ import {
   isFirestoreAdminConfigured,
 } from './_lib/firestoreRest.js';
 import {
+  getWhatsAppProviderStatus,
   parseIncomingWebhook,
   sendWhatsAppReply,
 } from './_lib/whatsappProvider.js';
 import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent.js';
+import { hasServerGeminiKey, sanitizeEnvValue } from './_lib/envKeys.js';
 
 export const maxDuration = 120;
 
@@ -43,7 +45,7 @@ export async function GET(request: Request) {
 
   // Meta WhatsApp Cloud API Webhook Verification Challenge
   if (mode === 'subscribe' && challenge) {
-    const expectedToken = (process.env.WHATSAPP_VERIFY_TOKEN || '').trim();
+    const expectedToken = sanitizeEnvValue(process.env.WHATSAPP_VERIFY_TOKEN);
     if (expectedToken && token === expectedToken) {
       return new Response(challenge, {
         status: 200,
@@ -53,13 +55,11 @@ export async function GET(request: Request) {
     return new Response('Forbidden: invalid verify token', { status: 403 });
   }
 
-  const geminiReady = Boolean(
-    (
-      process.env.GEMINI_API_KEY ||
-      process.env.CUSTOM_GEMINI_API_KEY ||
-      process.env.VITE_GEMINI_API_KEY ||
-      ''
-    ).trim()
+  const geminiReady = hasServerGeminiKey();
+  const providers = getWhatsAppProviderStatus();
+  const cronSecretConfigured = Boolean(
+    sanitizeEnvValue(process.env.WHATSAPP_CRON_SECRET) ||
+      sanitizeEnvValue(process.env.CRON_SECRET)
   );
 
   return jsonResponse({
@@ -67,6 +67,8 @@ export async function GET(request: Request) {
     service: 'OdontoAdmin WhatsApp Webhook',
     firestoreAdminReady: isFirestoreAdminConfigured(),
     geminiReady,
+    providers,
+    cronSecretConfigured,
     timestamp: new Date().toISOString(),
   });
 }

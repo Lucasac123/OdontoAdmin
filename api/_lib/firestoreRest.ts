@@ -1,7 +1,5 @@
 import * as crypto from 'node:crypto';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFirebaseAppletConfigFile, sanitizeEnvValue } from './envKeys.js';
 
 interface ServiceAccountConfig {
   projectId: string;
@@ -12,24 +10,18 @@ interface ServiceAccountConfig {
 
 let cachedToken: { accessToken: string; expiresAtMs: number } | null = null;
 
-function readProjectIdFallback(): string {
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidatePaths = [
-    path.join(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(currentDir, '../../firebase-applet-config.json'),
-  ];
+function resolveDatabaseId(projectId: string): string {
+  const envDbId =
+    sanitizeEnvValue(process.env.FIREBASE_FIRESTORE_DATABASE_ID) ||
+    sanitizeEnvValue(process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID);
+  if (envDbId) return envDbId;
 
-  for (const configPath of candidatePaths) {
-    try {
-      if (fs.existsSync(configPath)) {
-        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        if (parsed?.projectId) return String(parsed.projectId);
-      }
-    } catch {
-      // Ignore file read errors
-    }
+  const config = readFirebaseAppletConfigFile();
+  if (config.firestoreDatabaseId && (!config.projectId || config.projectId === projectId)) {
+    return config.firestoreDatabaseId;
   }
-  return '';
+
+  return '(default)';
 }
 
 function getServiceAccountConfig(): ServiceAccountConfig | null {
@@ -38,13 +30,12 @@ function getServiceAccountConfig(): ServiceAccountConfig | null {
     try {
       const parsed = JSON.parse(rawJson);
       if (parsed?.project_id && parsed?.client_email && parsed?.private_key) {
+        const projectId = sanitizeEnvValue(String(parsed.project_id));
         return {
-          projectId: String(parsed.project_id),
-          clientEmail: String(parsed.client_email),
-          privateKey: String(parsed.private_key).replace(/\\n/g, '\n'),
-          databaseId:
-            (process.env.FIREBASE_FIRESTORE_DATABASE_ID || '').trim() ||
-            '(default)',
+          projectId,
+          clientEmail: sanitizeEnvValue(String(parsed.client_email)),
+          privateKey: String(parsed.private_key).trim().replace(/\\n/g, '\n'),
+          databaseId: resolveDatabaseId(projectId),
         };
       }
     } catch {
@@ -52,16 +43,13 @@ function getServiceAccountConfig(): ServiceAccountConfig | null {
     }
   }
 
+  const appletConfig = readFirebaseAppletConfigFile();
   const projectId =
-    (
-      process.env.FIREBASE_PROJECT_ID ||
-      process.env.VITE_FIREBASE_PROJECT_ID ||
-      ''
-    ).trim() || readProjectIdFallback();
-  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
-  const privateKey = (process.env.FIREBASE_PRIVATE_KEY || '')
-    .trim()
-    .replace(/\\n/g, '\n');
+    sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
+    sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID) ||
+    appletConfig.projectId;
+  const clientEmail = sanitizeEnvValue(process.env.FIREBASE_CLIENT_EMAIL);
+  const privateKey = sanitizeEnvValue(process.env.FIREBASE_PRIVATE_KEY).replace(/\\n/g, '\n');
 
   if (!projectId || !clientEmail || !privateKey) {
     return null;
@@ -71,12 +59,7 @@ function getServiceAccountConfig(): ServiceAccountConfig | null {
     projectId,
     clientEmail,
     privateKey,
-    databaseId:
-      (
-        process.env.FIREBASE_FIRESTORE_DATABASE_ID ||
-        process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID ||
-        ''
-      ).trim() || '(default)',
+    databaseId: resolveDatabaseId(projectId),
   };
 }
 
@@ -376,3 +359,36 @@ export async function fsAddDoc(
   const parts = String(created?.name || '').split('/');
   return parts[parts.length - 1] || '';
 }
+
+export async function fsListCollection<T = Record<string, any>>(
+  collection: string,
+  pageSize = 200
+): Promise<(T & { id: string })[]> {
+  const cfg = getServiceAccountConfig();
+  if (!cfg) {
+    throw new Error('Firestore Admin não configurado nas variáveis de ambiente.');
+  }
+  const token = await getAccessToken(cfg);
+  const safePageSize = Math.min(Math.max(Math.round(pageSize), 1), 300);
+  const url = `${getBaseUrl(cfg)}/${encodeURIComponent(collection)}?pageSize=${safePageSize}`;
+
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`Firestore LIST erro (${res.status}): ${txt}`);
+  }
+
+  const json = (await res.json()) as { documents?: any[] };
+  const docs = Array.isArray(json?.documents) ? json.documents : [];
+  const results: (T & { id: string })[] = [];
+  for (const d of docs) {
+    const decoded = decodeDoc<T>(d);
+    if (decoded) results.push(decoded);
+  }
+  return results;
+}
+

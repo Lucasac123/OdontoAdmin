@@ -42,7 +42,6 @@ import {
   Pencil,
   RefreshCw,
   ShieldCheck,
-  PanelRightClose,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
@@ -112,10 +111,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   const [internalMobileTab, setInternalMobileTab] = useState<'canvas' | 'inspector'>('canvas');
   const mobileTab = controlledMobileTab ?? internalMobileTab;
   const setMobileTab = onMobileTabChange ?? setInternalMobileTab;
-  const [internalInspectorOpen, setInternalInspectorOpen] = useState(true);
+  const [internalInspectorOpen] = useState(true);
   const isInspectorOpen = controlledInspectorOpen ?? internalInspectorOpen;
-  const toggleInspector =
-    onToggleInspector ?? (() => setInternalInspectorOpen((prev) => !prev));
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const qaEndRef = useRef<HTMLDivElement>(null);
 
@@ -621,17 +618,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                   <span>Laudo PDF</span>
                 </button>
               </>
-            )}
-            {isDesktop && (
-              <button
-                type="button"
-                onClick={toggleInspector}
-                className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                title="Minimizar Diagnóstico IA"
-                aria-label="Minimizar Diagnóstico IA"
-              >
-                <PanelRightClose className="w-3.5 h-3.5" />
-              </button>
             )}
           </div>
         </div>

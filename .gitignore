@@ -16,3 +16,9 @@ public/models/
 
 # Vercel CLI local link metadata
 .vercel
+
+# Firebase Admin / Google Cloud service account keys (NEVER commit to GitHub)
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccountKey.json
+

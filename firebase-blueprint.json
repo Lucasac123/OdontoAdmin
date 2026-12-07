@@ -286,13 +286,16 @@
     },
     "QuickNote": {
         "title": "Quick Note",
-        "description": "Pinned notes on the dashboard",
+        "description": "Internal clinic quick notes on the dashboard with pin and completion state",
         "type": "object",
         "properties": {
-            "id": { "type": "string" },
-            "dentistId": { "type": "string" },
-            "content": { "type": "string" },
-            "createdAt": { "type": "string", "format": "date-time" }
+            "id": { "type": "string", "maxLength": 128 },
+            "dentistId": { "type": "string", "maxLength": 128 },
+            "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+            "pinned": { "type": "boolean" },
+            "completed": { "type": "boolean" },
+            "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+            "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
         },
         "required": ["id", "dentistId", "content", "createdAt"]
     },
@@ -307,6 +310,28 @@
             "deletedAt": { "type": "string", "format": "date-time" }
         },
         "required": ["dentistId", "originalCollection", "originalId", "deletedAt"]
+    },
+    "StudioMedia": {
+        "title": "Studio Clinic Media",
+        "description": "Persistent real photos of the dental clinic, team, and equipment used by AI when generating Instagram templates",
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+            "dentistId": { "type": "string", "maxLength": 128 },
+            "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "category": { "type": "string", "enum": ["clinic", "team", "equipment", "care", "other"] },
+            "description": { "type": "string", "maxLength": 240 },
+            "tags": { "type": "array", "description": "Up to 8 short keywords describing the photo" },
+            "dataUrl": { "type": "string", "maxLength": 450000 },
+            "thumbnailDataUrl": { "type": "string", "maxLength": 120000 },
+            "mimeType": { "type": "string", "maxLength": 40 },
+            "width": { "type": "number" },
+            "height": { "type": "number" },
+            "autoUseInAI": { "type": "boolean" },
+            "createdAt": { "type": "string", "format": "date-time", "maxLength": 40 },
+            "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+        },
+        "required": ["id", "dentistId", "title", "category", "description", "tags", "dataUrl", "thumbnailDataUrl", "mimeType", "width", "height", "autoUseInAI", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -326,6 +351,7 @@
     "clinicSettings": { "schema": "ClinicSettings", "description": "Clinic general settings" },
     "notificationSettings": { "schema": "NotificationSettings", "description": "Notifications configuration" },
     "quickNotes": { "schema": "QuickNote", "description": "Sticky notes" },
-    "trash": { "schema": "TrashItem", "description": "Recycle bin" }
+    "trash": { "schema": "TrashItem", "description": "Recycle bin" },
+    "studio_media": { "schema": "StudioMedia", "description": "Clinic real photo library for Marketing Studio AI templates" }
   }
 }

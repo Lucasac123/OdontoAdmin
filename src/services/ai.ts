@@ -6,8 +6,18 @@ const getAIClient = () => {
     process.env.CUSTOM_GEMINI_API_KEY ||
     process.env.VITE_GEMINI_API_KEY ||
     ''
-  ).trim();
-  return new GoogleGenAI({ apiKey });
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  return new GoogleGenAI({
+    apiKey,
+    ...(apiKey.startsWith('AQ.') ? { vertexai: true } : {}),
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
 };
 
 export async function getTextResponse(prompt: string): Promise<string> {

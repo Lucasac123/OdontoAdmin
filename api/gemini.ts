@@ -6,6 +6,12 @@
 export const maxDuration = 300;
 
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
+import {
+  buildGeminiEndpointUrl,
+  getGeminiBackendsForKey,
+  getServerGeminiKeys,
+  sanitizeEnvValue,
+} from './_lib/envKeys.js';
 
 const ALLOWED_GENERATION_CONFIG_KEYS = new Set([
   'temperature',
@@ -215,14 +221,27 @@ function extractChunkPayload(parsed: any): { text: string; groundingMetadata?: a
   return payload;
 }
 
-export async function OPTIONS() {
+export async function OPTIONS(request: Request) {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-gemini-api-key',
+    Vary: 'Origin',
+  };
+  const origin = request.headers.get('origin');
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === host) {
+        headers['Access-Control-Allow-Origin'] = origin;
+      }
+    } catch {
+      // Ignore invalid origin header
+    }
+  }
   return new Response(null, {
     status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-gemini-api-key',
-    },
+    headers,
   });
 }
 
@@ -261,9 +280,7 @@ async function handleGeminiPost(request: Request) {
     );
   }
 
-  const customKey = (request.headers.get('x-gemini-api-key') || '')
-    .trim()
-    .replace(/^["']|["']$/g, '');
+  const customKey = sanitizeEnvValue(request.headers.get('x-gemini-api-key'));
   const authHeader = request.headers.get('authorization');
 
   if (!customKey) {
@@ -276,14 +293,7 @@ async function handleGeminiPost(request: Request) {
     }
   }
 
-  const serverKeys = [
-    process.env.GEMINI_API_KEY,
-    process.env.CUSTOM_GEMINI_API_KEY,
-    process.env.VITE_GEMINI_API_KEY,
-  ]
-    .map((k) => (k || '').trim().replace(/^["']|["']$/g, ''))
-    .filter(Boolean);
-
+  const serverKeys = getServerGeminiKeys();
   const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
 
   if (candidateKeys.length === 0) {
@@ -325,7 +335,7 @@ async function handleGeminiPost(request: Request) {
 
   let lastError: { status: number; code: string; message: string } | null = null;
 
-  for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
+  keyLoop: for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
     const apiKey = candidateKeys[keyIdx];
     const isCustomKeyAttempt = Boolean(customKey) && apiKey === customKey;
     const hasServerFallback = serverKeys.length > 0 && isCustomKeyAttempt;
@@ -341,36 +351,13 @@ async function handleGeminiPost(request: Request) {
       }
     }
 
-    for (const currentModel of candidateModels) {
-      if (request.signal.aborted) {
-        return jsonResponse(
-          { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
-          499
-        );
-      }
+    const backends = getGeminiBackendsForKey(apiKey);
 
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:streamGenerateContent?alt=sse`;
-      const upstreamAbort = new AbortController();
-      const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 45000);
-      const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
-      request.signal.addEventListener('abort', onClientAbort, { once: true });
-      const modelRequestBody = adaptRequestBodyForModel(requestBody, currentModel);
+    for (let backendIdx = 0; backendIdx < backends.length; backendIdx++) {
+      const backend = backends[backendIdx];
+      const hasNextBackend = backendIdx < backends.length - 1;
 
-      let geminiResponse: Response;
-      try {
-        geminiResponse = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body: JSON.stringify(modelRequestBody),
-          signal: upstreamAbort.signal,
-        });
-      } catch (networkErr: any) {
-        clearTimeout(timeoutId);
-        request.signal.removeEventListener('abort', onClientAbort);
-
+      for (const currentModel of candidateModels) {
         if (request.signal.aborted) {
           return jsonResponse(
             { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
@@ -378,81 +365,120 @@ async function handleGeminiPost(request: Request) {
           );
         }
 
-        const isTimeout =
-          networkErr?.name === 'AbortError' || upstreamAbort.signal.reason === 'TIMEOUT';
-        lastError = {
-          status: isTimeout ? 504 : 502,
-          code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
-          message: isTimeout
-            ? `A conexão com o modelo ${currentModel} expirou (45s).`
-            : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
-        };
-        continue;
-      }
+        const geminiUrl = buildGeminiEndpointUrl(backend, currentModel, 'streamGenerateContent');
+        const upstreamAbort = new AbortController();
+        const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), 45000);
+        const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
+        request.signal.addEventListener('abort', onClientAbort, { once: true });
+        const modelRequestBody = adaptRequestBodyForModel(requestBody, currentModel);
 
-      clearTimeout(timeoutId);
-
-      if (!geminiResponse.ok) {
-        request.signal.removeEventListener('abort', onClientAbort);
-        let errBody: any = {};
+        let geminiResponse: Response;
         try {
-          errBody = await geminiResponse.json();
-        } catch {}
+          geminiResponse = await fetch(geminiUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body: JSON.stringify(modelRequestBody),
+            signal: upstreamAbort.signal,
+          });
+        } catch (networkErr: any) {
+          clearTimeout(timeoutId);
+          request.signal.removeEventListener('abort', onClientAbort);
 
-        const classified = classifyGeminiError(geminiResponse.status, errBody);
-        lastError = {
-          status: geminiResponse.status,
-          code: classified.code,
-          message: classified.message,
-        };
+          if (request.signal.aborted) {
+            return jsonResponse(
+              { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
+              499
+            );
+          }
 
-        if (classified.code === 'INVALID_API_KEY' && hasServerFallback) {
-          console.warn(
-            `[api/gemini] Custom key failed (${geminiResponse.status}), falling back to server key.`
-          );
-          break; // break model loop to try next candidateKey
-        }
-
-        if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
-          console.warn(
-            `[api/gemini] Model ${currentModel} returned ${geminiResponse.status}, trying fallback model.`
-          );
+          const isTimeout =
+            networkErr?.name === 'AbortError' || upstreamAbort.signal.reason === 'TIMEOUT';
+          lastError = {
+            status: isTimeout ? 504 : 502,
+            code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
+            message: isTimeout
+              ? `A conexão com o modelo ${currentModel} expirou (45s).`
+              : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
+          };
           continue;
         }
 
-        return jsonResponse({ error: classified }, geminiResponse.status);
-      }
+        clearTimeout(timeoutId);
 
-      const reader = geminiResponse.body?.getReader();
-      if (!reader) {
-        request.signal.removeEventListener('abort', onClientAbort);
-        lastError = {
-          status: 502,
-          code: 'EMPTY_STREAM',
-          message: 'Resposta vazia ou formato de stream incompatível da API do Gemini.',
-        };
-        continue;
-      }
-
-      const encoder = new TextEncoder();
-      const decoder = new TextDecoder();
-
-      const stream = new ReadableStream({
-        async start(controller) {
-          let sseBuffer = '';
+        if (!geminiResponse.ok) {
+          request.signal.removeEventListener('abort', onClientAbort);
+          let errBody: any = {};
           try {
-            controller.enqueue(
-              encoder.encode(
-                JSON.stringify({
-                  meta: {
-                    modelUsed: currentModel,
-                    isFallback: currentModel !== normalizedModel,
-                    usedServerFallback,
-                    provider: 'gemini',
-                  },
-                }) + '\n'
-              )
+            errBody = await geminiResponse.json();
+          } catch {}
+
+          const classified = classifyGeminiError(geminiResponse.status, errBody);
+          lastError = {
+            status: geminiResponse.status,
+            code: classified.code,
+            message: classified.message,
+          };
+
+          if (classified.code === 'INVALID_API_KEY') {
+            if (hasNextBackend) {
+              console.warn(
+                `[api/gemini] Key rejected on ${backend} (${geminiResponse.status}), trying alternate endpoint.`
+              );
+              break; // try next backend for the same key
+            }
+            if (hasServerFallback) {
+              console.warn(
+                `[api/gemini] Custom key failed (${geminiResponse.status}), falling back to server key.`
+              );
+              continue keyLoop;
+            }
+            return jsonResponse({ error: classified }, geminiResponse.status);
+          }
+
+          if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
+            console.warn(
+              `[api/gemini] Model ${currentModel} on ${backend} returned ${geminiResponse.status}, trying fallback model.`
             );
+            continue;
+          }
+
+          return jsonResponse({ error: classified }, geminiResponse.status);
+        }
+
+        const reader = geminiResponse.body?.getReader();
+        if (!reader) {
+          request.signal.removeEventListener('abort', onClientAbort);
+          lastError = {
+            status: 502,
+            code: 'EMPTY_STREAM',
+            message: 'Resposta vazia ou formato de stream incompatível da API do Gemini.',
+          };
+          continue;
+        }
+
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+
+        const stream = new ReadableStream({
+          async start(controller) {
+            let sseBuffer = '';
+            try {
+              controller.enqueue(
+                encoder.encode(
+                  JSON.stringify({
+                    meta: {
+                      modelUsed: currentModel,
+                      isFallback: currentModel !== normalizedModel,
+                      usedServerFallback,
+                      provider: 'gemini',
+                      apiBackend: backend,
+                    },
+                  }) + '\n'
+                )
+              );
 
             while (true) {
               const { done, value } = await reader.read();
@@ -510,14 +536,15 @@ async function handleGeminiPost(request: Request) {
         },
       });
 
-      return new Response(stream, {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/x-ndjson',
-          'Cache-Control': 'no-cache, no-transform',
-          'X-Accel-Buffering': 'no',
-        },
-      });
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/x-ndjson',
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',
+          },
+        });
+      }
     }
   }
 

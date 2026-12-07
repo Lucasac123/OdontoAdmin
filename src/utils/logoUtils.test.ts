@@ -56,8 +56,8 @@ test('buildManifestPayload avoids triplicating inline data URIs and preserves mi
 
 test('buildFirebaseAuthorizedDomainsUrl formats project console settings link', () => {
   assert.equal(
-    buildFirebaseAuthorizedDomainsUrl('grounded-chain-479502-s6'),
-    'https://console.firebase.google.com/project/grounded-chain-479502-s6/authentication/settings'
+    buildFirebaseAuthorizedDomainsUrl('gen-lang-client-0836656699'),
+    'https://console.firebase.google.com/project/gen-lang-client-0836656699/authentication/settings'
   );
   assert.equal(
     buildFirebaseAuthorizedDomainsUrl(undefined),

@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFirebaseAppletConfigFile, sanitizeEnvValue } from './envKeys.js';
 
 export interface FirebaseTokenCheckResult {
   ok: boolean;
@@ -17,58 +15,35 @@ const tokenCache = new Map<string, { uid: string; expiresAt: number }>();
 const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
-let cachedFirebaseConfig: { apiKey: string; projectId: string } | null = null;
 
-function readFirebaseAppletConfig(): { apiKey: string; projectId: string } {
-  if (cachedFirebaseConfig) return cachedFirebaseConfig;
+function getFirebaseProjectId(): string | null {
+  const envProject =
+    sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
+    sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID);
+  if (envProject) return envProject;
 
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidatePaths = [
-    path.join(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(currentDir, '../../firebase-applet-config.json'),
-  ];
-
-  for (const configPath of candidatePaths) {
-    try {
-      if (fs.existsSync(configPath)) {
-        const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-        const apiKey = typeof parsed?.apiKey === 'string' ? parsed.apiKey.trim() : '';
-        const projectId = typeof parsed?.projectId === 'string' ? parsed.projectId.trim() : '';
-        if (apiKey || projectId) {
-          cachedFirebaseConfig = { apiKey, projectId };
-          return cachedFirebaseConfig;
-        }
-      }
-    } catch (err) {
-      console.error('[verifyFirebaseAuth] Failed to read firebase-applet-config.json:', err);
-    }
-  }
-
-  return { apiKey: '', projectId: '' };
+  const { projectId } = readFirebaseAppletConfigFile();
+  return projectId || null;
 }
 
 function getFirebaseApiKey(): string | null {
-  const envKey = (
-    process.env.VITE_FIREBASE_API_KEY ||
-    process.env.FIREBASE_API_KEY ||
-    ''
-  ).trim();
+  const envKey =
+    sanitizeEnvValue(process.env.FIREBASE_API_KEY) ||
+    sanitizeEnvValue(process.env.VITE_FIREBASE_API_KEY);
   if (envKey) return envKey;
 
-  const { apiKey } = readFirebaseAppletConfig();
-  return apiKey || null;
-}
+  const envProject =
+    sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
+    sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID);
+  const config = readFirebaseAppletConfigFile();
 
-function getFirebaseProjectId(): string | null {
-  const envProject = (
-    process.env.FIREBASE_PROJECT_ID ||
-    process.env.VITE_FIREBASE_PROJECT_ID ||
-    ''
-  ).trim();
-  if (envProject) return envProject;
+  // If Vercel overrides projectId to a different Firebase project without supplying its API key,
+  // skip the bundled project's API key so verification falls through cleanly to Google JWT certs.
+  if (envProject && config.projectId && envProject !== config.projectId) {
+    return null;
+  }
 
-  const { projectId } = readFirebaseAppletConfig();
-  return projectId || null;
+  return config.apiKey || null;
 }
 
 function decodeBase64Url(segment: string): Buffer {
