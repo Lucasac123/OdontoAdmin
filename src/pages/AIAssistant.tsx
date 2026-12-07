@@ -2077,7 +2077,7 @@ export const AIAssistant: React.FC = () => {
 
           {/* Right: AI Quota Indicator + 2-Space Segmented Switch (Assistente | Diagnóstico Visual) + New Chat */}
           <div className="flex items-center shrink-0">
-            <div className="hidden md:flex items-center mr-2.5">
+            <div className="flex items-center mr-1.5 sm:mr-2">
               <AIQuotaIndicator
                 keyMode={keyMode}
                 providerId={activeQuotaProvider}
@@ -2085,7 +2085,6 @@ export const AIAssistant: React.FC = () => {
                 customBaseUrl={keyMode === 'custom' ? customBaseUrl : undefined}
                 selectedModel={selectedModel}
                 isSynced={Boolean(user?.uid)}
-                variant="header"
                 onOpenSettings={() => setIsSettingsOpen(true)}
               />
             </div>
@@ -2224,19 +2223,6 @@ export const AIAssistant: React.FC = () => {
             </AnimatePresence>
           </div>
         </header>
-
-        <div className="md:hidden px-3 py-1.5 border-b border-zinc-100 dark:border-zinc-900 bg-zinc-50/70 dark:bg-zinc-950/80 shrink-0">
-          <AIQuotaIndicator
-            keyMode={keyMode}
-            providerId={activeQuotaProvider}
-            apiKey={keyMode === 'custom' ? universalApiKey : undefined}
-            customBaseUrl={keyMode === 'custom' ? customBaseUrl : undefined}
-            selectedModel={selectedModel}
-            isSynced={Boolean(user?.uid)}
-            variant="mobile-bar"
-            onOpenSettings={() => setIsSettingsOpen(true)}
-          />
-        </div>
 
         <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden">
           <AnimatePresence initial={false} mode="sync">

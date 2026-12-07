@@ -2,16 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
-  Clapperboard,
-  Film,
   ImagePlus,
-  LayoutGrid,
   Loader2,
   Mic,
   Palette,
   Save,
-  Scissors,
-  Sparkles,
   Trash2,
   Upload,
   Video,
@@ -48,7 +43,6 @@ import {
   createStudioId,
   DEFAULT_STUDIO_BRAND_KIT,
   STUDIO_PRESET_TEMPLATES,
-  StudioPresetTemplate,
 } from '../../../utils/marketingStudioUtils';
 import {
   createInitialVideoEditProject,
@@ -65,7 +59,6 @@ import { LoadedStudioMedia } from '../../../utils/marketingStudioRenderer';
 import {
   extractMediaAssetFromFile,
   extractVisualStyleFromLinkWithAI,
-  generatePostTemplateWithAI,
   runStudioDirectorWithAI,
 } from '../../../services/marketingStudioAiService';
 import {
@@ -189,8 +182,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [templateLoading, setTemplateLoading] = useState(false);
-  const [templateError, setTemplateError] = useState<string | null>(null);
   const [styleLoading, setStyleLoading] = useState(false);
   const [styleError, setStyleError] = useState<string | null>(null);
   const [extractedStyle, setExtractedStyle] = useState<StudioExtractedStyle | null>(
@@ -205,7 +196,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     initialRoute.requestedVideoEdit ? 'video_edit' : deriveCreateModeFromProject(project)
   );
   const [applyStyleToNewTemplates, setApplyStyleToNewTemplates] = useState(true);
-  const [dismissedLayoutReason, setDismissedLayoutReason] = useState(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [isSavingBrandKit, setIsSavingBrandKit] = useState(false);
   const [banner, setBanner] = useState<{
@@ -670,17 +660,28 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     });
   };
 
-  const handleRunPrompt = async (mode: 'create' | 'edit', prompt: string) => {
+  const handleRunPrompt = async (
+    mode: 'create' | 'edit',
+    prompt: string,
+    tone?: StudioTemplateTone
+  ) => {
     setAiLoading(true);
     setAiError(null);
     setBanner(null);
 
     try {
+      const effectivePrompt =
+        mode === 'create' && tone ? `${prompt}\n\nTom desejado: ${tone}.` : prompt;
+      const baseProject =
+        applyStyleToNewTemplates && extractedStyle && mode === 'create'
+          ? { ...project, customStyle: extractedStyle }
+          : project;
+
       const { project: generated, summary } = await runStudioDirectorWithAI({
         mode,
-        prompt,
+        prompt: effectivePrompt,
         targetFormat: project.format,
-        currentProject: project,
+        currentProject: baseProject,
         assets,
         autoUseClinicMedia,
         clinicProfile,
@@ -709,7 +710,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         mode: 'composition',
         promptHistory: [...project.promptHistory, userMsg, aiMsg].slice(-12),
       });
-      setDismissedLayoutReason(false);
       setSelectedSceneIndex(0);
       setBanner({ type: 'success', text: summary });
     } catch (err: any) {
@@ -719,55 +719,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       );
     } finally {
       setAiLoading(false);
-    }
-  };
-
-  const handleGenerateTemplate = async ({
-    topicLabel,
-    topicBrief,
-    tone,
-  }: {
-    topicLabel: string;
-    topicBrief?: string;
-    tone: StudioTemplateTone;
-  }) => {
-    setTemplateLoading(true);
-    setTemplateError(null);
-    setBanner(null);
-
-    try {
-      const styleForTemplate = applyStyleToNewTemplates ? extractedStyle : null;
-      const { project: generated, summary } = await generatePostTemplateWithAI({
-        topicLabel,
-        topicBrief,
-        format: project.format,
-        tone,
-        clinicProfile,
-        brandKit,
-        activeStyle: styleForTemplate,
-        assets,
-        autoUseClinicMedia,
-        currentProject: {
-          ...project,
-          customStyle: styleForTemplate,
-        },
-      });
-
-      pushUndoSnapshot(project);
-      setProject({ ...generated, mode: 'composition' });
-      setDismissedLayoutReason(false);
-      setSelectedSceneIndex(0);
-      setBanner({
-        type: 'success',
-        text: summary || `Template "${topicLabel}" gerado com legenda e layout sugerido.`,
-      });
-    } catch (err: any) {
-      setTemplateError(
-        err?.message ||
-          'Não foi possível gerar o template com a IA. Verifique a conexão ou tente novamente.'
-      );
-    } finally {
-      setTemplateLoading(false);
     }
   };
 
@@ -842,28 +793,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     setProject(previous);
     setCreateMode(deriveCreateModeFromProject(previous));
     setSelectedSceneIndex((idx) => Math.min(idx, Math.max(0, previous.scenes.length - 1)));
-    setBanner({ type: 'info', text: 'Última alteração desfeita.' });
-  };
-
-  const handleSelectPreset = (preset: StudioPresetTemplate) => {
-    pushUndoSnapshot(project);
-    const created = createProjectFromPreset(preset, assets);
-    const applied =
-      brandKit.enabled && brandKit.updatedAt
-        ? applyBrandKitToProject(created, brandKit, clinicProfile.clinicName)
-        : created;
-    setProject({ ...applied, mode: 'composition' });
-    setCreateMode(
-      applied.format === 'reels' || applied.format === 'story'
-        ? 'reels_story'
-        : 'post_carousel'
-    );
-    setSelectedSceneIndex(0);
-    setAiError(null);
-    setBanner({
-      type: 'info',
-      text: `Modelo "${preset.name}" carregado. Personalize nas cenas ou ajuste por prompt.`,
-    });
+    setBanner({ type: 'info', text: 'Última alteração desfeita' });
   };
 
   const handleUpdateProjectMeta = (patch: Partial<StudioProject>) => {
@@ -1624,119 +1554,150 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     [savedProjects]
   );
 
-  const activeScene = project.scenes[selectedSceneIndex] || project.scenes[0];
-
   return (
     <div className="space-y-5">
-      {/* Studio Sub-Header — Unified 3-Area Navigation */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-surface border border-border-subtle rounded-2xl px-5 py-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center shrink-0">
-            <Clapperboard className="w-5 h-5 text-accent" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-bold text-text-primary tracking-tight">
-                Estúdio IA (HyperFrames)
-              </h2>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-accent/10 text-accent border border-accent/20">
-                HTML5 • Áudio Real
+      {/* Unified 1-Row Studio Workspace Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border-subtle pb-3">
+        <div
+          role="tablist"
+          aria-label="Áreas do Estúdio"
+          className="flex items-center gap-5 overflow-x-auto hide-scrollbar"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioView === 'create'}
+            onClick={() => setStudioView('create')}
+            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              studioView === 'create'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
+          >
+            <span>Criar</span>
+            {studioView === 'create' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioView === 'calendar'}
+            onClick={() => setStudioView('calendar')}
+            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              studioView === 'calendar'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
+          >
+            <CalendarDays className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+            <span>Calendário</span>
+            {scheduledCount > 0 && (
+              <span className="font-mono text-[11px] tabular-nums text-text-muted">
+                {scheduledCount}
               </span>
-            </div>
-            <p className="text-xs text-text-secondary mt-0.5">
-              Crie posts, carrosséis e Reels com imagens/vídeos IA e sua própria voz clonada, ou edite vídeos gravados com legenda automática.
-            </p>
-          </div>
+            )}
+            {studioView === 'calendar' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={studioView === 'brand_media'}
+            onClick={() => setStudioView('brand_media')}
+            className={`relative pb-2 text-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              studioView === 'brand_media'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+            <span>Marca e mídia</span>
+            {clinicMedia.length > 0 && (
+              <span className="font-mono text-[11px] tabular-nums text-text-muted">
+                {clinicMedia.length}
+              </span>
+            )}
+            {studioView === 'brand_media' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap max-w-full min-w-0">
-          <div
-            role="tablist"
-            aria-label="Áreas do Estúdio"
-            className="inline-flex max-w-full overflow-x-auto p-1 rounded-xl bg-bg border border-border-subtle"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={studioView === 'create'}
-              onClick={() => setStudioView('create')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                studioView === 'create'
-                  ? 'bg-surface text-text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
+        {studioView === 'create' && (
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Single unified format selector */}
+            <div
+              role="group"
+              aria-label="Formato do conteúdo"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-bg border border-border-subtle overflow-x-auto max-w-full"
             >
-              <Clapperboard className="w-3.5 h-3.5 text-accent" />
-              Criar & Editar
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={studioView === 'calendar'}
-              onClick={() => setStudioView('calendar')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                studioView === 'calendar'
-                  ? 'bg-surface text-text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <CalendarDays className="w-3.5 h-3.5 text-accent" />
-              Calendário & Publicação
-              {scheduledCount > 0 && (
-                <span className="font-mono text-[11px] tabular-nums text-text-muted">
-                  ({scheduledCount})
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={studioView === 'brand_media'}
-              onClick={() => setStudioView('brand_media')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                studioView === 'brand_media'
-                  ? 'bg-surface text-text-primary shadow-xs'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Palette className="w-3.5 h-3.5 text-accent" />
-              Marca & Mídia
-              {clinicMedia.length > 0 && (
-                <span className="font-mono text-[11px] tabular-nums text-text-muted">
-                  ({clinicMedia.length})
-                </span>
-              )}
-            </button>
-          </div>
+              {(
+                [
+                  { id: 'post', label: 'Post' },
+                  { id: 'carousel', label: 'Carrossel' },
+                  { id: 'reels', label: 'Reels' },
+                  { id: 'story', label: 'Story' },
+                ] as const
+              ).map((fmt) => {
+                const isActive =
+                  createMode !== 'video_edit' && project.format === fmt.id;
+                return (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    onClick={() => handleChangeFormat(fmt.id)}
+                    className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-surface text-text-primary border border-border-subtle'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {fmt.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => handleSwitchCreateMode('video_edit')}
+                className={`h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  createMode === 'video_edit'
+                    ? 'bg-surface text-text-primary border border-border-subtle'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Vídeo gravado
+              </button>
+            </div>
 
-          {studioView === 'create' && (
             <button
               type="button"
               onClick={handleSaveCurrentProject}
               disabled={isSavingProject}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-surface hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Save className="w-3.5 h-3.5 text-accent" />
-              {isSavingProject ? 'Salvando...' : 'Salvar Rascunho'}
+              <Save className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+              {isSavingProject ? 'Salvando...' : 'Salvar rascunho'}
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Feedback Banner */}
       {banner && (
         <div
           role="status"
-          className={`px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+          className={`px-4 py-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
             banner.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-300'
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
               : banner.type === 'error'
-                ? 'bg-red-500/10 border-red-500/25 text-red-700 dark:text-red-300'
-                : 'bg-accent/10 border-accent/20 text-text-primary'
+                ? 'bg-red-500/10 border-red-500/20 text-red-700 dark:text-red-300'
+                : 'bg-surface border-border-subtle text-text-primary'
           }`}
         >
           <div className="flex items-center gap-2">
-            {banner.type === 'success' && <Check className="w-4 h-4 shrink-0" />}
+            {banner.type === 'success' && <Check className="w-4 h-4 shrink-0" strokeWidth={1.5} />}
             <span>{banner.text}</span>
           </div>
           <button
@@ -1745,7 +1706,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             aria-label="Fechar aviso"
             className="p-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" strokeWidth={1.5} />
           </button>
         </div>
       )}
@@ -1769,7 +1730,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             }
             setBanner({
               type: 'success',
-              text: `Foto "${item.title}" salva na biblioteca da clínica e pronta para a IA.`,
+              text: `Foto "${item.title}" salva na biblioteca da clínica`,
             });
           }}
           onUpdateClinicMedia={async (id, patch) => {
@@ -1789,10 +1750,14 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             }));
             setBanner({
               type: 'info',
-              text: 'Foto removida da biblioteca da clínica.',
+              text: 'Foto removida da biblioteca da clínica',
             });
           }}
           onUseMediaInActiveScene={handleUseClinicMediaInActiveScene}
+          onConnectionsUpdated={({ instagramReady, fishAudioReady: fishReady }) => {
+            setInstagramConnected(instagramReady);
+            setFishAudioReady(fishReady);
+          }}
           onFeedback={setBanner}
         />
       ) : studioView === 'calendar' ? (
@@ -1813,57 +1778,17 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             setStudioView('create');
             setBanner({
               type: 'info',
-              text: `Projeto "${loaded.title}" aberto no editor HyperFrames.`,
+              text: `Projeto "${loaded.title}" aberto no editor`,
             });
           }}
         />
       ) : (
         <>
-          {/* Mode Switcher + AI Media & Voice Generation Bar */}
-          <div className="bg-surface border border-border-subtle rounded-2xl p-3.5 space-y-3">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              {/* Create Mode Switcher */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-bg border border-border-subtle w-fit max-w-full overflow-x-auto">
-                <button
-                  type="button"
-                  onClick={() => handleSwitchCreateMode('post_carousel')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                    createMode === 'post_carousel'
-                      ? 'bg-surface text-text-primary shadow-xs'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5 text-accent" />
-                  Post / Carrossel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchCreateMode('reels_story')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                    createMode === 'reels_story'
-                      ? 'bg-surface text-text-primary shadow-xs'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  <Film className="w-3.5 h-3.5 text-accent" />
-                  Reels / Story
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchCreateMode('video_edit')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
-                    createMode === 'video_edit'
-                      ? 'bg-surface text-text-primary shadow-xs'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  <Scissors className="w-3.5 h-3.5 text-accent" />
-                  Editar Vídeo Pré-Gravado
-                </button>
-              </div>
-
-              {/* AI Media & Voice Trigger Buttons */}
+          {/* Compact AI Media & Voice Triggers (on-demand drawers) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs text-text-muted mr-1">Gerar mídia</span>
                 {createMode !== 'video_edit' && (
                   <>
                     <button
@@ -1871,28 +1796,28 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       onClick={() =>
                         setActiveAiDrawer((d) => (d === 'image' ? 'none' : 'image'))
                       }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                         activeAiDrawer === 'image'
-                          ? 'bg-accent text-white border-accent'
-                          : 'bg-bg hover:bg-surface-raised border-border-subtle text-text-primary'
+                          ? 'bg-accent/10 text-accent border-accent/35'
+                          : 'bg-surface hover:bg-surface-raised border-border-subtle text-text-primary'
                       }`}
                     >
-                      <ImagePlus className="w-3.5 h-3.5" />
-                      Gerar Imagem IA
+                      <ImagePlus className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                      Imagem IA
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         setActiveAiDrawer((d) => (d === 'video' ? 'none' : 'video'))
                       }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                         activeAiDrawer === 'video'
-                          ? 'bg-accent text-white border-accent'
-                          : 'bg-bg hover:bg-surface-raised border-border-subtle text-text-primary'
+                          ? 'bg-accent/10 text-accent border-accent/35'
+                          : 'bg-surface hover:bg-surface-raised border-border-subtle text-text-primary'
                       }`}
                     >
-                      <Video className="w-3.5 h-3.5" />
-                      Gerar / Animar Vídeo IA
+                      <Video className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                      Vídeo IA
                     </button>
                   </>
                 )}
@@ -1901,27 +1826,26 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   onClick={() =>
                     setActiveAiDrawer((d) => (d === 'voice' ? 'none' : 'voice'))
                   }
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                  className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
                     activeAiDrawer === 'voice'
-                      ? 'bg-accent text-white border-accent'
+                      ? 'bg-accent/10 text-accent border-accent/35'
                       : project.voiceoverUrl
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-bg hover:bg-surface-raised border-border-subtle text-text-primary'
+                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-surface hover:bg-surface-raised border-border-subtle text-text-primary'
                   }`}
                 >
-                  <Mic className="w-3.5 h-3.5" />
-                  {project.voiceoverUrl ? 'Narração Ativa' : 'Gerar Narração (Minha Voz IA)'}
+                  <Mic className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                  {project.voiceoverUrl ? 'Narração ativa' : 'Narração IA'}
                 </button>
               </div>
             </div>
 
             {/* Collapsible AI Image Drawer */}
             {activeAiDrawer === 'image' && (
-              <div className="p-3.5 rounded-xl bg-bg border border-border-subtle space-y-2.5">
+              <div className="p-4 rounded-xl bg-surface border border-border-subtle space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-text-primary inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-accent" />
-                    Gemini Nano Banana 2.1 — Imagem sob medida (Cena {selectedSceneIndex + 1})
+                  <p className="text-xs font-medium text-text-primary">
+                    Imagem sob medida · Cena {selectedSceneIndex + 1}
                   </p>
                   <button
                     type="button"
@@ -1935,31 +1859,31 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   rows={2}
                   value={imagePrompt}
                   onChange={(e) => setImagePrompt(e.target.value)}
-                  placeholder={`Ex.: Consultório odontológico claro e elegante com dentista sorridente atendendo paciente, iluminação natural...`}
-                  className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                  placeholder="Ex.: Consultório odontológico claro com iluminação natural"
+                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
                 />
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     disabled={isGeneratingImage}
                     onClick={() => handleGenerateImageForScene(false)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                    className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-60 cursor-pointer"
                   >
                     {isGeneratingImage ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                     ) : (
-                      <ImagePlus className="w-3.5 h-3.5" />
+                      <ImagePlus className="w-3.5 h-3.5" strokeWidth={1.5} />
                     )}
-                    {isGeneratingImage ? 'Gerando imagem...' : `Gerar para Cena ${selectedSceneIndex + 1}`}
+                    {isGeneratingImage ? 'Gerando imagem...' : `Gerar para cena ${selectedSceneIndex + 1}`}
                   </button>
                   {project.scenes.length > 1 && (
                     <button
                       type="button"
                       disabled={isGeneratingImage}
                       onClick={() => handleGenerateImageForScene(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary disabled:opacity-60 cursor-pointer"
+                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary disabled:opacity-60 cursor-pointer"
                     >
-                      Gerar para Todas as Cenas ({project.scenes.length})
+                      Gerar para todas ({project.scenes.length})
                     </button>
                   )}
                 </div>
@@ -1968,11 +1892,10 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
             {/* Collapsible AI Video Drawer */}
             {activeAiDrawer === 'video' && (
-              <div className="p-3.5 rounded-xl bg-bg border border-border-subtle space-y-2.5">
+              <div className="p-4 rounded-xl bg-surface border border-border-subtle space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-xs font-bold text-text-primary inline-flex items-center gap-1.5">
-                    <Video className="w-3.5 h-3.5 text-accent" />
-                    Gemini Omni 1.2 Flash — Gerar ou Animar Vídeo (Cena {selectedSceneIndex + 1})
+                  <p className="text-xs font-medium text-text-primary">
+                    Gerar ou animar vídeo · Cena {selectedSceneIndex + 1}
                   </p>
                   <button
                     type="button"
@@ -1986,7 +1909,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   <select
                     value={videoTask}
                     onChange={(e) => setVideoTask(e.target.value as any)}
-                    className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary"
+                    className="h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary"
                   >
                     <option value="text_to_video">Criar vídeo do zero (Texto → Vídeo)</option>
                     <option value="image_to_video">Animar foto da cena (Foto → Vídeo)</option>
@@ -1996,42 +1919,42 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   <select
                     value={videoDurationChoice}
                     onChange={(e) => setVideoDurationChoice(Number(e.target.value) as 4 | 6 | 8)}
-                    className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary"
+                    className="h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary tabular-nums"
                   >
                     <option value={4}>Duração: 4 segundos</option>
                     <option value={6}>Duração: 6 segundos</option>
                     <option value={8}>Duração: 8 segundos</option>
                   </select>
-                  <div className="text-[11px] text-text-secondary flex items-center">
-                    Proporção 9:16 vertical • 720p HD
+                  <div className="text-xs text-text-muted flex items-center tabular-nums">
+                    9:16 vertical · 720p
                   </div>
                 </div>
                 <textarea
                   rows={2}
                   value={videoPrompt}
                   onChange={(e) => setVideoPrompt(e.target.value)}
-                  placeholder="Ex.: Câmera deslizando suavemente em clínica odontológica moderna iluminada pelo sol da manhã, estética clean e acolhedora..."
-                  className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                  placeholder="Ex.: Câmera deslizando suavemente em clínica odontológica iluminada pelo sol da manhã"
+                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
                 />
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
                     disabled={isGeneratingVideo}
                     onClick={handleGenerateVideoForScene}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                    className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-60 cursor-pointer"
                   >
                     {isGeneratingVideo ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                     ) : (
-                      <Wand2 className="w-3.5 h-3.5" />
+                      <Wand2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                     )}
-                    {isGeneratingVideo ? videoPollStatus || 'Gerando vídeo...' : 'Gerar Vídeo com IA'}
+                    {isGeneratingVideo ? videoPollStatus || 'Gerando vídeo...' : 'Gerar vídeo com IA'}
                   </button>
                   {isGeneratingVideo && (
                     <button
                       type="button"
                       onClick={() => videoAbortRef.current?.abort()}
-                      className="px-3 py-2 rounded-xl border border-border-subtle text-xs text-text-secondary hover:text-text-primary cursor-pointer"
+                      className="h-8 px-3 rounded-lg border border-border-subtle text-xs text-text-secondary hover:text-text-primary cursor-pointer"
                     >
                       Cancelar
                     </button>
@@ -2042,19 +1965,19 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
             {/* Collapsible Voiceover Drawer */}
             {activeAiDrawer === 'voice' && (
-              <div className="p-3.5 rounded-xl bg-bg border border-border-subtle space-y-3">
+              <div className="p-4 rounded-xl bg-surface border border-border-subtle space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="text-xs font-bold text-text-primary inline-flex items-center gap-1.5">
-                    <Volume2 className="w-3.5 h-3.5 text-accent" />
-                    Narração com IA (Clonagem de Voz & Síntese PT-BR)
+                  <p className="text-xs font-medium text-text-primary inline-flex items-center gap-2">
+                    <Volume2 className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+                    Narração com IA
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => setStudioView('brand_media')}
-                      className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+                      className="text-xs font-medium text-accent hover:underline cursor-pointer"
                     >
-                      Configurar Minha Voz IA →
+                      Configurar minha voz
                     </button>
                     <button
                       type="button"
@@ -2070,16 +1993,16 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   <select
                     value={voiceEngine}
                     onChange={(e) => setVoiceEngine(e.target.value as StudioVoiceoverEngine)}
-                    className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary"
+                    className="h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary"
                   >
                     <option value="gemini_cloned" disabled={!brandKit.clonedVoice?.voiceId}>
                       {brandKit.clonedVoice?.voiceId
-                        ? `Minha Voz Clonada (${brandKit.clonedVoice.displayName})`
-                        : 'Minha Voz Clonada (grave em Marca & Mídia)'}
+                        ? `Minha voz clonada (${brandKit.clonedVoice.displayName})`
+                        : 'Minha voz clonada (configure em Marca e mídia)'}
                     </option>
-                    <option value="gemini_preset">Voz Studio PT-BR (Gemini 3.8)</option>
+                    <option value="gemini_preset">Voz Studio PT-BR (Gemini)</option>
                     <option value="fish_audio">
-                      Fish Audio {fishAudioReady ? '(Configurado)' : '(Requer chave no Marketing)'}
+                      Fish Audio {fishAudioReady ? '(Conectado)' : '(Configure em Marca e mídia)'}
                     </option>
                   </select>
 
@@ -2087,7 +2010,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                     <select
                       value={presetVoice}
                       onChange={(e) => setPresetVoice(e.target.value)}
-                      className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary"
+                      className="h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary"
                     >
                       {GEMINI_PRESET_VOICES.map((v) => (
                         <option key={v.id} value={v.id}>
@@ -2099,11 +2022,11 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                     <select
                       value={voiceStyle}
                       onChange={(e) => setVoiceStyle(e.target.value as any)}
-                      className="rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-xs text-text-primary"
+                      className="h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary"
                     >
-                      <option value="acolhedor">Tom Acolhedor</option>
-                      <option value="profissional">Tom Profissional</option>
-                      <option value="dinamico">Tom Dinâmico (Reels)</option>
+                      <option value="acolhedor">Tom acolhedor</option>
+                      <option value="profissional">Tom profissional</option>
+                      <option value="dinamico">Tom dinâmico (Reels)</option>
                     </select>
                   )}
 
@@ -2118,7 +2041,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                               .join(' ');
                       setVoiceText(combined);
                     }}
-                    className="px-3 py-2 rounded-lg bg-surface hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary cursor-pointer"
+                    className="h-9 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary cursor-pointer"
                   >
                     Preencher com texto das cenas
                   </button>
@@ -2128,8 +2051,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   rows={2}
                   value={voiceText}
                   onChange={(e) => setVoiceText(e.target.value)}
-                  placeholder="Digite exatamente o que deseja narrar neste post/Reels..."
-                  className="w-full rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                  placeholder="Digite o texto que deseja narrar neste post ou Reels"
+                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
                 />
 
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -2138,14 +2061,14 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       type="button"
                       disabled={isGeneratingVoice}
                       onClick={handleGenerateVoiceover}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                      className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-60 cursor-pointer"
                     >
                       {isGeneratingVoice ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                       ) : (
-                        <Mic className="w-3.5 h-3.5" />
+                        <Mic className="w-3.5 h-3.5" strokeWidth={1.5} />
                       )}
-                      {isGeneratingVoice ? 'Sintetizando voz...' : 'Gerar Áudio e Aplicar'}
+                      {isGeneratingVoice ? 'Sintetizando voz...' : 'Gerar áudio e aplicar'}
                     </button>
 
                     {project.voiceoverUrl && (
@@ -2157,18 +2080,18 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                             voiceoverEngine: undefined,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-border-subtle text-xs text-red-600 hover:bg-red-500/10 cursor-pointer"
+                        className="h-8 inline-flex items-center gap-1 px-3 rounded-lg border border-border-subtle text-xs text-red-600 hover:bg-red-500/10 cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                         Remover narração
                       </button>
                     )}
                   </div>
 
                   {project.voiceoverUrl && (
-                    <div className="flex items-center gap-3 text-[11px] text-text-secondary">
+                    <div className="flex items-center gap-3 text-xs text-text-secondary">
                       <label className="flex items-center gap-1.5">
-                        <span>Áudio Original</span>
+                        <span>Original</span>
                         <input
                           type="range"
                           min={0}
@@ -2184,7 +2107,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                         />
                       </label>
                       <label className="flex items-center gap-1.5">
-                        <span>Narração IA</span>
+                        <span>Narração</span>
                         <input
                           type="range"
                           min={0}
@@ -2220,17 +2143,17 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
           {/* Main 3-Column Studio Workspace */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-            {/* LEFT COLUMN: Prompt / Templates OR Recorded Video Controls */}
+            {/* LEFT COLUMN: Prompt OR Recorded Video Controls */}
             <div className="xl:col-span-4">
               {createMode === 'video_edit' && project.videoEdit ? (
-                <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-4">
+                <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-bold text-text-primary">
-                        Editor de Vídeo Pré-Gravado
+                      <h3 className="text-sm font-medium text-text-primary">
+                        Vídeo pré-gravado
                       </h3>
-                      <p className="text-[11px] text-text-secondary">
-                        Suba seu vídeo, transcreva a fala real com Gemini 3.5 e corte por prompt.
+                      <p className="text-xs text-text-secondary mt-0.5">
+                        Envie o vídeo, transcreva o áudio e edite por prompt
                       </p>
                     </div>
                     <input
@@ -2247,20 +2170,20 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       type="button"
                       disabled={isUploadingRecordedVideo}
                       onClick={() => recordedVideoInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium cursor-pointer disabled:opacity-60"
                     >
                       {isUploadingRecordedVideo ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                       ) : (
-                        <Upload className="w-3.5 h-3.5" />
+                        <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
                       )}
-                      {sourceVideoUrl ? 'Trocar Vídeo' : 'Enviar Vídeo'}
+                      {sourceVideoUrl ? 'Trocar vídeo' : 'Enviar vídeo'}
                     </button>
                   </div>
 
                   {/* Keyframes strip + Speech-to-Subtitle Transcription */}
                   {sourceVideoKeyframes.length > 0 && (
-                    <div className="grid grid-cols-6 gap-1 rounded-xl overflow-hidden border border-border-subtle">
+                    <div className="grid grid-cols-6 gap-1 rounded-lg overflow-hidden border border-border-subtle">
                       {sourceVideoKeyframes.map((kf, idx) => (
                         <img
                           key={idx}
@@ -2277,21 +2200,21 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       type="button"
                       disabled={isTranscribingVideo || (!sourceVideoFile && !sourceVideoBlobUrl)}
                       onClick={handleTranscribeRecordedVideo}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary disabled:opacity-50 cursor-pointer"
+                      className="flex-1 h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary disabled:opacity-50 cursor-pointer"
                     >
                       {isTranscribingVideo ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" strokeWidth={1.5} />
                       ) : (
-                        <Mic className="w-3.5 h-3.5 text-accent" />
+                        <Mic className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                       )}
                       {isTranscribingVideo
-                        ? 'Transcrevendo áudio...'
-                        : 'Transcrever Áudio & Legendar'}
+                        ? 'Transcrevendo...'
+                        : 'Transcrever e legendar'}
                     </button>
                     <button
                       type="button"
                       onClick={() => project.videoEdit && downloadSrtFile(project.videoEdit)}
-                      className="px-3 py-2 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-mono text-text-primary cursor-pointer"
                     >
                       .SRT
                     </button>
@@ -2299,15 +2222,15 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
                   {/* AI Prompt Editing */}
                   <div className="space-y-2 pt-2 border-t border-border-subtle">
-                    <label className="text-xs font-semibold text-text-primary block">
-                      Editar Cortes & Legendas por Prompt IA
+                    <label className="text-xs font-medium text-text-primary block">
+                      Editar cortes e legendas por prompt
                     </label>
                     <textarea
                       rows={2}
                       value={videoEditPrompt}
                       onChange={(e) => setVideoEditPrompt(e.target.value)}
-                      placeholder="Ex.: Corte silêncios, acelere para 1.1x na explicação, coloque legenda Reels highlight..."
-                      className="w-full rounded-xl border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+                      placeholder="Ex.: Corte silêncios e acelere para 1.1x na explicação"
+                      className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none"
                     />
                     <div className="flex flex-wrap gap-1.5">
                       {VIDEO_EDITOR_QUICK_PROMPTS.slice(0, 4).map((qp) => (
@@ -2318,7 +2241,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                             setVideoEditPrompt(qp.prompt);
                             handleAiEditRecordedVideo(qp.prompt);
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-secondary hover:text-text-primary cursor-pointer"
+                          className="px-2.5 py-1 rounded-md bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] text-text-secondary hover:text-text-primary cursor-pointer"
                         >
                           {qp.label}
                         </button>
@@ -2328,22 +2251,22 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       type="button"
                       disabled={isAiEditingVideo || !videoEditPrompt.trim()}
                       onClick={() => handleAiEditRecordedVideo()}
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                      className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-60 cursor-pointer"
                     >
                       {isAiEditingVideo ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Wand2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                       )}
-                      {isAiEditingVideo ? 'Editando vídeo...' : 'Aplicar Edição com IA'}
+                      {isAiEditingVideo ? 'Editando vídeo...' : 'Aplicar edição com IA'}
                     </button>
                   </div>
 
                   {/* Visual Filter & Subtitle Style */}
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border-subtle">
                     <div>
-                      <label className="text-[11px] font-semibold text-text-secondary block mb-1">
-                        Estilo da Legenda
+                      <label className="text-[11px] font-medium text-text-secondary block mb-1">
+                        Estilo da legenda
                       </label>
                       <select
                         value={project.videoEdit.captionStyle}
@@ -2353,7 +2276,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                             captionStyle: e.target.value as StudioSubtitleStyle,
                           }))
                         }
-                        className="w-full rounded-lg border border-border-subtle bg-bg px-2.5 py-1.5 text-xs text-text-primary"
+                        className="w-full h-8 rounded-lg border border-border-subtle bg-bg px-2 text-xs text-text-primary"
                       >
                         {STUDIO_SUBTITLE_STYLES.map((st) => (
                           <option key={st.id} value={st.id}>
@@ -2363,8 +2286,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="text-[11px] font-semibold text-text-secondary block mb-1">
-                        Filtro de Cor
+                      <label className="text-[11px] font-medium text-text-secondary block mb-1">
+                        Filtro de cor
                       </label>
                       <select
                         value={project.videoEdit.filter}
@@ -2374,7 +2297,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                             filter: e.target.value as StudioVideoFilter,
                           }))
                         }
-                        className="w-full rounded-lg border border-border-subtle bg-bg px-2.5 py-1.5 text-xs text-text-primary"
+                        className="w-full h-8 rounded-lg border border-border-subtle bg-bg px-2 text-xs text-text-primary"
                       >
                         {STUDIO_VIDEO_FILTERS.map((fl) => (
                           <option key={fl.id} value={fl.id}>
@@ -2388,8 +2311,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   {/* Clips Trim & Split List */}
                   <div className="space-y-2 pt-2 border-t border-border-subtle">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-text-primary">
-                        Cortes ({project.videoEdit.clips.length}) •{' '}
+                      <span className="text-xs font-medium text-text-primary tabular-nums">
+                        Cortes ({project.videoEdit.clips.length}) ·{' '}
                         {getEditedVideoDuration(project.videoEdit.clips).toFixed(1)}s
                       </span>
                       <button
@@ -2403,7 +2326,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                             ),
                           }))
                         }
-                        className="text-[11px] font-semibold text-accent hover:underline cursor-pointer"
+                        className="text-xs font-medium text-accent hover:underline cursor-pointer"
                       >
                         + Dividir ao meio
                       </button>
@@ -2413,10 +2336,10 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       {project.videoEdit.clips.map((clip, cIdx) => (
                         <div
                           key={clip.id}
-                          className="p-2.5 rounded-xl bg-bg border border-border-subtle space-y-1.5"
+                          className="p-2.5 rounded-lg bg-bg border border-border-subtle space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-text-primary truncate">
+                            <span className="text-[11px] font-medium text-text-primary truncate tabular-nums">
                               {cIdx + 1}. {clip.label} ({getClipEditedDuration(clip).toFixed(1)}s)
                             </span>
                             {project.videoEdit!.clips.length > 1 && (
@@ -2428,13 +2351,13 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                                     clips: ve.clips.filter((c) => c.id !== clip.id),
                                   }))
                                 }
-                                className="text-[10px] text-red-500 hover:underline cursor-pointer"
+                                className="text-[11px] text-red-500 hover:underline cursor-pointer"
                               >
                                 Remover
                               </button>
                             )}
                           </div>
-                          <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                             <label className="text-text-secondary">
                               Início (s)
                               <input
@@ -2452,7 +2375,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                                     ),
                                   }));
                                 }}
-                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1.5 py-1 text-text-primary"
+                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1.5 py-1 text-text-primary font-mono tabular-nums"
                               />
                             </label>
                             <label className="text-text-secondary">
@@ -2472,7 +2395,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                                     ),
                                   }));
                                 }}
-                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1.5 py-1 text-text-primary"
+                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1.5 py-1 text-text-primary font-mono tabular-nums"
                               />
                             </label>
                             <label className="text-text-secondary">
@@ -2488,7 +2411,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                                     ),
                                   }));
                                 }}
-                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1 py-1 text-text-primary"
+                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1 py-1 text-text-primary font-mono tabular-nums"
                               >
                                 <option value={0.75}>0.75x</option>
                                 <option value={1}>1.0x</option>
@@ -2513,8 +2436,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   autoUseClinicMedia={autoUseClinicMedia}
                   aiLoading={aiLoading}
                   aiError={aiError}
-                  templateLoading={templateLoading}
-                  templateError={templateError}
                   styleLoading={styleLoading}
                   styleError={styleError}
                   extractedStyle={extractedStyle}
@@ -2523,18 +2444,15 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   onOpenBrandKit={() => setStudioView('brand_media')}
                   onOpenMediaLibrary={() => setStudioView('brand_media')}
                   onToggleAutoUseClinicMedia={setAutoUseClinicMedia}
-                  onChangeFormat={handleChangeFormat}
                   onUploadFiles={handleUploadFiles}
                   onRemoveAsset={handleRemoveAsset}
                   onApplyAssetToActiveScene={handleApplyAssetToActiveScene}
                   onRunPrompt={handleRunPrompt}
-                  onGenerateTemplate={handleGenerateTemplate}
                   onExtractStyleFromLink={handleExtractStyleFromLink}
                   onToggleApplyStyleToNewTemplates={setApplyStyleToNewTemplates}
                   onApplyExtractedStyle={handleApplyExtractedStyle}
                   onClearCustomStyle={handleClearCustomStyle}
                   onUndo={handleUndo}
-                  onSelectPreset={handleSelectPreset}
                 />
               )}
             </div>
@@ -2558,41 +2476,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                 onUpdateProjectMeta={handleUpdateProjectMeta}
                 onExportFeedback={setBanner}
               />
-
-              {project.layoutSuggestionReason && !dismissedLayoutReason && (
-                <div className="bg-surface border border-border-subtle rounded-2xl p-3.5 flex items-start gap-2.5">
-                  <Sparkles className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-text-primary">
-                      Layout sugerido pela IA
-                    </p>
-                    <p className="text-[11px] text-text-secondary mt-0.5 leading-relaxed">
-                      {project.layoutSuggestionReason}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDismissedLayoutReason(true)}
-                    aria-label="Ocultar sugestão de layout"
-                    className="p-0.5 text-text-muted hover:text-text-primary cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {activeScene && createMode !== 'video_edit' && (
-                <div className="text-[11px] text-text-muted text-center">
-                  Cena {selectedSceneIndex + 1}/{project.scenes.length} •{' '}
-                  {activeScene.generatedImageUrl
-                    ? 'Imagem IA anexada'
-                    : activeScene.videoUrl
-                      ? 'Vídeo IA anexado'
-                      : activeScene.assetId
-                        ? 'Mídia própria anexada'
-                        : 'Layout tipográfico'}
-                </div>
-              )}
             </div>
 
             {/* RIGHT COLUMN: Inspector (Scene, Caption & Saved Projects) */}
@@ -2614,7 +2497,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   setProject(loaded);
                   setCreateMode(deriveCreateModeFromProject(loaded));
                   setSelectedSceneIndex(0);
-                  setBanner({ type: 'info', text: `Projeto "${loaded.title}" aberto.` });
+                  setBanner({ type: 'info', text: `Projeto "${loaded.title}" aberto` });
                 }}
                 onDeleteSavedProject={handleDeleteSavedProject}
                 onCreateNewProject={handleCreateNewProject}

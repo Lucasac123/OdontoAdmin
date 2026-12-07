@@ -14,7 +14,6 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
-  BarChart3,
   Bot,
   Calendar,
   CalendarX,
@@ -25,6 +24,7 @@ import {
   Filter,
   Gift,
   HeartHandshake,
+  LineChart,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -32,9 +32,6 @@ import {
   Search,
   Send,
   Settings2,
-  ShieldAlert,
-  Sparkles,
-  Users,
   Wand2,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -123,43 +120,36 @@ const SEGMENT_FILTER_TO_CATEGORY: Record<
 const SEGMENT_PILLS: {
   id: MarketingSegmentFilter;
   label: string;
-  activeClass: string;
-  icon: React.FC<{ size?: number; className?: string }>;
+  icon: React.FC<{ size?: number; className?: string; strokeWidth?: number }>;
 }[] = [
   {
     id: 'birthdays',
     label: 'Aniversariantes',
-    activeClass: 'bg-pink-600 text-white shadow-sm',
     icon: Gift,
   },
   {
     id: 'preventive',
     label: 'Preventivo',
-    activeClass: 'bg-amber-600 text-white shadow-sm',
     icon: Calendar,
   },
   {
     id: 'inactive',
     label: 'Inativos',
-    activeClass: 'bg-red-600 text-white shadow-sm',
     icon: Filter,
   },
   {
     id: 'budget',
     label: 'Orçamentos',
-    activeClass: 'bg-violet-600 text-white shadow-sm',
     icon: DollarSign,
   },
   {
     id: 'cancelled',
     label: 'Faltas / Cancel.',
-    activeClass: 'bg-orange-600 text-white shadow-sm',
     icon: CalendarX,
   },
   {
     id: 'postop',
-    label: 'Pós-Atendimento',
-    activeClass: 'bg-sky-600 text-white shadow-sm',
+    label: 'Pós-atendimento',
     icon: HeartHandshake,
   },
 ];
@@ -923,7 +913,7 @@ const Marketing = () => {
       await handleSaveTemplates(updated);
       setFeedbackBanner({
         type: 'success',
-        text: `Modelo "${activeTemplateObj.name}" atualizado!`,
+        text: `Modelo "${activeTemplateObj.name}" atualizado`,
       });
     } catch {
       setFeedbackBanner({
@@ -1078,99 +1068,106 @@ const Marketing = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header & Tabs */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      {/* Header & Google-style Underline Tabs */}
+      <header className="space-y-4 border-b border-border-subtle">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-text-primary tracking-tight">
-            Marketing e Relacionamento
+          <h1 className="font-display text-2xl font-medium text-text-primary tracking-tight">
+            Marketing
           </h1>
           <p className="text-sm text-text-secondary mt-1">
-            Segmente pacientes, crie Reels e posts no Estúdio, dispare via WhatsApp e acompanhe o retorno.
+            Campanhas de WhatsApp, estúdio de conteúdo, métricas e atendimento com IA
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 max-w-full">
-          <div className="inline-flex bg-surface p-1 rounded-xl border border-border-subtle shadow-sm overflow-x-auto max-w-full">
-            <button
-              type="button"
-              onClick={() => setActiveTab('campaigns')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'campaigns'
-                  ? 'bg-accent text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              Campanhas
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('studio')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'studio'
-                  ? 'bg-accent text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Clapperboard className="w-3.5 h-3.5" />
-              Estúdio
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('history')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'history'
-                  ? 'bg-accent text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              Histórico e Métricas
-              {metrics.contactsLast30Days > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums ${
-                    activeTab === 'history'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-bg text-text-secondary'
-                  }`}
-                >
-                  {metrics.contactsLast30Days}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('whatsapp_bot')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'whatsapp_bot'
-                  ? 'bg-accent text-white shadow-sm'
-                  : 'text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Bot className="w-3.5 h-3.5" />
-              Atendente IA (WhatsApp)
-              {botConfig.enabled && (
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    activeTab === 'whatsapp_bot'
-                      ? 'bg-white'
-                      : 'bg-emerald-500'
-                  }`}
-                />
-              )}
-            </button>
-          </div>
+        <nav
+          role="tablist"
+          aria-label="Seções de Marketing"
+          className="flex items-center gap-6 overflow-x-auto hide-scrollbar -mb-px"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'campaigns'}
+            onClick={() => setActiveTab('campaigns')}
+            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'campaigns'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
+          >
+            <MessageSquare className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+            <span>Campanhas</span>
+            {activeTab === 'campaigns' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
+          </button>
 
           <button
             type="button"
-            onClick={() => setIsConfigModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold bg-surface hover:bg-bg text-text-primary border border-border-subtle shadow-sm transition-colors"
+            role="tab"
+            aria-selected={activeTab === 'studio'}
+            onClick={() => setActiveTab('studio')}
+            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'studio'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
           >
-            <Settings2 className="w-4 h-4 text-accent" />
-            Configurar Mensagens
+            <Clapperboard className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+            <span>Estúdio</span>
+            {activeTab === 'studio' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
           </button>
-        </div>
-      </div>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'history'}
+            onClick={() => setActiveTab('history')}
+            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'history'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
+          >
+            <LineChart className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+            <span>Histórico e métricas</span>
+            {metrics.contactsLast30Days > 0 && (
+              <span className="font-mono text-xs tabular-nums text-text-muted">
+                {metrics.contactsLast30Days}
+              </span>
+            )}
+            {activeTab === 'history' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'whatsapp_bot'}
+            onClick={() => setActiveTab('whatsapp_bot')}
+            className={`relative pb-3 text-sm transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'whatsapp_bot'
+                ? 'text-text-primary font-medium'
+                : 'text-text-secondary hover:text-text-primary font-normal'
+            }`}
+          >
+            <Bot className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+            <span>Atendente IA</span>
+            {botConfig.enabled && (
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-500"
+                title="Atendente ativo"
+              />
+            )}
+            {activeTab === 'whatsapp_bot' && (
+              <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+            )}
+          </button>
+        </nav>
+      </header>
 
       {activeTab === 'studio' ? (
         <MarketingStudioTab
@@ -1217,22 +1214,25 @@ const Marketing = () => {
           }}
         />
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Smart Filters and Patient List */}
           <div className="lg:col-span-4 space-y-4">
-            <div className="bg-surface p-5 rounded-2xl shadow-sm border border-border-subtle space-y-4">
+            <div className="bg-surface p-4 rounded-xl border border-border-subtle space-y-4">
               <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary w-4.5 h-4.5" />
+                <Search
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted w-4 h-4"
+                  strokeWidth={1.5}
+                />
                 <input
                   type="text"
-                  placeholder="Buscar paciente por nome..."
+                  placeholder="Buscar paciente"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-11 pr-4 py-2.5 bg-bg border border-border-subtle rounded-xl focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors outline-none text-sm text-text-primary"
+                  className="w-full h-9 pl-9 pr-3 bg-bg border border-border-subtle rounded-lg focus:border-accent transition-colors outline-none text-sm text-text-primary placeholder:text-text-muted"
                 />
               </div>
 
-              {/* 6 Smart Segment Filter Pills */}
+              {/* Neutral Segment Filters */}
               <div className="flex flex-wrap gap-2">
                 {SEGMENT_PILLS.map((pill) => {
                   const Icon = pill.icon;
@@ -1242,21 +1242,15 @@ const Marketing = () => {
                       key={pill.id}
                       type="button"
                       onClick={() => toggleFilter(pill.id)}
-                      className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+                      className={`px-3 py-1.5 rounded-lg text-xs transition-colors flex items-center gap-2 border cursor-pointer ${
                         isActive
-                          ? pill.activeClass
-                          : 'bg-surface text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-border-subtle'
+                          ? 'bg-accent/10 text-accent border-accent/35 font-medium'
+                          : 'bg-bg text-text-secondary border-border-subtle hover:bg-surface-raised hover:text-text-primary font-normal'
                       }`}
                     >
-                      <Icon size={13} />
-                      {pill.label}
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                          isActive
-                            ? 'bg-white/20 text-white'
-                            : 'bg-bg text-text-secondary'
-                        }`}
-                      >
+                      <Icon size={14} strokeWidth={1.5} className="shrink-0" />
+                      <span>{pill.label}</span>
+                      <span className="font-mono text-[11px] tabular-nums text-text-muted">
                         {segmentCounts[pill.id]}
                       </span>
                     </button>
@@ -1267,18 +1261,18 @@ const Marketing = () => {
                   <button
                     type="button"
                     onClick={clearFilters}
-                    className="px-3 py-2 rounded-xl text-xs font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors uppercase tracking-tight"
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-raised transition-colors cursor-pointer"
                   >
                     Limpar
                   </button>
                 )}
               </div>
 
-              {/* Contextual Sub-filters */}
+              {/* Contextual Sub-filters (neutral surface) */}
               {selectedFilters.includes('birthdays') && (
-                <div className="p-2.5 rounded-xl bg-pink-500/5 border border-pink-500/20 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-pink-600 dark:text-pink-400">
-                    Período aniversário:
+                <div className="px-3 py-2 rounded-lg bg-bg border border-border-subtle flex items-center justify-between gap-2">
+                  <span className="text-xs text-text-secondary">
+                    Período aniversário
                   </span>
                   <div className="inline-flex gap-1">
                     {(
@@ -1292,10 +1286,10 @@ const Marketing = () => {
                         key={opt.id}
                         type="button"
                         onClick={() => setBirthdayScope(opt.id)}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                           birthdayScope === opt.id
-                            ? 'bg-pink-600 text-white'
-                            : 'bg-surface text-text-secondary hover:text-text-primary'
+                            ? 'bg-surface text-text-primary border border-border-subtle'
+                            : 'text-text-muted hover:text-text-primary'
                         }`}
                       >
                         {opt.label}
@@ -1306,9 +1300,9 @@ const Marketing = () => {
               )}
 
               {selectedFilters.includes('preventive') && (
-                <div className="p-2.5 rounded-xl bg-amber-500/5 border border-amber-500/20 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                    Sem retorno há:
+                <div className="px-3 py-2 rounded-lg bg-bg border border-border-subtle flex items-center justify-between gap-2">
+                  <span className="text-xs text-text-secondary">
+                    Sem retorno há
                   </span>
                   <div className="inline-flex gap-1">
                     {([4, 6, 12] as const).map((months) => (
@@ -1316,10 +1310,10 @@ const Marketing = () => {
                         key={months}
                         type="button"
                         onClick={() => setPreventiveMonths(months)}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                        className={`px-2.5 py-1 rounded-md text-xs font-mono tabular-nums font-medium transition-colors cursor-pointer ${
                           preventiveMonths === months
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-surface text-text-secondary hover:text-text-primary'
+                            ? 'bg-surface text-text-primary border border-border-subtle'
+                            : 'text-text-muted hover:text-text-primary'
                         }`}
                       >
                         {months}m+
@@ -1337,18 +1331,16 @@ const Marketing = () => {
                       type="checkbox"
                       checked={hideRecentContacts}
                       onChange={(e) => setHideRecentContacts(e.target.checked)}
-                      className="w-4 h-4 rounded text-accent border-border-subtle"
+                      className="w-4 h-4 rounded accent-accent border-border-subtle"
                     />
-                    <span className="font-medium">
-                      Ocultar contatados há ≤
-                    </span>
+                    <span>Ocultar contatados há ≤</span>
                   </label>
                   <select
                     value={cooldownDays}
                     onChange={(e) =>
                       setCooldownDays(Number(e.target.value) as 7 | 15 | 30)
                     }
-                    className="px-2 py-1 rounded-lg bg-bg border border-border-subtle text-[11px] font-bold text-text-primary outline-none"
+                    className="px-2 py-1 rounded-md bg-bg border border-border-subtle text-xs font-mono tabular-nums text-text-primary outline-none focus:border-accent"
                   >
                     <option value={7}>7 dias</option>
                     <option value={15}>15 dias</option>
@@ -1362,10 +1354,10 @@ const Marketing = () => {
                       type="checkbox"
                       checked={showOptOutPatients}
                       onChange={(e) => setShowOptOutPatients(e.target.checked)}
-                      className="w-4 h-4 rounded text-accent border-border-subtle"
+                      className="w-4 h-4 rounded accent-accent border-border-subtle"
                     />
-                    <span className="font-medium">
-                      Exibir pacientes com Opt-out LGPD ({optOutCount})
+                    <span>
+                      Exibir opt-out LGPD ({optOutCount})
                     </span>
                   </label>
                 )}
@@ -1373,48 +1365,76 @@ const Marketing = () => {
             </div>
 
             {/* Patient List */}
-            <div className="bg-surface rounded-2xl shadow-sm border border-border-subtle overflow-hidden flex flex-col max-h-[600px]">
-              <div className="p-4 border-b border-border-subtle flex justify-between items-center bg-bg">
-                <span className="text-xs font-bold text-text-secondary uppercase tracking-wider">
-                  {filteredPatients.length} Pacientes
+            <div className="bg-surface rounded-xl border border-border-subtle overflow-hidden flex flex-col max-h-[580px]">
+              <div className="px-4 py-3 border-b border-border-subtle flex justify-between items-center bg-bg/50">
+                <span className="text-xs font-medium text-text-secondary tabular-nums">
+                  {filteredPatients.length} pacientes
                 </span>
                 <button
                   type="button"
                   onClick={selectAll}
-                  className="text-xs text-indigo-600 hover:text-indigo-700 font-bold uppercase tracking-tight"
+                  className="text-xs text-accent hover:text-accent-hover font-medium cursor-pointer"
                 >
                   {selectedPatients.length === eligibleFilteredIds.length &&
                   eligibleFilteredIds.length > 0
-                    ? 'Desmarcar'
-                    : 'Selecionar Tudo'}
+                    ? 'Limpar seleção'
+                    : 'Selecionar todos'}
                 </button>
               </div>
 
-              <div className="overflow-y-auto p-2 divide-y divide-border-subtle">
+              <div className="overflow-y-auto divide-y divide-border-subtle">
                 {loading ? (
-                  <div className="text-center py-12 text-text-secondary text-sm italic">
+                  <div className="text-center py-12 text-text-secondary text-sm">
                     Carregando pacientes...
                   </div>
                 ) : filteredPatients.length === 0 ? (
-                  <div className="text-center py-12 text-text-secondary text-sm italic">
-                    Nenhum paciente encontrado com estes filtros.
+                  <div className="text-center py-12 text-text-secondary text-sm">
+                    Nenhum paciente encontrado com estes filtros
                   </div>
                 ) : (
-                  <div className="space-y-1">
+                  <div>
                     {filteredPatients.map((patient) => {
                       const insight = insights.get(patient.id);
                       const isOptOut = Boolean(patient.marketingOptOut);
                       const isChecked = selectedPatients.includes(patient.id);
 
+                      const metaParts: string[] = [];
+                      if (insight?.birthdayInfo?.isThisMonth) {
+                        metaParts.push(
+                          insight.birthdayInfo.isToday
+                            ? 'Aniversário hoje'
+                            : `Aniv. ${pad2(insight.birthdayInfo.day)}/${pad2(
+                                insight.birthdayInfo.month
+                              )}`
+                        );
+                      }
+                      if (insight?.openDealsTotalValue) {
+                        metaParts.push(
+                          `Orç. R$ ${insight.openDealsTotalValue.toLocaleString('pt-BR', {
+                            maximumFractionDigits: 0,
+                          })}`
+                        );
+                      }
+                      if (
+                        insight?.daysSinceLastContact !== null &&
+                        insight?.daysSinceLastContact !== undefined
+                      ) {
+                        metaParts.push(
+                          insight.daysSinceLastContact === 0
+                            ? 'Contatado hoje'
+                            : `Contatado há ${insight.daysSinceLastContact}d`
+                        );
+                      }
+
                       return (
                         <label
                           key={patient.id}
-                          className={`flex items-start gap-3 p-3 rounded-xl transition-colors ${
+                          className={`flex items-start gap-3 px-4 py-3 transition-colors ${
                             isOptOut
-                              ? 'opacity-60 bg-bg/50 cursor-not-allowed border border-transparent'
+                              ? 'opacity-55 bg-bg/40 cursor-not-allowed'
                               : isChecked
-                                ? 'bg-accent/10 border border-accent shadow-sm cursor-pointer'
-                                : 'hover:bg-bg border border-transparent cursor-pointer'
+                                ? 'bg-accent/8 cursor-pointer'
+                                : 'hover:bg-bg/60 cursor-pointer'
                           }`}
                         >
                           <div className="relative flex items-center justify-center pt-0.5">
@@ -1423,51 +1443,28 @@ const Marketing = () => {
                               disabled={isOptOut}
                               checked={isChecked}
                               onChange={() => togglePatientSelection(patient)}
-                              className="w-4.5 h-4.5 text-accent rounded-lg border-border-subtle focus:ring-accent/10 transition-colors cursor-pointer bg-bg disabled:cursor-not-allowed"
+                              className="w-4 h-4 accent-accent rounded border-border-subtle cursor-pointer disabled:cursor-not-allowed"
                             />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="text-sm font-semibold text-text-primary truncate">
-                              {patient.name}
-                            </p>
-                            <p className="text-xs text-text-secondary truncate font-medium">
-                              {patient.phone || 'Sem telefone'}
-                            </p>
-
-                            {/* Contextual Badges */}
-                            <div className="flex flex-wrap gap-1 mt-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-sm font-medium text-text-primary truncate">
+                                {patient.name}
+                              </p>
                               {isOptOut && (
-                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-zinc-500/15 text-text-secondary border border-border-subtle">
+                                <span className="text-[11px] font-medium text-text-muted shrink-0">
                                   Opt-out LGPD
                                 </span>
                               )}
-                              {insight?.birthdayInfo?.isThisMonth && (
-                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-accent/10 text-accent tabular-nums">
-                                  {insight.birthdayInfo.isToday
-                                    ? 'Aniversário hoje'
-                                    : `Aniv. ${pad2(insight.birthdayInfo.day)}/${pad2(
-                                        insight.birthdayInfo.month
-                                      )}`}
-                                </span>
-                              )}
-                              {insight?.openDealsTotalValue ? (
-                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400">
-                                  Orç. R${' '}
-                                  {insight.openDealsTotalValue.toLocaleString(
-                                    'pt-BR',
-                                    { maximumFractionDigits: 0 }
-                                  )}
-                                </span>
-                              ) : null}
-                              {insight?.daysSinceLastContact !== null &&
-                                insight?.daysSinceLastContact !== undefined && (
-                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                                    {insight.daysSinceLastContact === 0
-                                      ? 'Contatado hoje'
-                                      : `Contatado há ${insight.daysSinceLastContact}d`}
-                                  </span>
-                                )}
                             </div>
+                            <p className="text-xs text-text-secondary truncate tabular-nums mt-0.5">
+                              {patient.phone || 'Sem telefone'}
+                            </p>
+                            {metaParts.length > 0 && (
+                              <p className="text-[11px] text-text-muted tabular-nums truncate mt-1">
+                                {metaParts.join(' · ')}
+                              </p>
+                            )}
                           </div>
                         </label>
                       );
@@ -1478,376 +1475,326 @@ const Marketing = () => {
             </div>
           </div>
 
-          {/* Right Column: Message Composer */}
+          {/* Right Column: Clean Message Composer */}
           <div className="lg:col-span-8">
-            <div className="bg-surface rounded-2xl shadow-sm border border-border-subtle p-6 md:p-8 flex flex-col h-full">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-accent/10 flex items-center justify-center text-accent">
-                    <MessageSquare className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-text-primary">
-                      Compositor de Mensagens
-                    </h2>
-                    <p className="text-xs text-text-secondary">
-                      Escolha uma mensagem pronta, refine com IA ou personalize antes de enviar.
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsAiPanelOpen((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors ${
-                    isAiPanelOpen
-                      ? 'bg-accent text-white border-accent shadow-sm'
-                      : 'bg-accent/10 text-accent border-accent/20 hover:bg-accent/20'
-                  }`}
-                >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  Gerar variações com IA
-                </button>
-              </div>
-
-              <div className="space-y-5">
-                {/* Preset Messages Bar */}
+            <div className="bg-surface rounded-xl border border-border-subtle p-5 md:p-6 space-y-5">
+              {/* Composer Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <span className="text-xs font-bold text-text-secondary uppercase tracking-wider">
-                      Mensagens Prontas
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsConfigModalOpen(true)}
-                      className="text-xs font-bold text-accent hover:underline flex items-center gap-1"
-                    >
-                      <Settings2 className="w-3.5 h-3.5" />
-                      Editar modelos
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {templates.map((template) => {
-                      const meta =
-                        MARKETING_TEMPLATE_CATEGORIES[template.category];
-                      const isActive = activeTemplateId === template.id;
-                      return (
-                        <button
-                          key={template.id}
-                          type="button"
-                          onClick={() => selectTemplate(template)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border flex items-center gap-2 ${
-                            isActive
-                              ? 'bg-accent text-white border-accent shadow-sm'
-                              : 'bg-bg text-text-primary hover:border-accent/50 border-border-subtle'
-                          }`}
-                        >
-                          <span
-                            className={`w-2 h-2 rounded-full ${
-                              isActive ? 'bg-white' : meta.dotClass
-                            }`}
-                          />
-                          {template.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Inline AI Variation Generator */}
-                {isAiPanelOpen && (
-                  <div className="p-4 rounded-2xl bg-accent/5 border border-accent/20 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-accent uppercase tracking-wider flex items-center gap-1.5">
-                        <Wand2 className="w-3.5 h-3.5" />
-                        Assistente de Mensagens com IA (Padrão Ético CFO)
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {MARKETING_AI_TONES.map((t) => (
-                          <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setAiTone(t.id)}
-                            title={t.description}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                              aiTone === t.id
-                                ? 'bg-accent text-white border-accent'
-                                : 'bg-surface text-text-secondary border-border-subtle hover:text-text-primary'
-                            }`}
-                          >
-                            {t.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={aiInstruction}
-                        onChange={(e) => setAiInstruction(e.target.value)}
-                        placeholder="Instrução opcional (ex: foco em limpeza semestral, horário flexível)..."
-                        className="flex-1 px-3.5 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
-                      />
-                      <button
-                        type="button"
-                        disabled={aiLoading}
-                        onClick={() => void runAiVariations()}
-                        className="px-4 py-2 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-1.5 shrink-0"
-                      >
-                        {aiLoading ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Sparkles className="w-3.5 h-3.5" />
-                        )}
-                        {aiLoading ? 'Gerando...' : 'Gerar 3 opções'}
-                      </button>
-                    </div>
-
-                    {aiError && (
-                      <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-xs font-semibold text-red-600 dark:text-red-400">
-                        {aiError}
-                      </div>
-                    )}
-
-                    {aiVariations.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2">
-                        {aiVariations.map((variation, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => {
-                              setMessageTemplate(variation);
-                              setAiVariations([]);
-                            }}
-                            className="text-left p-3.5 rounded-xl bg-surface hover:border-accent border border-border-subtle transition-colors group"
-                          >
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-[11px] font-bold text-accent uppercase">
-                                Opção {idx + 1} — clique para aplicar
-                              </span>
-                            </div>
-                            <p className="text-xs text-text-primary leading-relaxed">
-                              {variation}
-                            </p>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Message Textarea & Variables */}
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider">
-                      Conteúdo da Mensagem
-                    </label>
-                    {hasUnsavedTemplateChanges && activeTemplateObj && (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isUpdatingActiveTemplate}
-                          onClick={handleQuickSaveActiveTemplate}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline disabled:opacity-50"
-                        >
-                          <Save className="w-3.5 h-3.5" />
-                          {isUpdatingActiveTemplate
-                            ? 'Salvando...'
-                            : 'Salvar alteração neste modelo'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMessageTemplate(activeTemplateObj.content)
-                          }
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-text-secondary hover:text-text-primary"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                          Reverter
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  <textarea
-                    ref={composerRef}
-                    value={messageTemplate}
-                    onChange={(e) => setMessageTemplate(e.target.value)}
-                    className="w-full h-44 p-4 md:p-5 bg-bg border border-border-subtle rounded-2xl focus:ring-4 focus:ring-accent/5 focus:border-accent transition-colors outline-none text-text-primary leading-relaxed resize-none text-sm md:text-base"
-                    placeholder="Escreva sua mensagem aqui ou selecione uma mensagem pronta acima..."
-                  />
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-text-secondary uppercase mr-1">
-                      Variáveis:
-                    </span>
-                    {MARKETING_VARIABLES.map((variable) => (
-                      <button
-                        key={variable.key}
-                        type="button"
-                        onClick={() => handleInsertVariable(variable.key)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-bg hover:bg-accent/10 text-text-primary border border-border-subtle transition-colors"
-                      >
-                        <code className="text-accent">{variable.key}</code>{' '}
-                        <span className="text-text-secondary">
-                          ({variable.label})
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* CFO Ethical Compliance Advisory Banner */}
-                {cfoWarnings.length > 0 && (
-                  <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-                        <AlertTriangle className="w-4 h-4 shrink-0" />
-                        Atenção Ética (CFO-118/2012)
-                      </span>
-                      <button
-                        type="button"
-                        disabled={aiLoading}
-                        onClick={() =>
-                          void runAiVariations(
-                            'acolhedor',
-                            'Reescreva removendo descontos, preços ou promessas de resultado para cumprir integralmente o Código de Ética Odontológica (CFO).'
-                          )
-                        }
-                        className="px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-600 text-white hover:bg-amber-700 transition-colors inline-flex items-center gap-1 disabled:opacity-50"
-                      >
-                        <Wand2 className="w-3 h-3" />
-                        Adequar com IA
-                      </button>
-                    </div>
-                    {cfoWarnings.map((w, idx) => (
-                      <p
-                        key={idx}
-                        className="text-xs text-amber-800/90 dark:text-amber-300/90"
-                      >
-                        <strong>{w.rule}</strong> ("{w.matched}"): {w.suggestion}
-                      </p>
-                    ))}
-                  </div>
-                )}
-
-                {/* Live Preview */}
-                <div className="bg-bg/70 border border-border-subtle rounded-2xl p-4">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-accent" />
-                      Prévia{' '}
-                      {previewPatient
-                        ? `para ${previewPatient.name}`
-                        : '(exemplo: Maria Silva)'}
-                    </span>
-                  </div>
-                  <p className="text-xs md:text-sm text-text-primary whitespace-pre-wrap leading-relaxed">
-                    {renderedPreview}
+                  <h2 className="text-base font-medium text-text-primary">
+                    Compositor de mensagens
+                  </h2>
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    Selecione um modelo ou escreva uma mensagem personalizada
                   </p>
                 </div>
 
-                {/* Tips & Audience Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-blue-500/10 border border-blue-500/20 rounded-2xl p-5">
-                    <h4 className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mb-3 flex items-center gap-2">
-                      <ShieldAlert size={14} /> Boas Práticas & Ética
-                    </h4>
-                    <ul className="text-xs text-blue-700 dark:text-blue-300/80 space-y-2">
-                      <li className="flex items-start gap-2">
-                        <span className="w-1 h-1 rounded-full bg-blue-400 mt-1.5 shrink-0" />
-                        Use a fila 1 a 1 para enviar no WhatsApp sem risco de bloqueio.
-                      </li>
-                      <li className="flex items-start gap-2">
-                        <span className="w-1 h-1 rounded-full bg-blue-400 mt-1.5 shrink-0" />
-                        Pacientes com Opt-out LGPD são protegidos automaticamente.
-                      </li>
-                    </ul>
-                  </div>
-                  <div className="bg-accent/10 border border-accent/20 rounded-2xl p-5">
-                    <h4 className="text-xs font-bold text-accent uppercase tracking-wider mb-3 flex items-center gap-2">
-                      <Users size={14} /> Público Alvo
-                    </h4>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-text-secondary font-medium">
-                        Pacientes Selecionados:
-                      </span>
-                      <span className="text-lg font-semibold text-accent">
-                        {selectedPatientObjects.length}
-                      </span>
-                    </div>
-                    <div className="mt-2 h-1.5 bg-accent/10 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-accent transition-colors duration-500"
-                        style={{
-                          width: `${Math.min(
-                            (selectedPatientObjects.length /
-                              Math.max(eligibleFilteredIds.length, 1)) *
-                              100,
-                            100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {feedbackBanner && (
-                  <div
-                    className={`px-4 py-3 rounded-xl text-xs font-semibold border ${
-                      feedbackBanner.type === 'success'
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                        : feedbackBanner.type === 'error'
-                          ? 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20'
-                          : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20'
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsConfigModalOpen(true)}
+                    className="h-9 inline-flex items-center gap-2 px-3 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised text-text-secondary hover:text-text-primary border border-border-subtle transition-colors cursor-pointer"
+                  >
+                    <Settings2 className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+                    Gerenciar modelos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsAiPanelOpen((prev) => !prev)}
+                    className={`h-9 inline-flex items-center gap-2 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      isAiPanelOpen
+                        ? 'bg-accent/10 text-accent border-accent/35'
+                        : 'bg-bg hover:bg-surface-raised text-text-primary border-border-subtle'
                     }`}
                   >
-                    {feedbackBanner.text}
+                    <Wand2 className="w-4 h-4 text-accent" strokeWidth={1.5} />
+                    Refinar com IA
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Template Selector */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <label
+                    htmlFor="campaign-template-select"
+                    className="block text-xs font-medium text-text-secondary mb-1.5"
+                  >
+                    Modelo de mensagem
+                  </label>
+                  <select
+                    id="campaign-template-select"
+                    value={activeTemplateId || ''}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      if (!id) {
+                        setActiveTemplateId(null);
+                        setMessageTemplate('');
+                        setFeedbackBanner(null);
+                        return;
+                      }
+                      const found = templates.find((t) => t.id === id);
+                      if (found) selectTemplate(found);
+                    }}
+                    className="w-full h-9 px-3 bg-bg border border-border-subtle rounded-lg text-sm text-text-primary outline-none focus:border-accent"
+                  >
+                    <option value="">Escrever do zero</option>
+                    {templates.map((template) => {
+                      const meta = MARKETING_TEMPLATE_CATEGORIES[template.category];
+                      return (
+                        <option key={template.id} value={template.id}>
+                          {template.name} ({meta.shortLabel})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                {hasUnsavedTemplateChanges && activeTemplateObj && (
+                  <div className="flex items-center gap-2 sm:pt-5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isUpdatingActiveTemplate}
+                      onClick={handleQuickSaveActiveTemplate}
+                      className="h-9 px-3 rounded-lg bg-accent/10 text-accent border border-accent/30 inline-flex items-center gap-1.5 text-xs font-medium hover:bg-accent/15 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Save className="w-4 h-4" strokeWidth={1.5} />
+                      {isUpdatingActiveTemplate ? 'Salvando...' : 'Salvar no modelo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMessageTemplate(activeTemplateObj.content)}
+                      className="h-9 px-2.5 rounded-lg border border-border-subtle inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Reverter
+                    </button>
                   </div>
                 )}
+              </div>
 
-                {/* Actions */}
-                <div className="pt-5 border-t border-border-subtle flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <p className="text-xs text-text-secondary font-medium italic">
-                    {selectedPatientObjects.length > 1
-                      ? '* Abrirá a fila assistida 1 a 1 para enviar pelo WhatsApp Web e registrar o histórico.'
-                      : '* Ao enviar ou copiar com 1 paciente selecionado, o contato é salvo no histórico.'}
-                  </p>
-                  <div className="w-full sm:w-auto flex items-center gap-2.5">
+              {/* Inline AI Variation Generator */}
+              {isAiPanelOpen && (
+                <div className="p-4 rounded-lg bg-bg border border-border-subtle space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-text-primary flex items-center gap-2">
+                      <Wand2 className="w-4 h-4 text-accent" strokeWidth={1.5} />
+                      Sugestões com IA (padrão ético CFO)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {MARKETING_AI_TONES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setAiTone(t.id)}
+                          title={t.description}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                            aiTone === t.id
+                              ? 'bg-accent text-white border-accent'
+                              : 'bg-surface text-text-secondary border-border-subtle hover:text-text-primary'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={aiInstruction}
+                      onChange={(e) => setAiInstruction(e.target.value)}
+                      placeholder="Instrução opcional (ex: foco em limpeza semestral)"
+                      className="flex-1 h-9 px-3 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
+                    />
                     <button
                       type="button"
-                      onClick={handleCopyMessage}
-                      disabled={!messageTemplate.trim()}
-                      className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-3.5 rounded-2xl text-sm font-bold bg-bg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-primary border border-border-subtle transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      disabled={aiLoading}
+                      onClick={() => void runAiVariations()}
+                      className="h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
                     >
-                      {copied ? (
-                        <>
-                          <Check className="w-4 h-4 text-emerald-500" />
-                          Copiado!
-                        </>
+                      {aiLoading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
                       ) : (
-                        <>
-                          <Copy className="w-4 h-4" />
-                          Copiar texto
-                        </>
+                        <Wand2 className="w-4 h-4" strokeWidth={1.5} />
                       )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSendMessages}
-                      disabled={
-                        selectedPatientObjects.length === 0 ||
-                        !messageTemplate.trim()
-                      }
-                      className="flex-1 sm:flex-initial flex items-center justify-center gap-2.5 bg-accent text-white px-8 py-3.5 rounded-2xl font-bold hover:bg-accent-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed shadow-md active:scale-[0.98]"
-                    >
-                      <Send className="w-4.5 h-4.5" />
-                      {selectedPatientObjects.length > 1
-                        ? `Iniciar Fila 1 a 1 (${selectedPatientObjects.length})`
-                        : 'Enviar WhatsApp'}
+                      {aiLoading ? 'Gerando...' : 'Gerar 3 opções'}
                     </button>
                   </div>
+
+                  {aiError && (
+                    <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-xs font-medium text-red-600 dark:text-red-400">
+                      {aiError}
+                    </div>
+                  )}
+
+                  {aiVariations.length > 0 && (
+                    <div className="grid grid-cols-1 gap-2">
+                      {aiVariations.map((variation, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setMessageTemplate(variation);
+                            setAiVariations([]);
+                          }}
+                          className="text-left p-3 rounded-lg bg-surface hover:border-accent border border-border-subtle transition-colors cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-accent block mb-1">
+                            Opção {idx + 1} · clique para aplicar
+                          </span>
+                          <p className="text-xs text-text-primary leading-relaxed">
+                            {variation}
+                          </p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Message Textarea & Variables */}
+              <div className="space-y-2.5">
+                <label
+                  htmlFor="campaign-message-editor"
+                  className="block text-xs font-medium text-text-secondary"
+                >
+                  Conteúdo da mensagem
+                </label>
+
+                <textarea
+                  id="campaign-message-editor"
+                  ref={composerRef}
+                  value={messageTemplate}
+                  onChange={(e) => setMessageTemplate(e.target.value)}
+                  className="w-full h-40 p-4 bg-bg border border-border-subtle rounded-lg focus:border-accent transition-colors outline-none text-text-primary leading-relaxed resize-none text-sm"
+                  placeholder="Escreva sua mensagem ou escolha um modelo acima"
+                />
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-text-muted mr-1">
+                    Variáveis
+                  </span>
+                  {MARKETING_VARIABLES.map((variable) => (
+                    <button
+                      key={variable.key}
+                      type="button"
+                      onClick={() => handleInsertVariable(variable.key)}
+                      className="px-2 py-1 rounded-md text-xs bg-bg hover:bg-surface-raised text-text-secondary hover:text-text-primary border border-border-subtle transition-colors cursor-pointer"
+                    >
+                      <code className="font-mono text-[11px] text-accent">
+                        {variable.key}
+                      </code>{' '}
+                      <span className="text-[11px]">{variable.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* CFO Ethical Compliance Advisory Banner */}
+              {cfoWarnings.length > 0 && (
+                <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/20 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-amber-700 dark:text-amber-400 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                      Atenção ética (CFO-118/2012)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={() =>
+                        void runAiVariations(
+                          'acolhedor',
+                          'Reescreva removendo descontos, preços ou promessas de resultado para cumprir integralmente o Código de Ética Odontológica (CFO).'
+                        )
+                      }
+                      className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-600 text-white hover:bg-amber-700 transition-colors inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Adequar com IA
+                    </button>
+                  </div>
+                  {cfoWarnings.map((w, idx) => (
+                    <p
+                      key={idx}
+                      className="text-xs text-amber-800/90 dark:text-amber-300/90"
+                    >
+                      <strong className="font-medium">{w.rule}</strong> ("{w.matched}"): {w.suggestion}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Live Preview */}
+              <div className="bg-bg border border-border-subtle rounded-lg p-4">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-xs font-medium text-text-secondary">
+                    Prévia ·{' '}
+                    {previewPatient ? previewPatient.name : 'Maria Silva (exemplo)'}
+                  </span>
+                </div>
+                <p className="text-sm text-text-primary whitespace-pre-wrap leading-relaxed">
+                  {renderedPreview}
+                </p>
+              </div>
+
+              {feedbackBanner && (
+                <div
+                  className={`px-4 py-3 rounded-lg text-xs font-medium border ${
+                    feedbackBanner.type === 'success'
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
+                      : feedbackBanner.type === 'error'
+                        ? 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20'
+                        : 'bg-surface-raised text-text-primary border-border-subtle'
+                  }`}
+                >
+                  {feedbackBanner.text}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="pt-4 border-t border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <p className="text-xs text-text-secondary tabular-nums">
+                  {selectedPatientObjects.length === 0
+                    ? 'Selecione ao menos um paciente na lista para enviar'
+                    : selectedPatientObjects.length === 1
+                      ? `1 paciente selecionado (${selectedPatientObjects[0].name})`
+                      : `${selectedPatientObjects.length} pacientes na fila assistida 1 a 1`}
+                </p>
+                <div className="w-full sm:w-auto flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyMessage}
+                    disabled={!messageTemplate.trim()}
+                    className="flex-1 sm:flex-initial h-10 inline-flex items-center justify-center gap-2 px-4 rounded-lg text-sm font-medium bg-bg hover:bg-surface-raised text-text-primary border border-border-subtle transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-600" strokeWidth={1.5} />
+                        Copiado
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+                        Copiar texto
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendMessages}
+                    disabled={
+                      selectedPatientObjects.length === 0 ||
+                      !messageTemplate.trim()
+                    }
+                    className="flex-1 sm:flex-initial h-10 inline-flex items-center justify-center gap-2 bg-accent text-white px-5 rounded-lg text-sm font-medium hover:bg-accent-hover transition-colors disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98] cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" strokeWidth={1.5} />
+                    {selectedPatientObjects.length > 1
+                      ? `Iniciar fila 1 a 1 (${selectedPatientObjects.length})`
+                      : 'Enviar WhatsApp'}
+                  </button>
                 </div>
               </div>
             </div>

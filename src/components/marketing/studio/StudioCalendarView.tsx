@@ -187,26 +187,26 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   };
 
   const inputClass =
-    'w-full rounded-xl border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none';
+    'w-full h-9 rounded-lg border border-border-subtle bg-bg px-3 text-xs text-text-primary focus:border-accent focus:outline-none';
 
   return (
     <div className="space-y-4">
       {/* Calendar Controls Bar */}
-      <div className="bg-surface border border-border-subtle rounded-2xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center rounded-xl border border-border-subtle bg-bg p-0.5">
+          <div className="inline-flex items-center rounded-lg border border-border-subtle bg-bg p-0.5">
             <button
               type="button"
               onClick={handlePrevPeriod}
               aria-label={viewMode === 'month' ? 'Mês anterior' : 'Semana anterior'}
-              className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+              className="p-1.5 rounded-md text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" strokeWidth={1.5} />
             </button>
             <button
               type="button"
               onClick={handleGoToday}
-              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-text-primary hover:bg-surface transition-colors whitespace-nowrap cursor-pointer"
+              className="px-2.5 py-1 rounded-md text-xs font-medium text-text-primary hover:bg-surface transition-colors whitespace-nowrap cursor-pointer"
             >
               Hoje
             </button>
@@ -214,31 +214,31 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
               type="button"
               onClick={handleNextPeriod}
               aria-label={viewMode === 'month' ? 'Próximo mês' : 'Próxima semana'}
-              className="p-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
+              className="p-1.5 rounded-md text-text-secondary hover:text-text-primary hover:bg-surface transition-colors cursor-pointer"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4" strokeWidth={1.5} />
             </button>
           </div>
 
-          <h3 className="text-sm font-bold text-text-primary tracking-tight tabular-nums ml-1">
+          <h3 className="text-sm font-medium text-text-primary tracking-tight tabular-nums ml-1">
             {formatCalendarHeading(viewMode, anchorDateKey)}
           </h3>
         </div>
 
         <div className="flex items-center justify-between md:justify-end gap-4 flex-wrap">
           <p className="text-xs text-text-secondary tabular-nums">
-            <span className="font-semibold text-text-primary">{periodStats.scheduled}</span>{' '}
+            <span className="font-mono font-medium text-text-primary">{periodStats.scheduled}</span>{' '}
             {periodStats.scheduled === 1 ? 'agendado' : 'agendados'} ·{' '}
-            <span className="font-semibold text-text-primary">{periodStats.published}</span>{' '}
+            <span className="font-mono font-medium text-text-primary">{periodStats.published}</span>{' '}
             {periodStats.published === 1 ? 'publicado' : 'publicados'} ·{' '}
-            <span className="font-semibold text-text-primary">{unscheduledProjects.length}</span>{' '}
+            <span className="font-mono font-medium text-text-primary">{unscheduledProjects.length}</span>{' '}
             sem data
           </p>
 
           <div
             role="tablist"
             aria-label="Modo de visualização do calendário"
-            className="inline-flex p-0.5 rounded-xl bg-bg border border-border-subtle"
+            className="inline-flex p-0.5 rounded-lg bg-bg border border-border-subtle"
           >
             <button
               type="button"
@@ -248,9 +248,9 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                 setViewMode('week');
                 setAnchorDateKey(selectedDateKey);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'week'
-                  ? 'bg-surface text-text-primary shadow-xs'
+                  ? 'bg-surface text-text-primary border border-border-subtle'
                   : 'text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -264,9 +264,9 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                 setViewMode('month');
                 setAnchorDateKey(selectedDateKey);
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 viewMode === 'month'
-                  ? 'bg-surface text-text-primary shadow-xs'
+                  ? 'bg-surface text-text-primary border border-border-subtle'
                   : 'text-text-secondary hover:text-text-primary'
               }`}
             >
@@ -622,7 +622,7 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                   </strong>
                   {instagramConnected
                     ? 'Publica no horário agendado quando o post já tiver mídia exportada na nuvem.'
-                    : 'Conecte o Instagram Business em Marketing → Conexões para ativar.'}
+                    : 'Conecte o Instagram Business em Marca e mídia → Conexões para ativar.'}
                 </span>
               </label>
             )}
@@ -719,14 +719,14 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                                   setPublishingId(null);
                                 }
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-pink-500/25 bg-pink-500/10 text-[11px] font-semibold text-pink-700 dark:text-pink-300 whitespace-nowrap cursor-pointer"
+                              className="h-7 inline-flex items-center gap-1 px-2 rounded-md border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-medium text-text-primary whitespace-nowrap cursor-pointer"
                             >
                               {publishingId === post.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <Loader2 className="w-3 h-3 animate-spin" strokeWidth={1.5} />
                               ) : (
-                                <Instagram className="w-3 h-3" />
+                                <Instagram className="w-3 h-3 text-text-muted" strokeWidth={1.5} />
                               )}
-                              Postar Agora
+                              Postar agora
                             </button>
                           )}
 

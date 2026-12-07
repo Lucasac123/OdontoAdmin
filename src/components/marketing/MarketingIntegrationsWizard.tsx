@@ -8,16 +8,13 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Instagram,
   KeyRound,
   Loader2,
-  Mic,
   QrCode,
   RefreshCw,
   Save,
   Server,
   ShieldCheck,
-  Sparkles,
   Wand2,
   Webhook,
 } from 'lucide-react';
@@ -121,41 +118,41 @@ const PROVIDER_CARDS: {
     title: 'Evolution API (QR Code)',
     badge: 'Recomendado · Grátis',
     summary:
-      'Conecta o WhatsApp Business da clínica por QR Code e configura o webhook automaticamente em 1 clique.',
+      'Conecta o WhatsApp Business da clínica por QR Code e registra o webhook em 1 clique',
   },
   {
     id: 'meta',
     title: 'Meta Cloud API (Oficial)',
     badge: 'Oficial · Sem VPS',
     summary:
-      'API oficial da Meta conectada direto na Vercel com 1.000 respostas/mês gratuitas na janela de 24h.',
+      'API oficial da Meta conectada na Vercel com 1.000 respostas mensais gratuitas na janela de 24h',
   },
   {
     id: 'zapi',
     title: 'Z-API (Avançado)',
     badge: 'Opcional',
     summary:
-      'Integração gerenciada brasileira com suporte direto a Instance ID, Token e Client-Token.',
+      'Integração gerenciada brasileira com suporte a Instance ID, Token e Client-Token',
   },
 ];
 
 function SourceBadge({ source }: { source: 'app' | 'vercel' | 'missing' }) {
   if (source === 'app') {
     return (
-      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-        Salvo no App (Criptografado)
+      <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+        Salvo no app
       </span>
     );
   }
   if (source === 'vercel') {
     return (
-      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+      <span className="text-xs font-medium text-text-secondary">
         Ativo via Vercel Env
       </span>
     );
   }
   return (
-    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+    <span className="text-xs text-amber-600 dark:text-amber-400">
       Configuração pendente
     </span>
   );
@@ -191,21 +188,7 @@ export const MarketingIntegrationsWizard: React.FC<
   const [zapiToken, setZapiToken] = useState('');
   const [zapiClientToken, setZapiClientToken] = useState('');
 
-  // Instagram Business (Estúdio)
-  const [showSocialPanel, setShowSocialPanel] = useState(false);
-  const [igAccountId, setIgAccountId] = useState('');
-  const [fbPageId, setFbPageId] = useState('');
-  const [igToken, setIgToken] = useState('');
-
-  // Fish Audio (Voz Clonada)
-  const [showFishPanel, setShowFishPanel] = useState(false);
-  const [fishKey, setFishKey] = useState('');
-  const [fishVoiceId, setFishVoiceId] = useState('');
-  const [fishVoiceModels, setFishVoiceModels] = useState<
-    { id: string; title: string }[]
-  >([]);
-
-  // Server checklist & secrets visibility
+  // Server checklist & secrets visibility (collapsed by default)
   const [showVercelChecklist, setShowVercelChecklist] = useState(false);
   const [showSecrets, setShowSecrets] = useState(false);
 
@@ -241,7 +224,7 @@ export const MarketingIntegrationsWizard: React.FC<
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
         throw new Error(
-          data?.error || 'Não foi possível consultar o diagnóstico de marketing.'
+          data?.error || 'Não foi possível consultar o diagnóstico de marketing'
         );
       }
 
@@ -250,9 +233,6 @@ export const MarketingIntegrationsWizard: React.FC<
       setEvoInstance(data.providers.evolution.instance || '');
       setMetaPhoneId(data.providers.metaWhatsApp.phoneNumberId || '');
       setZapiId(data.providers.zapi.instanceId || '');
-      setIgAccountId(data.providers.instagramMeta.instagramAccountId || '');
-      setFbPageId(data.providers.instagramMeta.facebookPageId || '');
-      setFishVoiceId(data.providers.fishAudio.voiceId || '');
 
       onHealthUpdate?.({
         firestoreAdminReady: Boolean(data.serverChecklist.firebaseAdmin.ready),
@@ -267,7 +247,7 @@ export const MarketingIntegrationsWizard: React.FC<
       });
     } catch (err: any) {
       setLoadError(
-        err?.message || 'Erro ao carregar status das integrações.'
+        err?.message || 'Erro ao carregar status das integrações'
       );
     } finally {
       setLoading(false);
@@ -305,7 +285,7 @@ export const MarketingIntegrationsWizard: React.FC<
         onChangeWebhookSecret(data.secret);
         setFeedback({
           type: 'info',
-          text: 'Novo segredo gerado! Clique em "Salvar credenciais" ou salve a configuração para aplicá-lo.',
+          text: 'Novo segredo gerado. Salve as credenciais para aplicá-lo',
         });
       }
     } catch {
@@ -321,7 +301,7 @@ export const MarketingIntegrationsWizard: React.FC<
     setFeedback(null);
     try {
       const idToken = await getToken();
-      if (!idToken) throw new Error('Faça login novamente.');
+      if (!idToken) throw new Error('Faça login novamente');
 
       const res = await fetch('/api/marketing-config', {
         method: 'POST',
@@ -339,7 +319,7 @@ export const MarketingIntegrationsWizard: React.FC<
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Falha ao salvar credenciais.');
+        throw new Error(data?.error || 'Falha ao salvar credenciais');
       }
 
       setEvoKey('');
@@ -347,19 +327,17 @@ export const MarketingIntegrationsWizard: React.FC<
       setMetaVerifyToken('');
       setZapiToken('');
       setZapiClientToken('');
-      setIgToken('');
-      setFishKey('');
 
       setFeedback({
         type: 'success',
-        text: data.message || 'Credenciais salvas e criptografadas!',
+        text: data.message || 'Credenciais salvas e criptografadas',
       });
       await fetchDiagnostics();
       return true;
     } catch (err: any) {
       setFeedback({
         type: 'error',
-        text: err?.message || 'Erro ao salvar credenciais.',
+        text: err?.message || 'Erro ao salvar credenciais',
       });
       return false;
     } finally {
@@ -368,7 +346,7 @@ export const MarketingIntegrationsWizard: React.FC<
   };
 
   const testProviderConnection = async (
-    provider: 'evolution' | 'meta' | 'zapi' | 'instagram' | 'fish_audio',
+    provider: 'evolution' | 'meta' | 'zapi',
     credentials: Record<string, string>
   ) => {
     setTestingTarget(provider);
@@ -377,7 +355,7 @@ export const MarketingIntegrationsWizard: React.FC<
     setPairingCode(null);
     try {
       const idToken = await getToken();
-      if (!idToken) throw new Error('Faça login novamente.');
+      if (!idToken) throw new Error('Faça login novamente');
 
       const res = await fetch('/api/marketing-config', {
         method: 'POST',
@@ -393,26 +371,20 @@ export const MarketingIntegrationsWizard: React.FC<
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) {
-        throw new Error(data?.error || 'Falha ao testar conexão.');
+        throw new Error(data?.error || 'Falha ao testar conexão');
       }
 
       if (data.qrBase64) setQrCodeBase64(data.qrBase64);
       if (data.pairingCode) setPairingCode(data.pairingCode);
-      if (Array.isArray(data.models)) {
-        setFishVoiceModels(data.models);
-        if (data.models.length > 0 && !fishVoiceId) {
-          setFishVoiceId(data.models[0].id);
-        }
-      }
 
       setFeedback({
         type: data.connected === false ? 'info' : 'success',
-        text: data.message || 'Conexão testada com sucesso!',
+        text: data.message || 'Conexão validada',
       });
     } catch (err: any) {
       setFeedback({
         type: 'error',
-        text: err?.message || 'Erro ao testar conexão.',
+        text: err?.message || 'Erro ao testar conexão',
       });
     } finally {
       setTestingTarget(null);
@@ -424,7 +396,7 @@ export const MarketingIntegrationsWizard: React.FC<
     setFeedback(null);
     try {
       const idToken = await getToken();
-      if (!idToken) throw new Error('Faça login novamente.');
+      if (!idToken) throw new Error('Faça login novamente');
 
       const res = await fetch('/api/marketing-config', {
         method: 'POST',
@@ -442,17 +414,17 @@ export const MarketingIntegrationsWizard: React.FC<
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok) {
         throw new Error(
-          data?.error || 'Não foi possível registrar o webhook automaticamente.'
+          data?.error || 'Não foi possível registrar o webhook automaticamente'
         );
       }
       setFeedback({
         type: 'success',
-        text: data.message || 'Webhook configurado automaticamente!',
+        text: data.message || 'Webhook configurado automaticamente',
       });
     } catch (err: any) {
       setFeedback({
         type: 'error',
-        text: err?.message || 'Erro ao configurar webhook.',
+        text: err?.message || 'Erro ao configurar webhook',
       });
     } finally {
       setRegisteringWebhook(false);
@@ -469,17 +441,17 @@ export const MarketingIntegrationsWizard: React.FC<
         { key: 'gemini', label: 'IA Gemini', ...diag.serverChecklist.gemini },
         {
           key: 'firebaseAdmin',
-          label: 'Agenda & Banco Seguro (Firebase Admin)',
+          label: 'Agenda e banco seguro (Firebase Admin)',
           ...diag.serverChecklist.firebaseAdmin,
         },
         {
           key: 'blobStorage',
-          label: 'Vercel Blob (Mídias do Estúdio)',
+          label: 'Vercel Blob (mídias do Estúdio)',
           ...diag.serverChecklist.blobStorage,
         },
         {
           key: 'cronSecret',
-          label: 'Cron Secret (Lembretes & Posts)',
+          label: 'Cron Secret (lembretes e posts)',
           ...diag.serverChecklist.cronSecret,
         },
         {
@@ -494,26 +466,28 @@ export const MarketingIntegrationsWizard: React.FC<
         },
         {
           key: 'encryptionKey',
-          label: 'Chave de Criptografia AES-256',
+          label: 'Chave de criptografia AES-256',
           ...diag.serverChecklist.encryptionKey,
         },
       ]
     : [];
 
   const pendingServerCount = checklistItems.filter((i) => !i.ready).length;
+  const inputClass =
+    'w-full h-9 px-3 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent';
 
   return (
     <div className="space-y-5">
-      {/* STEP 01: WHATSAPP CONNECTION + IN-APP CREDENTIALS */}
-      <div className="bg-surface p-6 rounded-2xl border border-border-subtle space-y-5">
+      {/* WhatsApp Connection + In-app Encrypted Credentials */}
+      <section className="bg-surface p-5 rounded-xl border border-border-subtle space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-accent" />
-              01. Central de Chaves, WhatsApp e Webhooks
+            <h3 className="text-sm font-medium text-text-primary flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+              Provedor de WhatsApp e webhooks
             </h3>
             <p className="text-xs text-text-secondary mt-0.5">
-              Configure direto aqui (salvo criptografado no servidor) ou use variáveis de ambiente na Vercel.
+              Salve as chaves criptografadas no app ou use variáveis de ambiente na Vercel
             </p>
           </div>
 
@@ -521,11 +495,12 @@ export const MarketingIntegrationsWizard: React.FC<
             <button
               type="button"
               onClick={() => void fetchDiagnostics()}
-              className="p-2 rounded-lg border border-border-subtle text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-border-subtle text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
               title="Recarregar diagnóstico"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`}
+                strokeWidth={1.5}
               />
             </button>
             <label className="inline-flex items-center gap-2 cursor-pointer select-none shrink-0">
@@ -533,17 +508,17 @@ export const MarketingIntegrationsWizard: React.FC<
                 type="checkbox"
                 checked={enabled}
                 onChange={(e) => onToggleEnabled(e.target.checked)}
-                className="w-4 h-4 rounded text-accent border-border-subtle"
+                className="w-4 h-4 rounded accent-accent border-border-subtle"
               />
-              <span className="text-xs font-semibold text-text-primary whitespace-nowrap">
-                Ativar Atendente
+              <span className="text-xs font-medium text-text-primary whitespace-nowrap">
+                Ativar atendente
               </span>
             </label>
           </div>
         </div>
 
         {loadError && (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
+          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
             {loadError}
           </div>
         )}
@@ -563,21 +538,21 @@ export const MarketingIntegrationsWizard: React.FC<
                 key={card.id}
                 type="button"
                 onClick={() => onChangeProvider(card.id)}
-                className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                className={`text-left p-3.5 rounded-lg border transition-colors cursor-pointer ${
                   selected
-                    ? 'border-accent bg-accent/5'
-                    : 'border-border-subtle bg-bg/50 hover:border-accent/40'
+                    ? 'border-accent bg-accent/6'
+                    : 'border-border-subtle bg-bg/50 hover:bg-surface-raised'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-text-primary">
+                  <p className="text-xs font-medium text-text-primary">
                     {card.title}
                   </p>
                   {status?.ready && (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" strokeWidth={1.5} />
                   )}
                 </div>
-                <p className="text-[11px] font-semibold text-accent mt-1">
+                <p className="text-[11px] font-medium text-accent mt-1">
                   {card.badge}
                 </p>
                 <p className="text-[11px] text-text-secondary mt-1 leading-relaxed">
@@ -589,11 +564,11 @@ export const MarketingIntegrationsWizard: React.FC<
         </div>
 
         {/* Active Provider Credentials Form */}
-        <div className="p-4 rounded-xl bg-bg/70 border border-border-subtle space-y-4">
+        <div className="p-4 rounded-lg bg-bg border border-border-subtle space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-text-primary">
-                Credenciais —{' '}
+            <div className="flex items-center gap-2.5">
+              <span className="text-xs font-medium text-text-primary">
+                Credenciais ·{' '}
                 {PROVIDER_CARDS.find((c) => c.id === activeProvider)?.title}
               </span>
               {diag && (
@@ -611,14 +586,14 @@ export const MarketingIntegrationsWizard: React.FC<
             <button
               type="button"
               onClick={() => setShowSecrets((s) => !s)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-text-secondary hover:text-text-primary cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer"
             >
               {showSecrets ? (
-                <EyeOff className="w-3.5 h-3.5" />
+                <EyeOff className="w-3.5 h-3.5" strokeWidth={1.5} />
               ) : (
-                <Eye className="w-3.5 h-3.5" />
+                <Eye className="w-3.5 h-3.5" strokeWidth={1.5} />
               )}
-              {showSecrets ? 'Ocultar campos' : 'Mostrar campos'}
+              {showSecrets ? 'Ocultar chaves' : 'Mostrar chaves'}
             </button>
           </div>
 
@@ -626,7 +601,7 @@ export const MarketingIntegrationsWizard: React.FC<
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     URL da Evolution API
                   </label>
                   <input
@@ -634,23 +609,23 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={evoUrl}
                     onChange={(e) => setEvoUrl(e.target.value)}
                     placeholder="https://sua-evolution.onrender.com"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
-                    Nome da Instância
+                  <label className="block text-xs text-text-secondary mb-1">
+                    Nome da instância
                   </label>
                   <input
                     type="text"
                     value={evoInstance}
                     onChange={(e) => setEvoInstance(e.target.value)}
                     placeholder="clinica-principal"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     API Key{' '}
                     {diag?.providers.evolution.apiKeyMasked && (
                       <span className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -667,7 +642,7 @@ export const MarketingIntegrationsWizard: React.FC<
                         ? 'Manter atual ou colar nova'
                         : 'Cole a API Key global'
                     }
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -685,14 +660,14 @@ export const MarketingIntegrationsWizard: React.FC<
                       },
                     })
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingTarget === 'evolution' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <Save className="w-3.5 h-3.5" />
+                    <Save className="w-3.5 h-3.5" strokeWidth={1.5} />
                   )}
-                  Salvar no App
+                  Salvar no app
                 </button>
                 <button
                   type="button"
@@ -704,12 +679,12 @@ export const MarketingIntegrationsWizard: React.FC<
                       apiKey: evoKey,
                     })
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-surface hover:bg-accent/10 text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-surface hover:bg-surface-raised text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {testingTarget === 'evolution' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <QrCode className="w-3.5 h-3.5 text-accent" />
+                    <QrCode className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                   )}
                   Testar / Gerar QR Code
                 </button>
@@ -717,19 +692,19 @@ export const MarketingIntegrationsWizard: React.FC<
                   type="button"
                   disabled={registeringWebhook}
                   onClick={() => void handleRegisterEvolutionWebhook()}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-surface hover:bg-surface-raised text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {registeringWebhook ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <Webhook className="w-3.5 h-3.5" />
+                    <Webhook className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                   )}
-                  Configurar Webhook (1 clique)
+                  Configurar webhook (1 clique)
                 </button>
               </div>
 
               {(qrCodeBase64 || pairingCode) && (
-                <div className="p-4 rounded-xl bg-surface border border-accent/30 flex flex-col sm:flex-row items-center gap-4">
+                <div className="p-4 rounded-lg bg-surface border border-accent/30 flex flex-col sm:flex-row items-center gap-4">
                   {qrCodeBase64 && (
                     <img
                       src={
@@ -738,19 +713,18 @@ export const MarketingIntegrationsWizard: React.FC<
                           : `data:image/png;base64,${qrCodeBase64}`
                       }
                       alt="QR Code WhatsApp Evolution API"
-                      className="w-40 h-40 rounded-xl border border-border-subtle bg-white p-2 object-contain"
+                      className="w-40 h-40 rounded-lg border border-border-subtle bg-white p-2 object-contain"
                     />
                   )}
                   <div className="space-y-1.5 text-xs text-text-secondary">
-                    <p className="font-bold text-text-primary">
+                    <p className="font-medium text-text-primary">
                       Escaneie no WhatsApp Business da clínica
                     </p>
                     <p>
-                      Abra o WhatsApp no celular → Dispositivos conectados →
-                      Conectar dispositivo.
+                      Abra o WhatsApp no celular → Dispositivos conectados → Conectar dispositivo
                     </p>
                     {pairingCode && (
-                      <p className="font-mono font-bold text-accent text-sm">
+                      <p className="font-mono font-medium text-accent text-sm tabular-nums">
                         Código de pareamento: {pairingCode}
                       </p>
                     )}
@@ -764,7 +738,7 @@ export const MarketingIntegrationsWizard: React.FC<
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     Phone Number ID
                   </label>
                   <input
@@ -772,11 +746,11 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={metaPhoneId}
                     onChange={(e) => setMetaPhoneId(e.target.value)}
                     placeholder="Ex: 109876543210987"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     Access Token{' '}
                     {diag?.providers.metaWhatsApp.accessTokenMasked && (
                       <span className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -789,11 +763,11 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={metaToken}
                     onChange={(e) => setMetaToken(e.target.value)}
                     placeholder="Token permanente do System User"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     Verify Token{' '}
                     {diag?.providers.metaWhatsApp.verifyTokenMasked && (
                       <span className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -806,7 +780,7 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={metaVerifyToken}
                     onChange={(e) => setMetaVerifyToken(e.target.value)}
                     placeholder="Opcional (ou usa o da Vercel)"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -828,14 +802,14 @@ export const MarketingIntegrationsWizard: React.FC<
                       },
                     })
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingTarget === 'meta' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <Save className="w-3.5 h-3.5" />
+                    <Save className="w-3.5 h-3.5" strokeWidth={1.5} />
                   )}
-                  Salvar no App
+                  Salvar no app
                 </button>
                 <button
                   type="button"
@@ -846,14 +820,14 @@ export const MarketingIntegrationsWizard: React.FC<
                       accessToken: metaToken,
                     })
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-surface hover:bg-accent/10 text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-surface hover:bg-surface-raised text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {testingTarget === 'meta' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <ShieldCheck className="w-3.5 h-3.5 text-accent" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                   )}
-                  Validar Número Meta
+                  Validar número Meta
                 </button>
               </div>
             </div>
@@ -863,7 +837,7 @@ export const MarketingIntegrationsWizard: React.FC<
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     Instance ID
                   </label>
                   <input
@@ -871,11 +845,11 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={zapiId}
                     onChange={(e) => setZapiId(e.target.value)}
                     placeholder="ID da instância Z-API"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={`${inputClass} font-mono`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     Token{' '}
                     {diag?.providers.zapi.tokenMasked && (
                       <span className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -888,11 +862,11 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={zapiToken}
                     onChange={(e) => setZapiToken(e.target.value)}
                     placeholder="Token da instância"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                  <label className="block text-xs text-text-secondary mb-1">
                     Client-Token (segurança)
                   </label>
                   <input
@@ -900,7 +874,7 @@ export const MarketingIntegrationsWizard: React.FC<
                     value={zapiClientToken}
                     onChange={(e) => setZapiClientToken(e.target.value)}
                     placeholder="Opcional"
-                    className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                    className={inputClass}
                   />
                 </div>
               </div>
@@ -922,14 +896,14 @@ export const MarketingIntegrationsWizard: React.FC<
                       },
                     })
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {savingTarget === 'zapi' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <Save className="w-3.5 h-3.5" />
+                    <Save className="w-3.5 h-3.5" strokeWidth={1.5} />
                   )}
-                  Salvar no App
+                  Salvar no app
                 </button>
                 <button
                   type="button"
@@ -941,12 +915,12 @@ export const MarketingIntegrationsWizard: React.FC<
                       clientToken: zapiClientToken,
                     })
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-surface hover:bg-accent/10 text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-surface hover:bg-surface-raised text-text-primary border border-border-subtle inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {testingTarget === 'zapi' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <ShieldCheck className="w-3.5 h-3.5 text-accent" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                   )}
                   Testar Z-API
                 </button>
@@ -957,29 +931,29 @@ export const MarketingIntegrationsWizard: React.FC<
           {/* Webhook URL + Secret Generator */}
           <div className="pt-3 border-t border-border-subtle space-y-3">
             <div>
-              <label className="block text-[11px] font-semibold text-text-secondary mb-1">
-                URL do Webhook desta clínica ({activeProvider.toUpperCase()})
+              <label className="block text-xs text-text-secondary mb-1">
+                URL do webhook ({activeProvider.toUpperCase()})
               </label>
               <div className="flex gap-2">
                 <input
                   type="text"
                   readOnly
                   value={activeWebhookUrl}
-                  className="flex-1 px-3 py-2 bg-surface border border-border-subtle rounded-xl text-[11px] font-mono tabular-nums text-text-primary outline-none"
+                  className="flex-1 h-9 px-3 bg-surface border border-border-subtle rounded-lg text-xs font-mono tabular-nums text-text-primary outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => void copyText('webhook', activeWebhookUrl)}
-                  className="px-3 py-2 rounded-xl text-xs font-semibold bg-surface hover:bg-accent/10 text-text-primary border border-border-subtle inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  className="h-9 px-3 rounded-lg text-xs font-medium bg-surface hover:bg-surface-raised text-text-primary border border-border-subtle inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
                   {copiedKey === 'webhook' ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      <Check className="w-3.5 h-3.5 text-emerald-500" strokeWidth={1.5} />
                       Copiado
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                       Copiar
                     </>
                   )}
@@ -989,8 +963,8 @@ export const MarketingIntegrationsWizard: React.FC<
 
             <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
               <div className="flex-1">
-                <label className="block text-[11px] font-semibold text-text-secondary mb-1">
-                  Segredo do Webhook / Cron{' '}
+                <label className="block text-xs text-text-secondary mb-1">
+                  Segredo do webhook / cron{' '}
                   {diag?.webhookSecretMasked && (
                     <span className="font-mono text-emerald-600 dark:text-emerald-400">
                       (Ativo: {diag.webhookSecretMasked})
@@ -1002,15 +976,15 @@ export const MarketingIntegrationsWizard: React.FC<
                   value={webhookSecretDraft}
                   onChange={(e) => onChangeWebhookSecret(e.target.value)}
                   placeholder="Opcional — usa o segredo automático da Vercel"
-                  className="w-full px-3 py-2 bg-surface border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                  className={inputClass}
                 />
               </div>
               <button
                 type="button"
                 onClick={() => void handleGenerateSecret()}
-                className="px-3 py-2 rounded-xl text-xs font-semibold bg-surface hover:bg-accent/10 text-accent border border-border-subtle inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                className="h-9 px-3 rounded-lg text-xs font-medium bg-surface hover:bg-surface-raised text-text-primary border border-border-subtle inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <Wand2 className="w-3.5 h-3.5" />
+                <Wand2 className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                 Gerar segredo forte
               </button>
             </div>
@@ -1018,237 +992,37 @@ export const MarketingIntegrationsWizard: React.FC<
 
           {feedback && (
             <div
-              className={`p-3 rounded-xl text-xs font-medium border ${
+              className={`p-3 rounded-lg text-xs font-medium border ${
                 feedback.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                  ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                   : feedback.type === 'error'
-                    ? 'bg-red-500/10 border-red-500/25 text-red-700 dark:text-red-300'
-                    : 'bg-accent/10 border-accent/25 text-text-primary'
+                    ? 'bg-red-500/10 border-red-500/20 text-red-700 dark:text-red-300'
+                    : 'bg-surface border-border-subtle text-text-primary'
               }`}
             >
               {feedback.text}
             </div>
           )}
         </div>
+      </section>
 
-        {/* Optional Studio Integrations: Instagram Business & Fish Audio */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {/* Instagram / Meta Graph API Card */}
-          <div className="p-4 rounded-xl bg-bg/60 border border-border-subtle space-y-3">
-            <button
-              type="button"
-              onClick={() => setShowSocialPanel((s) => !s)}
-              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Instagram className="w-4 h-4 text-pink-500 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-text-primary truncate">
-                    Instagram Business (Estúdio)
-                  </p>
-                  <p className="text-[11px] text-text-secondary truncate">
-                    {diag?.providers.instagramMeta.ready
-                      ? `Conectado${
-                          diag.providers.instagramMeta.username
-                            ? ` · @${diag.providers.instagramMeta.username}`
-                            : ''
-                        }`
-                      : 'Opcional · publique direto pelo Estúdio'}
-                  </p>
-                </div>
-              </div>
-              {showSocialPanel ? (
-                <ChevronUp className="w-4 h-4 text-text-muted shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-text-muted shrink-0" />
-              )}
-            </button>
-
-            {showSocialPanel && (
-              <div className="pt-2 border-t border-border-subtle space-y-2.5">
-                {diag && (
-                  <SourceBadge source={diag.providers.instagramMeta.source} />
-                )}
-                <input
-                  type="text"
-                  value={igAccountId}
-                  onChange={(e) => setIgAccountId(e.target.value)}
-                  placeholder="Instagram Business Account ID (ex: 1784...)"
-                  className="w-full px-3 py-1.5 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
-                />
-                <input
-                  type="text"
-                  value={fbPageId}
-                  onChange={(e) => setFbPageId(e.target.value)}
-                  placeholder="Facebook Page ID (opcional)"
-                  className="w-full px-3 py-1.5 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
-                />
-                <input
-                  type={showSecrets ? 'text' : 'password'}
-                  value={igToken}
-                  onChange={(e) => setIgToken(e.target.value)}
-                  placeholder={
-                    diag?.providers.instagramMeta.accessTokenMasked
-                      ? `Token salvo (${diag.providers.instagramMeta.accessTokenMasked})`
-                      : 'Meta Graph Access Token'
-                  }
-                  className="w-full px-3 py-1.5 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={savingTarget === 'instagram'}
-                    onClick={() =>
-                      void saveProviderCreds('instagram', {
-                        instagramMeta: {
-                          instagramAccountId: igAccountId,
-                          facebookPageId: fbPageId,
-                          ...(igToken.trim()
-                            ? { accessToken: igToken.trim() }
-                            : {}),
-                        },
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-accent text-white hover:bg-accent-hover cursor-pointer"
-                  >
-                    Salvar Instagram
-                  </button>
-                  <button
-                    type="button"
-                    disabled={testingTarget === 'instagram'}
-                    onClick={() =>
-                      void testProviderConnection('instagram', {
-                        instagramAccountId: igAccountId,
-                        accessToken: igToken,
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-border-subtle text-text-primary hover:bg-accent/10 cursor-pointer"
-                  >
-                    Testar @perfil
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Fish Audio Voice Cloning Card */}
-          <div className="p-4 rounded-xl bg-bg/60 border border-border-subtle space-y-3">
-            <button
-              type="button"
-              onClick={() => setShowFishPanel((s) => !s)}
-              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Mic className="w-4 h-4 text-accent shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-text-primary truncate">
-                    Fish Audio · Voz Clonada (Opcional)
-                  </p>
-                  <p className="text-[11px] text-text-secondary truncate">
-                    {diag?.providers.fishAudio.ready
-                      ? 'Fish Audio conectado (além da Voz Gemini nativa)'
-                      : 'Opcional · Gemini Voice Replication já funciona grátis'}
-                  </p>
-                </div>
-              </div>
-              {showFishPanel ? (
-                <ChevronUp className="w-4 h-4 text-text-muted shrink-0" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-text-muted shrink-0" />
-              )}
-            </button>
-
-            {showFishPanel && (
-              <div className="pt-2 border-t border-border-subtle space-y-2.5">
-                {diag && (
-                  <SourceBadge source={diag.providers.fishAudio.source} />
-                )}
-                <input
-                  type={showSecrets ? 'text' : 'password'}
-                  value={fishKey}
-                  onChange={(e) => setFishKey(e.target.value)}
-                  placeholder={
-                    diag?.providers.fishAudio.apiKeyMasked
-                      ? `Chave salva (${diag.providers.fishAudio.apiKeyMasked})`
-                      : 'FISH_AUDIO_API_KEY'
-                  }
-                  className="w-full px-3 py-1.5 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
-                />
-                <input
-                  type="text"
-                  value={fishVoiceId}
-                  onChange={(e) => setFishVoiceId(e.target.value)}
-                  placeholder="Reference / Voice ID (ex: 7f92...)"
-                  className="w-full px-3 py-1.5 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
-                />
-                {fishVoiceModels.length > 0 && (
-                  <select
-                    value={fishVoiceId}
-                    onChange={(e) => setFishVoiceId(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-surface border border-border-subtle rounded-lg text-xs text-text-primary"
-                  >
-                    {fishVoiceModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.title} ({m.id.slice(0, 8)}…)
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={savingTarget === 'fish_audio'}
-                    onClick={() =>
-                      void saveProviderCreds('fish_audio', {
-                        fishAudio: {
-                          ...(fishKey.trim()
-                            ? { apiKey: fishKey.trim() }
-                            : {}),
-                          voiceId: fishVoiceId,
-                          voiceName:
-                            fishVoiceModels.find((m) => m.id === fishVoiceId)
-                              ?.title || '',
-                        },
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-accent text-white hover:bg-accent-hover cursor-pointer"
-                  >
-                    Salvar Fish Audio
-                  </button>
-                  <button
-                    type="button"
-                    disabled={testingTarget === 'fish_audio'}
-                    onClick={() =>
-                      void testProviderConnection('fish_audio', {
-                        apiKey: fishKey,
-                        voiceId: fishVoiceId,
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-border-subtle text-text-primary hover:bg-accent/10 cursor-pointer"
-                  >
-                    Listar Vozes & Testar
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* STEP 02: GRANULAR VERCEL SERVER DIAGNOSTICS */}
-      <div className="bg-surface p-6 rounded-2xl border border-border-subtle space-y-4">
+      {/* Collapsible Vercel Infrastructure Diagnostics */}
+      <section className="bg-surface p-5 rounded-xl border border-border-subtle space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-              <Server className="w-4 h-4 text-accent" />
-              02. Diagnóstico da Infraestrutura (Vercel)
-            </h3>
-            <p className="text-xs text-text-secondary mt-0.5">
-              {pendingServerCount === 0
-                ? 'Todas as chaves de infraestrutura da Vercel estão ativas!'
-                : `${pendingServerCount} item(ns) pendente(s) nas variáveis de ambiente da Vercel.`}
-            </p>
+          <div className="flex items-center gap-2.5">
+            <Server className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
+            <div>
+              <h3 className="text-sm font-medium text-text-primary">
+                Diagnóstico da infraestrutura (Vercel)
+              </h3>
+              <p className="text-xs text-text-secondary">
+                {pendingServerCount === 0
+                  ? 'Infraestrutura pronta'
+                  : `${pendingServerCount} variável(is) pendente(s) na Vercel`}
+              </p>
+            </div>
           </div>
+
           <div className="flex items-center gap-2">
             {diag?.missingVercelEnvTemplate && (
               <button
@@ -1256,17 +1030,17 @@ export const MarketingIntegrationsWizard: React.FC<
                 onClick={() =>
                   void copyText('env-pack', diag.missingVercelEnvTemplate)
                 }
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-accent/10 text-accent border border-accent/20 hover:bg-accent/20 inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-8 px-3 rounded-lg text-xs font-medium bg-bg text-text-primary border border-border-subtle hover:bg-surface-raised inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {copiedKey === 'env-pack' ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-emerald-500" />
-                    Pacote copiado
+                    <Check className="w-3.5 h-3.5 text-emerald-500" strokeWidth={1.5} />
+                    Copiado
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Copiar pacote .env pendente
+                    <Copy className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                    Copiar .env pendente
                   </>
                 )}
               </button>
@@ -1274,59 +1048,41 @@ export const MarketingIntegrationsWizard: React.FC<
             <button
               type="button"
               onClick={() => setShowVercelChecklist((s) => !s)}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-border-subtle text-text-secondary hover:text-text-primary cursor-pointer"
+              className="h-8 px-3 rounded-lg text-xs font-medium border border-border-subtle text-text-secondary hover:text-text-primary inline-flex items-center gap-1 cursor-pointer"
             >
-              {showVercelChecklist ? 'Ocultar detalhes' : 'Ver checklist'}
+              {showVercelChecklist ? (
+                <>
+                  Ocultar
+                  <ChevronUp className="w-3.5 h-3.5" strokeWidth={1.5} />
+                </>
+              ) : (
+                <>
+                  Ver checklist
+                  <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.5} />
+                </>
+              )}
             </button>
           </div>
         </div>
 
-        {/* Summary row */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {checklistItems.slice(0, 4).map((item) => (
-            <div
-              key={item.key}
-              className="p-3 rounded-xl bg-bg/60 border border-border-subtle"
-            >
-              <p className="text-[11px] font-medium text-text-muted truncate">
-                {item.label}
-              </p>
-              <p
-                className={`text-xs font-semibold mt-1 flex items-center gap-1.5 ${
-                  item.ready
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              >
-                {item.ready ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                )}
-                {item.ready ? 'Ativa' : 'Pendente'}
-              </p>
-            </div>
-          ))}
-        </div>
-
         {showVercelChecklist && (
-          <div className="space-y-2 pt-2 border-t border-border-subtle">
+          <div className="divide-y divide-border-subtle border-t border-border-subtle pt-2">
             {checklistItems.map((item) => (
               <div
                 key={item.key}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-bg/50 border border-border-subtle text-xs"
+                className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
               >
-                <div>
-                  <div className="flex items-center gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`w-2 h-2 rounded-full ${
+                      className={`w-2 h-2 rounded-full shrink-0 ${
                         item.ready ? 'bg-emerald-500' : 'bg-amber-500'
                       }`}
                     />
-                    <span className="font-bold text-text-primary">
+                    <span className="font-medium text-text-primary">
                       {item.label}
                     </span>
-                    <code className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface border border-border-subtle text-text-secondary">
+                    <code className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-bg border border-border-subtle text-text-secondary">
                       {item.envVars.join(', ')}
                     </code>
                   </div>
@@ -1335,7 +1091,7 @@ export const MarketingIntegrationsWizard: React.FC<
                   </p>
                 </div>
                 <span
-                  className={`text-[11px] font-bold shrink-0 ${
+                  className={`text-xs font-medium shrink-0 ${
                     item.ready
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-amber-600 dark:text-amber-400'
@@ -1347,7 +1103,7 @@ export const MarketingIntegrationsWizard: React.FC<
             ))}
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 };

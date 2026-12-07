@@ -7,7 +7,6 @@ import {
   Loader2,
   Palette,
   Save,
-  Sparkles,
   Trash2,
   Type,
   Upload,
@@ -698,9 +697,9 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
             type="button"
             disabled={isSaving}
             onClick={() => onApplyToCurrentAndEdit(draft)}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="w-full h-9 inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5 text-accent" />
+            <Check className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
             Salvar e aplicar ao projeto aberto
           </button>
         </div>

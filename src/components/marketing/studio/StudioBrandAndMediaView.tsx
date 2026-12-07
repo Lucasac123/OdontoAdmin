@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
   Images,
+  Link2,
   Loader2,
   Mic,
   Palette,
@@ -22,6 +23,7 @@ import {
 } from '../../../services/studioAiMediaService';
 import { StudioBrandKitView } from './StudioBrandKitView';
 import { StudioMediaLibraryView } from './StudioMediaLibraryView';
+import { StudioConnectionsView } from './StudioConnectionsView';
 
 interface StudioBrandAndMediaViewProps {
   brandKit: StudioBrandKit;
@@ -44,6 +46,10 @@ interface StudioBrandAndMediaViewProps {
   ) => Promise<void>;
   onDeleteClinicMedia: (id: string) => Promise<void>;
   onUseMediaInActiveScene: (mediaId: string) => void;
+  onConnectionsUpdated?: (status: {
+    instagramReady: boolean;
+    fishAudioReady: boolean;
+  }) => void;
   onFeedback: (banner: {
     type: 'success' | 'error' | 'info';
     text: string;
@@ -65,9 +71,10 @@ export const StudioBrandAndMediaView: React.FC<
   onUpdateClinicMedia,
   onDeleteClinicMedia,
   onUseMediaInActiveScene,
+  onConnectionsUpdated,
   onFeedback,
 }) => {
-  const [section, setSection] = useState<'media' | 'brand' | 'voice'>('media');
+  const [section, setSection] = useState<'media' | 'brand' | 'voice' | 'connections'>('media');
 
   // Voice cloning state (Gemini Voice Replication)
   const [voiceName, setVoiceName] = useState(
@@ -195,46 +202,88 @@ export const StudioBrandAndMediaView: React.FC<
   };
 
   return (
-    <div className="space-y-4">
-      <div className="bg-surface border border-border-subtle rounded-2xl p-2 inline-flex flex-wrap gap-1">
+    <div className="space-y-5">
+      <div
+        role="tablist"
+        aria-label="Seções de Marca e mídia"
+        className="flex items-center gap-5 border-b border-border-subtle overflow-x-auto hide-scrollbar"
+      >
         <button
           type="button"
+          role="tab"
+          aria-selected={section === 'media'}
           onClick={() => setSection('media')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
             section === 'media'
-              ? 'bg-accent text-white shadow-xs'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
           }`}
         >
-          <Images className="w-3.5 h-3.5" />
-          Mídia da Clínica ({clinicMedia.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('voice')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-            section === 'voice'
-              ? 'bg-accent text-white shadow-xs'
-              : 'text-text-secondary hover:text-text-primary'
-          }`}
-        >
-          <Mic className="w-3.5 h-3.5" />
-          Minha Voz IA
-          {brandKit.clonedVoice?.voiceId && (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+          <Images className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+          <span>Mídia da clínica</span>
+          <span className="font-mono text-[11px] tabular-nums text-text-muted">
+            {clinicMedia.length}
+          </span>
+          {section === 'media' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
           )}
         </button>
+
         <button
           type="button"
+          role="tab"
+          aria-selected={section === 'brand'}
           onClick={() => setSection('brand')}
-          className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
             section === 'brand'
-              ? 'bg-accent text-white shadow-xs'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
           }`}
         >
-          <Palette className="w-3.5 h-3.5" />
-          Identidade Visual
+          <Palette className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+          <span>Identidade visual</span>
+          {section === 'brand' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'voice'}
+          onClick={() => setSection('voice')}
+          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            section === 'voice'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
+          }`}
+        >
+          <Mic className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+          <span>Minha voz IA</span>
+          {brandKit.clonedVoice?.voiceId && (
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Voz clonada ativa" />
+          )}
+          {section === 'voice' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === 'connections'}
+          onClick={() => setSection('connections')}
+          className={`relative pb-2.5 text-xs inline-flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+            section === 'connections'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
+          }`}
+        >
+          <Link2 className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+          <span>Conexões</span>
+          {section === 'connections' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+          )}
         </button>
       </div>
 
@@ -260,29 +309,33 @@ export const StudioBrandAndMediaView: React.FC<
         />
       )}
 
+      {section === 'connections' && (
+        <StudioConnectionsView onConnectionsUpdated={onConnectionsUpdated} />
+      )}
+
       {section === 'voice' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Gemini Native Voice Replication */}
-          <div className="lg:col-span-7 bg-surface border border-border-subtle rounded-2xl p-6 space-y-5">
+          <div className="lg:col-span-7 bg-surface border border-border-subtle rounded-xl p-5 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-text-primary flex items-center gap-2">
-                  <Mic className="w-4 h-4 text-accent" />
-                  Clonar Minha Voz (Gemini Voice Replication)
+                <h3 className="text-sm font-medium text-text-primary flex items-center gap-2">
+                  <Mic className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+                  Clonar minha voz (Gemini Voice Replication)
                 </h3>
                 <p className="text-xs text-text-secondary mt-0.5">
-                  Usa sua própria chave Gemini (sem assinatura extra). Grave 15–30s da sua voz natural e a frase de consentimento para narrar seus Reels.
+                  Grave 15–30s da sua voz natural e a frase de consentimento para narrar seus Reels
                 </p>
               </div>
               {brandKit.clonedVoice?.voiceId && (
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
                   Voz ativa
                 </span>
               )}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-text-secondary mb-1">
+              <label className="block text-xs font-medium text-text-secondary mb-1">
                 Nome da voz
               </label>
               <input
@@ -290,48 +343,48 @@ export const StudioBrandAndMediaView: React.FC<
                 value={voiceName}
                 onChange={(e) => setVoiceName(e.target.value)}
                 placeholder="Ex: Dra. Camila"
-                className="w-full px-3.5 py-2 bg-bg border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
+                className="w-full h-9 px-3 bg-bg border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Sample Audio */}
-              <div className="p-4 rounded-xl bg-bg border border-border-subtle space-y-3">
+              <div className="p-4 rounded-lg bg-bg border border-border-subtle space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-text-primary">
-                    1. Amostra de Voz (15–30s)
+                  <span className="text-xs font-medium text-text-primary">
+                    1. Amostra de voz (15–30s)
                   </span>
                   {sampleBlob && (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500" strokeWidth={1.5} />
                   )}
                 </div>
-                <p className="text-[11px] text-text-secondary leading-relaxed">
-                  Fale naturalmente sobre um cuidado odontológico em ambiente silencioso.
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  Fale naturalmente sobre um cuidado odontológico em ambiente silencioso
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {recordingSlot === 'sample' ? (
                     <button
                       type="button"
                       onClick={stopRecording}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg text-xs font-medium bg-red-600 text-white inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Square className="w-3 h-3" />
-                      Parar Gravação
+                      <Square className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Parar
                     </button>
                   ) : (
                     <button
                       type="button"
                       disabled={recordingSlot !== null}
                       onClick={() => void startRecording('sample')}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-accent text-white hover:bg-accent-hover disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg text-xs font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Mic className="w-3.5 h-3.5" />
-                      Gravar Amostra
+                      <Mic className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Gravar amostra
                     </button>
                   )}
-                  <label className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    Subir Áudio
+                  <label className="h-8 px-3 rounded-lg text-xs font-medium bg-surface border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                    Subir áudio
                     <input
                       type="file"
                       accept="audio/*"
@@ -346,16 +399,16 @@ export const StudioBrandAndMediaView: React.FC<
               </div>
 
               {/* Consent Audio */}
-              <div className="p-4 rounded-xl bg-bg border border-border-subtle space-y-3">
+              <div className="p-4 rounded-lg bg-bg border border-border-subtle space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-text-primary">
-                    2. Áudio de Consentimento
+                  <span className="text-xs font-medium text-text-primary">
+                    2. Áudio de consentimento
                   </span>
                   {consentBlob && (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500" strokeWidth={1.5} />
                   )}
                 </div>
-                <p className="text-[11px] text-text-primary font-medium italic bg-surface p-2 rounded-lg border border-border-subtle">
+                <p className="text-xs text-text-primary bg-surface p-2.5 rounded-lg border border-border-subtle leading-relaxed">
                   "{GEMINI_CONSENT_PHRASE_PT_BR}"
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -363,25 +416,25 @@ export const StudioBrandAndMediaView: React.FC<
                     <button
                       type="button"
                       onClick={stopRecording}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg text-xs font-medium bg-red-600 text-white inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Square className="w-3 h-3" />
-                      Parar Gravação
+                      <Square className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Parar
                     </button>
                   ) : (
                     <button
                       type="button"
                       disabled={recordingSlot !== null}
                       onClick={() => void startRecording('consent')}
-                      className="px-3 py-1.5 rounded-lg text-xs font-bold bg-accent text-white hover:bg-accent-hover disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="h-8 px-3 rounded-lg text-xs font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Mic className="w-3.5 h-3.5" />
-                      Gravar Frase
+                      <Mic className="w-3.5 h-3.5" strokeWidth={1.5} />
+                      Gravar frase
                     </button>
                   )}
-                  <label className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-surface border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    Subir Áudio
+                  <label className="h-8 px-3 rounded-lg text-xs font-medium bg-surface border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                    Subir áudio
                     <input
                       type="file"
                       accept="audio/*"
@@ -396,19 +449,19 @@ export const StudioBrandAndMediaView: React.FC<
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 disabled={isCloning || !sampleBlob || !consentBlob}
                 onClick={() => void handleCloneGeminiVoice()}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
+                className="h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
               >
                 {isCloning ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
                 ) : (
-                  <Mic className="w-4 h-4" />
+                  <Mic className="w-4 h-4" strokeWidth={1.5} />
                 )}
-                {isCloning ? 'Criando modelo de voz...' : 'Clonar Minha Voz no Gemini'}
+                {isCloning ? 'Criando modelo de voz...' : 'Clonar minha voz no Gemini'}
               </button>
 
               {brandKit.clonedVoice?.voiceId && (
@@ -416,47 +469,54 @@ export const StudioBrandAndMediaView: React.FC<
                   type="button"
                   disabled={isTestingVoice}
                   onClick={() => void handleTestClonedVoice('gemini_cloned')}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-bg hover:bg-accent/10 border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {isTestingVoice ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <Play className="w-3.5 h-3.5 text-accent" />
+                    <Play className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
                   )}
-                  Ouvir Teste (Gemini)
+                  Ouvir teste
                 </button>
               )}
             </div>
 
             {testAudioUrl && (
-              <div className="p-3 rounded-xl bg-bg border border-border-subtle flex items-center gap-3">
-                <Volume2 className="w-4 h-4 text-accent shrink-0" />
+              <div className="p-3 rounded-lg bg-bg border border-border-subtle flex items-center gap-3">
+                <Volume2 className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
                 <audio controls src={testAudioUrl} className="w-full h-8" />
               </div>
             )}
           </div>
 
           {/* Fish Audio Status Card */}
-          <div className="lg:col-span-5 bg-surface border border-border-subtle rounded-2xl p-6 space-y-4">
-            <h3 className="text-base font-bold text-text-primary">
-              Fish Audio (Alternativa Opcional)
+          <div className="lg:col-span-5 bg-surface border border-border-subtle rounded-xl p-5 space-y-4">
+            <h3 className="text-sm font-medium text-text-primary">
+              Fish Audio (alternativa opcional)
             </h3>
             <p className="text-xs text-text-secondary leading-relaxed">
-              Prefere usar sua voz já clonada no <strong>Fish Audio</strong> (modelo s2.1-pro, ótimo custo-benefício em PT-BR)? Configure sua chave em{' '}
-              <strong>Marketing → Atendente WhatsApp → Central de Chaves → Fish Audio</strong> e ela ficará disponível automaticamente no seletor de narração do Estúdio.
+              Prefere usar sua voz já clonada no Fish Audio? Configure a chave na sub-aba{' '}
+              <button
+                type="button"
+                onClick={() => setSection('connections')}
+                className="text-accent font-medium hover:underline cursor-pointer"
+              >
+                Conexões
+              </button>{' '}
+              para selecioná-la no gerador de narração do Estúdio.
             </p>
             <button
               type="button"
               disabled={isTestingVoice}
               onClick={() => void handleTestClonedVoice('fish_audio')}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-bg hover:bg-accent/10 border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-3.5 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
             >
               {isTestingVoice ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
               ) : (
-                <Play className="w-3.5 h-3.5 text-accent" />
+                <Play className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
               )}
-              Testar Voz Fish Audio
+              Testar voz Fish Audio
             </button>
           </div>
         </div>

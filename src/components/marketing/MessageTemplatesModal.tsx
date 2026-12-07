@@ -8,7 +8,6 @@ import {
   Plus,
   RotateCcw,
   Save,
-  Sparkles,
   Trash2,
   Wand2,
   X,
@@ -233,7 +232,7 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
       await onSaveTemplates(updatedList);
       setIsCreating(false);
       setSelectedId(savedItem.id);
-      setFeedback({ type: 'success', text: 'Modelo salvo com sucesso!' });
+      setFeedback({ type: 'success', text: 'Modelo salvo' });
       return savedItem;
     } catch (error) {
       console.error('Erro ao salvar modelo de mensagem:', error);
@@ -323,54 +322,55 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
             className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60]"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 16 }}
+            initial={{ opacity: 0, scale: 0.98, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 16 }}
-            className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-full md:max-w-5xl bg-surface border border-border-subtle rounded-3xl shadow-2xl z-[70] flex flex-col max-h-[90vh] overflow-hidden"
+            exit={{ opacity: 0, scale: 0.98, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-full md:max-w-5xl bg-surface border border-border-subtle rounded-xl shadow-lg z-[70] flex flex-col max-h-[90vh] overflow-hidden"
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-4 p-5 md:p-6 border-b border-border-subtle bg-bg/60">
+            <div className="flex items-start justify-between gap-4 p-5 border-b border-border-subtle bg-bg/50">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center shrink-0">
-                  <MessageSquare className="w-5 h-5" />
+                <div className="w-9 h-9 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0">
+                  <MessageSquare className="w-4 h-4" strokeWidth={1.5} />
                 </div>
                 <div>
-                  <h2 className="text-lg md:text-xl font-bold text-text-primary">
-                    Configurar Mensagens Prontas
+                  <h2 className="text-base font-medium text-text-primary">
+                    Modelos de mensagem
                   </h2>
-                  <p className="text-xs md:text-sm text-text-secondary">
-                    Personalize os textos de aniversariantes, preventivo, inativos e crie seus próprios modelos.
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    Personalize textos de retorno, aniversário ou crie modelos próprios
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 text-text-secondary hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
+                className="p-2 text-text-secondary hover:text-text-primary hover:bg-surface-raised rounded-lg transition-colors cursor-pointer"
                 aria-label="Fechar configuração de mensagens"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </div>
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border-subtle">
               {/* Left Column: Template List */}
-              <div className="md:col-span-4 p-4 md:p-5 flex flex-col gap-3 bg-bg/30">
+              <div className="md:col-span-4 p-4 flex flex-col gap-3 bg-bg/30">
                 <button
                   type="button"
                   onClick={handleStartCreate}
-                  className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold transition-colors border ${
+                  className={`w-full h-9 flex items-center justify-center gap-2 px-3 rounded-lg text-xs font-medium transition-colors border cursor-pointer ${
                     isCreating
-                      ? 'bg-accent text-white border-accent shadow-sm'
+                      ? 'bg-accent text-white border-accent'
                       : 'bg-surface text-accent border-accent/30 hover:bg-accent/10'
                   }`}
                 >
-                  <Plus className="w-4 h-4" />
-                  Nova Mensagem
+                  <Plus className="w-4 h-4" strokeWidth={1.5} />
+                  Nova mensagem
                 </button>
 
-                <div className="space-y-2 overflow-y-auto max-h-56 md:max-h-[480px] pr-1">
+                <div className="space-y-1.5 overflow-y-auto max-h-56 md:max-h-[480px] pr-1">
                   {templates.map((item) => {
                     const meta = MARKETING_TEMPLATE_CATEGORIES[item.category];
                     const isSelected = !isCreating && selectedId === item.id;
@@ -379,26 +379,24 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => loadTemplateIntoDraft(item)}
-                        className={`w-full text-left p-3.5 rounded-2xl border transition-colors ${
+                        className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer ${
                           isSelected
-                            ? 'border-accent bg-accent/10 shadow-sm'
-                            : 'border-border-subtle bg-surface hover:border-accent/40'
+                            ? 'border-accent bg-accent/8'
+                            : 'border-border-subtle bg-surface hover:bg-surface-raised'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeClass}`}
-                          >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text-secondary">
                             <span className={`w-1.5 h-1.5 rounded-full ${meta.dotClass}`} />
                             {meta.shortLabel}
                           </span>
                           {item.isSystem && (
-                            <span className="text-[10px] font-semibold text-text-secondary uppercase tracking-wider">
+                            <span className="text-[11px] text-text-muted">
                               Padrão
                             </span>
                           )}
                         </div>
-                        <p className="text-sm font-bold text-text-primary truncate">
+                        <p className="text-sm font-medium text-text-primary truncate">
                           {item.name}
                         </p>
                         <p className="text-xs text-text-secondary line-clamp-2 mt-0.5">
@@ -411,22 +409,22 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
               </div>
 
               {/* Right Column: Editor */}
-              <div className="md:col-span-8 p-5 md:p-6 flex flex-col gap-4">
+              <div className="md:col-span-8 p-5 flex flex-col gap-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-medium text-text-secondary mb-1.5">
                       Nome do modelo
                     </label>
                     <input
                       type="text"
                       value={draftName}
                       onChange={(e) => setDraftName(e.target.value)}
-                      placeholder="Ex: Retorno Limpeza 6 meses"
-                      className="w-full px-3.5 py-2.5 bg-bg border border-border-subtle rounded-xl focus:ring-2 focus:ring-accent/20 focus:border-accent outline-none text-sm text-text-primary"
+                      placeholder="Ex: Retorno limpeza 6 meses"
+                      className="w-full h-9 px-3 bg-bg border border-border-subtle rounded-lg focus:border-accent outline-none text-sm text-text-primary"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1.5">
+                    <label className="block text-xs font-medium text-text-secondary mb-1.5">
                       Categoria
                     </label>
                     <select
@@ -435,7 +433,7 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                       onChange={(e) =>
                         setDraftCategory(e.target.value as MarketingTemplateCategory)
                       }
-                      className="w-full px-3.5 py-2.5 bg-bg border border-border-subtle rounded-xl focus:ring-2 focus:ring-accent/20 focus:border-accent outline-none text-sm text-text-primary disabled:opacity-70 disabled:cursor-not-allowed"
+                      className="w-full h-9 px-3 bg-bg border border-border-subtle rounded-lg focus:border-accent outline-none text-sm text-text-primary disabled:opacity-70 disabled:cursor-not-allowed"
                     >
                       {Object.entries(MARKETING_TEMPLATE_CATEGORIES).map(
                         ([key, meta]) => (
@@ -446,8 +444,8 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                       )}
                     </select>
                     {activeTemplate?.isSystem && (
-                      <p className="text-[11px] text-text-secondary mt-1">
-                        Vinculado automaticamente ao filtro correspondente.
+                      <p className="text-[11px] text-text-muted mt-1">
+                        Vinculado ao filtro correspondente
                       </p>
                     )}
                   </div>
@@ -455,19 +453,19 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider">
+                    <label className="block text-xs font-medium text-text-secondary">
                       Conteúdo da mensagem
                     </label>
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
                         onClick={() => setIsAiOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline cursor-pointer"
                       >
-                        <Wand2 className="w-3.5 h-3.5" />
+                        <Wand2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                         {isAiOpen ? 'Fechar IA' : 'Gerar com IA'}
                       </button>
-                      <span className="text-[11px] font-medium text-text-secondary">
+                      <span className="text-[11px] font-mono tabular-nums text-text-muted">
                         {draftContent.length} caracteres
                       </span>
                     </div>
@@ -476,30 +474,30 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                     ref={textareaRef}
                     value={draftContent}
                     onChange={(e) => setDraftContent(e.target.value)}
-                    placeholder="Escreva o texto padrão da mensagem..."
-                    className="w-full h-36 p-4 bg-bg border border-border-subtle rounded-2xl focus:ring-2 focus:ring-accent/20 focus:border-accent outline-none text-sm text-text-primary leading-relaxed resize-none"
+                    placeholder="Escreva o texto padrão da mensagem"
+                    className="w-full h-36 p-3.5 bg-bg border border-border-subtle rounded-lg focus:border-accent outline-none text-sm text-text-primary leading-relaxed resize-none"
                   />
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-semibold text-text-secondary mr-1">
-                      Inserir variável:
+                    <span className="text-xs text-text-muted mr-1">
+                      Variáveis
                     </span>
                     {MARKETING_VARIABLES.map((variable) => (
                       <button
                         key={variable.key}
                         type="button"
                         onClick={() => handleInsertVariable(variable.key)}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-bg hover:bg-accent/10 text-text-primary hover:text-accent border border-border-subtle transition-colors"
+                        className="px-2 py-1 rounded-md text-xs bg-bg hover:bg-surface-raised text-text-secondary hover:text-text-primary border border-border-subtle transition-colors cursor-pointer"
                         title={`Inserir ${variable.label}`}
                       >
-                        <code className="text-accent">{variable.key}</code>{' '}
-                        <span className="text-text-secondary">({variable.label})</span>
+                        <code className="font-mono text-[11px] text-accent">{variable.key}</code>{' '}
+                        <span className="text-[11px]">({variable.label})</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 {isAiOpen && (
-                  <div className="p-4 rounded-2xl bg-accent/5 border border-accent/20 space-y-3">
+                  <div className="p-3.5 rounded-lg bg-bg border border-border-subtle space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {MARKETING_AI_TONES.map((t) => (
@@ -507,7 +505,7 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                             key={t.id}
                             type="button"
                             onClick={() => setAiTone(t.id)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                               aiTone === t.id
                                 ? 'bg-accent text-white border-accent'
                                 : 'bg-surface text-text-secondary border-border-subtle hover:text-text-primary'
@@ -521,18 +519,18 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                         type="button"
                         disabled={aiLoading}
                         onClick={handleGenerateAiVariations}
-                        className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-accent text-white hover:bg-accent-hover disabled:opacity-50 inline-flex items-center gap-1.5"
+                        className="h-8 px-3 rounded-lg text-xs font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         {aiLoading ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                         ) : (
-                          <Wand2 className="w-3.5 h-3.5" />
+                          <Wand2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                         )}
                         {aiLoading ? 'Gerando...' : 'Gerar 3 opções'}
                       </button>
                     </div>
                     {aiError && (
-                      <p className="text-xs text-red-500 font-semibold">{aiError}</p>
+                      <p className="text-xs text-red-500 font-medium">{aiError}</p>
                     )}
                     {aiVariations.length > 0 && (
                       <div className="space-y-2">
@@ -544,9 +542,9 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                               setDraftContent(variation);
                               setAiVariations([]);
                             }}
-                            className="w-full text-left p-3 rounded-xl bg-surface hover:border-accent border border-border-subtle text-xs text-text-primary transition-colors"
+                            className="w-full text-left p-3 rounded-lg bg-surface hover:border-accent border border-border-subtle text-xs text-text-primary transition-colors cursor-pointer"
                           >
-                            <span className="font-bold text-accent block mb-1">
+                            <span className="font-medium text-accent block mb-1">
                               Usar opção {idx + 1}
                             </span>
                             {variation}
@@ -558,37 +556,36 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                 )}
 
                 {cfoWarnings.length > 0 && (
-                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs space-y-1.5">
-                    <div className="font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4 shrink-0" />
-                      Alerta de Ética Odontológica (CFO-118/2012)
+                  <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-xs space-y-1.5">
+                    <div className="font-medium text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                      Alerta ético (CFO-118/2012)
                     </div>
                     {cfoWarnings.map((w, idx) => (
                       <p key={idx} className="text-amber-700/90 dark:text-amber-300/90">
-                        <strong>{w.rule}</strong> ("{w.matched}"): {w.suggestion}
+                        <strong className="font-medium">{w.rule}</strong> ("{w.matched}"): {w.suggestion}
                       </p>
                     ))}
                   </div>
                 )}
 
                 {/* Live Preview */}
-                <div className="bg-bg/70 border border-border-subtle rounded-2xl p-4">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-accent" />
-                      Prévia da mensagem (exemplo: Maria Silva)
+                <div className="bg-bg border border-border-subtle rounded-lg p-3.5">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-xs font-medium text-text-secondary">
+                      Prévia · Maria Silva (exemplo)
                     </span>
                   </div>
-                  <p className="text-xs md:text-sm text-text-primary whitespace-pre-wrap leading-relaxed">
+                  <p className="text-sm text-text-primary whitespace-pre-wrap leading-relaxed">
                     {previewText}
                   </p>
                 </div>
 
                 {feedback && (
                   <div
-                    className={`px-4 py-2.5 rounded-xl text-xs font-semibold border ${
+                    className={`px-3.5 py-2.5 rounded-lg text-xs font-medium border ${
                       feedback.type === 'success'
-                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20'
                         : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20'
                     }`}
                   >
@@ -603,9 +600,9 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                       <button
                         type="button"
                         onClick={handleRestoreDefault}
-                        className="px-3.5 py-2 rounded-xl text-xs font-bold text-text-secondary hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-border-subtle transition-colors flex items-center gap-1.5"
+                        className="h-9 px-3 rounded-lg text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-raised border border-border-subtle transition-colors flex items-center gap-1.5 cursor-pointer"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
                         Restaurar padrão
                       </button>
                     )}
@@ -617,14 +614,14 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                             type="button"
                             disabled={isSaving}
                             onClick={() => handleDeleteTemplate(activeTemplate.id)}
-                            className="px-3 py-2 rounded-xl text-xs font-bold bg-red-600 text-white hover:bg-red-700 transition-colors"
+                            className="h-9 px-3 rounded-lg text-xs font-medium bg-red-600 text-white hover:bg-red-700 transition-colors cursor-pointer"
                           >
                             Confirmar exclusão
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="px-2.5 py-2 rounded-xl text-xs font-semibold text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                            className="h-9 px-2.5 rounded-lg text-xs font-medium text-text-secondary hover:bg-surface-raised cursor-pointer"
                           >
                             Cancelar
                           </button>
@@ -633,24 +630,24 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(activeTemplate.id)}
-                          className="px-3.5 py-2 rounded-xl text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/10 border border-red-500/20 transition-colors flex items-center gap-1.5"
+                          className="h-9 px-3 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 border border-red-500/20 transition-colors flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                           Excluir
                         </button>
                       )
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2.5 ml-auto">
+                  <div className="flex items-center gap-2 ml-auto">
                     {onApplyTemplate && (
                       <button
                         type="button"
                         disabled={isSaving || !draftContent.trim() || !draftName.trim()}
                         onClick={handleUseInComposer}
-                        className="px-4 py-2.5 rounded-xl text-xs font-bold text-accent bg-accent/10 hover:bg-accent/20 border border-accent/20 transition-colors disabled:opacity-40 flex items-center gap-1.5"
+                        className="h-9 px-3.5 rounded-lg text-xs font-medium text-accent bg-accent/10 hover:bg-accent/15 border border-accent/20 transition-colors disabled:opacity-40 flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Check className="w-3.5 h-3.5" />
+                        <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
                         Usar no compositor
                       </button>
                     )}
@@ -658,9 +655,9 @@ export const MessageTemplatesModal: React.FC<MessageTemplatesModalProps> = ({
                       type="button"
                       disabled={isSaving}
                       onClick={() => void persistTemplate()}
-                      className="px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold text-white bg-accent hover:bg-accent-hover transition-colors disabled:opacity-40 flex items-center gap-2 shadow-sm"
+                      className="h-9 px-4 rounded-lg text-xs font-medium text-white bg-accent hover:bg-accent-hover transition-colors disabled:opacity-40 flex items-center gap-2 cursor-pointer"
                     >
-                      <Save className="w-4 h-4" />
+                      <Save className="w-4 h-4" strokeWidth={1.5} />
                       {isSaving ? 'Salvando...' : 'Salvar modelo'}
                     </button>
                   </div>

@@ -218,39 +218,40 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
             className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[60]"
           />
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 16 }}
+            initial={{ opacity: 0, scale: 0.98, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 16 }}
-            className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-full md:max-w-5xl bg-surface border border-border-subtle rounded-3xl shadow-2xl z-[70] flex flex-col max-h-[90vh] overflow-hidden"
+            exit={{ opacity: 0, scale: 0.98, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-4 md:inset-auto md:top-1/2 md:left-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-full md:max-w-5xl bg-surface border border-border-subtle rounded-xl shadow-lg z-[70] flex flex-col max-h-[90vh] overflow-hidden"
           >
             {/* Header */}
-            <div className="p-5 md:p-6 border-b border-border-subtle bg-bg/60 flex items-start justify-between gap-4">
+            <div className="p-5 border-b border-border-subtle bg-bg/50 flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center shrink-0">
-                  <Send className="w-5 h-5" />
+                <div className="w-9 h-9 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0">
+                  <Send className="w-4 h-4" strokeWidth={1.5} />
                 </div>
                 <div>
-                  <h2 className="text-lg md:text-xl font-bold text-text-primary">
-                    Fila de Envio Assistido (1 a 1)
+                  <h2 className="text-base font-medium text-text-primary">
+                    Fila de envio assistido (1 a 1)
                   </h2>
-                  <p className="text-xs md:text-sm text-text-secondary">
-                    Envie individualmente via WhatsApp Web com registro automático e proteção anti-spam.
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    Envie individualmente via WhatsApp Web com registro automático
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 text-text-secondary hover:text-text-primary hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors"
+                className="p-2 text-text-secondary hover:text-text-primary hover:bg-surface-raised rounded-lg transition-colors cursor-pointer"
                 aria-label="Fechar fila de envio"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </div>
 
             {/* Progress Bar */}
-            <div className="px-5 md:px-6 py-3 border-b border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-4 text-xs font-bold">
+            <div className="px-5 py-3 border-b border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4 text-xs font-medium tabular-nums">
                 <span className="text-emerald-600 dark:text-emerald-400">
                   Enviados: {counts.sent}
                 </span>
@@ -267,13 +268,13 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-3 min-w-[180px] flex-1 max-w-xs">
-                <div className="flex-1 h-2 bg-bg rounded-full overflow-hidden border border-border-subtle">
+                <div className="flex-1 h-1.5 bg-bg rounded-full overflow-hidden border border-border-subtle">
                   <div
                     className="h-full bg-accent transition-colors duration-300"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
-                <span className="text-xs font-semibold text-accent">
+                <span className="text-xs font-mono tabular-nums font-medium text-accent">
                   {progressPercent}%
                 </span>
               </div>
@@ -282,60 +283,60 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
             {/* Body */}
             <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border-subtle">
               {/* Left: Active Patient Card */}
-              <div className="md:col-span-8 p-5 md:p-6 flex flex-col gap-4">
+              <div className="md:col-span-8 p-5 flex flex-col gap-4">
                 {isFinished && (
-                  <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <CheckCircle2 className="w-6 h-6 text-emerald-500 shrink-0" />
+                      <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" strokeWidth={1.5} />
                       <div>
-                        <p className="text-sm font-bold text-text-primary">
-                          Fila finalizada!
+                        <p className="text-sm font-medium text-text-primary">
+                          Fila finalizada
                         </p>
-                        <p className="text-xs text-text-secondary">
-                          {counts.sent} contato(s) registrado(s), {counts.skipped} pulado(s).
+                        <p className="text-xs text-text-secondary tabular-nums">
+                          {counts.sent} contato(s) registrado(s) · {counts.skipped} pulado(s)
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={onClose}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                      className="h-9 px-4 rounded-lg text-xs font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition-colors cursor-pointer"
                     >
-                      Concluir Fila
+                      Concluir fila
                     </button>
                   </div>
                 )}
 
                 {currentItem ? (
                   <>
-                    <div className="flex flex-wrap items-start justify-between gap-3 p-4 rounded-2xl bg-bg border border-border-subtle">
+                    <div className="flex flex-wrap items-start justify-between gap-3 p-4 rounded-lg bg-bg border border-border-subtle">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-accent uppercase tracking-wider">
+                          <span className="text-xs font-mono tabular-nums font-medium text-accent">
                             Paciente {currentIndex + 1} de {counts.total}
                           </span>
                           {currentItem.status === 'sent' && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                              Enviado
+                            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                              · Enviado
                             </span>
                           )}
                           {currentItem.status === 'skipped' && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                              Pulado
+                            <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                              · Pulado
                             </span>
                           )}
                         </div>
-                        <h3 className="text-lg font-bold text-text-primary mt-1">
+                        <h3 className="text-base font-medium text-text-primary mt-1">
                           {currentItem.patient.name}
                         </h3>
-                        <p className="text-xs text-text-secondary font-medium mt-0.5">
+                        <p className="text-xs text-text-secondary tabular-nums mt-0.5">
                           {currentItem.patient.phone || 'Sem telefone cadastrado'}
                         </p>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-2 text-xs text-text-secondary tabular-nums">
                         {currentInsight?.openDealsTotalValue ? (
-                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20">
+                          <span className="px-2.5 py-1 rounded-md bg-surface border border-border-subtle">
                             Orçamento aberto: R${' '}
                             {currentInsight.openDealsTotalValue.toLocaleString(
                               'pt-BR',
@@ -345,24 +346,23 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                         ) : null}
                         {currentInsight?.daysSinceLastContact !== null &&
                           currentInsight?.daysSinceLastContact !== undefined && (
-                            <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                              Último contato há{' '}
-                              {currentInsight.daysSinceLastContact}d
+                            <span className="px-2.5 py-1 rounded-md bg-surface border border-border-subtle">
+                              Último contato há {currentInsight.daysSinceLastContact}d
                             </span>
                           )}
                       </div>
                     </div>
 
                     {!currentItem.phone && (
-                      <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-2">
-                        <AlertCircle className="w-4 h-4 shrink-0" />
+                      <div className="p-3.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs font-medium text-red-600 dark:text-red-400 flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
                         Este paciente não possui telefone válido com DDD para abrir o WhatsApp. Você pode pular ou copiar o texto.
                       </div>
                     )}
 
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <label className="text-xs font-bold text-text-secondary uppercase tracking-wider">
+                        <label className="text-xs font-medium text-text-secondary">
                           Mensagem personalizada para {currentItem.patient.name.split(' ')[0]}
                         </label>
                         {currentItem.message !== currentItem.defaultMessage && (
@@ -371,9 +371,9 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                             onClick={() =>
                               updateCurrentMessage(currentItem.defaultMessage)
                             }
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-text-secondary hover:text-text-primary"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer"
                           >
-                            <RotateCcw className="w-3 h-3" />
+                            <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
                             Restaurar modelo
                           </button>
                         )}
@@ -381,7 +381,7 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                       <textarea
                         value={currentItem.message}
                         onChange={(e) => updateCurrentMessage(e.target.value)}
-                        className="w-full h-44 p-4 bg-bg border border-border-subtle rounded-2xl focus:ring-2 focus:ring-accent/20 focus:border-accent outline-none text-sm text-text-primary leading-relaxed resize-none"
+                        className="w-full h-44 p-3.5 bg-bg border border-border-subtle rounded-lg focus:border-accent outline-none text-sm text-text-primary leading-relaxed resize-none"
                       />
                     </div>
 
@@ -393,17 +393,17 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                           onClick={() =>
                             setCurrentIndex((prev) => Math.max(0, prev - 1))
                           }
-                          className="px-3 py-2.5 rounded-xl text-xs font-bold bg-bg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-secondary border border-border-subtle disabled:opacity-40 flex items-center gap-1"
+                          className="h-9 px-3 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised text-text-secondary border border-border-subtle disabled:opacity-40 flex items-center gap-1 cursor-pointer"
                         >
-                          <ChevronLeft className="w-4 h-4" />
+                          <ChevronLeft className="w-4 h-4" strokeWidth={1.5} />
                           Anterior
                         </button>
                         <button
                           type="button"
                           onClick={handleSkip}
-                          className="px-3 py-2.5 rounded-xl text-xs font-bold bg-bg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-secondary border border-border-subtle flex items-center gap-1.5"
+                          className="h-9 px-3 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised text-text-secondary border border-border-subtle flex items-center gap-1.5 cursor-pointer"
                         >
-                          <SkipForward className="w-3.5 h-3.5" />
+                          <SkipForward className="w-3.5 h-3.5" strokeWidth={1.5} />
                           Pular
                         </button>
                       </div>
@@ -412,37 +412,37 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                         <button
                           type="button"
                           onClick={handleCopyAndMark}
-                          className="px-4 py-2.5 rounded-xl text-xs font-bold bg-bg hover:bg-zinc-100 dark:hover:bg-zinc-800 text-text-primary border border-border-subtle flex items-center gap-1.5"
+                          className="h-9 px-3.5 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised text-text-primary border border-border-subtle flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                          {copiedCurrent ? 'Copiado!' : 'Copiar e Marcar'}
+                          <Copy className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                          {copiedCurrent ? 'Copiado' : 'Copiar e marcar'}
                         </button>
                         <button
                           type="button"
                           disabled={!currentItem.phone || !currentItem.message.trim()}
                           onClick={handleOpenWhatsAppAndMark}
-                          className="px-5 py-2.5 rounded-xl text-xs md:text-sm font-bold bg-accent hover:bg-accent-hover text-white shadow-sm disabled:opacity-40 flex items-center gap-2"
+                          className="h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-40 flex items-center gap-2 cursor-pointer"
                         >
-                          <ExternalLink className="w-4 h-4" />
-                          Abrir WhatsApp e Próximo
-                          <ChevronRight className="w-4 h-4" />
+                          <ExternalLink className="w-4 h-4" strokeWidth={1.5} />
+                          Abrir WhatsApp e próximo
+                          <ChevronRight className="w-4 h-4" strokeWidth={1.5} />
                         </button>
                       </div>
                     </div>
                   </>
                 ) : (
                   <div className="py-12 text-center text-sm text-text-secondary">
-                    Nenhum paciente elegível na fila.
+                    Nenhum paciente elegível na fila
                   </div>
                 )}
               </div>
 
               {/* Right: Queue List */}
-              <div className="md:col-span-4 p-4 md:p-5 bg-bg/30 flex flex-col gap-3">
+              <div className="md:col-span-4 p-4 bg-bg/30 flex flex-col gap-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-text-secondary uppercase tracking-wider flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-accent" />
-                    Lista da Fila ({counts.total})
+                  <span className="text-xs font-medium text-text-secondary flex items-center gap-2">
+                    <Users className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+                    Lista da fila ({counts.total})
                   </span>
                 </div>
                 <div className="space-y-1.5 overflow-y-auto max-h-60 md:max-h-[430px] pr-1">
@@ -453,29 +453,29 @@ export const DispatchQueueModal: React.FC<DispatchQueueModalProps> = ({
                         key={item.patient.id}
                         type="button"
                         onClick={() => setCurrentIndex(idx)}
-                        className={`w-full text-left p-2.5 rounded-xl border transition-colors flex items-center justify-between gap-2 ${
+                        className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                           isCurrent
-                            ? 'border-accent bg-accent/10 shadow-sm'
-                            : 'border-border-subtle bg-surface hover:border-accent/40'
+                            ? 'border-accent bg-accent/8'
+                            : 'border-border-subtle bg-surface hover:bg-surface-raised'
                         }`}
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-text-primary truncate">
+                          <p className="text-xs font-medium text-text-primary truncate tabular-nums">
                             {idx + 1}. {item.patient.name}
                           </p>
-                          <p className="text-[11px] text-text-secondary truncate">
+                          <p className="text-[11px] text-text-secondary truncate tabular-nums">
                             {item.patient.phone || 'Sem telefone'}
                           </p>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          className={`text-[11px] font-medium shrink-0 ${
                             item.status === 'sent'
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                              ? 'text-emerald-600 dark:text-emerald-400'
                               : item.status === 'skipped'
-                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                                ? 'text-amber-600 dark:text-amber-400'
                                 : item.status === 'invalid_phone'
-                                  ? 'bg-red-500/10 text-red-500'
-                                  : 'bg-bg text-text-secondary'
+                                  ? 'text-red-500'
+                                  : 'text-text-muted'
                           }`}
                         >
                           {item.status === 'sent'

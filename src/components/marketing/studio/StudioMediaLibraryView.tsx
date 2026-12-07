@@ -7,7 +7,6 @@ import {
   Loader2,
   Pencil,
   Search,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -610,14 +609,18 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
                         disabled={isBusy}
                         onClick={() => handleToggleItemAi(item)}
                         aria-pressed={item.autoUseInAI}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                           item.autoUseInAI
                             ? 'border-accent/35 bg-accent/10 text-accent'
                             : 'border-border-subtle bg-bg text-text-muted hover:text-text-primary'
                         }`}
                       >
-                        <Sparkles className="w-3 h-3" />
-                        {item.autoUseInAI ? 'IA: Ativa' : 'IA: Pausada'}
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            item.autoUseInAI ? 'bg-accent' : 'bg-text-muted'
+                          }`}
+                        />
+                        {item.autoUseInAI ? 'IA ativa' : 'IA pausada'}
                       </button>
 
                       {isConfirmingDelete ? (

@@ -96,27 +96,30 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
   return (
     <section
       aria-label="Propriedades da cena, legenda e projetos"
-      className="bg-surface border border-border-subtle rounded-2xl p-4 flex flex-col gap-4"
+      className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-4"
     >
-      {/* Inspector Tab Switcher */}
+      {/* Inspector Tab Switcher (Google underline style) */}
       <div
         role="tablist"
         aria-label="Seções do inspetor"
-        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-bg border border-border-subtle"
+        className="flex items-center gap-5 border-b border-border-subtle -mx-4 px-4"
       >
         <button
           type="button"
           role="tab"
           aria-selected={inspectorTab === 'scene'}
           onClick={() => setInspectorTab('scene')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+          className={`relative pb-2.5 text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             inspectorTab === 'scene'
-              ? 'bg-surface text-text-primary shadow-xs'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
           }`}
         >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <SlidersHorizontal className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
           Cena
+          {inspectorTab === 'scene' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+          )}
         </button>
 
         <button
@@ -124,18 +127,21 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
           role="tab"
           aria-selected={inspectorTab === 'caption'}
           onClick={() => setInspectorTab('caption')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+          className={`relative pb-2.5 text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             inspectorTab === 'caption'
-              ? 'bg-surface text-text-primary shadow-xs'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
           }`}
         >
-          <ShieldCheck className="w-3.5 h-3.5" />
-          Legenda & CFO
+          <ShieldCheck className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+          Legenda e CFO
           {warningCount > 0 && (
-            <span className="text-[10px] font-mono tabular-nums text-amber-600 dark:text-amber-400">
-              ({warningCount})
+            <span className="text-[11px] font-mono tabular-nums text-amber-600 dark:text-amber-400">
+              {warningCount}
             </span>
+          )}
+          {inspectorTab === 'caption' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
           )}
         </button>
 
@@ -144,14 +150,17 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
           role="tab"
           aria-selected={inspectorTab === 'projects'}
           onClick={() => setInspectorTab('projects')}
-          className={`px-2 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+          className={`relative pb-2.5 text-xs transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
             inspectorTab === 'projects'
-              ? 'bg-surface text-text-primary shadow-xs'
-              : 'text-text-secondary hover:text-text-primary'
+              ? 'text-text-primary font-medium'
+              : 'text-text-secondary hover:text-text-primary font-normal'
           }`}
         >
-          <FolderOpen className="w-3.5 h-3.5" />
+          <FolderOpen className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
           Projetos
+          {inspectorTab === 'projects' && (
+            <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-accent rounded-full" />
+          )}
         </button>
       </div>
 
@@ -214,9 +223,9 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
                     title={pal.label}
                     aria-label={`Tema ${pal.label}`}
                     aria-pressed={active}
-                    className={`p-1.5 rounded-xl border transition-all flex flex-col items-center gap-1 cursor-pointer ${
+                    className={`p-1.5 rounded-lg border transition-colors flex flex-col items-center gap-1 cursor-pointer ${
                       active
-                        ? 'border-accent ring-1 ring-accent'
+                        ? 'border-accent bg-accent/5'
                         : 'border-border-subtle hover:border-text-muted/50'
                     }`}
                   >

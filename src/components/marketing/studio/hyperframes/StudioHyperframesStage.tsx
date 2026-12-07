@@ -548,16 +548,13 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
 
   return (
     <section
-      aria-label="Palco HyperFrames"
-      className="bg-surface border border-border-subtle rounded-2xl p-4 flex flex-col gap-3.5"
+      aria-label="Palco de visualização"
+      className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-3"
     >
       {/* Top Stage Header */}
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-accent">
-            HyperFrames Engine
-          </span>
-          <h3 className="text-xs font-bold text-text-primary truncate">
+        <div className="min-w-0">
+          <h3 className="text-xs font-medium text-text-primary truncate tabular-nums">
             {isVideoEditMode
               ? project.videoEdit?.title || project.title
               : `${formatCfg.label} · ${compiled.width}×${compiled.height}`}
@@ -569,26 +566,26 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             type="button"
             onClick={() => setIsMuted((m) => !m)}
             title={isMuted ? 'Ativar áudio' : 'Silenciar prévia'}
-            className="p-1.5 rounded-lg border border-border-subtle bg-bg text-text-secondary hover:text-text-primary cursor-pointer"
+            className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-border-subtle bg-bg text-text-secondary hover:text-text-primary cursor-pointer"
           >
             {isMuted ? (
-              <VolumeX className="w-3.5 h-3.5" />
+              <VolumeX className="w-3.5 h-3.5" strokeWidth={1.5} />
             ) : (
-              <Volume2 className="w-3.5 h-3.5 text-accent" />
+              <Volume2 className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
             )}
           </button>
           <button
             type="button"
             onClick={() => setShowSafeZones((s) => !s)}
             title="Mostrar área segura (Reels/Stories)"
-            className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer ${
+            className={`h-7 px-2 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
               showSafeZones
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
                 : 'border-border-subtle bg-bg text-text-secondary hover:text-text-primary'
             }`}
           >
-            <Grid className="w-3.5 h-3.5" />
-            Safe Zone
+            <Grid className="w-3.5 h-3.5" strokeWidth={1.5} />
+            Safe zone
           </button>
         </div>
       </div>
@@ -596,14 +593,14 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       {/* Scaled HyperFrames Iframe Viewport */}
       <div
         ref={stageWrapperRef}
-        className="w-full flex items-center justify-center bg-bg/70 rounded-2xl border border-border-subtle p-3 overflow-hidden"
+        className="w-full flex items-center justify-center bg-bg rounded-xl border border-border-subtle p-3 overflow-hidden"
       >
         <div
           style={{
             width: `${stageWidthPx}px`,
             height: `${stageHeightPx}px`,
           }}
-          className="relative rounded-xl overflow-hidden shadow-lg border border-black/15 bg-black shrink-0"
+          className="relative rounded-lg overflow-hidden border border-black/15 bg-black shrink-0"
         >
           <iframe
             ref={iframeRef}
@@ -714,15 +711,15 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
 
       {/* Audio Mix Controls when voiceover or pre-recorded video is active */}
       {(project.voiceoverUrl || isVideoEditMode) && onUpdateProjectMeta && (
-        <div className="p-2.5 rounded-xl bg-bg border border-border-subtle space-y-2">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-            Mixer de Áudio da Exportação
+        <div className="p-2.5 rounded-lg bg-bg border border-border-subtle space-y-2">
+          <p className="text-[11px] font-medium text-text-secondary">
+            Mixer de áudio
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
             {isVideoEditMode && (
               <label className="flex items-center gap-2">
                 <span className="text-text-secondary w-20 shrink-0">
-                  Áudio Vídeo
+                  Áudio vídeo
                 </span>
                 <input
                   type="range"
@@ -771,17 +768,17 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
               type="button"
               disabled={isExportingVideo || isPublishingIg}
               onClick={() => void handleExportVideo()}
-              className="col-span-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="col-span-2 h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               {isExportingVideo ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
                   Renderizando com áudio ({exportProgress}%)...
                 </>
               ) : (
                 <>
-                  <Film className="w-4 h-4" />
-                  Exportar Vídeo com Áudio (MP4/WebM)
+                  <Film className="w-4 h-4" strokeWidth={1.5} />
+                  Exportar vídeo (MP4/WebM)
                 </>
               )}
             </button>
@@ -791,12 +788,12 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
                 type="button"
                 disabled={isExportingPng}
                 onClick={() => void handleExportAllSlides()}
-                className="px-3 py-2.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-3 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {isExportingPng ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                 ) : (
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
                 )}
                 Baixar {project.scenes.length} PNGs
               </button>
@@ -804,10 +801,10 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
                 type="button"
                 disabled={isExportingPng}
                 onClick={() => void handleExportPng()}
-                className="px-3 py-2.5 rounded-xl text-xs font-semibold bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="h-9 px-3 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <ImageIcon className="w-3.5 h-3.5 text-accent" />
-                Slide Atual
+                <ImageIcon className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+                Slide atual
               </button>
             </>
           ) : (
@@ -815,14 +812,14 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
               type="button"
               disabled={isExportingPng}
               onClick={() => void handleExportPng()}
-              className="col-span-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="col-span-2 h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               {isExportingPng ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
               ) : (
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4" strokeWidth={1.5} />
               )}
-              Baixar Post PNG ({compiled.width}×{compiled.height})
+              Baixar PNG ({compiled.width}×{compiled.height})
             </button>
           )}
         </div>
@@ -832,20 +829,20 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             <a
               href={directOmniVideoUrl}
               download={`${project.title || 'omni-video'}.mp4`}
-              className="px-2.5 py-2 rounded-xl text-[11px] font-semibold bg-bg hover:bg-accent/10 border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 text-center"
+              className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 text-center"
             >
-              <Download className="w-3.5 h-3.5 text-accent shrink-0" />
+              <Download className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
               MP4 IA
             </a>
           ) : (
             <button
               type="button"
               onClick={handleDownloadHyperframesHtml}
-              title="Baixar composição padrão HyperFrames HTML"
-              className="px-2.5 py-2 rounded-xl text-[11px] font-semibold bg-bg hover:bg-accent/10 border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer"
+              title="Baixar composição HTML"
+              className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer"
             >
-              <Code2 className="w-3.5 h-3.5 text-accent shrink-0" />
-              HTML HF
+              <Code2 className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
+              HTML
             </button>
           )}
 
@@ -853,9 +850,9 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             type="button"
             disabled={isExportingVideo || isExportingPng}
             onClick={() => void handleWebShare()}
-            className="px-2.5 py-2 rounded-xl text-[11px] font-semibold bg-bg hover:bg-accent/10 border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Share2 className="w-3.5 h-3.5 text-accent shrink-0" />
+            <Share2 className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
             Compartilhar
           </button>
 
@@ -866,14 +863,14 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             title={
               instagramConnected
                 ? 'Publicar agora no Instagram Business'
-                : 'Conecte o Instagram Business em Marketing → Conexões'
+                : 'Conecte o Instagram Business em Estúdio → Marca e mídia → Conexões'
             }
-            className="px-2.5 py-2 rounded-xl text-[11px] font-bold bg-pink-600/10 hover:bg-pink-600/20 border border-pink-500/25 text-pink-700 dark:text-pink-300 inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
           >
             {isPublishingIg ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" strokeWidth={1.5} />
             ) : (
-              <Instagram className="w-3.5 h-3.5 shrink-0" />
+              <Instagram className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
             )}
             {isPublishingIg ? 'Postando...' : 'Instagram'}
           </button>

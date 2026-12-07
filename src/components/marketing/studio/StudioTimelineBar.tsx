@@ -43,12 +43,12 @@ export const StudioTimelineBar: React.FC<StudioTimelineBarProps> = ({
   return (
     <section
       aria-label="Timeline de cenas"
-      className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3"
+      className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-text-secondary">
-          <h3 className="text-sm font-semibold text-text-primary">
-            Sequência de {itemNoun}s
+          <h3 className="text-sm font-medium text-text-primary">
+            Sequência de {itemNoun.toLowerCase()}s
           </h3>
           <span aria-hidden="true">·</span>
           <span className="tabular-nums">
@@ -59,7 +59,7 @@ export const StudioTimelineBar: React.FC<StudioTimelineBarProps> = ({
             <>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
-                Duração total {totalSec.toFixed(1)}s
+                {totalSec.toFixed(1)}s total
               </span>
             </>
           )}
@@ -70,9 +70,9 @@ export const StudioTimelineBar: React.FC<StudioTimelineBarProps> = ({
             type="button"
             onClick={onAddScene}
             disabled={project.scenes.length >= 8}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-accent" />
+            <Plus className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
             Adicionar {itemNoun.toLowerCase()}
           </button>
         )}
@@ -90,7 +90,7 @@ export const StudioTimelineBar: React.FC<StudioTimelineBarProps> = ({
           return (
             <div
               key={scene.id}
-              className={`min-w-[210px] max-w-[240px] flex-1 rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-colors ${
+              className={`min-w-[200px] max-w-[240px] flex-1 rounded-lg border p-3 flex flex-col justify-between gap-2 transition-colors ${
                 isSelected
                   ? 'border-accent bg-accent/5'
                   : 'border-border-subtle bg-bg hover:border-text-muted/40'

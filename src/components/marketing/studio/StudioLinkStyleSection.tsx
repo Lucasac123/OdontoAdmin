@@ -3,11 +3,9 @@ import {
   AlertCircle,
   Check,
   ImagePlus,
-  Link2,
   Loader2,
   Palette,
   Plus,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { StudioExtractedStyle } from '../../../types/marketingStudio';
@@ -155,18 +153,12 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
   const refCount = displayStyle?.sourceUrls?.length || 1;
 
   return (
-    <div className="space-y-2.5 pt-3 border-t border-border-subtle">
-      <div>
-        <h3 className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
-          <Link2 className="w-3.5 h-3.5 text-accent shrink-0" />
-          Referência Visual por Links (Instagram)
-        </h3>
-        <p className="text-[11px] text-text-secondary mt-0.5 leading-relaxed">
-          Cole links de vídeos ou posts do Instagram (até 3) para a IA captar cores predominantes, tipografia e tipo de imagem.
-        </p>
-      </div>
+    <div className="space-y-3 pt-2">
+      <p className="text-xs text-text-secondary leading-relaxed">
+        Cole até 3 links públicos do Instagram para extrair cores, tipografia e estilo visual
+      </p>
 
-      <form onSubmit={handleExtractSubmit} className="space-y-2">
+      <form onSubmit={handleExtractSubmit} className="space-y-2.5">
         <div className="flex items-center gap-1.5">
           <label htmlFor="studio-reference-link" className="sr-only">
             Links de vídeos ou posts do Instagram
@@ -181,7 +173,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
               if (localError) setLocalError(null);
             }}
             placeholder="https://instagram.com/reel/... ou /p/..."
-            className="flex-1 min-w-0 rounded-xl border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+            className="flex-1 min-w-0 h-9 rounded-lg border border-border-subtle bg-bg px-3 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
           />
           <button
             type="button"
@@ -189,9 +181,9 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             disabled={!linkInput.trim() || queuedLinks.length >= MAX_REFERENCE_LINKS}
             title="Adicionar outro link de referência (máx. 3)"
             aria-label="Adicionar link de referência"
-            className="inline-flex items-center justify-center p-2 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-45 shrink-0 cursor-pointer"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-text-secondary hover:text-text-primary disabled:opacity-45 shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </div>
 
@@ -201,9 +193,9 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             {queuedLinks.map((item, idx) => (
               <div
                 key={item}
-                className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-bg border border-border-subtle text-[11px] text-text-secondary"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg border border-border-subtle text-xs text-text-secondary"
               >
-                <span className="truncate font-mono text-[10px]">
+                <span className="truncate font-mono text-[11px] tabular-nums">
                   {idx + 1}. {formatCompactLink(item)}
                 </span>
                 <button
@@ -212,7 +204,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
                   aria-label={`Remover link ${idx + 1}`}
                   className="text-text-muted hover:text-text-primary shrink-0 cursor-pointer"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </button>
               </div>
             ))}
@@ -229,17 +221,17 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             maxLength={140}
             value={extraNotes}
             onChange={(e) => setExtraNotes(e.target.value)}
-            placeholder="Opcional: o que replicar? (ex: luz clara, fonte serifada)"
-            className="flex-1 min-w-0 rounded-lg border border-border-subtle bg-bg px-2.5 py-1.5 text-[11px] text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+            placeholder="Opcional: o que replicar (ex: luz clara, fonte serifada)"
+            className="flex-1 min-w-0 h-8 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
           />
 
           <button
             type="button"
             onClick={() => screenshotInputRef.current?.click()}
-            title="Opcional: anexe um print caso o post ou Story seja privado"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-secondary hover:text-text-primary whitespace-nowrap shrink-0 cursor-pointer"
+            title="Anexe um print caso o post ou Story seja privado"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <ImagePlus className="w-3.5 h-3.5 text-accent" />
+            <ImagePlus className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
             Print
           </button>
           <input
@@ -253,7 +245,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
         </div>
 
         {screenshotName && (
-          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg border border-border-subtle text-[11px] text-text-secondary">
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg border border-border-subtle text-xs text-text-secondary">
             <span className="truncate">Print anexado: {screenshotName}</span>
             <button
               type="button"
@@ -264,7 +256,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
               aria-label="Remover print anexado"
               className="text-text-muted hover:text-text-primary cursor-pointer"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-3.5 h-3.5" strokeWidth={1.5} />
             </button>
           </div>
         )}
@@ -274,7 +266,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             role="alert"
             className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-start gap-2"
           >
-            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
             <span>{combinedError}</span>
           </div>
         )}
@@ -282,17 +274,17 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
         <button
           type="submit"
           disabled={loading || !hasAnyLink}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-semibold text-text-primary transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          className="w-full h-9 inline-flex items-center justify-center gap-2 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
         >
           {loading ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
+              <Loader2 className="w-4 h-4 animate-spin text-accent" strokeWidth={1.5} />
               Analisando estilo visual...
             </>
           ) : (
             <>
-              <Palette className="w-3.5 h-3.5 text-accent" />
-              Analisar Estilo com IA
+              <Palette className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
+              Extrair estilo com IA
             </>
           )}
         </button>
@@ -300,19 +292,19 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
 
       {/* Extracted Visual Guidelines Card */}
       {displayStyle && (
-        <div className="p-3 rounded-xl border border-accent/25 bg-bg space-y-2.5">
+        <div className="p-3 rounded-lg border border-accent/25 bg-bg space-y-2.5">
           <div className="flex items-start gap-2.5">
             {displayStyle.thumbnailDataUrl && (
               <img
                 src={displayStyle.thumbnailDataUrl}
                 alt={displayStyle.referenceTitle}
                 referrerPolicy="no-referrer"
-                className="w-11 h-11 rounded-lg object-cover border border-border-subtle shrink-0"
+                className="w-10 h-10 rounded-md object-cover border border-border-subtle shrink-0"
               />
             )}
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-text-primary truncate">
+                <p className="text-xs font-medium text-text-primary truncate">
                   {displayStyle.styleName}
                 </p>
                 <button
@@ -321,7 +313,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
                   aria-label="Remover diretrizes visuais extraídas"
                   className="p-0.5 text-text-muted hover:text-text-primary cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </button>
               </div>
               <p className="text-[11px] text-text-muted tabular-nums mt-0.5">
@@ -331,9 +323,8 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             </div>
           </div>
 
-          {/* 1. Predominant Colors */}
           <div className="space-y-1">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
+            <p className="text-[11px] text-text-muted">
               Cores predominantes
             </p>
             <div className="flex items-center gap-1.5">
@@ -360,43 +351,40 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             </div>
           </div>
 
-          {/* 2. Typography & 3. Image Style */}
-          <div className="space-y-1.5 text-[11px] leading-relaxed">
+          <div className="space-y-1 text-[11px] leading-relaxed">
             <p className="text-text-secondary">
-              <span className="font-semibold text-text-primary">Tipografia:</span>{' '}
+              <span className="font-medium text-text-primary">Tipografia:</span>{' '}
               {FONT_STYLE_LABELS[displayStyle.fontStyle]} — {displayStyle.typographyNotes}
             </p>
             <p className="text-text-secondary">
-              <span className="font-semibold text-text-primary">Tipo de imagem:</span>{' '}
+              <span className="font-medium text-text-primary">Imagem:</span>{' '}
               {displayStyle.imageStyle}
             </p>
           </div>
 
-          {/* Apply to New Templates Toggle + Current Project Action */}
-          <div className="pt-1.5 border-t border-border-subtle space-y-2">
-            <label className="flex items-center gap-2 text-[11px] font-medium text-text-primary cursor-pointer">
+          <div className="pt-2 border-t border-border-subtle space-y-2">
+            <label className="flex items-center gap-2 text-xs text-text-primary cursor-pointer">
               <input
                 type="checkbox"
                 checked={applyToNewTemplates}
                 onChange={(e) => onToggleApplyToNewTemplates(e.target.checked)}
                 className="accent-accent"
               />
-              <span>Aplicar estas diretrizes aos novos templates</span>
+              <span>Aplicar aos próximos prompts</span>
             </label>
 
             {isAppliedToProject ? (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                <Check className="w-3.5 h-3.5" />
-                Diretrizes ativas no projeto atual
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
+                Ativo neste projeto
               </span>
             ) : (
               <button
                 type="button"
                 onClick={() => onApplyStyle(displayStyle)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Sparkles className="w-3 h-3" />
-                Aplicar ao Projeto Atual
+                Aplicar ao projeto atual
               </button>
             )}
           </div>
