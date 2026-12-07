@@ -690,6 +690,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <MarketingSegmentedSwitch
           variant="segmented"
+          mobileGrid2
           ariaLabel="Seções do Atendente IA"
           value={subView}
           onChange={setSubView}

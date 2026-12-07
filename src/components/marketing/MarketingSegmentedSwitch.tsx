@@ -17,6 +17,7 @@ interface MarketingSegmentedSwitchProps<T extends string> {
   onChange: (id: NoInfer<T>) => void;
   ariaLabel: string;
   variant?: 'header-bar' | 'segmented' | 'compact';
+  mobileGrid2?: boolean;
   className?: string;
 }
 
@@ -25,51 +26,51 @@ const VARIANT_CLASSES = {
     track:
       'grid grid-cols-2 gap-1 sm:inline-flex sm:items-center sm:gap-0 p-1 rounded-xl bg-surface border border-black/10 dark:border-white/10 shadow-xs w-full sm:w-auto',
     button:
-      'h-9 px-3 sm:px-4 rounded-lg text-xs sm:text-sm inline-flex items-center justify-center gap-2 whitespace-nowrap min-w-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
-    active: 'bg-accent text-white font-medium shadow-xs',
+      'h-9 px-2.5 sm:px-4 rounded-lg text-xs sm:text-sm font-medium inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap min-w-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+    active: 'bg-accent text-white shadow-xs',
     inactive:
-      'bg-surface-raised/60 sm:bg-transparent text-text-secondary hover:text-text-primary hover:bg-surface-raised font-normal',
+      'bg-surface-raised/60 sm:bg-transparent text-text-secondary hover:text-text-primary hover:bg-surface-raised',
     iconActive: 'text-white/90',
     iconInactive: 'text-text-muted',
     badgeActive: 'text-white/80',
     badgeInactive: 'text-text-muted',
-    divider: 'hidden sm:block w-px h-4 bg-black/10 dark:bg-white/10 shrink-0 mx-1',
+    divider: 'hidden sm:block w-px h-4 bg-black/10 dark:bg-white/10 shrink-0 mx-1 transition-opacity',
   },
   segmented: {
     track:
-      'inline-flex w-fit max-w-full items-center p-1 rounded-xl bg-surface-raised dark:bg-bg border border-black/10 dark:border-white/10 overflow-x-auto hide-scrollbar',
+      'p-1 rounded-xl bg-surface-raised dark:bg-bg border border-black/10 dark:border-white/10',
     button:
-      'h-8 px-3 rounded-lg text-xs inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+      'h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-medium inline-flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
     active:
-      'bg-surface dark:bg-surface-raised text-text-primary font-medium shadow-xs ring-1 ring-black/8 dark:ring-white/12',
+      'bg-surface dark:bg-surface-raised text-text-primary shadow-xs ring-1 ring-black/8 dark:ring-white/12',
     inactive:
-      'text-text-secondary hover:text-text-primary hover:bg-black/[0.04] dark:hover:bg-white/[0.05] font-normal',
+      'text-text-secondary hover:text-text-primary hover:bg-black/[0.04] dark:hover:bg-white/[0.05]',
     iconActive: 'text-text-primary',
     iconInactive: 'text-text-muted',
     badgeActive: 'text-text-secondary',
     badgeInactive: 'text-text-muted',
-    divider: 'w-px h-4 bg-black/10 dark:bg-white/10 shrink-0 mx-0.5',
+    divider: 'w-px h-4 bg-black/10 dark:bg-white/10 shrink-0 mx-0.5 transition-opacity',
   },
   compact: {
     track:
       'inline-flex w-fit max-w-full items-center p-1 rounded-xl bg-surface-raised dark:bg-bg border border-black/10 dark:border-white/10 overflow-x-auto hide-scrollbar',
     button:
-      'h-7 px-2.5 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+      'h-7 px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
     active:
-      'bg-surface dark:bg-surface-raised text-text-primary font-medium shadow-xs ring-1 ring-black/8 dark:ring-white/12',
+      'bg-surface dark:bg-surface-raised text-text-primary shadow-xs ring-1 ring-black/8 dark:ring-white/12',
     inactive:
-      'text-text-secondary hover:text-text-primary hover:bg-black/[0.04] dark:hover:bg-white/[0.05] font-normal',
+      'text-text-secondary hover:text-text-primary hover:bg-black/[0.04] dark:hover:bg-white/[0.05]',
     iconActive: 'text-text-primary',
     iconInactive: 'text-text-muted',
     badgeActive: 'text-text-secondary',
     badgeInactive: 'text-text-muted',
-    divider: 'w-px h-3.5 bg-black/10 dark:bg-white/10 shrink-0 mx-0.5',
+    divider: 'w-px h-3.5 bg-black/10 dark:bg-white/10 shrink-0 mx-0.5 transition-opacity',
   },
 } as const;
 
 /**
- * Quiet-chrome switch/tablist following unslop principles: 4px scale, nested radii,
- * uniform 16px icons, quiet tabular counts, and clear stepped contrast.
+ * Dimensionally locked switch/tablist: constant font-weight and persistent divider slots
+ * ensure options never resize or shift horizontally when selection changes.
  */
 export function MarketingSegmentedSwitch<T extends string>({
   options,
@@ -77,24 +78,48 @@ export function MarketingSegmentedSwitch<T extends string>({
   onChange,
   ariaLabel,
   variant = 'segmented',
+  mobileGrid2 = false,
   className = '',
 }: MarketingSegmentedSwitchProps<T>) {
   const styles = VARIANT_CLASSES[variant];
+  const isHeaderBar = variant === 'header-bar';
+
+  const trackLayoutClass = isHeaderBar
+    ? ''
+    : mobileGrid2 && variant === 'segmented'
+      ? 'grid grid-cols-2 gap-1 w-full sm:w-fit sm:max-w-full sm:inline-flex sm:items-center sm:gap-0 sm:overflow-x-auto sm:hide-scrollbar'
+      : variant === 'segmented'
+        ? 'inline-flex w-fit max-w-full items-center overflow-x-auto hide-scrollbar'
+        : '';
+
+  const mobileCellClass =
+    !isHeaderBar && mobileGrid2 && variant === 'segmented'
+      ? 'min-w-0 shrink sm:shrink-0 px-2 sm:px-3 gap-1 sm:gap-2'
+      : '';
+
+  const mobileInactiveCellBg =
+    !isHeaderBar && mobileGrid2 && variant === 'segmented'
+      ? 'bg-surface/45 sm:bg-transparent'
+      : '';
+
+  const dividerResponsiveClass =
+    !isHeaderBar && mobileGrid2 && variant === 'segmented' ? 'hidden sm:block' : '';
 
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`${styles.track} ${className}`.trim()}
+      className={`${styles.track} ${trackLayoutClass} ${className}`.trim()}
     >
       {options.map((opt, index) => {
         const isActive = opt.id === value;
         const nextOpt = options[index + 1];
+        const hasNext = index < options.length - 1;
         const showDivider = Boolean(nextOpt && !isActive && nextOpt.id !== value);
         const Icon = opt.icon;
 
         const badgeColorClass = isActive
-          ? opt.badgeTone === 'warning' && variant !== 'header-bar'
+          ? opt.badgeTone === 'warning' && !isHeaderBar
             ? 'text-amber-600 dark:text-amber-400'
             : styles.badgeActive
           : opt.badgeTone === 'warning'
@@ -108,7 +133,9 @@ export function MarketingSegmentedSwitch<T extends string>({
               role="tab"
               aria-selected={isActive}
               onClick={() => onChange(opt.id)}
-              className={`${styles.button} ${isActive ? styles.active : styles.inactive}`}
+              className={`${styles.button} ${mobileCellClass} ${
+                isActive ? styles.active : `${mobileInactiveCellBg} ${styles.inactive}`
+              }`.trim()}
             >
               {Icon && (
                 <Icon
@@ -122,7 +149,7 @@ export function MarketingSegmentedSwitch<T extends string>({
               {opt.statusDot && (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
-                    isActive && variant === 'header-bar'
+                    isActive && isHeaderBar
                       ? 'bg-emerald-300 ring-2 ring-white/30'
                       : 'bg-emerald-500'
                   }`}
@@ -137,7 +164,14 @@ export function MarketingSegmentedSwitch<T extends string>({
                 </span>
               )}
             </button>
-            {showDivider && <span aria-hidden="true" className={styles.divider} />}
+            {hasNext && (
+              <span
+                aria-hidden="true"
+                className={`${styles.divider} ${dividerResponsiveClass} ${
+                  showDivider ? 'opacity-100' : 'opacity-0'
+                }`.trim()}
+              />
+            )}
           </React.Fragment>
         );
       })}

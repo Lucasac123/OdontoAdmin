@@ -1789,9 +1789,17 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         <>
           {/* Compact AI Media & Voice Triggers (on-demand drawers) */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs text-text-muted mr-1">Gerar mídia</span>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+              <span className="text-xs font-medium text-text-secondary whitespace-nowrap shrink-0">
+                Gerar mídia
+              </span>
+              <div
+                className={
+                  createMode !== 'video_edit'
+                    ? 'grid grid-cols-3 gap-2 w-full sm:w-auto sm:inline-flex sm:items-center'
+                    : 'inline-flex items-center'
+                }
+              >
                 {createMode !== 'video_edit' && (
                   <>
                     <button
@@ -1799,28 +1807,38 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       onClick={() =>
                         setActiveAiDrawer((d) => (d === 'image' ? 'none' : 'image'))
                       }
-                      className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      className={`h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         activeAiDrawer === 'image'
-                          ? 'bg-accent/10 text-accent border-accent/35'
-                          : 'bg-surface hover:bg-surface-raised border-border-subtle text-text-primary'
+                          ? 'bg-surface-raised dark:bg-surface-raised text-text-primary border-black/20 dark:border-white/25 shadow-xs'
+                          : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-secondary hover:text-text-primary'
                       }`}
                     >
-                      <ImagePlus className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-                      Imagem IA
+                      <ImagePlus
+                        className={`w-4 h-4 shrink-0 ${
+                          activeAiDrawer === 'image' ? 'text-text-primary' : 'text-text-muted'
+                        }`}
+                        strokeWidth={1.5}
+                      />
+                      <span>Imagem IA</span>
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         setActiveAiDrawer((d) => (d === 'video' ? 'none' : 'video'))
                       }
-                      className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                      className={`h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         activeAiDrawer === 'video'
-                          ? 'bg-accent/10 text-accent border-accent/35'
-                          : 'bg-surface hover:bg-surface-raised border-border-subtle text-text-primary'
+                          ? 'bg-surface-raised dark:bg-surface-raised text-text-primary border-black/20 dark:border-white/25 shadow-xs'
+                          : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-secondary hover:text-text-primary'
                       }`}
                     >
-                      <Video className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-                      Vídeo IA
+                      <Video
+                        className={`w-4 h-4 shrink-0 ${
+                          activeAiDrawer === 'video' ? 'text-text-primary' : 'text-text-muted'
+                        }`}
+                        strokeWidth={1.5}
+                      />
+                      <span>Vídeo IA</span>
                     </button>
                   </>
                 )}
@@ -1829,16 +1847,25 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   onClick={() =>
                     setActiveAiDrawer((d) => (d === 'voice' ? 'none' : 'voice'))
                   }
-                  className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                  className={`h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activeAiDrawer === 'voice'
-                      ? 'bg-accent/10 text-accent border-accent/35'
-                      : project.voiceoverUrl
-                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-surface hover:bg-surface-raised border-border-subtle text-text-primary'
+                      ? 'bg-surface-raised dark:bg-surface-raised text-text-primary border-black/20 dark:border-white/25 shadow-xs'
+                      : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-secondary hover:text-text-primary'
                   }`}
                 >
-                  <Mic className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-                  {project.voiceoverUrl ? 'Narração ativa' : 'Narração IA'}
+                  <Mic
+                    className={`w-4 h-4 shrink-0 ${
+                      activeAiDrawer === 'voice' ? 'text-text-primary' : 'text-text-muted'
+                    }`}
+                    strokeWidth={1.5}
+                  />
+                  <span>Narração IA</span>
+                  {project.voiceoverUrl && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
+                      title="Narração ativa"
+                    />
+                  )}
                 </button>
               </div>
             </div>
