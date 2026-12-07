@@ -656,6 +656,30 @@ export interface QuickVideoExportResult {
   durationSec: number;
   resolutionLabel: string;
   adjustments: string[];
+  blob: Blob;
+  mimeType: string;
+}
+
+export interface VideoAudioExportOptions {
+  skipDownload?: boolean;
+  voiceoverUrl?: string | null;
+  originalAudioVolume?: number;
+  voiceoverVolume?: number;
+}
+
+async function decodeUrlToAudioBuffer(
+  audioCtx: AudioContext,
+  url?: string | null
+): Promise<AudioBuffer | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const arr = await res.arrayBuffer();
+    return await audioCtx.decodeAudioData(arr);
+  } catch {
+    return null;
+  }
 }
 
 async function renderAndDownloadVideo({
@@ -671,6 +695,7 @@ async function renderAndDownloadVideo({
   presetLabel,
   adjustments,
   onProgress,
+  audioOptions,
 }: {
   project: StudioVideoEditProject;
   videoEl: HTMLVideoElement | null;
@@ -684,6 +709,7 @@ async function renderAndDownloadVideo({
   presetLabel: string;
   adjustments: string[];
   onProgress?: (pct: number) => void;
+  audioOptions?: VideoAudioExportOptions;
 }): Promise<QuickVideoExportResult> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('Seu navegador não suporta exportação direta de vídeo.');
@@ -745,19 +771,113 @@ async function renderAndDownloadVideo({
     );
     ctx.restore();
 
-    const stream = canvas.captureStream(0);
-    const videoTrack = stream.getVideoTracks()[0] as
+    const canvasStream = canvas.captureStream(0);
+    const videoTrack = canvasStream.getVideoTracks()[0] as
       | (MediaStreamTrack & { requestFrame?: () => void })
       | undefined;
 
+    const combinedStream = new MediaStream(canvasStream.getVideoTracks());
+    let audioCtx: AudioContext | null = null;
+    const scheduledSources: AudioBufferSourceNode[] = [];
+    let hasMixedAudio = false;
+
+    const origVol =
+      typeof audioOptions?.originalAudioVolume === 'number'
+        ? audioOptions.originalAudioVolume
+        : 1;
+    const voVol =
+      typeof audioOptions?.voiceoverVolume === 'number'
+        ? audioOptions.voiceoverVolume
+        : 1;
+    const videoSrc = videoEl?.currentSrc || videoEl?.src || '';
+    const voUrl = audioOptions?.voiceoverUrl || '';
+
+    if ((videoSrc && origVol > 0.01) || (voUrl && voVol > 0.01)) {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') {
+          await audioCtx.resume();
+        }
+        const dest = audioCtx.createMediaStreamDestination();
+
+        const [origBuf, voBuf] = await Promise.all([
+          videoSrc && origVol > 0.01
+            ? decodeUrlToAudioBuffer(audioCtx, videoSrc)
+            : Promise.resolve(null),
+          voUrl && voVol > 0.01
+            ? decodeUrlToAudioBuffer(audioCtx, voUrl)
+            : Promise.resolve(null),
+        ]);
+
+        const baseStartTime = audioCtx.currentTime + 0.05;
+        if (origBuf) {
+          const origGain = audioCtx.createGain();
+          origGain.gain.value = origVol;
+          origGain.connect(dest);
+          let timelineCursor = 0;
+          for (const clip of project.clips) {
+            const speed = Math.min(2, Math.max(0.5, clip.speed || 1));
+            const srcDur = Math.max(0.2, clip.sourceEndSec - clip.sourceStartSec);
+            const editedDur = srcDur / speed;
+            if (!clip.muted && clip.sourceStartSec < origBuf.duration) {
+              const srcNode = audioCtx.createBufferSource();
+              srcNode.buffer = origBuf;
+              srcNode.playbackRate.value = speed;
+              srcNode.connect(origGain);
+              const playableSrcDur = Math.min(
+                srcDur,
+                Math.max(0, origBuf.duration - clip.sourceStartSec)
+              );
+              if (playableSrcDur > 0.05) {
+                srcNode.start(
+                  baseStartTime + timelineCursor,
+                  clip.sourceStartSec,
+                  playableSrcDur
+                );
+                scheduledSources.push(srcNode);
+                hasMixedAudio = true;
+              }
+            }
+            timelineCursor += editedDur;
+          }
+        }
+
+        if (voBuf) {
+          const voGain = audioCtx.createGain();
+          voGain.gain.value = voVol;
+          voGain.connect(dest);
+          const voNode = audioCtx.createBufferSource();
+          voNode.buffer = voBuf;
+          voNode.connect(voGain);
+          voNode.start(baseStartTime, 0, Math.min(voBuf.duration, totalDuration));
+          scheduledSources.push(voNode);
+          hasMixedAudio = true;
+        }
+
+        if (hasMixedAudio) {
+          dest.stream.getAudioTracks().forEach((tr) => combinedStream.addTrack(tr));
+        } else {
+          await audioCtx.close().catch(() => {});
+          audioCtx = null;
+        }
+      } catch (audioErr) {
+        console.warn('[studioVideoRenderer] Audio mix fallback:', audioErr);
+        await audioCtx?.close().catch(() => {});
+        audioCtx = null;
+      }
+    }
+
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(stream, {
+      recorder = new MediaRecorder(combinedStream, {
         mimeType: option.mimeType,
         videoBitsPerSecond,
       });
     } catch {
-      recorder = new MediaRecorder(stream);
+      recorder = new MediaRecorder(combinedStream);
     }
 
     const chunks: BlobPart[] = [];
@@ -787,6 +907,7 @@ async function renderAndDownloadVideo({
     recorder.onerror = () => settleRecording(false);
 
     recorder.start(100);
+    const exportStartPerf = performance.now();
 
     for (let frame = 0; frame < totalFrames; frame++) {
       const frameStart = performance.now();
@@ -819,14 +940,28 @@ async function renderAndDownloadVideo({
         onProgress(Math.min(99, Math.round(((frame + 1) / totalFrames) * 100)));
       }
 
-      const elapsed = performance.now() - frameStart;
-      await new Promise((r) => setTimeout(r, Math.max(4, frameDelayMs - elapsed)));
+      if (hasMixedAudio) {
+        const targetWallMs = exportStartPerf + (frame + 1) * frameDelayMs;
+        const waitMs = Math.max(2, targetWallMs - performance.now());
+        await new Promise((r) => setTimeout(r, waitMs));
+      } else {
+        const elapsed = performance.now() - frameStart;
+        await new Promise((r) => setTimeout(r, Math.max(4, frameDelayMs - elapsed)));
+      }
 
       // Fast-fail MP4 if browser claims support but only emits an empty header (< 512 bytes)
       if (option.extension === 'mp4' && frame === Math.min(totalFrames - 1, 6) && totalBytes < 512) {
         break;
       }
     }
+
+    scheduledSources.forEach((src) => {
+      try {
+        src.stop();
+      } catch {
+        // ignore
+      }
+    });
 
     const stopTimeout = setTimeout(() => settleRecording(false), 750);
     try {
@@ -844,7 +979,8 @@ async function renderAndDownloadVideo({
 
     const result = await recordingFinished;
     clearTimeout(stopTimeout);
-    stream.getTracks().forEach((track) => track.stop());
+    combinedStream.getTracks().forEach((track) => track.stop());
+    await audioCtx?.close().catch(() => {});
     return result;
   };
 
@@ -882,14 +1018,16 @@ async function renderAndDownloadVideo({
 
   const fileName = buildExportVideoFilename(project.title, platform, usedOption.extension);
 
-  const downloadUrl = URL.createObjectURL(finalBlob);
-  const a = document.createElement('a');
-  a.href = downloadUrl;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(downloadUrl), 4000);
+  if (!audioOptions?.skipDownload) {
+    const downloadUrl = URL.createObjectURL(finalBlob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(downloadUrl), 4000);
+  }
 
   return {
     fileName,
@@ -900,6 +1038,8 @@ async function renderAndDownloadVideo({
     durationSec: Number(totalDuration.toFixed(1)),
     resolutionLabel: `${project.aspectRatio} (${exportW}×${exportH}) · ${fps} FPS`,
     adjustments,
+    blob: finalBlob,
+    mimeType: usedOption.mimeType,
   };
 }
 
@@ -915,7 +1055,8 @@ export async function exportQuickPlatformVideo(
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'cro'>,
   brandKit?: StudioBrandKit | null,
   logoImage?: HTMLImageElement | null,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  audioOptions?: VideoAudioExportOptions
 ): Promise<QuickVideoExportResult> {
   const { formattedProject, preset, adjustments } = formatVideoProjectForPlatform(
     project,
@@ -935,6 +1076,7 @@ export async function exportQuickPlatformVideo(
     presetLabel: preset.label,
     adjustments,
     onProgress,
+    audioOptions,
   });
 }
 
@@ -944,7 +1086,8 @@ export async function exportEditedVideoAsWebm(
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'cro'>,
   brandKit?: StudioBrandKit | null,
   logoImage?: HTMLImageElement | null,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number) => void,
+  audioOptions?: VideoAudioExportOptions
 ): Promise<QuickVideoExportResult> {
   return renderAndDownloadVideo({
     project,
@@ -959,6 +1102,7 @@ export async function exportEditedVideoAsWebm(
     presetLabel: `Personalizado (${project.aspectRatio})`,
     adjustments: [`Proporção atual ${project.aspectRatio} preservada`],
     onProgress,
+    audioOptions,
   });
 }
 

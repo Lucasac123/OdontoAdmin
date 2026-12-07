@@ -326,4 +326,156 @@ test('handleGeminiPost resolves model="auto" and "tier:*" dynamically from live 
   assert.equal(catalogCalls.length, 1);
 });
 
+test('handleGeminiPost emits final usage NDJSON chunk when upstream SSE includes usageMetadata', async () => {
+  const mockFetch: typeof fetch = async () =>
+    makeSseResponse([
+      {
+        candidates: [{ content: { parts: [{ text: 'Resposta clínica' }] } }],
+        usageMetadata: {
+          promptTokenCount: 120,
+          candidatesTokenCount: 45,
+          thoughtsTokenCount: 15,
+          totalTokenCount: 180,
+        },
+      },
+    ]);
+
+  const res = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-2.5-flash', contents: 'Olá' }),
+    }),
+    {
+      fetchImpl: mockFetch,
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaUsageKey123456'],
+    }
+  );
+
+  assert.equal(res.status, 200);
+  const chunks = await readNdjson(res);
+  assert.equal(chunks[1].text, 'Resposta clínica');
+  assert.deepEqual(chunks[2].usage, {
+    promptTokens: 120,
+    outputTokens: 45,
+    thoughtsTokens: 15,
+    totalTokens: 180,
+  });
+});
+
+test('handleGeminiPost surfaces error.quotaInfo on 429 with RetryInfo and QuotaFailure', async () => {
+  const mockFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: {
+          message: 'Quota exceeded for quota metric: generate_requests_per_day',
+          details: [
+            {
+              '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+              retryDelay: '38.2s',
+            },
+            {
+              '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+              violations: [
+                {
+                  quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+                  quotaMetric: 'generativelanguage.googleapis.com/generate_requests_per_day',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+      { status: 429, headers: { 'Content-Type': 'application/json' } }
+    );
+
+  const res = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-2.5-flash', contents: 'Teste cota' }),
+    }),
+    {
+      fetchImpl: mockFetch,
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaRateLimitedKey'],
+    }
+  );
+
+  assert.equal(res.status, 429);
+  const errPayload = await res.json();
+  assert.equal(errPayload.error.code, 'RATE_LIMIT');
+  assert.equal(errPayload.error.quotaInfo.retryAfterSeconds, 39);
+  assert.equal(errPayload.error.quotaInfo.isDailyLimit, true);
+  assert.equal(
+    errPayload.error.quotaInfo.reason,
+    'GenerateRequestsPerDayPerProjectPerModel-FreeTier'
+  );
+  assert.ok(
+    Array.isArray(errPayload.error.quotaInfo.rateLimitedModels) &&
+      errPayload.error.quotaInfo.rateLimitedModels.length > 0
+  );
+});
+
+test('handleGeminiPost reports rateLimitedModels and actualTier when primary Pro model hits 429 and falls back to Flash', async () => {
+  const { clearGeminiCatalogCache } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+
+  const mockFetch: typeof fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('gemini-3.1-pro-preview')) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message: 'Quota exceeded for quota metric: generate_requests_per_day',
+            details: [
+              {
+                '@type': 'type.googleapis.com/google.rpc.QuotaFailure',
+                violations: [
+                  {
+                    quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier',
+                    quotaMetric: 'generativelanguage.googleapis.com/generate_requests_per_day',
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return makeSseResponse([
+      { candidates: [{ content: { parts: [{ text: 'Fallback Flash OK' }] } }] },
+    ]);
+  };
+
+  const res = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.1-pro-preview', contents: 'Planejamento complexo' }),
+    }),
+    {
+      fetchImpl: mockFetch,
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaCascadeFallbackKey1234'],
+    }
+  );
+
+  assert.equal(res.status, 200);
+  const chunks = await readNdjson(res);
+  assert.equal(chunks[0].meta.actualTier, 'balanced');
+  assert.equal(chunks[0].meta.isFallback, true);
+  assert.ok(
+    Array.isArray(chunks[0].meta.rateLimitedModels) &&
+      chunks[0].meta.rateLimitedModels.some(
+        (m: any) =>
+          m.model === 'gemini-3.1-pro-preview' && m.tier === 'pro' && m.isDailyLimit === true
+      )
+  );
+  assert.equal(chunks[1].text, 'Fallback Flash OK');
+});
+
 

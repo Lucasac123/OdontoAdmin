@@ -44,6 +44,7 @@ import { db, auth } from '../firebase';
 import { checkServerAIHealth, getApiUrl } from '../services/gemini';
 import { generateContentRouterStream } from '../services/aiRouter';
 import { analyzeVisualExamWithAI } from '../services/visualDiagnosticService';
+import { startAIQuotaFirestoreSync } from '../services/aiQuotaSyncService';
 import { Patient } from '../types';
 import { RadiographicExam } from '../data/radiologyMockData';
 import {
@@ -86,6 +87,7 @@ import {
   ResponseLength,
 } from '../components/AIAssistantSettings';
 import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
+import { AIQuotaIndicator } from '../components/AIQuotaIndicator';
 import { ClinicalReportModal } from '../components/ClinicalReportModal';
 import { TreatmentToRecordModal, ProposedProcedureItem } from '../components/TreatmentToRecordModal';
 import { RadiologyAIViewer } from '../components/radiology/RadiologyAIViewer';
@@ -195,6 +197,10 @@ export const AIAssistant: React.FC = () => {
       active = false;
     };
   }, [isOnline]);
+
+  useEffect(() => {
+    return startAIQuotaFirestoreSync(user?.uid);
+  }, [user?.uid]);
 
   // Sessions & Thread State
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -1556,6 +1562,12 @@ export const AIAssistant: React.FC = () => {
 
   const activeModelObj = MODELS.find((m) => m.id === selectedModel) || MODELS[0];
   const firstName = (user?.displayName || '').trim().split(/\s+/)[0];
+  const activeQuotaProvider: UniversalProviderId =
+    keyMode === 'custom'
+      ? customBaseUrl.trim()
+        ? 'custom'
+        : detectedProvider
+      : 'gemini';
 
   // Shared Gemini Capsule Composer (rendered centered on empty screen or anchored at bottom)
   const renderCapsuleComposer = (centered = false) => (
@@ -2063,8 +2075,21 @@ export const AIAssistant: React.FC = () => {
             </AnimatePresence>
           </div>
 
-          {/* Right: 2-Space Segmented Switch (Assistente | Diagnóstico Visual) + New Chat */}
+          {/* Right: AI Quota Indicator + 2-Space Segmented Switch (Assistente | Diagnóstico Visual) + New Chat */}
           <div className="flex items-center shrink-0">
+            <div className="hidden md:flex items-center mr-2.5">
+              <AIQuotaIndicator
+                keyMode={keyMode}
+                providerId={activeQuotaProvider}
+                apiKey={keyMode === 'custom' ? universalApiKey : undefined}
+                customBaseUrl={keyMode === 'custom' ? customBaseUrl : undefined}
+                selectedModel={selectedModel}
+                isSynced={Boolean(user?.uid)}
+                variant="header"
+                onOpenSettings={() => setIsSettingsOpen(true)}
+              />
+            </div>
+
             <LayoutGroup id="ai-assistant-mode-switch">
               <div
                 role="tablist"
@@ -2199,6 +2224,19 @@ export const AIAssistant: React.FC = () => {
             </AnimatePresence>
           </div>
         </header>
+
+        <div className="md:hidden px-3 py-1.5 border-b border-zinc-100 dark:border-zinc-900 bg-zinc-50/70 dark:bg-zinc-950/80 shrink-0">
+          <AIQuotaIndicator
+            keyMode={keyMode}
+            providerId={activeQuotaProvider}
+            apiKey={keyMode === 'custom' ? universalApiKey : undefined}
+            customBaseUrl={keyMode === 'custom' ? customBaseUrl : undefined}
+            selectedModel={selectedModel}
+            isSynced={Boolean(user?.uid)}
+            variant="mobile-bar"
+            onOpenSettings={() => setIsSettingsOpen(true)}
+          />
+        </div>
 
         <div className="flex-1 min-h-0 min-w-0 relative overflow-hidden">
           <AnimatePresence initial={false} mode="sync">

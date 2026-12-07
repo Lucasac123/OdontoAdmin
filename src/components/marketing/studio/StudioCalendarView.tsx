@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar as CalendarIcon,
   CalendarPlus,
   CalendarX2,
@@ -7,7 +8,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   ExternalLink,
+  Instagram,
+  Loader2,
   Plus,
 } from 'lucide-react';
 import {
@@ -40,10 +44,13 @@ interface StudioCalendarViewProps {
       scheduledDate: string;
       scheduledTime: string;
       publishStatus: StudioPublishStatus;
+      autoPublish?: boolean;
     }
   ) => Promise<void>;
   onUnscheduleProject: (projectId: string) => Promise<void>;
   onTogglePublishStatus: (projectId: string) => Promise<void>;
+  onPublishProjectNow?: (proj: StudioProject) => Promise<void>;
+  instagramConnected?: boolean;
   onOpenProjectInEditor: (proj: StudioProject) => void;
 }
 
@@ -64,6 +71,8 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   onScheduleProject,
   onUnscheduleProject,
   onTogglePublishStatus,
+  onPublishProjectNow,
+  instagramConnected,
   onOpenProjectInEditor,
 }) => {
   const todayKey = useMemo(() => getTodayDateKey(), []);
@@ -86,6 +95,9 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
     currentProject.scheduledTime || '18:00'
   );
   const [scheduleStatus, setScheduleStatus] = useState<StudioPublishStatus>('scheduled');
+  const [autoPublish, setAutoPublish] = useState(false);
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+  const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
 
   // Keep selectedProjectId valid if projects change
   useEffect(() => {
@@ -161,6 +173,7 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
       scheduledDate: selectedDateKey,
       scheduledTime: scheduleTime || '18:00',
       publishStatus: scheduleStatus,
+      autoPublish: scheduleStatus === 'scheduled' ? autoPublish : false,
     });
   };
 
@@ -594,6 +607,26 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
               </div>
             </div>
 
+            {scheduleStatus === 'scheduled' && (
+              <label className="flex items-start gap-2 p-2.5 rounded-xl bg-bg border border-border-subtle cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoPublish}
+                  disabled={!instagramConnected}
+                  onChange={(e) => setAutoPublish(e.target.checked)}
+                  className="mt-0.5 w-3.5 h-3.5 rounded text-accent"
+                />
+                <span className="text-[11px] text-text-secondary leading-snug">
+                  <strong className="text-text-primary block">
+                    Publicação automática no Instagram
+                  </strong>
+                  {instagramConnected
+                    ? 'Publica no horário agendado quando o post já tiver mídia exportada na nuvem.'
+                    : 'Conecte o Instagram Business em Marketing → Conexões para ativar.'}
+                </span>
+              </label>
+            )}
+
             <button
               type="submit"
               disabled={isSaving || !selectedProjectId}
@@ -650,7 +683,14 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 pt-1 border-t border-border-subtle">
+                      {post.publishStatus === 'failed' && post.publishError && (
+                        <p className="text-[11px] text-red-600 dark:text-red-400 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                          {post.publishError}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border-subtle">
                         <button
                           type="button"
                           onClick={() => onTogglePublishStatus(post.id)}
@@ -662,6 +702,57 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                         >
                           <CheckCircle2 className="w-3 h-3" />
                           {isPub ? 'Publicado' : 'Marcar publicado'}
+                        </button>
+
+                        {onPublishProjectNow &&
+                          !isPub &&
+                          Array.isArray(post.publishedMediaUrls) &&
+                          post.publishedMediaUrls.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={publishingId === post.id}
+                              onClick={async () => {
+                                setPublishingId(post.id);
+                                try {
+                                  await onPublishProjectNow(post);
+                                } finally {
+                                  setPublishingId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-pink-500/25 bg-pink-500/10 text-[11px] font-semibold text-pink-700 dark:text-pink-300 whitespace-nowrap cursor-pointer"
+                            >
+                              {publishingId === post.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Instagram className="w-3 h-3" />
+                              )}
+                              Postar Agora
+                            </button>
+                          )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fullCaption = [
+                              post.instagramCaption,
+                              post.hashtags.length > 0
+                                ? `\n\n${post.hashtags.join(' ')}`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join('');
+                            void navigator.clipboard
+                              .writeText(fullCaption)
+                              .then(() => {
+                                setCopiedPostId(post.id);
+                                setTimeout(() => setCopiedPostId(null), 1800);
+                              })
+                              .catch(() => {});
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-secondary whitespace-nowrap cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          {copiedPostId === post.id ? 'Copiada' : 'Legenda'}
                         </button>
 
                         <button

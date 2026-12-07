@@ -12,6 +12,10 @@ import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/wh
 import { GET as whatsappRemindersGet, POST as whatsappRemindersPost } from "./api/whatsapp-reminders.js";
 import { POST as studioReferencePost } from "./api/studio-reference.js";
 import { POST as sendReminderPost } from "./api/send-reminder.js";
+import { GET as marketingConfigGet, POST as marketingConfigPost } from "./api/marketing-config.js";
+import { GET as studioBlobGet, POST as studioBlobPost } from "./api/studio-blob.js";
+import { POST as studioAiMediaPost } from "./api/studio-ai-media.js";
+import { GET as socialPublishGet, POST as socialPublishPost } from "./api/social-publish.js";
 import { GET as pwaManifestGet } from "./api/pwa-manifest.js";
 import { GET as pwaIconGet } from "./api/pwa-icon.js";
 import { verifyFirebaseIdToken } from "./api/_lib/verifyFirebaseAuth.js";
@@ -46,7 +50,7 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
 // Graceful error handling for unhandled promise rejections
 process.on('unhandledRejection', (reason, promise) => {
@@ -333,6 +337,155 @@ process.on('unhandledRejection', (reason, promise) => {
     } catch (error) {
       console.error("Error in POST /api/studio-reference:", error);
       res.status(500).json({ error: "Erro interno ao analisar link de referência." });
+    }
+  });
+
+  app.get("/api/marketing-config", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, { method: 'GET', headers });
+      const webRes = await marketingConfigGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/marketing-config:", error);
+      res.status(500).json({ error: "Erro interno ao carregar configurações de marketing." });
+    }
+  });
+
+  app.post("/api/marketing-config", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await marketingConfigPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/marketing-config:", error);
+      res.status(500).json({ error: "Erro interno ao salvar configurações de marketing." });
+    }
+  });
+
+  app.get("/api/studio-blob", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, { method: 'GET', headers });
+      const webRes = await studioBlobGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/studio-blob:", error);
+      res.status(500).json({ error: "Erro interno ao verificar storage do Estúdio." });
+    }
+  });
+
+  app.post("/api/studio-blob", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await studioBlobPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/studio-blob:", error);
+      res.status(500).json({ error: "Erro interno no upload do Estúdio." });
+    }
+  });
+
+  app.post("/api/studio-ai-media", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await studioAiMediaPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/studio-ai-media:", error);
+      res.status(500).json({ error: "Erro interno na geração de mídia IA." });
+    }
+  });
+
+  app.get("/api/social-publish", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, { method: 'GET', headers });
+      const webRes = await socialPublishGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/social-publish:", error);
+      res.status(500).json({ error: "Erro interno ao verificar publicações agendadas." });
+    }
+  });
+
+  app.post("/api/social-publish", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await socialPublishPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/social-publish:", error);
+      res.status(500).json({ error: "Erro interno ao publicar nas redes sociais." });
     }
   });
 

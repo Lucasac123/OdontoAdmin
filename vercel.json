@@ -21,6 +21,23 @@
       "maxDuration": 60,
       "includeFiles": "firebase-applet-config.json"
     },
+    "api/marketing-config.ts": {
+      "maxDuration": 30,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/studio-blob.ts": {
+      "maxDuration": 60,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/studio-ai-media.ts": {
+      "maxDuration": 300,
+      "supportsCancellation": true,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/social-publish.ts": {
+      "maxDuration": 120,
+      "includeFiles": "firebase-applet-config.json"
+    },
     "api/search.ts": {
       "maxDuration": 60,
       "supportsCancellation": true,
@@ -51,6 +68,10 @@
     {
       "path": "/api/whatsapp-reminders",
       "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/social-publish",
+      "schedule": "0 12 * * *"
     }
   ],
   "headers": [

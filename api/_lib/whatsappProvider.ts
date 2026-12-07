@@ -1,4 +1,6 @@
 import type { WhatsAppProviderType } from '../../src/types.js';
+import { sanitizeEnvValue } from './envKeys.js';
+import type { ResolvedWhatsAppCredentials } from './marketingSecrets.js';
 
 export interface IncomingWhatsAppMessage {
   provider: WhatsAppProviderType;
@@ -131,7 +133,8 @@ function normalizeOutboundPhone(phone: string): string {
 export async function sendWhatsAppReply(
   provider: WhatsAppProviderType,
   toPhone: string,
-  text: string
+  text: string,
+  credentials?: ResolvedWhatsAppCredentials
 ): Promise<{ ok: boolean; error?: string }> {
   const targetPhone = normalizeOutboundPhone(toPhone);
   if (!targetPhone) {
@@ -139,13 +142,17 @@ export async function sendWhatsAppReply(
   }
 
   if (provider === 'meta') {
-    const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-    const accessToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+    const phoneNumberId =
+      credentials?.meta.phoneNumberId ||
+      sanitizeEnvValue(process.env.WHATSAPP_PHONE_NUMBER_ID);
+    const accessToken =
+      credentials?.meta.accessToken ||
+      sanitizeEnvValue(process.env.WHATSAPP_ACCESS_TOKEN);
     if (!phoneNumberId || !accessToken) {
       return {
         ok: false,
         error:
-          'Variáveis WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN não configuradas.',
+          'Meta Cloud API não configurada (WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN).',
       };
     }
 
@@ -180,17 +187,22 @@ export async function sendWhatsAppReply(
   }
 
   if (provider === 'evolution') {
-    const baseUrl = (process.env.EVOLUTION_API_URL || '')
-      .trim()
-      .replace(/\/+$/, '');
-    const apiKey = (process.env.EVOLUTION_API_KEY || '').trim();
-    const instance = (process.env.EVOLUTION_INSTANCE || '').trim();
+    const baseUrl = (
+      credentials?.evolution.apiUrl ||
+      sanitizeEnvValue(process.env.EVOLUTION_API_URL)
+    ).replace(/\/+$/, '');
+    const apiKey =
+      credentials?.evolution.apiKey ||
+      sanitizeEnvValue(process.env.EVOLUTION_API_KEY);
+    const instance =
+      credentials?.evolution.instance ||
+      sanitizeEnvValue(process.env.EVOLUTION_INSTANCE);
 
     if (!baseUrl || !apiKey || !instance) {
       return {
         ok: false,
         error:
-          'Variáveis EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE não configuradas.',
+          'Evolution API não configurada (EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE).',
       };
     }
 
@@ -220,14 +232,20 @@ export async function sendWhatsAppReply(
   }
 
   if (provider === 'zapi') {
-    const instanceId = (process.env.ZAPI_INSTANCE_ID || '').trim();
-    const token = (process.env.ZAPI_TOKEN || '').trim();
-    const clientToken = (process.env.ZAPI_CLIENT_TOKEN || '').trim();
+    const instanceId =
+      credentials?.zapi.instanceId ||
+      sanitizeEnvValue(process.env.ZAPI_INSTANCE_ID);
+    const token =
+      credentials?.zapi.token ||
+      sanitizeEnvValue(process.env.ZAPI_TOKEN);
+    const clientToken =
+      credentials?.zapi.clientToken ||
+      sanitizeEnvValue(process.env.ZAPI_CLIENT_TOKEN);
 
     if (!instanceId || !token) {
       return {
         ok: false,
-        error: 'Variáveis ZAPI_INSTANCE_ID e ZAPI_TOKEN não configuradas.',
+        error: 'Z-API não configurada (ZAPI_INSTANCE_ID e ZAPI_TOKEN).',
       };
     }
 
@@ -265,24 +283,26 @@ export async function sendWhatsAppReply(
   return { ok: false, error: `Provedor desconhecido: ${provider}` };
 }
 
-export function getWhatsAppProviderStatus(): {
+export function getWhatsAppProviderStatus(
+  credentials?: ResolvedWhatsAppCredentials
+): {
   evolutionReady: boolean;
   metaReady: boolean;
   zapiReady: boolean;
 } {
   return {
     evolutionReady: Boolean(
-      (process.env.EVOLUTION_API_URL || '').trim() &&
-        (process.env.EVOLUTION_API_KEY || '').trim() &&
-        (process.env.EVOLUTION_INSTANCE || '').trim()
+      (credentials?.evolution.apiUrl || sanitizeEnvValue(process.env.EVOLUTION_API_URL)) &&
+        (credentials?.evolution.apiKey || sanitizeEnvValue(process.env.EVOLUTION_API_KEY)) &&
+        (credentials?.evolution.instance || sanitizeEnvValue(process.env.EVOLUTION_INSTANCE))
     ),
     metaReady: Boolean(
-      (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim() &&
-        (process.env.WHATSAPP_ACCESS_TOKEN || '').trim()
+      (credentials?.meta.phoneNumberId || sanitizeEnvValue(process.env.WHATSAPP_PHONE_NUMBER_ID)) &&
+        (credentials?.meta.accessToken || sanitizeEnvValue(process.env.WHATSAPP_ACCESS_TOKEN))
     ),
     zapiReady: Boolean(
-      (process.env.ZAPI_INSTANCE_ID || '').trim() &&
-        (process.env.ZAPI_TOKEN || '').trim()
+      (credentials?.zapi.instanceId || sanitizeEnvValue(process.env.ZAPI_INSTANCE_ID)) &&
+        (credentials?.zapi.token || sanitizeEnvValue(process.env.ZAPI_TOKEN))
     ),
   };
 }
@@ -295,20 +315,25 @@ export async function sendWhatsAppReminderMessage(
     name?: string;
     language?: string;
     bodyParams?: string[];
-  }
+  },
+  credentials?: ResolvedWhatsAppCredentials
 ): Promise<{ ok: boolean; error?: string }> {
   if (provider === 'meta' && metaTemplate?.name && metaTemplate.name.trim()) {
     const targetPhone = normalizeOutboundPhone(toPhone);
     if (!targetPhone) {
       return { ok: false, error: 'Número de destino inválido.' };
     }
-    const phoneNumberId = (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-    const accessToken = (process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+    const phoneNumberId =
+      credentials?.meta.phoneNumberId ||
+      sanitizeEnvValue(process.env.WHATSAPP_PHONE_NUMBER_ID);
+    const accessToken =
+      credentials?.meta.accessToken ||
+      sanitizeEnvValue(process.env.WHATSAPP_ACCESS_TOKEN);
     if (!phoneNumberId || !accessToken) {
       return {
         ok: false,
         error:
-          'Variáveis WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN não configuradas.',
+          'Meta Cloud API não configurada (WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_ACCESS_TOKEN).',
       };
     }
 
@@ -360,6 +385,6 @@ export async function sendWhatsAppReminderMessage(
     return { ok: true };
   }
 
-  return sendWhatsAppReply(provider, toPhone, text);
+  return sendWhatsAppReply(provider, toPhone, text, credentials);
 }
 

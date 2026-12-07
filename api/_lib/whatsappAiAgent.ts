@@ -220,54 +220,81 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
     parts: [{ text: input.patientText }],
   });
 
-  const model =
-    sanitizeEnvValue(process.env.WHATSAPP_GEMINI_MODEL) || 'gemini-2.5-flash';
+  const configuredModel = sanitizeEnvValue(process.env.WHATSAPP_GEMINI_MODEL);
+  const candidateModels = Array.from(
+    new Set([
+      ...(configuredModel &&
+      !configuredModel.startsWith('gemini-2.5-') &&
+      !configuredModel.startsWith('gemini-2.0-') &&
+      !configuredModel.startsWith('gemini-1.5-')
+        ? [configuredModel]
+        : []),
+      'gemini-4-hydrogen',
+      'gemini-3.6-flash',
+      'gemini-3.5-flash',
+    ])
+  );
   const candidateBackends = getGeminiBackendsForKey(apiKey);
   let activeBackend = candidateBackends[0];
+  let activeModel = candidateModels[0];
 
   let finalReply = '';
 
   for (let round = 0; round < 4; round++) {
-    const requestPayload = JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents,
-      tools: GEMINI_TOOLS,
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 600,
-      },
-    });
-
-    const backendsToTry =
-      round === 0 ? candidateBackends : [activeBackend];
+    const modelsToTry = round === 0 ? candidateModels : [activeModel];
+    const backendsToTry = round === 0 ? candidateBackends : [activeBackend];
     let res: Response | null = null;
     let lastErrTxt = '';
 
-    for (const backend of backendsToTry) {
-      const endpoint = buildGeminiEndpointUrl(backend, model, 'generateContent');
-      const attempt = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: requestPayload,
-      });
-
-      if (attempt.ok) {
-        activeBackend = backend;
-        res = attempt;
-        break;
+    outer: for (const model of modelsToTry) {
+      const generationConfig: Record<string, any> = {
+        maxOutputTokens: 600,
+      };
+      if (!model.startsWith('gemini-4')) {
+        generationConfig.temperature = 0.3;
       }
 
-      lastErrTxt = await attempt.text().catch(() => '');
-      res = attempt;
-      const isAuthOrKeyErr =
-        attempt.status === 401 ||
-        attempt.status === 403 ||
-        (attempt.status === 400 && /api.?key/i.test(lastErrTxt));
-      if (!isAuthOrKeyErr) {
-        break;
+      const requestPayload = JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents,
+        tools: GEMINI_TOOLS,
+        generationConfig,
+      });
+
+      for (const backend of backendsToTry) {
+        const endpoint = buildGeminiEndpointUrl(backend, model, 'generateContent');
+        const attempt = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body: requestPayload,
+        });
+
+        if (attempt.ok) {
+          activeBackend = backend;
+          activeModel = model;
+          res = attempt;
+          break outer;
+        }
+
+        lastErrTxt = await attempt.text().catch(() => '');
+        res = attempt;
+        const isModelRetryable =
+          attempt.status === 404 ||
+          attempt.status === 429 ||
+          attempt.status === 503;
+        const isAuthOrKeyErr =
+          attempt.status === 401 ||
+          attempt.status === 403 ||
+          (attempt.status === 400 && /api.?key/i.test(lastErrTxt));
+        if (!isAuthOrKeyErr && !isModelRetryable) {
+          break outer;
+        }
+        if (isModelRetryable && !isAuthOrKeyErr) {
+          break; // try next model
+        }
       }
     }
 

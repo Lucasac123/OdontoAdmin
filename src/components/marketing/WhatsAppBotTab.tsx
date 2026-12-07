@@ -16,8 +16,6 @@ import {
   CalendarCheck,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Copy,
   Inbox,
@@ -57,6 +55,7 @@ import {
   WeekdayKey,
 } from '../../utils/whatsappScheduling';
 import { runWhatsAppBotSimulationTurn } from '../../services/whatsappBotSimulator';
+import { MarketingIntegrationsWizard } from './MarketingIntegrationsWizard';
 
 interface WhatsAppBotTabProps {
   userId: string;
@@ -70,59 +69,6 @@ interface WhatsAppBotTabProps {
   onAppointmentCancelled?: (id: string) => void;
   onAppointmentRescheduled?: (id: string, date: string) => void;
 }
-
-type FreeProviderKey = 'evolution' | 'meta';
-
-const FREE_PROVIDER_DETAILS: Record<
-  FreeProviderKey,
-  {
-    label: string;
-    subtitle: string;
-    costNote: string;
-    description: string;
-    envVars: string[];
-    steps: string[];
-  }
-> = {
-  evolution: {
-    label: 'Evolution API (QR Code)',
-    subtitle: 'Recomendado · 100% grátis + celular ativo',
-    costNote: 'R$ 0/mês em Oracle Cloud Always Free ou Render · Lembretes 24h sem taxa por mensagem',
-    description:
-      'Conecta o WhatsApp Business do seu celular por QR Code (você continua respondendo no celular normalmente) e envia lembretes automáticos 24h antes sem taxa por disparo.',
-    envVars: [
-      'FIREBASE_SERVICE_ACCOUNT_JSON',
-      'EVOLUTION_API_URL',
-      'EVOLUTION_API_KEY',
-      'EVOLUTION_INSTANCE',
-    ],
-    steps: [
-      'Suba a Evolution API gratuitamente na Oracle Cloud Always Free (VPS 24h) ou no Render (com Supabase gratuito para manter a sessão).',
-      'Crie uma instância na Evolution API e escaneie o QR Code com o WhatsApp Business da clínica.',
-      'Na aba Webhook da instância na Evolution, cole a URL do Webhook abaixo e marque o evento MESSAGES_UPSERT.',
-      'Na Vercel (Settings → Environment Variables), adicione FIREBASE_SERVICE_ACCOUNT_JSON + EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE e faça Redeploy.',
-    ],
-  },
-  meta: {
-    label: 'Meta Cloud API (Oficial)',
-    subtitle: 'Sem servidor extra · Oficial da Meta',
-    costNote: 'Até 1.000 respostas/mês grátis na janela de 24h · Lembrete fora das 24h exige Template',
-    description:
-      'API oficial da Meta conectada direto na sua Vercel sem precisar manter servidor externo. Ideal se quiser estabilidade oficial; lembretes 24h fora da janela usam um Template aprovado na Meta.',
-    envVars: [
-      'FIREBASE_SERVICE_ACCOUNT_JSON',
-      'WHATSAPP_VERIFY_TOKEN',
-      'WHATSAPP_PHONE_NUMBER_ID',
-      'WHATSAPP_ACCESS_TOKEN',
-    ],
-    steps: [
-      'Crie um app gratuito do tipo Business em developers.facebook.com e adicione o produto WhatsApp.',
-      'Em WhatsApp → Configuração, cole a URL do Webhook abaixo e informe o mesmo WHATSAPP_VERIFY_TOKEN definido na Vercel; assine o campo "messages".',
-      'Na Vercel (Settings → Environment Variables), adicione FIREBASE_SERVICE_ACCOUNT_JSON + WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN e WHATSAPP_VERIFY_TOKEN e faça Redeploy.',
-      'Opcional para lembretes fora das 24h: crie um Template de Utilidade na Meta com 3 variáveis ({{1}} nome, {{2}} data, {{3}} horário) e informe o nome dele no Passo 3.',
-    ],
-  },
-};
 
 const QUICK_SIMULATION_PROMPTS = [
   'Oi! Quais horários vocês têm disponíveis esta semana?',
@@ -160,9 +106,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-  const [copiedWebhook, setCopiedWebhook] = useState(false);
   const [copiedCronUrl, setCopiedCronUrl] = useState(false);
-  const [showSetupGuide, setShowSetupGuide] = useState(false);
 
   // Live connection test state
   const [testPhone, setTestPhone] = useState('');
@@ -223,8 +167,12 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [updatingConvId, setUpdatingConvId] = useState<string | null>(null);
 
-  const activeFreeProvider: FreeProviderKey =
-    draft.provider === 'meta' ? 'meta' : 'evolution';
+  const activeFreeProvider: WhatsAppProviderType =
+    draft.provider === 'meta'
+      ? 'meta'
+      : draft.provider === 'zapi'
+        ? 'zapi'
+        : 'evolution';
   const remindersDraft = draft.reminders || DEFAULT_WHATSAPP_REMINDERS_CONFIG;
 
   const eligibleReminders = useMemo(
@@ -323,19 +271,6 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
     return () => unsubscribe();
   }, [userId]);
 
-  const webhookUrl = useMemo(() => {
-    const origin =
-      typeof window !== 'undefined'
-        ? window.location.origin
-        : 'https://seu-dominio.vercel.app';
-    const secretParam = draft.webhookSecret?.trim()
-      ? `&secret=${encodeURIComponent(draft.webhookSecret.trim())}`
-      : '';
-    return `${origin}/api/whatsapp-webhook?dentistId=${encodeURIComponent(
-      userId
-    )}&provider=${activeFreeProvider}${secretParam}`;
-  }, [userId, activeFreeProvider, draft.webhookSecret]);
-
   const cronReminderUrl = useMemo(() => {
     const origin =
       typeof window !== 'undefined'
@@ -346,16 +281,6 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
       userId
     )}&secret=${encodeURIComponent(secretValue)}`;
   }, [userId, draft.webhookSecret]);
-
-  const handleCopyWebhook = async () => {
-    try {
-      await navigator.clipboard.writeText(webhookUrl);
-      setCopiedWebhook(true);
-      setTimeout(() => setCopiedWebhook(false), 2000);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
 
   const handleCopyCronUrl = async () => {
     try {
@@ -690,7 +615,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
   const providerReady =
     activeFreeProvider === 'meta'
       ? Boolean(serverHealth.providers?.metaReady)
-      : Boolean(serverHealth.providers?.evolutionReady);
+      : activeFreeProvider === 'zapi'
+        ? Boolean(serverHealth.providers?.zapiReady)
+        : Boolean(serverHealth.providers?.evolutionReady);
 
   return (
     <div className="space-y-6">
@@ -789,303 +716,90 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
         </div>
       </div>
 
-      {/* VIEW 1: GUIDED 3-STEP CONFIGURATION */}
+      {/* VIEW 1: GUIDED CONFIGURATION */}
       {subView === 'config' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: 3 Guided Steps */}
+          {/* Left: Guided Wizard, Live Test & Reminders */}
           <div className="lg:col-span-7 space-y-6">
-            {/* STEP 01: FREE WHATSAPP CONNECTION */}
-            <div className="bg-surface p-6 rounded-2xl border border-border-subtle space-y-5">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-bold text-text-primary">
-                    01. Conexão Gratuita com o WhatsApp
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Escolha a ponte gratuita da clínica e cole o link abaixo no painel do provedor.
-                  </p>
-                </div>
+            <MarketingIntegrationsWizard
+              userId={userId}
+              activeProvider={activeFreeProvider}
+              enabled={draft.enabled}
+              webhookSecretDraft={draft.webhookSecret || ''}
+              onChangeProvider={(provider) =>
+                setDraft((prev) => ({ ...prev, provider }))
+              }
+              onToggleEnabled={(enabled) =>
+                setDraft((prev) => ({ ...prev, enabled }))
+              }
+              onChangeWebhookSecret={(webhookSecret) =>
+                setDraft((prev) => ({ ...prev, webhookSecret }))
+              }
+              onHealthUpdate={(h) =>
+                setServerHealth({
+                  loading: false,
+                  firestoreAdminReady: h.firestoreAdminReady,
+                  geminiReady: h.geminiReady,
+                  providers: {
+                    evolutionReady: h.evolutionReady,
+                    metaReady: h.metaReady,
+                    zapiReady: h.zapiReady,
+                  },
+                  cronSecretConfigured: h.cronSecretConfigured,
+                })
+              }
+            />
 
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    onChange={(e) =>
-                      setDraft((prev) => ({ ...prev, enabled: e.target.checked }))
-                    }
-                    className="w-4 h-4 rounded text-accent border-border-subtle"
-                  />
-                  <span className="text-xs font-semibold text-text-primary whitespace-nowrap">
-                    Ativar Atendente
-                  </span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(['evolution', 'meta'] as FreeProviderKey[]).map((key) => {
-                  const info = FREE_PROVIDER_DETAILS[key];
-                  const selected = activeFreeProvider === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() =>
-                        setDraft((prev) => ({ ...prev, provider: key }))
-                      }
-                      className={`text-left p-4 rounded-xl border transition-colors ${
-                        selected
-                          ? 'border-accent bg-accent/5'
-                          : 'border-border-subtle bg-bg/50 hover:border-accent/40'
-                      }`}
-                    >
-                      <p className="text-sm font-bold text-text-primary">
-                        {info.label}
-                      </p>
-                      <p className="text-xs font-medium text-accent mt-1">
-                        {info.subtitle}
-                      </p>
-                      <p className="text-[11px] text-text-secondary mt-1.5 leading-relaxed">
-                        {info.costNote}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="pt-4 border-t border-border-subtle space-y-4">
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  {FREE_PROVIDER_DETAILS[activeFreeProvider].description}
+            {/* LIVE WHATSAPP SEND TEST */}
+            <div className="bg-surface p-6 rounded-2xl border border-border-subtle space-y-3">
+              <div>
+                <h3 className="text-sm font-bold text-text-primary">
+                  Teste de Envio Real no Celular
+                </h3>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Envie uma mensagem real via{' '}
+                  {activeFreeProvider === 'meta'
+                    ? 'Meta Cloud API'
+                    : activeFreeProvider === 'zapi'
+                      ? 'Z-API'
+                      : 'Evolution API'}{' '}
+                  para validar a entrega.
                 </p>
-
-                <div>
-                  <label className="block text-xs font-semibold text-text-secondary mb-1.5">
-                    URL do Webhook (cole no painel da{' '}
-                    {activeFreeProvider === 'evolution'
-                      ? 'Evolution API'
-                      : 'Meta Cloud API'}
-                    )
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      readOnly
-                      value={webhookUrl}
-                      className="flex-1 px-3 py-2 bg-bg border border-border-subtle rounded-xl text-xs font-mono tabular-nums text-text-primary outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleCopyWebhook}
-                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-bg hover:bg-accent/10 text-text-primary border border-border-subtle flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      {copiedWebhook ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                          Copiado
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          Copiar URL
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-text-secondary mb-1">
-                      Segredo do Webhook / Cron (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.webhookSecret || ''}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          webhookSecret: e.target.value,
-                        }))
-                      }
-                      placeholder="Ex: clinica_segredo_2026"
-                      className="w-full px-3 py-2 bg-bg border border-border-subtle rounded-xl text-xs text-text-primary outline-none focus:border-accent"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-text-secondary mb-1">
-                      Variáveis necessárias na Vercel
-                    </label>
-                    <p
-                      className="text-[11px] font-mono tabular-nums text-text-secondary bg-bg px-3 py-2 rounded-xl border border-border-subtle truncate"
-                      title={FREE_PROVIDER_DETAILS[activeFreeProvider].envVars.join(', ')}
-                    >
-                      {FREE_PROVIDER_DETAILS[activeFreeProvider].envVars.join(' · ')}
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setShowSetupGuide((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline"
-                  >
-                    {showSetupGuide ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                    {showSetupGuide
-                      ? 'Ocultar passo a passo de configuração'
-                      : `Ver passo a passo rápido (${FREE_PROVIDER_DETAILS[activeFreeProvider].label})`}
-                  </button>
-
-                  {showSetupGuide && (
-                    <ol className="mt-3 space-y-2 pl-4 list-decimal text-xs text-text-secondary leading-relaxed">
-                      {FREE_PROVIDER_DETAILS[activeFreeProvider].steps.map(
-                        (step, idx) => (
-                          <li key={idx}>{step}</li>
-                        )
-                      )}
-                    </ol>
-                  )}
-                </div>
               </div>
-            </div>
-
-            {/* STEP 02: SERVER DIAGNOSTICS & LIVE TEST */}
-            <div className="bg-surface p-6 rounded-2xl border border-border-subtle space-y-5">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-base font-bold text-text-primary">
-                    02. Diagnóstico do Servidor e Teste Real
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Confirme se as variáveis da Vercel estão ativas e envie uma mensagem real para o seu celular.
-                  </p>
-                </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="tel"
+                  value={testPhone}
+                  onChange={(e) => setTestPhone(e.target.value)}
+                  placeholder="DDD + número (ex: 11999887766)"
+                  className="flex-1 px-3 py-2 bg-bg border border-border-subtle rounded-xl text-xs font-mono tabular-nums text-text-primary outline-none focus:border-accent"
+                />
                 <button
                   type="button"
-                  onClick={() => void checkWebhookHealth()}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold text-text-secondary hover:text-text-primary border border-border-subtle flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                  disabled={isSendingTest}
+                  onClick={() => void handleSendLiveTest()}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  <RefreshCw
-                    className={`w-3.5 h-3.5 ${
-                      serverHealth.loading ? 'animate-spin' : ''
-                    }`}
-                  />
-                  Verificar
+                  {isSendingTest ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Send className="w-3.5 h-3.5" />
+                  )}
+                  {isSendingTest ? 'Enviando...' : 'Testar envio real'}
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-3 border-y border-border-subtle">
-                <div>
-                  <p className="text-[11px] font-medium text-text-muted">
-                    IA Gemini
-                  </p>
-                  <p
-                    className={`text-xs font-semibold mt-1 flex items-center gap-1.5 ${
-                      serverHealth.geminiReady
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}
-                  >
-                    {serverHealth.geminiReady ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    {serverHealth.geminiReady
-                      ? 'Conectada'
-                      : 'GEMINI_API_KEY pendente'}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-[11px] font-medium text-text-muted">
-                    Agenda Firebase
-                  </p>
-                  <p
-                    className={`text-xs font-semibold mt-1 flex items-center gap-1.5 ${
-                      serverHealth.firestoreAdminReady
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}
-                  >
-                    {serverHealth.firestoreAdminReady ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    {serverHealth.firestoreAdminReady
-                      ? 'Conectada'
-                      : 'JSON Admin pendente'}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-[11px] font-medium text-text-muted">
-                    {activeFreeProvider === 'evolution'
-                      ? 'Evolution API'
-                      : 'Meta Cloud API'}
-                  </p>
-                  <p
-                    className={`text-xs font-semibold mt-1 flex items-center gap-1.5 ${
-                      providerReady
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}
-                  >
-                    {providerReady ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    {providerReady
-                      ? 'Pronta para envio'
-                      : 'Variáveis pendentes'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <label className="block text-xs font-semibold text-text-secondary">
-                  Enviar mensagem de teste para o seu WhatsApp
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="tel"
-                    value={testPhone}
-                    onChange={(e) => setTestPhone(e.target.value)}
-                    placeholder="DDD + número (ex: 11999887766)"
-                    className="flex-1 px-3 py-2 bg-bg border border-border-subtle rounded-xl text-xs font-mono tabular-nums text-text-primary outline-none focus:border-accent"
-                  />
-                  <button
-                    type="button"
-                    disabled={isSendingTest}
-                    onClick={() => void handleSendLiveTest()}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold bg-accent hover:bg-accent-hover text-white disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    {isSendingTest ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    {isSendingTest ? 'Enviando...' : 'Testar envio real'}
-                  </button>
-                </div>
-
-                {testFeedback && (
-                  <p
-                    className={`text-xs font-medium ${
-                      testFeedback.type === 'success'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-red-600 dark:text-red-400'
-                    }`}
-                  >
-                    {testFeedback.text}
-                  </p>
-                )}
-              </div>
+              {testFeedback && (
+                <p
+                  className={`text-xs font-medium ${
+                    testFeedback.type === 'success'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-red-600 dark:text-red-400'
+                  }`}
+                >
+                  {testFeedback.text}
+                </p>
+              )}
             </div>
 
             {/* STEP 03: AUTOMATED 24H REMINDERS & AUTONOMY */}

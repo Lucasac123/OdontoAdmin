@@ -69,8 +69,6 @@ service cloud.firestore {
                'category',
                'description',
                'tags',
-               'dataUrl',
-               'thumbnailDataUrl',
                'mimeType',
                'width',
                'height',
@@ -92,7 +90,11 @@ service cloud.firestore {
                'height',
                'autoUseInAI',
                'createdAt',
-               'updatedAt'
+               'updatedAt',
+               'kind',
+               'blobUrl',
+               'durationSec',
+               'aiGenerated'
              ]) &&
              isValidId(data.id) &&
              data.dentistId is string &&
@@ -105,17 +107,20 @@ service cloud.firestore {
              data.description.size() <= 240 &&
              data.tags is list &&
              data.tags.size() <= 8 &&
-             data.dataUrl is string &&
-             data.dataUrl.size() > 20 &&
-             data.dataUrl.size() <= 450000 &&
-             data.thumbnailDataUrl is string &&
-             data.thumbnailDataUrl.size() <= 120000 &&
+             (!('kind' in data) || data.kind in ['image', 'video', 'audio']) &&
+             (!('dataUrl' in data) || (data.dataUrl is string && data.dataUrl.size() <= 450000)) &&
+             (!('blobUrl' in data) || (data.blobUrl is string && data.blobUrl.matches('^https://.*') && data.blobUrl.size() <= 1000)) &&
+             (('dataUrl' in data && data.dataUrl is string && data.dataUrl.size() > 20 && data.dataUrl.size() <= 450000) ||
+              ('blobUrl' in data && data.blobUrl is string && data.blobUrl.matches('^https://.*') && data.blobUrl.size() <= 1000)) &&
+             (!('thumbnailDataUrl' in data) || (data.thumbnailDataUrl is string && data.thumbnailDataUrl.size() <= 120000)) &&
+             (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0)) &&
+             (!('aiGenerated' in data) || data.aiGenerated is bool) &&
              data.mimeType is string &&
              data.mimeType.size() <= 40 &&
              data.width is number &&
-             data.width > 0 &&
+             data.width >= 0 &&
              data.height is number &&
-             data.height > 0 &&
+             data.height >= 0 &&
              data.autoUseInAI is bool &&
              data.createdAt is string &&
              data.createdAt.size() <= 40 &&
@@ -377,6 +382,11 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
       allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+    }
+
+    // Server-only encrypted integration credentials; accessed exclusively via Admin REST on the server.
+    match /marketing_integrations/{docId} {
+      allow read, write: if false;
     }
 
     match /studio_media/{mediaId} {

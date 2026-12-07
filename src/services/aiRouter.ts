@@ -7,6 +7,13 @@ import {
   normalizeCustomApiBaseUrl,
   resolveExternalProviderCandidates,
 } from '../utils/universalModelCatalog';
+import {
+  type AIQuotaBucketParams,
+  extractRateLimitFromHeaders,
+  recordAIQuotaHeaders,
+  recordAIQuotaRateLimit,
+  recordAIQuotaUsage,
+} from '../utils/aiQuotaTracker';
 
 export interface AIProviderConfig {
   id: string;
@@ -183,8 +190,14 @@ async function* streamAnthropicMessages(
   optimizedMessages: any[],
   systemInstruction: string | undefined,
   signal: AbortSignal,
-  resetChunkTimeout: () => void
+  resetChunkTimeout: () => void,
+  tier: ModelTier = 'balanced'
 ): AsyncGenerator<{ text: string; [key: string]: any }, void, unknown> {
+  const bucketParams: AIQuotaBucketParams = {
+    keyMode: 'custom',
+    providerId: 'anthropic',
+    apiKey,
+  };
   const anthropicMessages = buildAnthropicMessages(optimizedMessages);
   const res = await fetch(PROVIDERS.anthropic.baseUrl!, {
     method: 'POST',
@@ -204,10 +217,31 @@ async function* streamAnthropicMessages(
     }),
   });
 
+  const rateLimit = extractRateLimitFromHeaders(res.headers);
+
   if (!res.ok) {
+    if (res.status === 429) {
+      recordAIQuotaRateLimit({
+        ...bucketParams,
+        retryAfterSeconds: rateLimit?.retryAfterSeconds,
+        resetAt: rateLimit?.resetAt,
+        modelUsed: model,
+        tier,
+      });
+    }
     const errBody = await res.json().catch(() => ({}));
     const msg = errBody?.error?.message || `Erro da API Anthropic (HTTP ${res.status})`;
     throw new ProviderRequestError(msg, res.status, errBody?.error?.type);
+  }
+
+  let hasFreshHeaders = false;
+  if (rateLimit) {
+    recordAIQuotaHeaders({
+      ...bucketParams,
+      rateLimit,
+      modelUsed: model,
+    });
+    hasFreshHeaders = true;
   }
 
   const reader = res.body?.getReader();
@@ -217,6 +251,9 @@ async function* streamAnthropicMessages(
 
   const decoder = new TextDecoder();
   let buffer = '';
+  let promptTokens = 0;
+  let outputTokens = 0;
+  let streamedChars = 0;
 
   try {
     while (true) {
@@ -235,7 +272,15 @@ async function* streamAnthropicMessages(
         if (jsonStr === '[DONE]') continue;
         try {
           const evt = JSON.parse(jsonStr);
+          if (evt.type === 'message_start' && evt.message?.usage) {
+            const inputTok = Number(evt.message.usage.input_tokens || 0) || 0;
+            if (inputTok > 0) promptTokens = inputTok;
+          } else if (evt.type === 'message_delta' && evt.usage) {
+            const outTok = Number(evt.usage.output_tokens || 0) || 0;
+            if (outTok > 0) outputTokens = outTok;
+          }
           if (evt.type === 'content_block_delta' && evt.delta?.type === 'text_delta' && evt.delta?.text) {
+            streamedChars += evt.delta.text.length;
             yield { text: evt.delta.text };
           }
         } catch {
@@ -244,6 +289,21 @@ async function* streamAnthropicMessages(
       }
     }
   } finally {
+    if (promptTokens > 0 || outputTokens > 0 || streamedChars > 0) {
+      const fallbackPrompt =
+        promptTokens > 0
+          ? promptTokens
+          : estimateMessagesTokens(optimizedMessages) + estimateTokens(systemInstruction || '');
+      const fallbackOutput = outputTokens > 0 ? outputTokens : Math.ceil(streamedChars / 4);
+      recordAIQuotaUsage({
+        ...bucketParams,
+        promptTokens: fallbackPrompt,
+        outputTokens: fallbackOutput,
+        modelUsed: model,
+        tier,
+        hasFreshHeaders,
+      });
+    }
     try {
       reader.releaseLock();
     } catch {}
@@ -417,7 +477,8 @@ export async function* generateContentRouterStream(
               optimizedMessages,
               systemInstruction,
               providerController.signal,
-              resetChunkTimeout
+              resetChunkTimeout,
+              activeTier
             )) {
               if (!yieldedAnthropic) {
                 yield {
@@ -467,6 +528,13 @@ export async function* generateContentRouterStream(
             payload.response_format = { type: 'json_object' };
           }
 
+          const bucketParams: AIQuotaBucketParams = {
+            keyMode: 'custom',
+            providerId,
+            ...(apiKey ? { apiKey } : {}),
+            ...(providerId === 'custom' && customBaseUrl ? { customBaseUrl } : {}),
+          };
+
           const response = await fetch(targetChatUrl, {
             method: 'POST',
             headers,
@@ -474,7 +542,18 @@ export async function* generateContentRouterStream(
             body: JSON.stringify(payload),
           });
 
+          const rateLimit = extractRateLimitFromHeaders(response.headers);
+
           if (!response.ok) {
+            if (response.status === 429) {
+              recordAIQuotaRateLimit({
+                ...bucketParams,
+                retryAfterSeconds: rateLimit?.retryAfterSeconds,
+                resetAt: rateLimit?.resetAt,
+                modelUsed: candidateModel,
+                tier: activeTier,
+              });
+            }
             const errBody = await response.json().catch(() => null);
             const errMsg =
               errBody?.error?.message ||
@@ -490,6 +569,16 @@ export async function* generateContentRouterStream(
             );
             lastError = err;
             continue;
+          }
+
+          let hasFreshHeaders = false;
+          if (rateLimit) {
+            recordAIQuotaHeaders({
+              ...bucketParams,
+              rateLimit,
+              modelUsed: candidateModel,
+            });
+            hasFreshHeaders = true;
           }
 
           const reader = response.body?.getReader();
@@ -510,6 +599,10 @@ export async function* generateContentRouterStream(
 
           const decoder = new TextDecoder();
           let buffer = '';
+          let streamedChars = 0;
+          let exactUsage:
+            | { promptTokens: number; outputTokens: number; totalTokens: number }
+            | undefined;
 
           try {
             while (true) {
@@ -528,8 +621,20 @@ export async function* generateContentRouterStream(
                 if (trimmed.startsWith('data: ')) {
                   try {
                     const data = JSON.parse(trimmed.slice(6));
+                    const usageObj = data.usage || data.x_groq?.usage;
+                    if (usageObj && typeof usageObj === 'object') {
+                      const promptTokens = Math.max(0, Number(usageObj.prompt_tokens || 0) || 0);
+                      const outputTokens = Math.max(0, Number(usageObj.completion_tokens || 0) || 0);
+                      const totalTokens =
+                        Math.max(0, Number(usageObj.total_tokens || 0) || 0) ||
+                        promptTokens + outputTokens;
+                      if (totalTokens > 0) {
+                        exactUsage = { promptTokens, outputTokens, totalTokens };
+                      }
+                    }
                     const chunk = data.choices?.[0]?.delta?.content;
                     if (chunk) {
+                      streamedChars += chunk.length;
                       yield { text: chunk };
                     }
                   } catch {
@@ -539,6 +644,26 @@ export async function* generateContentRouterStream(
               }
             }
           } finally {
+            if (exactUsage && exactUsage.totalTokens > 0) {
+              recordAIQuotaUsage({
+                ...bucketParams,
+                ...exactUsage,
+                modelUsed: candidateModel,
+                tier: activeTier,
+                hasFreshHeaders,
+              });
+            } else if (streamedChars > 0) {
+              recordAIQuotaUsage({
+                ...bucketParams,
+                promptTokens:
+                  estimateMessagesTokens(optimizedMessages) +
+                  estimateTokens(systemInstruction || ''),
+                outputTokens: Math.ceil(streamedChars / 4),
+                modelUsed: candidateModel,
+                tier: activeTier,
+                hasFreshHeaders,
+              });
+            }
             try {
               reader.releaseLock();
             } catch {}

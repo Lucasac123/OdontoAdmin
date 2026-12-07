@@ -147,13 +147,25 @@ export function sanitizeStudioClinicMediaItem(
       : '';
   if (!id) return null;
 
+  const blobUrl =
+    typeof candidate.blobUrl === 'string' &&
+    candidate.blobUrl.trim().startsWith('https://') &&
+    candidate.blobUrl.trim().length <= 1000
+      ? candidate.blobUrl.trim()
+      : undefined;
+
   const dataUrl =
     typeof candidate.dataUrl === 'string' &&
     SAFE_IMAGE_DATA_URL_PATTERN.test(candidate.dataUrl) &&
     candidate.dataUrl.length <= MAX_STUDIO_MEDIA_DATA_URL_LENGTH
       ? candidate.dataUrl
       : '';
-  if (!dataUrl) return null;
+  if (!dataUrl && !blobUrl) return null;
+
+  const kind: 'image' | 'video' | 'audio' =
+    candidate.kind === 'video' || candidate.kind === 'audio'
+      ? candidate.kind
+      : 'image';
 
   const thumbnailDataUrl =
     typeof candidate.thumbnailDataUrl === 'string' &&
@@ -192,19 +204,30 @@ export function sanitizeStudioClinicMediaItem(
     : [];
 
   const mimeType =
-    typeof candidate.mimeType === 'string' && candidate.mimeType.startsWith('image/')
+    typeof candidate.mimeType === 'string' &&
+    (candidate.mimeType.startsWith('image/') ||
+      candidate.mimeType.startsWith('video/') ||
+      candidate.mimeType.startsWith('audio/'))
       ? candidate.mimeType.slice(0, 40)
-      : 'image/jpeg';
+      : kind === 'video'
+        ? 'video/mp4'
+        : kind === 'audio'
+          ? 'audio/wav'
+          : 'image/jpeg';
 
   const width =
-    typeof candidate.width === 'number' && Number.isFinite(candidate.width) && candidate.width > 0
+    typeof candidate.width === 'number' && Number.isFinite(candidate.width) && candidate.width >= 0
       ? Math.round(candidate.width)
-      : 960;
+      : kind === 'audio'
+        ? 0
+        : 960;
 
   const height =
-    typeof candidate.height === 'number' && Number.isFinite(candidate.height) && candidate.height > 0
+    typeof candidate.height === 'number' && Number.isFinite(candidate.height) && candidate.height >= 0
       ? Math.round(candidate.height)
-      : 720;
+      : kind === 'audio'
+        ? 0
+        : 720;
 
   const now = new Date().toISOString();
   const createdAt =
@@ -218,15 +241,23 @@ export function sanitizeStudioClinicMediaItem(
 
   const item: StudioClinicMediaItem = {
     id,
+    kind,
     title,
     category,
     description,
     tags,
     dataUrl,
+    ...(blobUrl ? { blobUrl } : {}),
     thumbnailDataUrl,
     mimeType,
     width,
     height,
+    ...(typeof candidate.durationSec === 'number' && Number.isFinite(candidate.durationSec)
+      ? { durationSec: Math.max(0, Number(candidate.durationSec.toFixed(1))) }
+      : {}),
+    ...(typeof candidate.aiGenerated === 'boolean'
+      ? { aiGenerated: candidate.aiGenerated }
+      : {}),
     autoUseInAI: candidate.autoUseInAI !== false,
     createdAt,
     updatedAt,
@@ -242,15 +273,19 @@ export function sanitizeStudioClinicMediaItem(
 export function studioClinicMediaToAsset(
   item: StudioClinicMediaItem
 ): StudioMediaAsset {
+  const mediaUrl = item.blobUrl || item.dataUrl;
   return {
     id: item.id,
     name: item.title,
-    kind: 'image',
-    url: item.dataUrl,
-    thumbnailDataUrl: item.thumbnailDataUrl || item.dataUrl,
+    kind: item.kind === 'video' ? 'video' : 'image',
+    url: mediaUrl,
+    ...(item.blobUrl ? { blobUrl: item.blobUrl } : {}),
+    thumbnailDataUrl: item.thumbnailDataUrl || (item.kind !== 'video' ? mediaUrl : ''),
     mimeType: item.mimeType || 'image/jpeg',
+    durationSec: item.durationSec,
     width: item.width,
     height: item.height,
+    ...(typeof item.aiGenerated === 'boolean' ? { aiGenerated: item.aiGenerated } : {}),
     source: 'library',
     category: item.category,
     description: item.description,

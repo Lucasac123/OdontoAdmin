@@ -1,4 +1,15 @@
 import { auth } from '../firebase';
+import {
+  type AIQuotaBucketParams,
+  type RateLimitedModelReport,
+  extractRateLimitFromHeaders,
+  parseResetHeaderToTimestamp,
+  recordAIQuotaHeaders,
+  recordAIQuotaModelRateLimits,
+  recordAIQuotaRateLimit,
+  recordAIQuotaUsage,
+} from '../utils/aiQuotaTracker';
+import type { ModelTier } from '../../api/_lib/modelClassifier';
 
 /**
  * Service to handle all Gemini AI interactions.
@@ -20,15 +31,29 @@ export function getCustomApiKey(): string {
   return cleaned;
 }
 
+export interface GeminiQuotaErrorInfo {
+  retryAfterSeconds?: number;
+  isDailyLimit?: boolean;
+  reason?: string;
+  rateLimitedModels?: RateLimitedModelReport[];
+}
+
 export class GeminiError extends Error {
   code?: string;
   status?: number;
+  quotaInfo?: GeminiQuotaErrorInfo;
 
-  constructor(message: string, code?: string, status?: number) {
+  constructor(
+    message: string,
+    code?: string,
+    status?: number,
+    quotaInfo?: GeminiQuotaErrorInfo
+  ) {
     super(message);
     this.name = 'GeminiError';
     this.code = code;
     this.status = status;
+    this.quotaInfo = quotaInfo;
   }
 }
 
@@ -87,6 +112,38 @@ export async function checkServerAIHealth(): Promise<{
   } catch {
     return { ok: false, geminiConfigured: false };
   }
+}
+
+function estimateContentsTokens(contents: any[], systemInstruction?: any): number {
+  let totalChars = 0;
+  let mediaTokens = 0;
+
+  const inspectParts = (parts: any[]) => {
+    for (const part of parts) {
+      if (typeof part === 'string') {
+        totalChars += part.length;
+      } else if (part && typeof part === 'object') {
+        if (typeof part.text === 'string') totalChars += part.text.length;
+        if (part.inlineData) mediaTokens += 1000;
+      }
+    }
+  };
+
+  if (typeof systemInstruction === 'string') {
+    totalChars += systemInstruction.length;
+  } else if (Array.isArray(systemInstruction?.parts)) {
+    inspectParts(systemInstruction.parts);
+  }
+
+  for (const turn of contents || []) {
+    if (Array.isArray(turn?.parts)) {
+      inspectParts(turn.parts);
+    } else if (typeof turn?.text === 'string') {
+      totalChars += turn.text.length;
+    }
+  }
+
+  return Math.ceil(totalChars / 4) + mediaTokens;
 }
 
 function normalizeClientContents(contents: any): any[] {
@@ -149,6 +206,11 @@ export async function* generateContentStream(
   const normalizedModel = model;
   const customKey = getCustomApiKey();
   const normalizedContents = normalizeClientContents(contents);
+  const bucketParams: AIQuotaBucketParams = {
+    keyMode: customKey ? 'custom' : 'native',
+    providerId: 'gemini',
+    ...(customKey ? { apiKey: customKey } : {}),
+  };
 
   await auth.authStateReady().catch(() => {});
 
@@ -226,7 +288,23 @@ export async function* generateContentStream(
       errData?.message ||
       `Erro do servidor (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''})${rawSnippet}`;
     const errorCode = errData?.error?.code || errData?.code;
-    throw new GeminiError(errorMsg, errorCode, res.status);
+    const quotaInfo: GeminiQuotaErrorInfo | undefined = errData?.error?.quotaInfo;
+
+    if (res.status === 429 || errorCode === 'RATE_LIMIT') {
+      const retryHeaderTs = parseResetHeaderToTimestamp(res.headers.get('retry-after'));
+      const retryHeaderSecs =
+        retryHeaderTs && retryHeaderTs > Date.now()
+          ? Math.ceil((retryHeaderTs - Date.now()) / 1000)
+          : undefined;
+      recordAIQuotaRateLimit({
+        ...bucketParams,
+        retryAfterSeconds: quotaInfo?.retryAfterSeconds ?? retryHeaderSecs,
+        isDailyLimit: quotaInfo?.isDailyLimit,
+        rateLimitedModels: quotaInfo?.rateLimitedModels,
+      });
+    }
+
+    throw new GeminiError(errorMsg, errorCode, res.status, quotaInfo);
   }
 
   const reader = res.body?.getReader();
@@ -253,6 +331,60 @@ export async function* generateContentStream(
     return parsed;
   };
 
+  let modelUsed: string | undefined;
+  let tierUsed: ModelTier | undefined;
+  let usedServerFallback = false;
+  let latestUsage:
+    | { promptTokens: number; outputTokens: number; thoughtsTokens: number; totalTokens: number }
+    | undefined;
+  let streamedChars = 0;
+  let hasFreshHeaders = false;
+
+  const inspectParsedChunk = (parsed: any) => {
+    if (parsed?.meta) {
+      if (parsed.meta.modelUsed) modelUsed = String(parsed.meta.modelUsed);
+      const metaTier = parsed.meta.actualTier || parsed.meta.tierUsed;
+      if (metaTier === 'lite' || metaTier === 'balanced' || metaTier === 'pro') {
+        tierUsed = metaTier;
+      }
+      if (parsed.meta.usedServerFallback) usedServerFallback = true;
+      const targetBucket: AIQuotaBucketParams = usedServerFallback
+        ? { keyMode: 'native', providerId: 'gemini' }
+        : bucketParams;
+      if (Array.isArray(parsed.meta.rateLimitedModels) && parsed.meta.rateLimitedModels.length > 0) {
+        recordAIQuotaModelRateLimits({
+          ...targetBucket,
+          rateLimitedModels: parsed.meta.rateLimitedModels,
+        });
+      }
+      if (parsed.meta.rateLimit) {
+        const rateLimit = extractRateLimitFromHeaders(parsed.meta.rateLimit);
+        if (rateLimit) {
+          recordAIQuotaHeaders({
+            ...targetBucket,
+            rateLimit,
+            modelUsed,
+          });
+          hasFreshHeaders = true;
+        }
+      }
+    }
+    if (typeof parsed?.text === 'string') {
+      streamedChars += parsed.text.length;
+    }
+    if (parsed?.usage && typeof parsed.usage === 'object') {
+      const promptTokens = Math.max(0, Number(parsed.usage.promptTokens || 0) || 0);
+      const outputTokens = Math.max(0, Number(parsed.usage.outputTokens || 0) || 0);
+      const thoughtsTokens = Math.max(0, Number(parsed.usage.thoughtsTokens || 0) || 0);
+      const totalTokens =
+        Math.max(0, Number(parsed.usage.totalTokens || 0) || 0) ||
+        promptTokens + outputTokens + thoughtsTokens;
+      if (totalTokens > 0) {
+        latestUsage = { promptTokens, outputTokens, thoughtsTokens, totalTokens };
+      }
+    }
+  };
+
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -266,7 +398,10 @@ export async function* generateContentStream(
           } catch (e) {
             if (e instanceof GeminiError) throw e;
           }
-          if (parsed) yield parsed;
+          if (parsed) {
+            inspectParsedChunk(parsed);
+            yield parsed;
+          }
         }
         break;
       }
@@ -285,10 +420,34 @@ export async function* generateContentStream(
         } catch (e) {
           if (e instanceof GeminiError) throw e;
         }
-        if (parsed) yield parsed;
+        if (parsed) {
+          inspectParsedChunk(parsed);
+          yield parsed;
+        }
       }
     }
   } finally {
+    const finalBucket: AIQuotaBucketParams = usedServerFallback
+      ? { keyMode: 'native', providerId: 'gemini' }
+      : bucketParams;
+    if (latestUsage && latestUsage.totalTokens > 0) {
+      recordAIQuotaUsage({
+        ...finalBucket,
+        ...latestUsage,
+        modelUsed,
+        tier: tierUsed,
+        hasFreshHeaders,
+      });
+    } else if (streamedChars > 0) {
+      recordAIQuotaUsage({
+        ...finalBucket,
+        promptTokens: estimateContentsTokens(normalizedContents, config?.systemInstruction),
+        outputTokens: Math.ceil(streamedChars / 4),
+        modelUsed,
+        tier: tierUsed,
+        hasFreshHeaders,
+      });
+    }
     try {
       reader.releaseLock();
     } catch {}

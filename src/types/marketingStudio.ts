@@ -23,6 +23,13 @@ export type StudioFontStyle = 'modern-sans' | 'editorial-serif' | 'bold-condense
 
 export type StudioBodyFont = 'inter' | 'outfit' | 'serif';
 
+export interface StudioClonedVoiceProfile {
+  provider: 'gemini' | 'fish_audio';
+  voiceId: string;
+  displayName: string;
+  updatedAt: string;
+}
+
 export interface StudioBrandKit {
   enabled: boolean;
   palette: {
@@ -38,6 +45,7 @@ export interface StudioBrandKit {
   customLogoDataUrl: string | null;
   logoPosition: 'top' | 'bottom';
   brandVoiceNotes: string;
+  clonedVoice?: StudioClonedVoiceProfile | null;
   updatedAt: string;
 }
 
@@ -109,17 +117,22 @@ export type StudioClinicMediaCategory =
 export interface StudioClinicMediaItem {
   id: string;
   dentistId?: string;
+  kind?: 'image' | 'video' | 'audio';
   title: string;
   category: StudioClinicMediaCategory;
   description: string;
   tags: string[];
   /** Compressed JPEG/WebP data URL (<= 960px, capped <= 440KB for Firestore safety) */
   dataUrl: string;
+  /** Persistent Vercel Blob HTTPS URL for large photos, videos, and AI voiceovers */
+  blobUrl?: string;
   /** Lightweight JPEG thumbnail data URL (<= 360px) for fast gallery & multimodal AI */
   thumbnailDataUrl: string;
   mimeType: string;
   width: number;
   height: number;
+  durationSec?: number;
+  aiGenerated?: boolean;
   /** When true, AI automatically considers and integrates this photo into generated templates */
   autoUseInAI: boolean;
   createdAt: string;
@@ -132,12 +145,15 @@ export interface StudioMediaAsset {
   kind: 'image' | 'video';
   /** Runtime object URL, persistent data URL, or remote URL */
   url: string;
+  /** Persistent Vercel Blob HTTPS URL when uploaded/generated */
+  blobUrl?: string;
   /** Lightweight JPEG base64 data URL used for thumbnails and multimodal AI context */
   thumbnailDataUrl?: string;
   mimeType: string;
   durationSec?: number;
   width?: number;
   height?: number;
+  aiGenerated?: boolean;
   /** Optional metadata when asset comes from the persistent clinic Media Library */
   source?: 'session' | 'library';
   category?: StudioClinicMediaCategory;
@@ -160,6 +176,13 @@ export interface StudioScene {
   mediaTrimEndSec?: number;
   overlayOpacity: number;
   badgeText?: string;
+  aiImagePrompt?: string;
+  generatedImageUrl?: string;
+  videoUrl?: string;
+  interactionId?: string;
+  voiceoverText?: string;
+  voiceoverUrl?: string;
+  customHtmlOverlay?: string;
 }
 
 export interface StudioBrandOverlay {
@@ -178,10 +201,21 @@ export interface StudioChatMessage {
   appliedSummary?: string;
 }
 
-export type StudioPublishStatus = 'draft' | 'scheduled' | 'published';
+export type StudioPublishStatus =
+  | 'draft'
+  | 'scheduled'
+  | 'publishing'
+  | 'published'
+  | 'failed';
+
+export type StudioVoiceoverEngine =
+  | 'gemini_cloned'
+  | 'gemini_preset'
+  | 'fish_audio';
 
 export interface StudioProject {
   id: string;
+  mode?: 'composition' | 'video_edit';
   title: string;
   format: StudioFormat;
   theme: StudioVisualTheme;
@@ -190,8 +224,17 @@ export interface StudioProject {
   scheduledDate?: string | null;
   scheduledTime?: string | null;
   publishStatus?: StudioPublishStatus;
+  autoPublish?: boolean;
+  publishedMediaUrls?: string[];
+  instagramMediaId?: string;
+  publishError?: string;
   fps: number;
   scenes: StudioScene[];
+  videoEdit?: StudioVideoEditProject | null;
+  voiceoverUrl?: string | null;
+  voiceoverEngine?: StudioVoiceoverEngine;
+  originalAudioVolume?: number;
+  voiceoverVolume?: number;
   brandOverlay: StudioBrandOverlay;
   instagramCaption: string;
   hashtags: string[];

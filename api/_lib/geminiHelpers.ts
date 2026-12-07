@@ -12,6 +12,7 @@ import {
 } from './envKeys.js';
 import {
   type ModelTier,
+  inferModelTier,
   parseTierFromModeId,
 } from './modelClassifier.js';
 import {
@@ -418,9 +419,150 @@ export function classifyGeminiError(status: number, errBody: any): {
   };
 }
 
+export interface GeminiUsageMetadata {
+  promptTokens: number;
+  outputTokens: number;
+  thoughtsTokens: number;
+  totalTokens: number;
+}
+
+export interface RateLimitedModelEvent {
+  model: string;
+  tier: ModelTier;
+  retryAfterSeconds?: number;
+  isDailyLimit?: boolean;
+  reason?: string;
+}
+
+export interface GeminiQuotaErrorInfo {
+  retryAfterSeconds?: number;
+  isDailyLimit?: boolean;
+  reason?: string;
+  rateLimitedModels?: RateLimitedModelEvent[];
+}
+
+function parseDurationSeconds(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const msMatch = trimmed.match(/^([\d.]+)\s*ms$/i);
+  if (msMatch) {
+    const val = Number(msMatch[1]);
+    return Number.isFinite(val) && val > 0 ? Math.ceil(val / 1000) : undefined;
+  }
+  const secMatch = trimmed.match(/^([\d.]+)\s*s$/i);
+  if (secMatch) {
+    const val = Number(secMatch[1]);
+    return Number.isFinite(val) && val > 0 ? Math.ceil(val) : undefined;
+  }
+  const minMatch = trimmed.match(/^([\d.]+)\s*m$/i);
+  if (minMatch) {
+    const val = Number(minMatch[1]);
+    return Number.isFinite(val) && val > 0 ? Math.ceil(val * 60) : undefined;
+  }
+  const numeric = Number(trimmed);
+  if (Number.isFinite(numeric) && numeric > 0) {
+    return Math.ceil(numeric);
+  }
+  return undefined;
+}
+
+export function extractGeminiQuotaErrorInfo(
+  headers: Headers,
+  errBody: any
+): GeminiQuotaErrorInfo | undefined {
+  let retryAfterSeconds: number | undefined;
+
+  const retryHeader = headers.get('retry-after');
+  if (retryHeader) {
+    const numeric = Number(retryHeader.trim());
+    if (Number.isFinite(numeric) && numeric > 0) {
+      retryAfterSeconds = Math.ceil(numeric);
+    } else {
+      const parsedDate = Date.parse(retryHeader);
+      if (Number.isFinite(parsedDate)) {
+        const diff = Math.ceil((parsedDate - Date.now()) / 1000);
+        if (diff > 0) retryAfterSeconds = diff;
+      }
+    }
+  }
+
+  const details = Array.isArray(errBody?.error?.details) ? errBody.error.details : [];
+  let isDailyLimit = false;
+  let reason: string | undefined;
+
+  for (const detail of details) {
+    if (!detail || typeof detail !== 'object') continue;
+    const typeStr = String(detail['@type'] || '');
+    if (typeStr.includes('RetryInfo') && typeof detail.retryDelay === 'string' && !retryAfterSeconds) {
+      retryAfterSeconds = parseDurationSeconds(detail.retryDelay);
+    }
+    if (typeStr.includes('QuotaFailure') && Array.isArray(detail.violations)) {
+      for (const v of detail.violations) {
+        const combined = [v?.quotaId, v?.quotaMetric, v?.description].filter(Boolean).join(' ');
+        if (/(per\s*day|perday|\brpd\b|\btpd\b|daily)/i.test(combined)) {
+          isDailyLimit = true;
+        }
+        if (!reason && (v?.quotaId || v?.quotaMetric)) {
+          reason = String(v.quotaId || v.quotaMetric);
+        }
+      }
+    }
+  }
+
+  const upstreamMsg = typeof errBody?.error?.message === 'string' ? errBody.error.message : '';
+  if (!retryAfterSeconds && upstreamMsg) {
+    const msgMatch = upstreamMsg.match(/retry\s+in\s+([\d.]+)\s*(ms|s|m)/i);
+    if (msgMatch) {
+      retryAfterSeconds = parseDurationSeconds(`${msgMatch[1]}${msgMatch[2]}`);
+    }
+  }
+  if (!isDailyLimit && upstreamMsg && /(per\s*day|perday|\brpd\b|\btpd\b|daily)/i.test(upstreamMsg)) {
+    isDailyLimit = true;
+  }
+
+  if (retryAfterSeconds === undefined && !isDailyLimit && !reason) {
+    return undefined;
+  }
+
+  return {
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    ...(isDailyLimit ? { isDailyLimit: true } : {}),
+    ...(reason ? { reason } : {}),
+  };
+}
+
+const UPSTREAM_RATE_LIMIT_HEADER_KEYS = [
+  'x-ratelimit-limit-tokens',
+  'x-ratelimit-remaining-tokens',
+  'x-ratelimit-reset-tokens',
+  'x-ratelimit-limit-requests',
+  'x-ratelimit-remaining-requests',
+  'x-ratelimit-reset-requests',
+  'retry-after',
+] as const;
+
+export function extractUpstreamRateLimitHeaders(
+  headers: Headers
+): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const key of UPSTREAM_RATE_LIMIT_HEADER_KEYS) {
+    const val = headers.get(key);
+    if (val && val.trim()) {
+      out[key] = val.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function extractChunkPayload(
   parsed: any
-): { text: string; groundingMetadata?: any; error?: { code: string; message: string }; blockReason?: string } | null {
+): {
+  text: string;
+  groundingMetadata?: any;
+  error?: { code: string; message: string };
+  blockReason?: string;
+  usage?: GeminiUsageMetadata;
+} | null {
   if (parsed?.error) {
     return {
       text: '',
@@ -447,14 +589,30 @@ export function extractChunkPayload(
       ? candidate.finishReason
       : undefined);
 
-  if (!text && !groundingMetadata && !blockReason) return null;
+  let usage: GeminiUsageMetadata | undefined;
+  const rawUsage = parsed?.usageMetadata;
+  if (rawUsage && typeof rawUsage === 'object') {
+    const promptTokens = Math.max(0, Number(rawUsage.promptTokenCount || 0) || 0);
+    const outputTokens = Math.max(0, Number(rawUsage.candidatesTokenCount || 0) || 0);
+    const thoughtsTokens = Math.max(0, Number(rawUsage.thoughtsTokenCount || 0) || 0);
+    const totalTokens =
+      Math.max(0, Number(rawUsage.totalTokenCount || 0) || 0) ||
+      promptTokens + outputTokens + thoughtsTokens;
+    if (totalTokens > 0) {
+      usage = { promptTokens, outputTokens, thoughtsTokens, totalTokens };
+    }
+  }
+
+  if (!text && !groundingMetadata && !blockReason && !usage) return null;
   const payload: {
     text: string;
     groundingMetadata?: any;
     blockReason?: string;
+    usage?: GeminiUsageMetadata;
   } = { text };
   if (groundingMetadata) payload.groundingMetadata = groundingMetadata;
   if (blockReason && !text) payload.blockReason = String(blockReason);
+  if (usage) payload.usage = usage;
   return payload;
 }
 
@@ -561,8 +719,14 @@ export async function handleGeminiPost(
     ? stripGoogleSearchTool(baseRequestBody)
     : baseRequestBody;
 
-  let lastError: { status: number; code: string; message: string } | null = null;
+  let lastError: {
+    status: number;
+    code: string;
+    message: string;
+    quotaInfo?: GeminiQuotaErrorInfo;
+  } | null = null;
   let serverAuthVerified = !customKey;
+  const rateLimitedModels: RateLimitedModelEvent[] = [];
 
   keyLoop: for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
     const apiKey = candidateKeys[keyIdx];
@@ -678,10 +842,15 @@ export async function handleGeminiPost(
             } catch {}
 
             const classified = classifyGeminiError(geminiResponse.status, errBody);
+            const quotaInfo =
+              geminiResponse.status === 429
+                ? extractGeminiQuotaErrorInfo(geminiResponse.headers, errBody)
+                : undefined;
             lastError = {
               status: geminiResponse.status,
               code: classified.code,
               message: classified.message,
+              ...(quotaInfo ? { quotaInfo } : {}),
             };
 
             if (classified.code === 'INVALID_API_KEY') {
@@ -715,6 +884,20 @@ export async function handleGeminiPost(
             }
 
             if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
+              if (
+                geminiResponse.status === 429 &&
+                !rateLimitedModels.some((entry) => entry.model === currentModel)
+              ) {
+                rateLimitedModels.push({
+                  model: currentModel,
+                  tier: inferModelTier({ id: currentModel }),
+                  ...(quotaInfo?.retryAfterSeconds !== undefined
+                    ? { retryAfterSeconds: quotaInfo.retryAfterSeconds }
+                    : {}),
+                  ...(quotaInfo?.isDailyLimit ? { isDailyLimit: true } : {}),
+                  ...(quotaInfo?.reason ? { reason: quotaInfo.reason } : {}),
+                });
+              }
               if ([404, 429, 503].includes(geminiResponse.status)) {
                 markGeminiModelUnhealthy(apiKey, backend, currentModel, geminiResponse.status);
               }
@@ -751,12 +934,14 @@ export async function handleGeminiPost(
 
           const encoder = new TextEncoder();
           const decoder = new TextDecoder();
+          const upstreamRateLimit = extractUpstreamRateLimitHeaders(geminiResponse.headers);
 
           const stream = new ReadableStream({
             async start(controller) {
               let sseBuffer = '';
               let emittedText = false;
               let lastBlockReason: string | undefined;
+              let latestUsage: GeminiUsageMetadata | undefined;
 
               const processSseLine = (rawLine: string) => {
                 const trimmed = rawLine.trim();
@@ -772,6 +957,7 @@ export async function handleGeminiPost(
                     );
                     return;
                   }
+                  if (payload.usage) latestUsage = payload.usage;
                   if (payload.text) emittedText = true;
                   if (payload.blockReason) lastBlockReason = payload.blockReason;
                   if (payload.text || payload.groundingMetadata) {
@@ -794,12 +980,15 @@ export async function handleGeminiPost(
                       meta: {
                         modelUsed: currentModel,
                         tierUsed: dynamicTier || undefined,
+                        actualTier: inferModelTier({ id: currentModel }),
                         discoveredFromApi,
                         isFallback: currentModel !== primaryModelForMeta,
                         usedServerFallback,
                         groundingFallback: variant.groundingDisabled,
                         provider: 'gemini',
                         apiBackend: backend,
+                        ...(upstreamRateLimit ? { rateLimit: upstreamRateLimit } : {}),
+                        ...(rateLimitedModels.length > 0 ? { rateLimitedModels } : {}),
                       },
                     }) + '\n'
                   )
@@ -833,6 +1022,12 @@ export async function handleGeminiPost(
                     )
                   );
                 }
+
+                if (latestUsage) {
+                  controller.enqueue(
+                    encoder.encode(JSON.stringify({ usage: latestUsage }) + '\n')
+                  );
+                }
               } catch (streamErr) {
                 if (!reqSignal?.aborted) {
                   console.error('[api/gemini] Streaming error:', streamErr);
@@ -864,6 +1059,14 @@ export async function handleGeminiPost(
     }
   }
 
+  const mergedQuotaInfo: GeminiQuotaErrorInfo | undefined =
+    lastError?.quotaInfo || rateLimitedModels.length > 0
+      ? {
+          ...(lastError?.quotaInfo || {}),
+          ...(rateLimitedModels.length > 0 ? { rateLimitedModels } : {}),
+        }
+      : undefined;
+
   return jsonResponse(
     {
       error: {
@@ -871,6 +1074,7 @@ export async function handleGeminiPost(
         message:
           lastError?.message ||
           'Todos os modelos de IA estão temporariamente indisponíveis. Tente novamente em instantes.',
+        ...(mergedQuotaInfo ? { quotaInfo: mergedQuotaInfo } : {}),
       },
     },
     lastError?.status || 502

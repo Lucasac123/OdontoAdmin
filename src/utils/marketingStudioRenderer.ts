@@ -376,7 +376,9 @@ export function renderStudioFrame(
   }
 
   const { scene, sceneIndex, localTimeSec, progress } = activeInfo;
-  const media = scene.assetId ? mediaMap.get(scene.assetId) : undefined;
+  const media =
+    (scene.assetId ? mediaMap.get(scene.assetId) : undefined) ||
+    mediaMap.get(scene.id);
   const hasFullBleedMedia = Boolean(media && scene.layout !== 'split');
 
   // Animation entrance easing (first 0.55s of scene; settled when paused on initial frame)
@@ -614,8 +616,9 @@ export async function exportSceneAsPng(
   sceneIndex: number,
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'phone'>,
   mediaMap: Map<string, LoadedStudioMedia>,
-  logoImage?: HTMLImageElement | null
-): Promise<void> {
+  logoImage?: HTMLImageElement | null,
+  options?: { skipDownload?: boolean }
+): Promise<{ blob: Blob; fileName: string }> {
   const formatCfg = getFormatConfig(project.format);
   const canvas = document.createElement('canvas');
   canvas.width = formatCfg.width;
@@ -627,6 +630,7 @@ export async function exportSceneAsPng(
     showSafeZones: false,
     staticSlideIndex: sceneIndex,
     logoImage,
+    settleAnimations: true,
   });
 
   const blob = await new Promise<Blob | null>((resolve) =>
@@ -634,18 +638,24 @@ export async function exportSceneAsPng(
   );
   if (!blob) throw new Error('Falha ao gerar imagem PNG.');
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const safeName = (project.title || 'post')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  a.href = url;
-  a.download = `${safeName}-slide-${sceneIndex + 1}.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const fileName = `${safeName}-slide-${sceneIndex + 1}.png`;
+
+  if (!options?.skipDownload) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return { blob, fileName };
 }
 
 async function seekVideoTo(video: HTMLVideoElement, targetSec: number): Promise<void> {
@@ -677,13 +687,29 @@ async function seekVideoTo(video: HTMLVideoElement, targetSec: number): Promise<
   });
 }
 
+async function fetchVoiceoverAudioBuffer(
+  audioCtx: AudioContext,
+  voiceoverUrl?: string | null
+): Promise<AudioBuffer | null> {
+  if (!voiceoverUrl) return null;
+  try {
+    const res = await fetch(voiceoverUrl);
+    if (!res.ok) return null;
+    const arr = await res.arrayBuffer();
+    return await audioCtx.decodeAudioData(arr);
+  } catch {
+    return null;
+  }
+}
+
 export async function exportProjectAsVideo(
   project: StudioProject,
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'phone'>,
   mediaMap: Map<string, LoadedStudioMedia>,
   logoImage: HTMLImageElement | null,
-  onProgress?: (pct: number) => void
-): Promise<void> {
+  onProgress?: (pct: number) => void,
+  options?: { skipDownload?: boolean; voiceoverUrl?: string | null }
+): Promise<{ blob: Blob; fileName: string; mimeType: string }> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error(
       'Seu navegador não suporta gravação de vídeo via MediaRecorder. Use Chrome, Edge ou Firefox atualizado.'
@@ -698,14 +724,49 @@ export async function exportProjectAsVideo(
   if (!ctx) throw new Error('Contexto Canvas 2D indisponível.');
 
   const mimeTypes = [
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
     'video/webm',
   ];
   const selectedMime = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+  const ext = selectedMime.includes('mp4') ? 'mp4' : 'webm';
 
-  const stream = canvas.captureStream(STUDIO_FPS);
-  const recorder = new MediaRecorder(stream, {
+  const canvasStream = canvas.captureStream(STUDIO_FPS);
+  const combinedStream = new MediaStream(canvasStream.getVideoTracks());
+
+  let audioCtx: AudioContext | null = null;
+  let voiceoverSource: AudioBufferSourceNode | null = null;
+  const voiceUrl = options?.voiceoverUrl ?? project.voiceoverUrl;
+
+  if (voiceUrl) {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+      const decoded = await fetchVoiceoverAudioBuffer(audioCtx, voiceUrl);
+      if (decoded) {
+        const dest = audioCtx.createMediaStreamDestination();
+        const gain = audioCtx.createGain();
+        gain.gain.value =
+          typeof project.voiceoverVolume === 'number' ? project.voiceoverVolume : 1;
+        voiceoverSource = audioCtx.createBufferSource();
+        voiceoverSource.buffer = decoded;
+        voiceoverSource.connect(gain);
+        gain.connect(dest);
+        dest.stream.getAudioTracks().forEach((tr) => combinedStream.addTrack(tr));
+      }
+    } catch (err) {
+      console.warn('[exportProjectAsVideo] Audio mix fallback:', err);
+    }
+  }
+
+  const recorder = new MediaRecorder(combinedStream, {
     mimeType: selectedMime,
     videoBitsPerSecond: 6_000_000,
   });
@@ -725,12 +786,17 @@ export async function exportProjectAsVideo(
   const frameIntervalMs = 1000 / STUDIO_FPS;
 
   recorder.start(250);
+  if (voiceoverSource && audioCtx) {
+    voiceoverSource.start(audioCtx.currentTime);
+  }
+  const exportStartPerf = performance.now();
 
   for (let frame = 0; frame < totalFrames; frame++) {
     const t = frame / STUDIO_FPS;
     const active = getSceneAtTime(project.scenes, t);
-    if (active?.scene.assetId) {
-      const m = mediaMap.get(active.scene.assetId);
+    const mediaKey = active?.scene.assetId || active?.scene.id;
+    if (active && mediaKey) {
+      const m = mediaMap.get(mediaKey);
       if (m && m.kind === 'video') {
         const videoEl = m.element as HTMLVideoElement;
         const trimStart = active.scene.mediaTrimStartSec || 0;
@@ -747,23 +813,37 @@ export async function exportProjectAsVideo(
     });
 
     onProgress?.(Math.min(99, Math.round(((frame + 1) / totalFrames) * 100)));
-    await new Promise((r) => setTimeout(r, frameIntervalMs * 0.85));
+    const targetWallMs = exportStartPerf + (frame + 1) * frameIntervalMs;
+    const waitMs = Math.max(2, targetWallMs - performance.now());
+    await new Promise((r) => setTimeout(r, voiceoverSource ? waitMs : frameIntervalMs * 0.85));
   }
 
+  try {
+    voiceoverSource?.stop();
+  } catch {
+    // ignore
+  }
   recorder.stop();
   const blob = await stopPromise;
+  await audioCtx?.close().catch(() => {});
   onProgress?.(100);
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
   const safeName = (project.title || 'reels')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  a.href = url;
-  a.download = `${safeName}-${project.format}.webm`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  const fileName = `${safeName}-${project.format}.${ext}`;
+
+  if (!options?.skipDownload) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  return { blob, fileName, mimeType: selectedMime };
 }

@@ -24,6 +24,10 @@ import {
 } from './_lib/whatsappProvider.js';
 import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent.js';
 import { hasServerGeminiKey, sanitizeEnvValue } from './_lib/envKeys.js';
+import {
+  isEncryptionConfigured,
+  resolveWhatsAppCredentials,
+} from './_lib/marketingSecrets.js';
 
 export const maxDuration = 120;
 
@@ -43,9 +47,19 @@ export async function GET(request: Request) {
   const token = url.searchParams.get('hub.verify_token');
   const challenge = url.searchParams.get('hub.challenge');
 
+  const dentistIdParam = (
+    url.searchParams.get('dentistId') ||
+    sanitizeEnvValue(process.env.WHATSAPP_DEFAULT_DENTIST_ID)
+  ).trim();
+  const resolvedCreds = dentistIdParam
+    ? await resolveWhatsAppCredentials(dentistIdParam)
+    : await resolveWhatsAppCredentials();
+
   // Meta WhatsApp Cloud API Webhook Verification Challenge
   if (mode === 'subscribe' && challenge) {
-    const expectedToken = sanitizeEnvValue(process.env.WHATSAPP_VERIFY_TOKEN);
+    const expectedToken =
+      resolvedCreds.meta.verifyToken ||
+      sanitizeEnvValue(process.env.WHATSAPP_VERIFY_TOKEN);
     if (expectedToken && token === expectedToken) {
       return new Response(challenge, {
         status: 200,
@@ -56,19 +70,26 @@ export async function GET(request: Request) {
   }
 
   const geminiReady = hasServerGeminiKey();
-  const providers = getWhatsAppProviderStatus();
+  const providers = getWhatsAppProviderStatus(resolvedCreds);
   const cronSecretConfigured = Boolean(
     sanitizeEnvValue(process.env.WHATSAPP_CRON_SECRET) ||
       sanitizeEnvValue(process.env.CRON_SECRET)
   );
+  const webhookSecretConfigured = Boolean(resolvedCreds.webhookSecret);
+  const verifyTokenConfigured = Boolean(resolvedCreds.meta.verifyToken);
+  const blobReady = Boolean(sanitizeEnvValue(process.env.BLOB_READ_WRITE_TOKEN));
 
   return jsonResponse({
     status: 'ok',
     service: 'OdontoAdmin WhatsApp Webhook',
     firestoreAdminReady: isFirestoreAdminConfigured(),
     geminiReady,
+    blobReady,
+    encryptionReady: isEncryptionConfigured(),
     providers,
     cronSecretConfigured,
+    webhookSecretConfigured,
+    verifyTokenConfigured,
     timestamp: new Date().toISOString(),
   });
 }
@@ -94,7 +115,7 @@ export async function POST(request: Request) {
       return jsonResponse(
         {
           error:
-            'Firestore Admin não configurado (defina FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL e FIREBASE_PRIVATE_KEY).',
+            'Firestore Admin não configurado (defina FIREBASE_SERVICE_ACCOUNT_JSON nas variáveis de ambiente da Vercel).',
         },
         503
       );
@@ -120,6 +141,10 @@ export async function POST(request: Request) {
     const botConfig: WhatsAppBotConfig = mergeWhatsAppBotConfig(
       userDoc?.whatsappBotConfig
     );
+    const resolvedCreds = await resolveWhatsAppCredentials(
+      dentistId,
+      botConfig.webhookSecret
+    );
 
     // Optional shared secret validation
     const suppliedSecret = (
@@ -127,11 +152,7 @@ export async function POST(request: Request) {
       request.headers.get('x-webhook-secret') ||
       ''
     ).trim();
-    const expectedSecret = (
-      botConfig.webhookSecret ||
-      process.env.WHATSAPP_WEBHOOK_SECRET ||
-      ''
-    ).trim();
+    const expectedSecret = resolvedCreds.webhookSecret;
     if (expectedSecret && suppliedSecret !== expectedSecret) {
       return jsonResponse({ error: 'Webhook secret inválido.' }, 401);
     }
@@ -191,7 +212,8 @@ export async function POST(request: Request) {
       const sendRes = await sendWhatsAppReply(
         activeProvider,
         incoming.fromPhone,
-        handoffReply
+        handoffReply,
+        resolvedCreds
       );
 
       const botMsg: WhatsAppConversationMessage = {
@@ -261,7 +283,8 @@ export async function POST(request: Request) {
     const sendRes = await sendWhatsAppReply(
       activeProvider,
       incoming.fromPhone,
-      agentResult.replyText
+      agentResult.replyText,
+      resolvedCreds
     );
 
     const replyIso = new Date().toISOString();

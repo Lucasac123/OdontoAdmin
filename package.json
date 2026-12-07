@@ -17,11 +17,12 @@
   "dependencies": {
     "@capacitor/core": "^8.4.0",
     "@codetrix-studio/capacitor-google-auth": "^3.4.0-rc.4",
-    "@google/genai": "^1.29.0",
+    "@google/genai": "^3.7.0",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.5.0",
     "@tailwindcss/vite": "^4.1.14",
     "@types/three": "^0.183.1",
+    "@vercel/blob": "^2.9.0",
     "@vitejs/plugin-react": "^5.0.4",
     "clsx": "^2.1.1",
     "daikon": "^1.2.46",

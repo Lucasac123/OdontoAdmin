@@ -30,6 +30,7 @@ import {
 } from './_lib/whatsappProvider.js';
 import { sanitizeEnvValue } from './_lib/envKeys.js';
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
+import { resolveWhatsAppCredentials } from './_lib/marketingSecrets.js';
 
 export const maxDuration = 60;
 
@@ -133,6 +134,10 @@ async function processDentistReminders(
   )
     ? botConfig.provider
     : 'evolution';
+  const resolvedCreds = await resolveWhatsAppCredentials(
+    dentistId,
+    botConfig.webhookSecret
+  );
 
   let sentCount = 0;
   let skippedCount = 0;
@@ -189,7 +194,8 @@ async function processDentistReminders(
             language: remindersCfg.metaTemplateLanguage || 'pt_BR',
             bodyParams: [patientName, dateBR, timeHHMM],
           }
-        : undefined
+        : undefined,
+      resolvedCreds
     );
 
     if (!sendRes.ok) {
@@ -297,11 +303,21 @@ async function handleReminderExecution(request: Request) {
       : 'evolution';
 
     const clinicName = String(body?.clinicName || 'OdontoAdmin').trim().slice(0, 80);
-    const testMessage = `✅ Teste de conexão realizado com sucesso! A Atendente IA da ${clinicName} está conectada via ${
-      provider === 'meta' ? 'Meta Cloud API' : 'Evolution API'
-    } e pronta para atender e confirmar consultas.`;
+    const providerLabel =
+      provider === 'meta'
+        ? 'Meta Cloud API'
+        : provider === 'zapi'
+          ? 'Z-API'
+          : 'Evolution API';
+    const testMessage = `✅ Teste de conexão realizado com sucesso! A Atendente IA da ${clinicName} está conectada via ${providerLabel} e pronta para atender e confirmar consultas.`;
 
-    const sendRes = await sendWhatsAppReply(provider, phoneDigits, testMessage);
+    const resolvedCreds = await resolveWhatsAppCredentials(authCheck.uid);
+    const sendRes = await sendWhatsAppReply(
+      provider,
+      phoneDigits,
+      testMessage,
+      resolvedCreds
+    );
     if (!sendRes.ok) {
       return jsonResponse(
         {

@@ -492,6 +492,26 @@ export function sanitizeStudioBrandKit(raw: unknown): StudioBrandKit {
       typeof obj.brandVoiceNotes === 'string'
         ? obj.brandVoiceNotes.trim().slice(0, 200)
         : '',
+    clonedVoice:
+      obj.clonedVoice &&
+      typeof obj.clonedVoice === 'object' &&
+      typeof obj.clonedVoice.voiceId === 'string' &&
+      obj.clonedVoice.voiceId.trim()
+        ? {
+            provider:
+              obj.clonedVoice.provider === 'fish_audio' ? 'fish_audio' : 'gemini',
+            voiceId: obj.clonedVoice.voiceId.trim().slice(0, 140),
+            displayName:
+              typeof obj.clonedVoice.displayName === 'string' &&
+              obj.clonedVoice.displayName.trim()
+                ? obj.clonedVoice.displayName.trim().slice(0, 60)
+                : 'Minha Voz IA',
+            updatedAt:
+              typeof obj.clonedVoice.updatedAt === 'string'
+                ? obj.clonedVoice.updatedAt
+                : '',
+          }
+        : null,
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : '',
   };
 }
@@ -1293,11 +1313,31 @@ function sanitizeScheduledTime(value: unknown): string | null {
 function sanitizePublishStatus(
   value: unknown,
   scheduledDate: string | null
-): 'draft' | 'scheduled' | 'published' {
-  if (value === 'published' || value === 'scheduled' || value === 'draft') {
+): 'draft' | 'scheduled' | 'publishing' | 'published' | 'failed' {
+  if (
+    value === 'published' ||
+    value === 'scheduled' ||
+    value === 'publishing' ||
+    value === 'failed' ||
+    value === 'draft'
+  ) {
     return value;
   }
   return scheduledDate ? 'scheduled' : 'draft';
+}
+
+function sanitizeSafeMediaUrl(url: unknown): string | undefined {
+  if (typeof url !== 'string') return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('https://') && trimmed.length <= 1500) return trimmed;
+  if (
+    (trimmed.startsWith('data:image/') || trimmed.startsWith('data:audio/')) &&
+    trimmed.length <= 450_000
+  ) {
+    return trimmed;
+  }
+  return undefined;
 }
 
 /**
@@ -1330,6 +1370,34 @@ export function serializeStudioProjectsForStorage(
       scheduledDate,
       scheduledTime,
       publishStatus,
+      autoPublish: Boolean(proj.autoPublish),
+      ...(Array.isArray(proj.publishedMediaUrls)
+        ? {
+            publishedMediaUrls: proj.publishedMediaUrls
+              .filter((u) => typeof u === 'string' && u.startsWith('https://'))
+              .slice(0, 10),
+          }
+        : {}),
+      ...(typeof proj.instagramMediaId === 'string' && proj.instagramMediaId
+        ? { instagramMediaId: proj.instagramMediaId.slice(0, 120) }
+        : {}),
+      ...(typeof proj.publishError === 'string' && proj.publishError
+        ? { publishError: proj.publishError.slice(0, 300) }
+        : {}),
+      ...(proj.mode === 'video_edit' || proj.mode === 'composition'
+        ? { mode: proj.mode }
+        : {}),
+      ...(proj.videoEdit ? { videoEdit: proj.videoEdit } : {}),
+      ...(sanitizeSafeMediaUrl(proj.voiceoverUrl)
+        ? { voiceoverUrl: sanitizeSafeMediaUrl(proj.voiceoverUrl) }
+        : {}),
+      ...(proj.voiceoverEngine ? { voiceoverEngine: proj.voiceoverEngine } : {}),
+      ...(typeof proj.originalAudioVolume === 'number'
+        ? { originalAudioVolume: clampNumber(proj.originalAudioVolume, 0, 1, 1) }
+        : {}),
+      ...(typeof proj.voiceoverVolume === 'number'
+        ? { voiceoverVolume: clampNumber(proj.voiceoverVolume, 0, 1, 1) }
+        : {}),
       customStyle: serializedCustomStyle,
       scenes: proj.scenes.slice(0, 8).map((scene) => {
         const cleanScene: StudioScene = {
@@ -1352,6 +1420,21 @@ export function serializeStudioProjectsForStorage(
         }
         if (typeof scene.badgeText === 'string' && scene.badgeText.trim()) {
           cleanScene.badgeText = scene.badgeText.trim().slice(0, 36);
+        }
+        if (typeof scene.aiImagePrompt === 'string' && scene.aiImagePrompt.trim()) {
+          cleanScene.aiImagePrompt = scene.aiImagePrompt.trim().slice(0, 300);
+        }
+        const safeGenImg = sanitizeSafeMediaUrl(scene.generatedImageUrl);
+        if (safeGenImg) cleanScene.generatedImageUrl = safeGenImg;
+        const safeVid = sanitizeSafeMediaUrl(scene.videoUrl);
+        if (safeVid) cleanScene.videoUrl = safeVid;
+        const safeVo = sanitizeSafeMediaUrl(scene.voiceoverUrl);
+        if (safeVo) cleanScene.voiceoverUrl = safeVo;
+        if (typeof scene.interactionId === 'string' && scene.interactionId.trim()) {
+          cleanScene.interactionId = scene.interactionId.trim().slice(0, 120);
+        }
+        if (typeof scene.voiceoverText === 'string' && scene.voiceoverText.trim()) {
+          cleanScene.voiceoverText = scene.voiceoverText.trim().slice(0, 500);
         }
         return cleanScene;
       }),
