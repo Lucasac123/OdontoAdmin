@@ -1,15 +1,13 @@
-export const maxDuration = 60;
-
 import {
   escapeHtml,
   sanitizeMimeHeader,
   verifyFirebaseIdToken,
-} from './_lib/verifyFirebaseAuth.js';
+} from './verifyFirebaseAuth.js';
 import {
   sanitizeDisplayName,
   sanitizeHexColor,
   validateBrandEmailLogoUrl,
-} from './_lib/pwaBranding.js';
+} from './pwaBranding.js';
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -21,7 +19,7 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
-export async function POST(request: Request) {
+export async function handleSendReminderPost(request: Request): Promise<Response> {
   try {
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object') {

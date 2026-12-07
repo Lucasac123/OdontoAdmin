@@ -43,23 +43,11 @@
       "supportsCancellation": true,
       "includeFiles": "firebase-applet-config.json"
     },
-    "api/send-reminder.ts": {
-      "maxDuration": 60,
-      "includeFiles": "firebase-applet-config.json"
-    },
-    "api/studio-reference.ts": {
-      "maxDuration": 30,
-      "includeFiles": "firebase-applet-config.json"
-    },
     "api/health.ts": {
       "maxDuration": 15,
       "includeFiles": "firebase-applet-config.json"
     },
-    "api/pwa-manifest.ts": {
-      "maxDuration": 15,
-      "includeFiles": "firebase-applet-config.json"
-    },
-    "api/pwa-icon.ts": {
+    "api/pwa.ts": {
       "maxDuration": 15,
       "includeFiles": "firebase-applet-config.json"
     }
@@ -177,6 +165,22 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/api/pwa-manifest",
+      "destination": "/api/pwa?asset=manifest"
+    },
+    {
+      "source": "/api/pwa-icon",
+      "destination": "/api/pwa?asset=icon"
+    },
+    {
+      "source": "/api/studio-reference",
+      "destination": "/api/marketing-config?route=studio-reference"
+    },
+    {
+      "source": "/api/send-reminder",
+      "destination": "/api/whatsapp-reminders?route=send-reminder"
+    },
     {
       "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js|icon(?:-.*)?\\.png|favicon\\.ico).*)",
       "destination": "/index.html"

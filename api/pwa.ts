@@ -3,6 +3,7 @@ export const maxDuration = 15;
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  buildServerManifestJson,
   decodeValidatedPngDataUrl,
   fetchPublicPwaBranding,
   sanitizeBrandId,
@@ -29,7 +30,42 @@ function readDefaultIconBuffer(size: '192' | '512'): Buffer | null {
   return null;
 }
 
-export async function GET(request: Request) {
+export async function handlePwaManifest(request: Request): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const brandId = sanitizeBrandId(url.searchParams.get('b'));
+    const version = sanitizeVersion(url.searchParams.get('v'));
+
+    const branding = brandId ? await fetchPublicPwaBranding(brandId, version) : null;
+    const manifest = buildServerManifestJson({
+      brandId,
+      version,
+      branding,
+    });
+
+    return new Response(JSON.stringify(manifest, null, 2), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  } catch (error) {
+    console.error('Error in GET /api/pwa-manifest:', error);
+    const fallback = buildServerManifestJson({ brandId: null, branding: null });
+    return new Response(JSON.stringify(fallback), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+}
+
+export async function handlePwaIcon(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const brandId = sanitizeBrandId(url.searchParams.get('b'));
   const size = sanitizeIconVariant(url.searchParams.get('size'));
@@ -81,4 +117,12 @@ export async function GET(request: Request) {
   }
 
   return Response.redirect(new URL(fallbackSize === '512' ? '/icon-512.png' : '/icon-192.png', url.origin), 302);
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.searchParams.get('asset') === 'icon' || url.pathname.endsWith('/pwa-icon')) {
+    return handlePwaIcon(request);
+  }
+  return handlePwaManifest(request);
 }

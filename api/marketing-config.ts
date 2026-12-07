@@ -23,6 +23,7 @@ import {
   type MarketingIntegrationDoc,
 } from './_lib/marketingSecrets.js';
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
+import { handleStudioReferencePost } from './_lib/studioReference.js';
 
 export const maxDuration = 30;
 
@@ -266,6 +267,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const url = new URL(request.url);
+  if (
+    url.searchParams.get('route') === 'studio-reference' ||
+    url.pathname.endsWith('/studio-reference')
+  ) {
+    return await handleStudioReferencePost(request);
+  }
+
   try {
     const authCheck = await verifyFirebaseIdToken(
       request.headers.get('authorization')

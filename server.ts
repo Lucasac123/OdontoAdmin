@@ -10,14 +10,13 @@ import { GET as healthGet } from "./api/health.js";
 import { GET as searchGet } from "./api/search.js";
 import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook.js";
 import { GET as whatsappRemindersGet, POST as whatsappRemindersPost } from "./api/whatsapp-reminders.js";
-import { POST as studioReferencePost } from "./api/studio-reference.js";
-import { POST as sendReminderPost } from "./api/send-reminder.js";
+import { handleStudioReferencePost as studioReferencePost } from "./api/_lib/studioReference.js";
+import { handleSendReminderPost as sendReminderPost } from "./api/_lib/sendReminder.js";
 import { GET as marketingConfigGet, POST as marketingConfigPost } from "./api/marketing-config.js";
 import { GET as studioBlobGet, POST as studioBlobPost } from "./api/studio-blob.js";
 import { POST as studioAiMediaPost } from "./api/studio-ai-media.js";
 import { GET as socialPublishGet, POST as socialPublishPost } from "./api/social-publish.js";
-import { GET as pwaManifestGet } from "./api/pwa-manifest.js";
-import { GET as pwaIconGet } from "./api/pwa-icon.js";
+import { handlePwaManifest as pwaManifestGet, handlePwaIcon as pwaIconGet } from "./api/pwa.js";
 import { verifyFirebaseIdToken } from "./api/_lib/verifyFirebaseAuth.js";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks

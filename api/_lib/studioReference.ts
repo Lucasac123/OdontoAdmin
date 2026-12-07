@@ -1,11 +1,11 @@
 import dns from 'dns/promises';
-import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
+import { verifyFirebaseIdToken } from './verifyFirebaseAuth.js';
 import {
   detectPlatformFromUrl,
   isAllowedReferenceHostname,
   isBlockedIpAddress,
   validateExternalReferenceUrl,
-} from './_lib/urlSafety.js';
+} from './urlSafety.js';
 
 const MAX_HTML_BYTES = 512 * 1024;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -233,7 +233,7 @@ async function tryFetchThumbnailAsDataUrl(rawThumbUrl: string): Promise<string |
   }
 }
 
-export async function POST(req: Request): Promise<Response> {
+export async function handleStudioReferencePost(req: Request): Promise<Response> {
   try {
     const authCheck = await verifyFirebaseIdToken(req.headers.get('authorization') || undefined);
     if (!authCheck.ok) {

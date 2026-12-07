@@ -31,6 +31,7 @@ import {
 import { sanitizeEnvValue } from './_lib/envKeys.js';
 import { verifyFirebaseIdToken } from './_lib/verifyFirebaseAuth.js';
 import { resolveWhatsAppCredentials } from './_lib/marketingSecrets.js';
+import { handleSendReminderPost } from './_lib/sendReminder.js';
 
 export const maxDuration = 60;
 
@@ -467,6 +468,14 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const url = new URL(request.url);
+  if (
+    url.searchParams.get('route') === 'send-reminder' ||
+    url.pathname.endsWith('/send-reminder')
+  ) {
+    return await handleSendReminderPost(request);
+  }
+
   try {
     return await handleReminderExecution(request);
   } catch (error: any) {
