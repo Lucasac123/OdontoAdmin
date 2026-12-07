@@ -52,7 +52,7 @@ interface StudioPromptPanelProps {
     mode: 'create' | 'edit',
     prompt: string,
     tone?: StudioTemplateTone
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   onRunThreeDirections?: (prompt: string, tone?: StudioTemplateTone) => Promise<void>;
   threeDirsLoading?: boolean;
   initialPromptSeed?: { prompt: string; nonce: number } | null;
@@ -167,9 +167,11 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
     e.preventDefault();
     if (!promptText.trim() || aiLoading) return;
     const submitted = promptText.trim();
-    await onRunPrompt(promptMode, submitted, selectedTone);
-    setPromptText('');
-    setPromptMode('edit');
+    const succeeded = await onRunPrompt(promptMode, submitted, selectedTone);
+    if (succeeded) {
+      setPromptText('');
+      setPromptMode('edit');
+    }
   };
 
   const activeLinkStyle =
@@ -185,7 +187,7 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
     >
       {/* Unified Google AI Studio Prompt Composer */}
       <form onSubmit={handlePromptSubmit} className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <MarketingSegmentedSwitch
             variant="compact"
             ariaLabel="Modo de direção"
@@ -201,7 +203,7 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
             <button
               type="button"
               onClick={onUndo}
-              className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-medium text-text-secondary hover:text-text-primary shrink-0 whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} />
               Desfazer
@@ -258,12 +260,12 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
         </div>
 
         {/* Tone + Primary CTA */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+        <div className="space-y-2 pt-1">
           <select
             aria-label="Tom do conteúdo"
             value={selectedTone}
             onChange={(e) => setSelectedTone(e.target.value as StudioTemplateTone)}
-            className="h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+            className="w-full h-9 rounded-lg border border-border-subtle bg-bg px-2.5 text-xs text-text-primary focus:border-accent focus:outline-none"
           >
             {STUDIO_TEMPLATE_TONES.map((tone) => (
               <option key={tone.id} value={tone.id}>
@@ -272,42 +274,44 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
             ))}
           </select>
 
-          <button
-            type="submit"
-            disabled={aiLoading || threeDirsLoading || !promptText.trim()}
-            className="flex-1 h-9 inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
-          >
-            {aiLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
-                Gerando...
-              </>
-            ) : (
-              <>
-                <Wand2 className="w-4 h-4" strokeWidth={1.5} />
-                {promptMode === 'create' ? 'Gerar com IA' : 'Aplicar edição'}
-              </>
-            )}
-          </button>
-
-          {promptMode === 'create' && onRunThreeDirections && (
+          <div className="flex items-center gap-2">
             <button
-              type="button"
+              type="submit"
               disabled={aiLoading || threeDirsLoading || !promptText.trim()}
-              onClick={() => onRunThreeDirections(promptText, selectedTone)}
-              title="Gerar 3 variações visuais e de abordagem para escolher"
-              className="h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="flex-1 min-w-0 h-10 sm:h-9 inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {threeDirsLoading ? (
+              {aiLoading ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" strokeWidth={1.5} />
-                  3 direções...
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.5} />
+                  <span>Gerando...</span>
                 </>
               ) : (
-                '3 direções'
+                <>
+                  <Wand2 className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                  <span>{promptMode === 'create' ? 'Gerar com IA' : 'Aplicar edição'}</span>
+                </>
               )}
             </button>
-          )}
+
+            {promptMode === 'create' && onRunThreeDirections && (
+              <button
+                type="button"
+                disabled={aiLoading || threeDirsLoading || !promptText.trim()}
+                onClick={() => onRunThreeDirections(promptText, selectedTone)}
+                title="Gerar 3 variações visuais e de abordagem para escolher"
+                className="h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {threeDirsLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" strokeWidth={1.5} />
+                    <span>3 direções...</span>
+                  </>
+                ) : (
+                  '3 direções'
+                )}
+              </button>
+            )}
+          </div>
         </div>
 
         {aiError && (

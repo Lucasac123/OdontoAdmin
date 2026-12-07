@@ -686,7 +686,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     mode: 'create' | 'edit',
     prompt: string,
     tone?: StudioTemplateTone
-  ) => {
+  ): Promise<boolean> => {
     setAiLoading(true);
     setAiError(null);
     setBanner(null);
@@ -734,11 +734,14 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       });
       setSelectedSceneIndex(0);
       setBanner({ type: 'success', text: summary });
+      return true;
     } catch (err: any) {
+      console.warn('[Studio AI Director]', err);
       setAiError(
         err?.message ||
           'Não foi possível processar o prompt com a IA. Verifique a conexão ou a chave de API nas configurações.'
       );
+      return false;
     } finally {
       setAiLoading(false);
     }

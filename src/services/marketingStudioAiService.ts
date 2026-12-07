@@ -19,6 +19,7 @@ import {
   createProjectFromPreset,
   createStudioId,
   parseExtractedStyleFromAI,
+  parseStudioJsonPayload,
   parseStudioProjectFromAI,
   sanitizeHexColor,
   sanitizeStudioBrandKit,
@@ -303,6 +304,145 @@ export async function compressClinicMediaImageFile(file: File): Promise<{
   }
 }
 
+function formatStudioAiError(err: any): string {
+  if (err?.name === 'AbortError' || err?.code === 'ABORTED') {
+    return 'Geração cancelada.';
+  }
+  const msg = String(err?.message || err || '').trim();
+  const lower = msg.toLowerCase();
+  const code = String(err?.code || '').toUpperCase();
+  const status = Number(err?.status || 0);
+
+  if (code === 'OFFLINE' || lower.includes('offline')) {
+    return 'Você está offline. Conecte-se à internet para gerar conteúdo com IA.';
+  }
+  if (
+    status === 429 ||
+    code === 'RATE_LIMIT' ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    lower.includes('resource_exhausted')
+  ) {
+    return 'Limite de requisições da IA atingido no momento. Aguarde alguns instantes ou ajuste o modelo/chave nas configurações do Assistente IA.';
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    code === 'INVALID_API_KEY' ||
+    code === 'MISSING_API_KEY' ||
+    code === 'UNAUTHORIZED'
+  ) {
+    return msg || 'Chave de API ausente ou inválida, ou sessão expirada. Verifique Ajustes da IA.';
+  }
+  if (status === 504 || code === 'TIMEOUT_ERROR' || lower.includes('expir') || lower.includes('timeout')) {
+    return 'A IA demorou mais do que o esperado para responder. Tente novamente ou simplifique o prompt.';
+  }
+  if (code === 'RESPONSE_BLOCKED') {
+    return msg || 'O filtro da IA bloqueou o conteúdo. Reformule o prompt mantendo termos educativos.';
+  }
+  return msg || 'Não foi possível gerar com a IA neste momento. Tente novamente.';
+}
+
+function isNonRetriableStudioAiError(err: any, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (err?.name === 'AbortError' || err?.code === 'ABORTED') return true;
+  const code = String(err?.code || '').toUpperCase();
+  const status = Number(err?.status || 0);
+  return (
+    code === 'OFFLINE' ||
+    code === 'MISSING_API_KEY' ||
+    code === 'INVALID_API_KEY' ||
+    code === 'UNAUTHORIZED' ||
+    code === 'RATE_LIMIT' ||
+    status === 401 ||
+    status === 403 ||
+    status === 429
+  );
+}
+
+async function runStudioJsonPrompt({
+  providersPriority,
+  apiKeys,
+  parts,
+  systemInstruction,
+  temperature,
+  maxOutputTokens = 4096,
+  signal,
+}: {
+  providersPriority: string[];
+  apiKeys: Record<string, string>;
+  parts: any[];
+  systemInstruction: string;
+  temperature: number;
+  maxOutputTokens?: number;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const collectStreamText = async (
+    requestParts: any[],
+    extraConfig: Record<string, any>
+  ): Promise<string> => {
+    let text = '';
+    const stream = generateContentRouterStream(
+      providersPriority,
+      apiKeys,
+      [{ role: 'user', parts: requestParts }],
+      systemInstruction,
+      signal,
+      extraConfig
+    );
+    for await (const chunk of stream) {
+      if (chunk.text) {
+        text += chunk.text;
+      }
+    }
+    return text.trim();
+  };
+
+  try {
+    const primaryText = await collectStreamText(parts, {
+      responseMimeType: 'application/json',
+      temperature,
+      maxOutputTokens,
+      thinkingConfig: { thinkingBudget: 0 },
+    });
+    if (primaryText) {
+      parseStudioJsonPayload(primaryText);
+      return primaryText;
+    }
+    throw new Error('A IA retornou uma resposta vazia.');
+  } catch (primaryErr: any) {
+    if (isNonRetriableStudioAiError(primaryErr, signal)) {
+      throw new Error(formatStudioAiError(primaryErr));
+    }
+    console.warn('[Studio AI] Primary JSON/multimodal call failed, retrying text-only:', primaryErr);
+
+    const textOnlyParts = parts
+      .filter((p) => typeof p?.text === 'string' && p.text.trim())
+      .map((p) => ({ text: p.text }));
+    if (textOnlyParts.length === 0) {
+      throw new Error(formatStudioAiError(primaryErr));
+    }
+    textOnlyParts.push({
+      text: 'IMPORTANTE: Responda EXCLUSIVAMENTE com um objeto JSON válido completo, começando com { e terminando com }, sem comentários nem texto fora do JSON.',
+    });
+
+    try {
+      const fallbackText = await collectStreamText(textOnlyParts, {
+        temperature,
+        maxOutputTokens,
+        thinkingConfig: { thinkingBudget: 0 },
+      });
+      if (!fallbackText) {
+        throw primaryErr;
+      }
+      parseStudioJsonPayload(fallbackText);
+      return fallbackText;
+    } catch (fallbackErr: any) {
+      throw new Error(formatStudioAiError(fallbackErr || primaryErr));
+    }
+  }
+}
+
 function buildStudioSystemInstruction(): string {
   const themeIds = Object.keys(STUDIO_THEMES).join(', ');
   return `Você é o Diretor Criativo de Vídeo e Conteúdo Instagram do Estúdio para clínicas odontológicas brasileiras.
@@ -558,28 +698,15 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
     }
   }
 
-  let fullText = '';
-  const stream = generateContentRouterStream(
+  const fullText = await runStudioJsonPrompt({
     providersPriority,
     apiKeys,
-    [{ role: 'user', parts }],
+    parts,
     systemInstruction,
+    temperature: 0.55,
+    maxOutputTokens: 2048,
     signal,
-    {
-      responseMimeType: 'application/json',
-      temperature: 0.55,
-    }
-  );
-
-  for await (const chunk of stream) {
-    if (chunk.text) {
-      fullText += chunk.text;
-    }
-  }
-
-  if (!fullText.trim()) {
-    throw new Error('A IA não retornou a análise visual do link. Tente novamente.');
-  }
+  });
 
   const primaryThumb = manualScreenshotDataUrl || allMetadata.find((m) => m.thumbnailDataUrl)?.thumbnailDataUrl;
   const effectiveMeta: ReferenceLinkMetadata = {
@@ -697,30 +824,15 @@ export async function generatePostTemplateWithAI({
     }
   }
 
-  let fullText = '';
-  const stream = generateContentRouterStream(
+  const fullText = await runStudioJsonPrompt({
     providersPriority,
     apiKeys,
-    [{ role: 'user', parts }],
-    buildStudioSystemInstruction(),
+    parts,
+    systemInstruction: buildStudioSystemInstruction(),
+    temperature: 0.65,
+    maxOutputTokens: 4096,
     signal,
-    {
-      responseMimeType: 'application/json',
-      temperature: 0.65,
-    }
-  );
-
-  for await (const chunk of stream) {
-    if (chunk.text) {
-      fullText += chunk.text;
-    }
-  }
-
-  if (!fullText.trim()) {
-    throw new Error(
-      'A IA não retornou resposta para o template. Verifique sua conexão ou chave de API.'
-    );
-  }
+  });
 
   const parsed = parseStudioProjectFromAI(
     fullText,
@@ -874,30 +986,15 @@ export async function runStudioDirectorWithAI({
     }
   }
 
-  let fullText = '';
-  const stream = generateContentRouterStream(
+  const fullText = await runStudioJsonPrompt({
     providersPriority,
     apiKeys,
-    [{ role: 'user', parts }],
-    buildStudioSystemInstruction(),
+    parts,
+    systemInstruction: buildStudioSystemInstruction(),
+    temperature: 0.65,
+    maxOutputTokens: 4096,
     signal,
-    {
-      responseMimeType: 'application/json',
-      temperature: 0.65,
-    }
-  );
-
-  for await (const chunk of stream) {
-    if (chunk.text) {
-      fullText += chunk.text;
-    }
-  }
-
-  if (!fullText.trim()) {
-    throw new Error(
-      'A IA não retornou resposta. Verifique sua conexão ou chave da API nas configurações do Assistente IA.'
-    );
-  }
+  });
 
   const parsed = parseStudioProjectFromAI(
     fullText,
@@ -979,24 +1076,17 @@ RETORNE ESTRITAMENTE JSON VÁLIDO:
     }
   }
 
-  let fullText = '';
-  const stream = generateContentRouterStream(
+  const fullText = await runStudioJsonPrompt({
     providersPriority,
     apiKeys,
-    [{ role: 'user', parts }],
+    parts,
     systemInstruction,
+    temperature: 0.35,
+    maxOutputTokens: 2048,
     signal,
-    { responseMimeType: 'application/json', temperature: 0.35 }
-  );
-  for await (const chunk of stream) {
-    if (chunk.text) fullText += chunk.text;
-  }
+  });
 
-  const jsonMatch = fullText.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    throw new Error('Não foi possível sintetizar a identidade visual. Tente novamente.');
-  }
-  const parsed = JSON.parse(jsonMatch[0]);
+  const parsed = parseStudioJsonPayload<any>(fullText);
   const sanitized = sanitizeStudioBrandKit({
     palette: {
       primary: sanitizeHexColor(parsed?.palette?.primary, '#9A4A17'),
@@ -1080,25 +1170,21 @@ RETORNE ESTRITAMENTE JSON VÁLIDO:
     .filter(Boolean)
     .join('\n\n');
 
-  let fullText = '';
-  const stream = generateContentRouterStream(
+  const fullText = await runStudioJsonPrompt({
     providersPriority,
     apiKeys,
-    [{ role: 'user', parts: [{ text: userPrompt }] }],
+    parts: [{ text: userPrompt }],
     systemInstruction,
+    temperature: 0.75,
+    maxOutputTokens: 6144,
     signal,
-    { responseMimeType: 'application/json', temperature: 0.8 }
-  );
-  for await (const chunk of stream) {
-    if (chunk.text) fullText += chunk.text;
-  }
-
-  const jsonMatch = fullText.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    throw new Error('A IA não retornou as 3 direções criativas.');
-  }
-  const parsedRoot = JSON.parse(jsonMatch[0]);
-  const rawDirs: any[] = Array.isArray(parsedRoot?.directions) ? parsedRoot.directions : [];
+  });
+  const parsedRoot = parseStudioJsonPayload<any>(fullText);
+  const rawDirs: any[] = Array.isArray(parsedRoot?.directions)
+    ? parsedRoot.directions
+    : Array.isArray(parsedRoot)
+      ? parsedRoot
+      : [];
   if (rawDirs.length === 0) {
     throw new Error('Nenhuma direção criativa válida foi retornada.');
   }
@@ -1186,25 +1272,21 @@ RETORNE ESTRITAMENTE JSON VÁLIDO:
     .filter(Boolean)
     .join('\n\n');
 
-  let fullText = '';
-  const stream = generateContentRouterStream(
+  const fullText = await runStudioJsonPrompt({
     providersPriority,
     apiKeys,
-    [{ role: 'user', parts: [{ text: prompt }] }],
+    parts: [{ text: prompt }],
     systemInstruction,
+    temperature: 0.7,
+    maxOutputTokens: 6144,
     signal,
-    { responseMimeType: 'application/json', temperature: 0.7 }
-  );
-  for await (const chunk of stream) {
-    if (chunk.text) fullText += chunk.text;
-  }
-
-  const jsonMatch = fullText.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    throw new Error('A IA não retornou uma pauta válida em lote.');
-  }
-  const parsed = JSON.parse(jsonMatch[0]);
-  const rawPosts: any[] = Array.isArray(parsed?.posts) ? parsed.posts : [];
+  });
+  const parsed = parseStudioJsonPayload<any>(fullText);
+  const rawPosts: any[] = Array.isArray(parsed?.posts)
+    ? parsed.posts
+    : Array.isArray(parsed)
+      ? parsed
+      : [];
   if (rawPosts.length === 0) {
     throw new Error('Nenhum rascunho foi gerado para a pauta.');
   }

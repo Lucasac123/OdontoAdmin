@@ -557,7 +557,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       className="bg-surface border border-border-subtle rounded-xl p-4 flex flex-col gap-3"
     >
       {/* Top Stage Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-xs font-medium text-text-primary truncate tabular-nums">
             {isVideoEditMode
@@ -566,27 +566,27 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
           </h3>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!isVideoEditMode && onUpdateScene && (
             <button
               type="button"
               onClick={() => setInlineEditing((v) => !v)}
               title="Editar textos da cena atual direto na prévia"
-              className={`h-7 px-2 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
+              className={`h-8 sm:h-7 px-2.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 inlineEditing
                   ? 'border-accent/40 bg-accent/10 text-accent'
                   : 'border-border-subtle bg-bg text-text-secondary hover:text-text-primary'
               }`}
             >
-              <Pencil className="w-3 h-3" strokeWidth={1.5} />
-              Editar na tela
+              <Pencil className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+              <span>Editar na tela</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setIsMuted((m) => !m)}
             title={isMuted ? 'Ativar áudio' : 'Silenciar prévia'}
-            className="h-7 w-7 inline-flex items-center justify-center rounded-md border border-border-subtle bg-bg text-text-secondary hover:text-text-primary cursor-pointer"
+            className="h-8 w-8 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-md border border-border-subtle bg-bg text-text-secondary hover:text-text-primary shrink-0 transition-colors cursor-pointer"
           >
             {isMuted ? (
               <VolumeX className="w-3.5 h-3.5" strokeWidth={1.5} />
@@ -598,14 +598,14 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             type="button"
             onClick={() => setShowSafeZones((s) => !s)}
             title="Mostrar área segura (Reels/Stories)"
-            className={`h-7 px-2 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer ${
+            className={`h-8 sm:h-7 px-2.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
               showSafeZones
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
                 : 'border-border-subtle bg-bg text-text-secondary hover:text-text-primary'
             }`}
           >
-            <Grid className="w-3.5 h-3.5" strokeWidth={1.5} />
-            Safe zone
+            <Grid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+            <span>Safe zone</span>
           </button>
         </div>
       </div>
@@ -890,12 +890,12 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
           {directOmniVideoUrl ? (
             <a
               href={directOmniVideoUrl}
               download={`${project.title || 'omni-video'}.mp4`}
-              className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 text-center"
+              className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 text-center whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
               MP4 IA
@@ -905,7 +905,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
               type="button"
               onClick={handleDownloadHyperframesHtml}
               title="Baixar composição HTML"
-              className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
             >
               <Code2 className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
               HTML
@@ -916,7 +916,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             type="button"
             disabled={isExportingVideo || isExportingPng}
             onClick={() => void handleWebShare()}
-            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer"
           >
             <Share2 className="w-3.5 h-3.5 text-text-muted shrink-0" strokeWidth={1.5} />
             Compartilhar
@@ -931,7 +931,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
                 ? 'Publicar agora no Instagram Business'
                 : 'Conecte o Instagram Business em Estúdio → Marca e mídia → Conexões'
             }
-            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+            className="col-span-2 sm:col-span-1 h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >
             {isPublishingIg ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" strokeWidth={1.5} />

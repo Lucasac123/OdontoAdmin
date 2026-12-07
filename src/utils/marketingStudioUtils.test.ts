@@ -323,3 +323,42 @@ test('sanitizeStudioBrandKit validates colors, rejects unsafe logos, and applies
   assert.equal(branded.brandOverlay.position, 'top');
   assert.equal(resolveEffectivePalette(branded).accent, '#0369A1');
 });
+
+test('parseStudioProjectFromAI handles wrapped project objects, prose fences, and trailing commas', () => {
+  const base = createProjectFromPreset(STUDIO_PRESET_TEMPLATES[0]);
+
+  const wrappedWithNoise = `Aqui está a proposta:\n\`\`\`json
+  {
+    "summary": "Projeto com wrapper",
+    "project": {
+      "title": "Higiene Bucal Diária",
+      "format": "post",
+      "theme": "editorial-warm",
+      "scenes": [
+        {
+          "title": "Fio dental todos os dias",
+          "subtitle": "Previna inflamações gengivais com rotina simples.",
+          "caption": "Avaliação periódica.",
+          "durationSec": 4,
+          "layout": "educational",
+        },
+      ],
+    },
+  }
+  \`\`\`\nNota: formato válido {post}.`;
+
+  const parsedWrapped = parseStudioProjectFromAI(wrappedWithNoise, base, []);
+  assert.equal(parsedWrapped.project.title, 'Higiene Bucal Diária');
+  assert.equal(parsedWrapped.project.scenes.length, 1);
+  assert.equal(parsedWrapped.summary, 'Projeto com wrapper');
+
+  const scenesArrayOnly = JSON.stringify([
+    {
+      title: 'Retorno preventivo',
+      subtitle: 'Cuidado contínuo para saúde bucal.',
+      durationSec: 3.5,
+    },
+  ]);
+  const parsedArray = parseStudioProjectFromAI(scenesArrayOnly, base, []);
+  assert.equal(parsedArray.project.scenes[0].title, 'Retorno preventivo');
+});

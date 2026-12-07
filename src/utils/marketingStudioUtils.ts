@@ -1287,23 +1287,104 @@ export function sanitizeSceneBlock(raw: unknown): StudioSceneBlock | undefined {
   return Object.keys(block).length > 0 ? block : undefined;
 }
 
-function extractJsonString(rawText: string): string {
-  const stripped = rawText
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
+function extractBalancedJsonBlock(text: string, openChar: '{' | '[', closeChar: '}' | ']'): string | null {
+  const start = text.indexOf(openChar);
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === openChar) {
+      depth++;
+    } else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+  }
+
+  const lastClose = text.lastIndexOf(closeChar);
+  return lastClose > start ? text.slice(start, lastClose + 1) : null;
+}
+
+export function extractJsonString(rawText: string): string {
+  const source = String(rawText || '').trim();
+  if (!source) return '';
+
+  const fenceMatch = source.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const target = (fenceMatch?.[1] ?? source)
+    .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
 
-  if (stripped.startsWith('{') && stripped.endsWith('}')) {
-    return stripped;
+  if (
+    (target.startsWith('{') && target.endsWith('}')) ||
+    (target.startsWith('[') && target.endsWith(']'))
+  ) {
+    return target;
   }
 
-  const firstBrace = stripped.indexOf('{');
-  const lastBrace = stripped.lastIndexOf('}');
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    return stripped.slice(firstBrace, lastBrace + 1);
+  return (
+    extractBalancedJsonBlock(target, '{', '}') ||
+    extractBalancedJsonBlock(target, '[', ']') ||
+    target
+  );
+}
+
+export function parseStudioJsonPayload<T = any>(rawText: string): T {
+  const source = String(rawText || '').trim();
+  if (!source) {
+    throw new Error('A IA retornou uma resposta vazia.');
   }
-  return stripped;
+
+  const candidates: string[] = [];
+  const fenceMatches = Array.from(source.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi));
+  for (const m of fenceMatches) {
+    if (m[1]?.trim()) candidates.push(m[1].trim());
+  }
+
+  const primary = extractJsonString(source);
+  if (primary) candidates.push(primary);
+
+  const unfenced = source
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (unfenced && !candidates.includes(unfenced)) {
+    candidates.push(unfenced);
+  }
+
+  for (const candidate of candidates) {
+    const cleanTrailingCommas = candidate.replace(/,\s*([}\]])/g, '$1');
+    for (const attempt of [candidate, cleanTrailingCommas]) {
+      try {
+        return JSON.parse(attempt) as T;
+      } catch {
+        // Try next candidate variant
+      }
+    }
+  }
+
+  throw new Error(
+    'A IA retornou uma resposta fora do formato esperado. Tente simplificar o prompt e gerar novamente.'
+  );
 }
 
 export function parseStudioProjectFromAI(
@@ -1311,14 +1392,22 @@ export function parseStudioProjectFromAI(
   baseProject: StudioProject,
   availableAssets: StudioMediaAsset[]
 ): { project: StudioProject; summary: string } {
-  const jsonCandidate = extractJsonString(rawText);
-  let parsed: any;
-  try {
-    parsed = JSON.parse(jsonCandidate);
-  } catch {
-    throw new Error(
-      'A IA retornou uma resposta fora do formato esperado. Tente simplificar o prompt e gerar novamente.'
-    );
+  let parsed: any = parseStudioJsonPayload<any>(rawText);
+
+  if (Array.isArray(parsed)) {
+    parsed = { scenes: parsed };
+  } else if (parsed && typeof parsed === 'object') {
+    if (!Array.isArray(parsed.scenes) && parsed.project && typeof parsed.project === 'object') {
+      parsed = {
+        ...parsed.project,
+        summary: parsed.summary ?? parsed.project.summary,
+      };
+    } else if (!Array.isArray(parsed.scenes) && parsed.data && typeof parsed.data === 'object') {
+      parsed = {
+        ...parsed.data,
+        summary: parsed.summary ?? parsed.data.summary,
+      };
+    }
   }
 
   if (!parsed || typeof parsed !== 'object') {
