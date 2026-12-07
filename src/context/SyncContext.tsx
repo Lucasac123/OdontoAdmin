@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { offlineQueueService, OfflineQueueItem } from '../services/offlineQueueService';
 import { checkAndRunAutoBackup } from '../services/backupService';
 import { useAuth } from './AuthContext';
+import { auth, ensureFirestoreConnected, pauseFirestoreNetwork } from '../firebase';
 
 export interface ConnectionHealth {
   online: boolean;
@@ -260,16 +261,18 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Monitoramento de eventos de rede
   useEffect(() => {
-    const handleOnline = () => {
+    const handleOnline = async () => {
       setIsOnline(true);
-      testConnection();
+      await ensureFirestoreConnected(auth.currentUser);
+      await testConnection();
       // Ao reconectar, descarrega a fila pendente automaticamente
-      forceSyncNow();
+      void forceSyncNow();
     };
 
     const handleOffline = () => {
       setIsOnline(false);
-      setConnectionHealth(prev => prev ? { ...prev, online: false } : null);
+      void pauseFirestoreNetwork(false);
+      setConnectionHealth(prev => prev ? { ...prev, online: false, firestoreOk: false } : null);
     };
 
     window.addEventListener('online', handleOnline);
@@ -277,14 +280,18 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Inicialização da fila
     refreshQueue();
-    testConnection();
+    if (navigator.onLine) {
+      testConnection();
+    }
 
     // Verificação periódica a cada 60s
     const interval = setInterval(() => {
       if (navigator.onLine) {
         refreshQueue();
         if (offlineQueueLengthRef.current > 0) {
-          forceSyncNow();
+          void ensureFirestoreConnected(auth.currentUser).then((ready) => {
+            if (ready) void forceSyncNow();
+          });
         }
       }
     }, 60000);
@@ -296,10 +303,11 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [forceSyncNow, refreshQueue, testConnection]);
 
-  // Checagem de rotina de backup automático no boot (somente quando autenticado)
+  // Checagem de rotina de backup automático no boot (somente quando autenticado e online)
   useEffect(() => {
     if (!user?.uid) return;
     const timer = setTimeout(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       checkAndRunAutoBackup(user.uid).then(ran => {
         if (ran) {
           const now = new Date();

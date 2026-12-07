@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, type User } from 'firebase/auth';
 import { 
   initializeFirestore, 
   getFirestore, 
@@ -11,6 +11,8 @@ import {
   setDoc,
   getDocFromCache,
   getDocFromServer,
+  enableNetwork,
+  disableNetwork,
   Firestore,
   memoryLocalCache,
   persistentLocalCache,
@@ -18,8 +20,13 @@ import {
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import configFromJson from '../firebase-applet-config.json';
+import {
+  fetchTokenWithRetry,
+  getNextReconnectDelayMs,
+  isTransientFirebaseNetworkError,
+} from './utils/firebaseNetwork';
 
-export { getDocFromCache };
+export { getDocFromCache, isTransientFirebaseNetworkError };
 
 const getEnvVar = (val: string | undefined, fallback: string) => {
   if (!val) return fallback;
@@ -95,6 +102,145 @@ export const storage = getStorage(app);
 storage.maxUploadRetryTime = 5000;
 storage.maxOperationRetryTime = 5000;
 
+// --- Firestore Network & Auth-Token Lifecycle ---
+let firestoreNetworkPaused = false;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectAttempt = 0;
+let inFlightConnectPromise: Promise<boolean> | null = null;
+
+export const isBrowserOnline = (): boolean =>
+  typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+
+export const isFirestoreNetworkActive = (): boolean => !firestoreNetworkPaused && isBrowserOnline();
+
+function clearReconnectTimer() {
+  if (reconnectTimer !== null) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
+
+function scheduleFirestoreReconnect() {
+  if (typeof window === 'undefined' || reconnectTimer !== null) return;
+  const delayMs = getNextReconnectDelayMs(reconnectAttempt);
+  reconnectAttempt += 1;
+
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (!isBrowserOnline()) return;
+    void ensureFirestoreConnected(auth.currentUser);
+  }, delayMs);
+}
+
+/**
+ * Switches Firestore into local-cache-only mode while offline or when Firebase Auth
+ * token endpoints cannot be reached, preventing repeated `auth/network-request-failed` errors.
+ */
+export async function pauseFirestoreNetwork(scheduleRecovery = false): Promise<void> {
+  if (!firestoreNetworkPaused) {
+    firestoreNetworkPaused = true;
+    try {
+      await disableNetwork(db);
+    } catch {
+      // Ignore if Firestore is already terminating or disabled
+    }
+  }
+
+  if (scheduleRecovery && isBrowserOnline()) {
+    scheduleFirestoreReconnect();
+  }
+}
+
+/**
+ * Verifies network & Firebase Auth token availability before enabling Firestore's
+ * backend connection. When offline or when token refresh hits `auth/network-request-failed`,
+ * pauses Firestore network cleanly so IndexedDB persistent cache serves data without errors.
+ */
+export async function ensureFirestoreConnected(targetUser?: User | null): Promise<boolean> {
+  if (!isBrowserOnline()) {
+    await pauseFirestoreNetwork(false);
+    return false;
+  }
+
+  if (inFlightConnectPromise) {
+    return inFlightConnectPromise;
+  }
+
+  inFlightConnectPromise = (async () => {
+    const activeUser = targetUser !== undefined ? targetUser : auth.currentUser;
+
+    if (activeUser) {
+      const tokenCheck = await fetchTokenWithRetry(
+        (forceRefresh) => activeUser.getIdToken(forceRefresh),
+        {
+          isOnline: isBrowserOnline,
+          maxAttempts: 2,
+          baseDelayMs: 450,
+          timeoutMs: 5000,
+        }
+      );
+
+      if (tokenCheck.status === 'offline') {
+        await pauseFirestoreNetwork(false);
+        return false;
+      }
+
+      if (tokenCheck.status === 'network-error') {
+        await pauseFirestoreNetwork(true);
+        return false;
+      }
+    }
+
+    clearReconnectTimer();
+    reconnectAttempt = 0;
+
+    if (firestoreNetworkPaused) {
+      try {
+        await enableNetwork(db);
+        firestoreNetworkPaused = false;
+      } catch (err) {
+        if (isTransientFirebaseNetworkError(err)) {
+          await pauseFirestoreNetwork(true);
+          return false;
+        }
+      }
+    }
+
+    return true;
+  })().finally(() => {
+    inFlightConnectPromise = null;
+  });
+
+  return inFlightConnectPromise;
+}
+
+if (typeof window !== 'undefined') {
+  if (!isBrowserOnline()) {
+    void pauseFirestoreNetwork(false);
+  }
+
+  window.addEventListener('offline', () => {
+    clearReconnectTimer();
+    void pauseFirestoreNetwork(false);
+  });
+
+  window.addEventListener('online', () => {
+    clearReconnectTimer();
+    reconnectAttempt = 0;
+    void auth.authStateReady().then(() => ensureFirestoreConnected(auth.currentUser));
+  });
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && firestoreNetworkPaused && isBrowserOnline()) {
+        clearReconnectTimer();
+        reconnectAttempt = 0;
+        void ensureFirestoreConnected(auth.currentUser);
+      }
+    });
+  }
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -164,9 +310,10 @@ export async function moveToTrash(collectionName: string, docId: string, data?: 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errorMessage = error instanceof Error ? error.message : String(error);
   
-  // If it's an offline error, we don't want to crash the app or spam errors
-  if (errorMessage.includes('offline') || errorMessage.includes('unavailable')) {
-    console.warn('Firestore is offline or unavailable. Some features may not work.');
+  // If it's a transient offline or auth-token network error, fall back quietly to local cache
+  if (isTransientFirebaseNetworkError(error)) {
+    void pauseFirestoreNetwork(isBrowserOnline());
+    console.warn('Firestore operando temporariamente em modo offline/cache local.');
     return;
   }
 

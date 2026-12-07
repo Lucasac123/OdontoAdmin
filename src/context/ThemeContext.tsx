@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { db } from '../firebase';
+import { db, isTransientFirebaseNetworkError } from '../firebase';
 import { doc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 import { buildManifestPayload, detectLogoMimeType } from '../utils/logoUtils';
@@ -102,8 +102,8 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
       }
     }, (error) => {
-      // Be quiet about offline/unavailable errors for theme settings
-      if (!error.message.includes('offline') && !error.message.includes('unavailable')) {
+      // Be quiet about offline/unavailable/auth-network errors for theme settings
+      if (!isTransientFirebaseNetworkError(error)) {
         console.error("Error fetching theme settings:", error);
       }
     });

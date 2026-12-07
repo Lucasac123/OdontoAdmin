@@ -2,9 +2,18 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserLocalPersistence, browserSessionPersistence, sendEmailVerification, updateProfile, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
-import { auth, googleProvider, getDocFromCache, firebaseOAuthClientId } from '../firebase';
+import {
+  auth,
+  db,
+  googleProvider,
+  getDocFromCache,
+  firebaseOAuthClientId,
+  ensureFirestoreConnected,
+  pauseFirestoreNetwork,
+  isBrowserOnline,
+  isTransientFirebaseNetworkError,
+} from '../firebase';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
 import { showToast } from './ToastContext';
 
 export interface AuthErrorState {
@@ -39,6 +48,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearAuthError = () => setAuthError(null);
 
   useEffect(() => {
+    let active = true;
+
     if (Capacitor.isNativePlatform() && firebaseOAuthClientId) {
       GoogleAuth.initialize({
         clientId: firebaseOAuthClientId,
@@ -47,9 +58,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
     }
 
-    // Handle Google redirect result (when returning from signInWithRedirect)
-    getRedirectResult(auth).then(async (result) => {
-      if (result) {
+    // Handle Google redirect result (skip when explicitly offline to avoid auth/network-request-failed)
+    if (isBrowserOnline()) {
+      getRedirectResult(auth).then(async (result) => {
+        if (!active || !result) return;
         // Extrair o token caso tenha vindo de um SignIn de Google Drive/Calendar
         const credential = GoogleAuthProvider.credentialFromResult(result);
         if (credential && credential.accessToken) {
@@ -58,6 +70,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         try {
+          const networkReady = await ensureFirestoreConnected(result.user);
+          if (!networkReady) return;
           const userRef = doc(db, 'users', result.user.uid);
           const userSnap = await getDoc(userRef);
           if (!userSnap.exists()) {
@@ -69,55 +83,87 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               createdAt: new Date().toISOString()
             });
           }
-        } catch (firestoreError) {
-          console.error("Error creating user document after Google sign in:", firestoreError);
+        } catch (err) {
+          if (!isTransientFirebaseNetworkError(err)) {
+            console.error("Error creating user document after Google sign in:", err);
+          }
         }
-      }
-    }).catch((error) => {
-      console.error("Redirect result error:", error);
-    });
+      }).catch((error) => {
+        if (!isTransientFirebaseNetworkError(error)) {
+          console.error("Redirect result error:", error);
+        }
+      });
+    }
 
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      if (!active) return;
+
+      if (!currentUser) {
+        setUser(null);
+        setLoading(false);
+        setFirestoreError(null);
+        if (isBrowserOnline()) {
+          void ensureFirestoreConnected(null);
+        }
+        return;
+      }
+
+      // Warm up / verify Firebase Auth token BEFORE exposing `user` to downstream Firestore
+      // onSnapshot listeners. If offline or token endpoint fails with auth/network-request-failed,
+      // Firestore pauses network cleanly and serves data from persistent IndexedDB cache.
+      const networkReady = await ensureFirestoreConnected(currentUser);
+      if (!active) return;
+
       setUser(currentUser);
       setLoading(false);
 
-      if (currentUser) {
-        try {
-          const userRef = doc(db, 'users', currentUser.uid);
-          // Small delay to allow auth token to propagate
-          await new Promise(resolve => setTimeout(resolve, 300));
-          
-          const fetchUserDoc = async (retries = 3, delay = 1000): Promise<any> => {
-            try {
-              try {
-                const cachedSnap = await getDocFromCache(userRef);
-                if (cachedSnap.exists()) return cachedSnap;
-              } catch (e) {
-                // Ignore cache miss
-              }
-              return await getDoc(userRef);
-            } catch (error: any) {
-              if (retries > 0 && error.code === 'unavailable') {
-                await new Promise(resolve => setTimeout(resolve, delay));
-                return fetchUserDoc(retries - 1, delay * 2);
-              }
-              throw error;
-            }
-          };
+      try {
+        const userRef = doc(db, 'users', currentUser.uid);
 
-          await fetchUserDoc();
-          setFirestoreError(null);
-        } catch (error: any) {
-          if (error.code === 'unavailable') {
-            console.warn("Firestore unavailable, continuing anyway.");
-          } else {
-            console.error("Firestore user sync error:", error.code, error.message);
-            setFirestoreError(error.message);
+        try {
+          const cachedSnap = await getDocFromCache(userRef);
+          if (cachedSnap.exists()) {
+            setFirestoreError(null);
+            return;
           }
+        } catch {
+          // Ignore cache miss
+        }
+
+        if (!networkReady) {
+          setFirestoreError(null);
+          return;
+        }
+
+        const fetchUserDoc = async (retries = 2, delay = 1000): Promise<any> => {
+          try {
+            return await getDoc(userRef);
+          } catch (error: any) {
+            if (retries > 0 && isTransientFirebaseNetworkError(error) && isBrowserOnline()) {
+              await new Promise(resolve => setTimeout(resolve, delay));
+              return fetchUserDoc(retries - 1, delay * 2);
+            }
+            throw error;
+          }
+        };
+
+        await fetchUserDoc();
+        if (active) setFirestoreError(null);
+      } catch (error: any) {
+        if (isTransientFirebaseNetworkError(error)) {
+          void pauseFirestoreNetwork(isBrowserOnline());
+          if (active) setFirestoreError(null);
+        } else {
+          console.error("Firestore user sync error:", error.code, error.message);
+          if (active) setFirestoreError(error.message);
         }
       }
     });
-    return () => unsubscribe();
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const signIn = async () => {
@@ -196,7 +242,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const errorMsg = error.message || '';
       const errorCode = error.code || 'unknown';
 
-      if (errorCode === 'auth/unauthorized-domain') {
+      if (errorCode === 'auth/network-request-failed') {
+        const msg = 'Sem conexão estável com a internet no momento. Verifique sua rede e tente novamente.';
+        setAuthError({ code: errorCode, message: msg });
+        showToast(msg);
+      } else if (errorCode === 'auth/unauthorized-domain') {
         const currentDomain = window.location.hostname;
         console.warn(`Firebase Auth unauthorized domain: ${currentDomain}`);
         setAuthError({
@@ -244,7 +294,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch (error: any) {
       const errorCode = error.code || 'unknown';
-      if (errorCode === 'auth/operation-not-allowed') {
+      if (errorCode === 'auth/network-request-failed') {
+        const msg = 'Sem conexão estável com a internet no momento. Verifique sua rede e tente novamente.';
+        setAuthError({ code: errorCode, message: msg });
+        showToast(msg);
+      } else if (errorCode === 'auth/operation-not-allowed') {
         console.warn("Email/password sign-in not enabled in Firebase.");
         const msg = 'O login com E-mail/Senha não está ativado no seu projeto Firebase.';
         setAuthError({ code: errorCode, message: msg });

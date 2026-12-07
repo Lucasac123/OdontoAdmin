@@ -350,6 +350,7 @@ export const saveAutoBackupConfig = (config: AutoBackupConfig): void => {
 
 export const checkAndRunAutoBackup = async (userId?: string): Promise<boolean> => {
   if (!userId) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
   const config = getAutoBackupConfig();
   if (!config.enabled) return false;
 

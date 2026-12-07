@@ -15,10 +15,14 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: null,
         devOptions: {
           enabled: false,
         },
         manifest: {
+          id: '/',
+          start_url: '/',
+          scope: '/',
           name: 'OdontoAdmin',
           short_name: 'OdontoAdmin',
           theme_color: '#9a4a17',
@@ -26,16 +30,27 @@ export default defineConfig(({ mode }) => {
           display: 'standalone',
           orientation: 'portrait',
           icons: [
-            { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/'),
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) =>
+                url.hostname.endsWith('googleapis.com') ||
+                url.hostname.endsWith('firebaseapp.com') ||
+                url.hostname.endsWith('firebaseio.com'),
               handler: 'NetworkOnly',
             },
           ],

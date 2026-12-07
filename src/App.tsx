@@ -9,7 +9,13 @@ import { SyncProvider } from './context/SyncContext';
 import { PrintProvider } from './context/PrintContext';
 import { Layout } from './components/Layout';
 import { LoadingScreen } from './components/LoadingScreen';
-import { db } from './firebase';
+import {
+  auth,
+  db,
+  ensureFirestoreConnected,
+  pauseFirestoreNetwork,
+  isTransientFirebaseNetworkError,
+} from './firebase';
 import { doc, getDocFromServer } from 'firebase/firestore';
 
 // Lazy loading pages for better performance
@@ -371,18 +377,25 @@ const DevNotesPreview = import.meta.env.DEV
 
 export default function App() {
   React.useEffect(() => {
-    // Initial connection test as per guidelines
+    let cancelled = false;
+    // Initial connection test as per guidelines (waits for auth persistence & network readiness)
     const testConnection = async () => {
       try {
+        await auth.authStateReady();
+        if (cancelled) return;
+        const connected = await ensureFirestoreConnected(auth.currentUser);
+        if (!connected || cancelled) return;
         await getDocFromServer(doc(db, 'test', 'connection'));
       } catch (error) {
-        // Silently handle initial connection issues
-        if (error instanceof Error && (error.message.includes('offline') || error.message.includes('unavailable'))) {
-          console.warn("Firestore connection check: client is offline.");
+        if (isTransientFirebaseNetworkError(error)) {
+          void pauseFirestoreNetwork(true);
         }
       }
     };
-    testConnection();
+    void testConnection();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   return (

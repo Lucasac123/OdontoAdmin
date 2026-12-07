@@ -1,7 +1,14 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
+import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import {
+  PWA_PERIODIC_UPDATE_MS,
+  PWA_RELOAD_STORAGE_KEY,
+  createControllerChangeHandler,
+  shouldCheckForSwUpdate,
+} from './utils/pwaUpdater';
 
 // Recover cleanly when a PWA session tries to load a lazy chunk from a superseded deploy
 window.addEventListener('vite:preloadError', (event) => {
@@ -14,6 +21,59 @@ window.addEventListener('vite:preloadError', (event) => {
     window.location.reload();
   }
 });
+
+// Ensure installed PWAs (Android/iOS/Desktop) immediately detect new Vercel deploys and reload
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  const handleControllerChange = createControllerChangeHandler({
+    hadInitialController: Boolean(navigator.serviceWorker.controller),
+    getLastReloadMs: () => {
+      try {
+        return Number(sessionStorage.getItem(PWA_RELOAD_STORAGE_KEY) || '0');
+      } catch {
+        return 0;
+      }
+    },
+    setLastReloadMs: (ts) => {
+      try {
+        sessionStorage.setItem(PWA_RELOAD_STORAGE_KEY, String(ts));
+      } catch {
+        // Ignore private browsing storage errors
+      }
+    },
+    reload: () => window.location.reload(),
+  });
+
+  navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+
+  let lastUpdateCheckAt = 0;
+
+  registerSW({
+    immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+
+      const checkForUpdate = () => {
+        const now = Date.now();
+        if (!shouldCheckForSwUpdate(now, lastUpdateCheckAt, navigator.onLine !== false)) {
+          return;
+        }
+        lastUpdateCheckAt = now;
+        void registration.update().catch(() => {
+          // Ignore transient network errors during background update checks
+        });
+      };
+
+      // Check immediately on registration, whenever the PWA returns to foreground, and periodically
+      checkForUpdate();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkForUpdate();
+      });
+      window.addEventListener('focus', checkForUpdate);
+      window.addEventListener('online', checkForUpdate);
+      window.setInterval(checkForUpdate, PWA_PERIODIC_UPDATE_MS);
+    },
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

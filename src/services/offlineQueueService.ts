@@ -1,4 +1,4 @@
-import { db } from '../firebase';
+import { auth, db, ensureFirestoreConnected, isBrowserOnline } from '../firebase';
 import { collection, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 
 export interface OfflineQueueItem {
@@ -183,8 +183,20 @@ class OfflineQueueService {
   }
 
   async processQueue(): Promise<{ processed: number; failed: number; total: number }> {
+    if (!isBrowserOnline() || !auth.currentUser) {
+      return { processed: 0, failed: 0, total: 0 };
+    }
+
     const queue = await this.getQueue();
     const pending = queue.filter(item => item.status === 'pending' || item.status === 'failed');
+    if (pending.length === 0) {
+      return { processed: 0, failed: 0, total: 0 };
+    }
+
+    const connected = await ensureFirestoreConnected(auth.currentUser);
+    if (!connected) {
+      return { processed: 0, failed: 0, total: pending.length };
+    }
 
     let processed = 0;
     let failed = 0;
