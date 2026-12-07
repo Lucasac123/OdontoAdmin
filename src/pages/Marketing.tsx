@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   collection,
   deleteDoc,
@@ -170,17 +171,23 @@ const Marketing = () => {
   const { addSyncTask } = useSync();
   const clinicProfile = useClinicProfile();
 
+  const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<
     'campaigns' | 'studio' | 'history' | 'whatsapp_bot'
   >(() => {
-    if (typeof window !== 'undefined') {
-      const tab = new URLSearchParams(window.location.search).get('tab');
-      if (tab === 'studio' || tab === 'history' || tab === 'whatsapp_bot') {
-        return tab;
-      }
+    const tab = searchParams.get('tab');
+    if (tab === 'studio' || tab === 'history' || tab === 'whatsapp_bot') {
+      return tab;
     }
     return 'campaigns';
   });
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'studio' || tab === 'history' || tab === 'whatsapp_bot' || tab === 'campaigns') {
+      setActiveTab(tab);
+    }
+  }, [searchParams]);
 
   // Core data
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -490,7 +497,10 @@ const Marketing = () => {
   };
 
   const handleSaveBotConfig = async (next: WhatsAppBotConfig) => {
-    const merged = mergeWhatsAppBotConfig(next);
+    const merged = mergeWhatsAppBotConfig({
+      ...next,
+      updatedAt: new Date().toISOString(),
+    });
     setBotConfig(merged);
 
     if (user?.uid) {

@@ -151,6 +151,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
   const [draft, setDraft] = useState<WhatsAppBotConfig>(() =>
     mergeWhatsAppBotConfig(config)
   );
+  const [highlightRemindersSection, setHighlightRemindersSection] =
+    useState(false);
+  const remindersSectionRef = useRef<HTMLDivElement>(null);
   const [newKeyword, setNewKeyword] = useState('');
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [configFeedback, setConfigFeedback] = useState<{
@@ -236,6 +239,28 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
   useEffect(() => {
     setDraft(mergeWhatsAppBotConfig(config));
   }, [config]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const focus = new URLSearchParams(window.location.search).get('focus');
+    if (focus === 'reminders') {
+      setSubView('config');
+      setHighlightRemindersSection(true);
+      const scrollTimer = window.setTimeout(() => {
+        remindersSectionRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }, 150);
+      const clearTimer = window.setTimeout(() => {
+        setHighlightRemindersSection(false);
+      }, 2600);
+      return () => {
+        window.clearTimeout(scrollTimer);
+        window.clearTimeout(clearTimer);
+      };
+    }
+  }, []);
 
   useEffect(() => {
     simEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1064,7 +1089,15 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
             </div>
 
             {/* STEP 03: AUTOMATED 24H REMINDERS & AUTONOMY */}
-            <div className="bg-surface p-6 rounded-2xl border border-border-subtle space-y-5">
+            <div
+              id="whatsapp-reminders-section"
+              ref={remindersSectionRef}
+              className={`bg-surface p-6 rounded-2xl border space-y-5 transition-all ${
+                highlightRemindersSection
+                  ? 'border-accent ring-2 ring-accent/25 shadow-md'
+                  : 'border-border-subtle'
+              }`}
+            >
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <h3 className="text-base font-bold text-text-primary">
@@ -1145,9 +1178,12 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-text-secondary mb-1.5">
+                <label className="block text-xs font-semibold text-text-secondary mb-1">
                   Mensagem de confirmação ({'{paciente}'}, {'{data}'}, {'{hora}'}, {'{dentista}'}, {'{clinica}'})
                 </label>
+                <p className="text-[11px] text-text-muted mb-1.5">
+                  Sincronizada com a aba Agenda — o mesmo texto é usado no envio manual e por E-mail (Gmail).
+                </p>
                 <textarea
                   value={remindersDraft.messageTemplate}
                   onChange={(e) =>

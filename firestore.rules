@@ -123,6 +123,70 @@ service cloud.firestore {
              data.updatedAt.size() <= 40;
     }
 
+    function isValidPwaBranding(data, brandId) {
+      return data.keys().hasAll([
+               'id',
+               'dentistId',
+               'appName',
+               'shortName',
+               'themeColor',
+               'backgroundColor',
+               'icon192Png',
+               'icon512Png',
+               'maskable512Png',
+               'version',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id',
+               'dentistId',
+               'appName',
+               'shortName',
+               'themeColor',
+               'backgroundColor',
+               'icon192Png',
+               'icon512Png',
+               'maskable512Png',
+               'version',
+               'updatedAt'
+             ]) &&
+             isValidId(brandId) &&
+             data.id is string &&
+             data.id == brandId &&
+             data.dentistId is string &&
+             data.dentistId == request.auth.uid &&
+             brandId == request.auth.uid &&
+             data.appName is string &&
+             data.appName.size() >= 1 &&
+             data.appName.size() <= 60 &&
+             data.shortName is string &&
+             data.shortName.size() >= 1 &&
+             data.shortName.size() <= 20 &&
+             data.themeColor is string &&
+             data.themeColor.size() == 7 &&
+             data.themeColor.matches('^#[0-9a-fA-F]{6}$') &&
+             data.backgroundColor is string &&
+             data.backgroundColor.size() == 7 &&
+             data.backgroundColor.matches('^#[0-9a-fA-F]{6}$') &&
+             data.icon192Png is string &&
+             data.icon192Png.size() > 22 &&
+             data.icon192Png.size() <= 140000 &&
+             data.icon192Png.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$') &&
+             data.icon512Png is string &&
+             data.icon512Png.size() > 22 &&
+             data.icon512Png.size() <= 380000 &&
+             data.icon512Png.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$') &&
+             data.maskable512Png is string &&
+             data.maskable512Png.size() > 22 &&
+             data.maskable512Png.size() <= 380000 &&
+             data.maskable512Png.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$') &&
+             data.version is string &&
+             data.version.size() >= 1 &&
+             data.version.size() <= 40 &&
+             data.updatedAt is string &&
+             data.updatedAt.size() <= 40;
+    }
+
     // Connectivity health-check used by client in App.tsx
     match /test/connection {
       allow get: if true;
@@ -325,6 +389,32 @@ service cloud.firestore {
                        incoming().id == existing().id &&
                        incoming().dentistId == existing().dentistId &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'tags', 'autoUseInAI', 'updatedAt']);
+    }
+
+    // Public non-PII PWA branding (manifest + PNG icons) keyed by owner UID.
+    // Single-document get is public so Android WebAPK/iOS/Desktop browsers can fetch
+    // manifest & icons over HTTPS without auth cookies; list is strictly denied.
+    match /pwa_branding/{brandId} {
+      allow get: if isValidId(brandId);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidPwaBranding(incoming(), brandId);
+      allow update: if isSignedIn() &&
+                       isOwner(existing()) &&
+                       isValidPwaBranding(incoming(), brandId) &&
+                       incoming().id == existing().id &&
+                       incoming().dentistId == existing().dentistId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'appName',
+                         'shortName',
+                         'themeColor',
+                         'backgroundColor',
+                         'icon192Png',
+                         'icon512Png',
+                         'maskable512Png',
+                         'version',
+                         'updatedAt'
+                       ]);
+      allow delete: if isValidId(brandId) && isOwner(existing());
     }
   }
 }

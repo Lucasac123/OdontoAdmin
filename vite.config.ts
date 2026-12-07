@@ -19,22 +19,8 @@ export default defineConfig(({ mode }) => {
         devOptions: {
           enabled: false,
         },
-        manifest: {
-          id: '/',
-          start_url: '/',
-          scope: '/',
-          name: 'OdontoAdmin',
-          short_name: 'OdontoAdmin',
-          theme_color: '#9a4a17',
-          background_color: '#f6f4f0',
-          display: 'standalone',
-          orientation: 'portrait',
-          icons: [
-            { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-            { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-          ],
-        },
+        // Dynamic HTTPS manifest is served by /api/pwa-manifest (with brand icon & white-label support)
+        manifest: false,
         workbox: {
           cleanupOutdatedCaches: true,
           clientsClaim: true,

@@ -24,6 +24,7 @@ import { motion, AnimatePresence, LayoutGroup } from 'motion/react';
 import { CalculatorPopup } from './CalculatorPopup';
 import { MobileBottomNav } from './MobileBottomNav';
 import { DESKTOP_SIDEBAR_ITEMS, NavItemConfig } from '../config/navigation';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 const SidebarContent = ({
   user,
@@ -344,29 +345,11 @@ export const Layout: React.FC = () => {
   const calculatorButtonRef = React.useRef<HTMLButtonElement>(null);
   const mainRef = React.useRef<HTMLElement>(null);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
-  const [deferredPrompt, setDeferredPrompt] = React.useState<any>(null);
+  const { deferredPrompt, install } = usePWAInstall();
   const isFullBleedPage = location.pathname.startsWith('/ai-assistant');
 
-  React.useEffect(() => {
-    const handleBeforeInstallPrompt = (e: any) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    };
-  }, []);
-
   const handleInstallPWA = async () => {
-    if (!deferredPrompt) return;
-    deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setDeferredPrompt(null);
-    }
+    await install();
   };
 
   const navItems = DESKTOP_SIDEBAR_ITEMS;

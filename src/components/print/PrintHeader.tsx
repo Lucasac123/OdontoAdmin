@@ -63,11 +63,15 @@ export const PrintHeader: React.FC<PrintHeaderProps> = ({
         {showClinicHeader && (
           <div className="flex items-start justify-between gap-2 border-b-[1.5px] border-slate-800 pb-2 mb-2.5">
             <div className="flex items-center gap-2 min-w-0">
-              {showLogo && profile.logoUrl && (
+              {showLogo && (profile.horizontalLogoUrl || profile.logoUrl) && (
                 <img
-                  src={profile.logoUrl}
+                  src={profile.horizontalLogoUrl || profile.logoUrl || ''}
                   alt={profile.clinicName}
-                  className="w-8 h-8 object-contain rounded shrink-0"
+                  className={
+                    profile.horizontalLogoUrl
+                      ? 'h-8 max-w-[115px] object-contain rounded shrink-0'
+                      : 'w-8 h-8 object-contain rounded shrink-0'
+                  }
                 />
               )}
               <div className="min-w-0">
@@ -147,11 +151,15 @@ export const PrintHeader: React.FC<PrintHeaderProps> = ({
       {showClinicHeader && (
         <div className="flex justify-between items-end gap-4 border-b-[1.5px] border-slate-800 pb-3 mb-4">
           <div className="flex items-center gap-3 min-w-0">
-            {showLogo && profile.logoUrl && (
+            {showLogo && (profile.horizontalLogoUrl || profile.logoUrl) && (
               <img
-                src={profile.logoUrl}
+                src={profile.horizontalLogoUrl || profile.logoUrl || ''}
                 alt={profile.clinicName}
-                className="w-11 h-11 object-contain rounded-md shrink-0"
+                className={
+                  profile.horizontalLogoUrl
+                    ? 'h-11 max-w-[165px] object-contain rounded-md shrink-0'
+                    : 'w-11 h-11 object-contain rounded-md shrink-0'
+                }
               />
             )}
             <div className="min-w-0">

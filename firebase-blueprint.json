@@ -332,6 +332,25 @@
             "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
         },
         "required": ["id", "dentistId", "title", "category", "description", "tags", "dataUrl", "thumbnailDataUrl", "mimeType", "width", "height", "autoUseInAI", "createdAt", "updatedAt"]
+    },
+    "PwaBranding": {
+        "title": "PWA Public Branding",
+        "description": "Public non-PII clinic PWA manifest metadata and real PNG icon set served over HTTPS for reliable Android, Desktop, and iOS installation",
+        "type": "object",
+        "properties": {
+            "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+            "dentistId": { "type": "string", "maxLength": 128 },
+            "appName": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "shortName": { "type": "string", "minLength": 1, "maxLength": 20 },
+            "themeColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "backgroundColor": { "type": "string", "maxLength": 7, "pattern": "^#[0-9a-fA-F]{6}$" },
+            "icon192Png": { "type": "string", "maxLength": 140000 },
+            "icon512Png": { "type": "string", "maxLength": 380000 },
+            "maskable512Png": { "type": "string", "maxLength": 380000 },
+            "version": { "type": "string", "minLength": 1, "maxLength": 40 },
+            "updatedAt": { "type": "string", "format": "date-time", "maxLength": 40 }
+        },
+        "required": ["id", "dentistId", "appName", "shortName", "themeColor", "backgroundColor", "icon192Png", "icon512Png", "maskable512Png", "version", "updatedAt"]
     }
   },
   "firestore": {
@@ -352,6 +371,7 @@
     "notificationSettings": { "schema": "NotificationSettings", "description": "Notifications configuration" },
     "quickNotes": { "schema": "QuickNote", "description": "Sticky notes" },
     "trash": { "schema": "TrashItem", "description": "Recycle bin" },
-    "studio_media": { "schema": "StudioMedia", "description": "Clinic real photo library for Marketing Studio AI templates" }
+    "studio_media": { "schema": "StudioMedia", "description": "Clinic real photo library for Marketing Studio AI templates" },
+    "pwa_branding": { "schema": "PwaBranding", "description": "Public non-PII PWA manifest metadata and PNG icons keyed by brandId (owner-only writes, single-doc get only)" }
   }
 }

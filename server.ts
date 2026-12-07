@@ -11,7 +11,10 @@ import { GET as searchGet } from "./api/search.js";
 import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook.js";
 import { GET as whatsappRemindersGet, POST as whatsappRemindersPost } from "./api/whatsapp-reminders.js";
 import { POST as studioReferencePost } from "./api/studio-reference.js";
-import { verifyFirebaseIdToken, sanitizeMimeHeader, escapeHtml } from "./api/_lib/verifyFirebaseAuth.js";
+import { POST as sendReminderPost } from "./api/send-reminder.js";
+import { GET as pwaManifestGet } from "./api/pwa-manifest.js";
+import { GET as pwaIconGet } from "./api/pwa-icon.js";
+import { verifyFirebaseIdToken } from "./api/_lib/verifyFirebaseAuth.js";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');
@@ -173,107 +176,57 @@ process.on('unhandledRejection', (reason, promise) => {
     }
   });
 
+  app.get("/api/pwa-manifest", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const webReq = new Request(fullUrl, { method: 'GET' });
+      const webRes = await pwaManifestGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/pwa-manifest:", error);
+      res.status(500).json({ error: "Erro interno ao gerar manifesto PWA." });
+    }
+  });
+
+  app.get("/api/pwa-icon", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const webReq = new Request(fullUrl, { method: 'GET' });
+      const webRes = await pwaIconGet(webReq);
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      if (webRes.status >= 300 && webRes.status < 400) {
+        res.end();
+        return;
+      }
+      const arrayBuf = await webRes.arrayBuffer();
+      res.send(Buffer.from(arrayBuf));
+    } catch (error) {
+      console.error("Error in GET /api/pwa-icon:", error);
+      res.redirect(302, "/icon-192.png");
+    }
+  });
+
   app.post("/api/send-reminder", async (req, res) => {
     try {
-      const { type, patient, message, date, time, senderEmail: customSenderEmail, senderName: customSenderName } = req.body;
-      const googleToken = req.headers['x-google-access-token'] as string;
-
-      // 1. Verify Authentication
-      const authCheck = await verifyFirebaseIdToken(req.headers.authorization);
-      if (!authCheck.ok) {
-        return res.status(authCheck.status).json({ error: authCheck.message });
-      }
-
-      if (!googleToken) {
-        return res.status(400).json({ error: "Chave de acesso do Google Workspace ausente. Por favor, autentique-se no Google antes de prosseguir." });
-      }
-
-      const results = [];
-
-      // 2. Google Contacts Integration (Sync patient details seamlessly)
-      let contactStatus = 'skipped';
-      try {
-        const createContactRes = await fetch('https://people.googleapis.com/v1/people:createContact', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${googleToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            names: [{ givenName: patient?.name || 'Paciente' }],
-            emailAddresses: patient?.email ? [{ value: patient.email, type: 'work' }] : [],
-            phoneNumbers: patient?.phone ? [{ value: patient.phone, type: 'mobile' }] : []
-          })
-        });
-
-        if (createContactRes.ok) {
-          contactStatus = 'created';
-        } else {
-          // Fallback check or conflict sync
-          contactStatus = 'synced';
-        }
-        results.push({ channel: 'contacts', status: 'success', detail: contactStatus });
-      } catch (contactErr) {
-        console.error('Error syncing contact with Google Contacts:', contactErr);
-        results.push({ channel: 'contacts', status: 'error', message: String(contactErr) });
-      }
-
-      // 3. Gmail Integration (Send email from user's actual Gmail address)
-      const senderEmail = sanitizeMimeHeader(customSenderEmail || 'me') || 'me';
-      const senderName = sanitizeMimeHeader(customSenderName || 'OdontoAdmin') || 'OdontoAdmin';
-      const safeRecipientEmail = sanitizeMimeHeader(patient?.email);
-
-      if ((type === 'email' || type === 'both' || type === 'all') && safeRecipientEmail) {
-        try {
-          const safePatientName = escapeHtml(patient?.name || 'Paciente');
-          const safeMessageHtml = escapeHtml(message || '').replace(/\r?\n/g, '<br/>');
-          const safeDate = escapeHtml(date || '');
-          const safeTime = escapeHtml(time || '');
-
-          const rawMessage = [
-            `From: ${senderName} <${senderEmail}>`,
-            `To: ${safeRecipientEmail}`,
-            `Subject: Lembrete de Consulta Odontológica`,
-            `Content-Type: text/html; charset=utf-8`,
-            `MIME-Version: 1.0`,
-            ``,
-            `<html><body><div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 12px; max-width: 500px; color: #27272a;">`,
-            `<h2 style="color: #9a4a17; margin-bottom: 16px;">Olá, ${safePatientName}</h2>`,
-            `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${safeMessageHtml}</p>`,
-            `<div style="margin-top: 20px; padding: 12px; background: #f4f4f5; border-radius: 8px;">`,
-            `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${safeDate}</p>`,
-            `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${safeTime}</p>`,
-            `</div>`,
-            `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem automática enviada via OdontoAdmin integrada com seu Gmail.</p>`,
-            `</div></body></html>`
-          ].join('\r\n');
-
-          const encodedMessage = Buffer.from(rawMessage)
-            .toString('base64')
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')
-            .replace(/=+$/, '');
-
-          const gmailResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${googleToken}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              raw: encodedMessage
-            })
-          });
-
-          const gmailData = await gmailResponse.json();
-          results.push({ channel: 'gmail', status: gmailResponse.ok ? 'success' : 'error', data: gmailData });
-        } catch (err) {
-          console.error("Error sending email via Gmail API:", err);
-          results.push({ channel: 'gmail', status: 'error', message: String(err) });
-        }
-      }
-
-      res.json({ success: true, results });
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await sendReminderPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
     } catch (error) {
       console.error("Error in /api/send-reminder:", error);
       res.status(500).json({ error: "Erro interno no servidor ao processar lembretes." });

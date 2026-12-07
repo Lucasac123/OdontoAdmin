@@ -37,6 +37,14 @@
     "api/health.ts": {
       "maxDuration": 15,
       "includeFiles": "firebase-applet-config.json"
+    },
+    "api/pwa-manifest.ts": {
+      "maxDuration": 15,
+      "includeFiles": "firebase-applet-config.json"
+    },
+    "api/pwa-icon.ts": {
+      "maxDuration": 15,
+      "includeFiles": "firebase-applet-config.json"
     }
   },
   "crons": [
@@ -78,7 +86,7 @@
       ]
     },
     {
-      "source": "/(registerSW\\.js|manifest\\.webmanifest)",
+      "source": "/(registerSW\\.js|manifest\\.webmanifest|api/pwa-manifest)",
       "headers": [
         {
           "key": "Cache-Control",

@@ -18,6 +18,8 @@ export interface ClinicProfile {
   epao: string;
   responsibleTechnician: string;
   logoUrl: string | null;
+  horizontalLogoUrl?: string | null;
+  pdfWatermarkEnabled?: boolean;
 }
 
 const ClinicProfileOverrideContext = createContext<Partial<ClinicProfile> | null>(null);
@@ -27,22 +29,50 @@ export const ClinicProfileOverrideProvider = ClinicProfileOverrideContext.Provid
 const buildDefaultProfile = (
   override?: Partial<ClinicProfile> | null,
   raw?: any,
-  themeCustomLogo?: string | null
+  themeCtx?: {
+    customLogo?: string | null;
+    customLogoHorizontal?: string | null;
+    pdfWatermarkEnabled?: boolean;
+  }
 ): ClinicProfile => {
   const clinicType: 'consultorio' | 'clinica' =
     override?.clinicType || raw?.type === 'clinica' ? 'clinica' : 'consultorio';
 
   const storedLogo =
     typeof window !== 'undefined' ? window.localStorage.getItem('customLogo') : null;
+  const storedHorizontal =
+    typeof window !== 'undefined' ? window.localStorage.getItem('customLogoHorizontal') : null;
+  const storedWatermark =
+    typeof window !== 'undefined'
+      ? window.localStorage.getItem('pdfWatermarkEnabled') === 'true'
+      : false;
 
   const resolvedLogo =
     override?.logoUrl !== undefined
       ? override.logoUrl
-      : themeCustomLogo !== undefined
-        ? themeCustomLogo
+      : themeCtx?.customLogo !== undefined
+        ? themeCtx.customLogo
         : raw?.customLogo !== undefined
           ? raw.customLogo
           : storedLogo || null;
+
+  const resolvedHorizontalLogo =
+    override?.horizontalLogoUrl !== undefined
+      ? override.horizontalLogoUrl
+      : themeCtx?.customLogoHorizontal !== undefined
+        ? themeCtx.customLogoHorizontal
+        : raw?.customLogoHorizontal !== undefined
+          ? raw.customLogoHorizontal
+          : storedHorizontal || null;
+
+  const resolvedWatermark =
+    override?.pdfWatermarkEnabled !== undefined
+      ? override.pdfWatermarkEnabled
+      : themeCtx?.pdfWatermarkEnabled !== undefined
+        ? themeCtx.pdfWatermarkEnabled
+        : typeof raw?.pdfWatermarkEnabled === 'boolean'
+          ? raw.pdfWatermarkEnabled
+          : storedWatermark;
 
   return {
     clinicName:
@@ -66,6 +96,8 @@ const buildDefaultProfile = (
     responsibleTechnician:
       override?.responsibleTechnician || raw?.responsibleTechnician || '',
     logoUrl: resolvedLogo,
+    horizontalLogoUrl: resolvedHorizontalLogo,
+    pdfWatermarkEnabled: resolvedWatermark,
   };
 };
 
@@ -107,5 +139,5 @@ export function useClinicProfile(override?: Partial<ClinicProfile>): ClinicProfi
       ? { ...contextOverride, ...override }
       : null;
 
-  return buildDefaultProfile(mergedOverride, firestoreData, themeContext?.customLogo);
+  return buildDefaultProfile(mergedOverride, firestoreData, themeContext);
 }

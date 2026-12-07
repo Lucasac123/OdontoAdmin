@@ -5,6 +5,11 @@ import {
   sanitizeMimeHeader,
   verifyFirebaseIdToken,
 } from './_lib/verifyFirebaseAuth.js';
+import {
+  sanitizeDisplayName,
+  sanitizeHexColor,
+  validateBrandEmailLogoUrl,
+} from './_lib/pwaBranding.js';
 
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -31,6 +36,9 @@ export async function POST(request: Request) {
       time,
       senderEmail: customSenderEmail,
       senderName: customSenderName,
+      brandName: rawBrandName,
+      brandAccentColor: rawAccentColor,
+      brandLogoUrl: rawBrandLogoUrl,
     } = body as Record<string, any>;
     const googleToken = (request.headers.get('x-google-access-token') || '').trim();
 
@@ -78,9 +86,23 @@ export async function POST(request: Request) {
     }
 
     // 3. Gmail Integration
+    const resolvedBrandName = sanitizeDisplayName(
+      rawBrandName || customSenderName,
+      'OdontoAdmin',
+      60
+    );
     const senderEmail = sanitizeMimeHeader(customSenderEmail || 'me') || 'me';
-    const senderName = sanitizeMimeHeader(customSenderName || 'OdontoAdmin') || 'OdontoAdmin';
+    const senderName = sanitizeMimeHeader(customSenderName || resolvedBrandName) || 'OdontoAdmin';
     const safeRecipientEmail = sanitizeMimeHeader(patient?.email);
+    const safeAccentColor = sanitizeHexColor(rawAccentColor, '#9a4a17');
+    const requestOrigin = (() => {
+      try {
+        return new URL(request.url).origin;
+      } catch {
+        return undefined;
+      }
+    })();
+    const safeLogoUrl = validateBrandEmailLogoUrl(rawBrandLogoUrl, requestOrigin);
 
     if ((type === 'email' || type === 'both' || type === 'all') && safeRecipientEmail) {
       try {
@@ -88,22 +110,29 @@ export async function POST(request: Request) {
         const safeMessageHtml = escapeHtml(message || '').replace(/\r?\n/g, '<br/>');
         const safeDate = escapeHtml(date || '');
         const safeTime = escapeHtml(time || '');
+        const safeBrandTitle = escapeHtml(resolvedBrandName);
+        const brandHeaderHtml = safeLogoUrl
+          ? `<div style="display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid #e4e4e7;"><img src="${escapeHtml(
+              safeLogoUrl
+            )}" alt="${safeBrandTitle}" width="40" height="40" style="width:40px;height:40px;object-fit:contain;border-radius:10px;border:1px solid #e4e4e7;" /><div><div style="font-size:15px;font-weight:700;color:#18181b;">${safeBrandTitle}</div><div style="font-size:11px;color:#71717a;">Lembrete de Consulta</div></div></div>`
+          : `<div style="padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid #e4e4e7;"><div style="font-size:15px;font-weight:700;color:#18181b;">${safeBrandTitle}</div></div>`;
 
         const rawMessage = [
           `From: ${senderName} <${senderEmail}>`,
           `To: ${safeRecipientEmail}`,
-          `Subject: Lembrete de Consulta Odontológica`,
+          `Subject: Lembrete de Consulta - ${senderName}`,
           `Content-Type: text/html; charset=utf-8`,
           `MIME-Version: 1.0`,
           ``,
-          `<html><body><div style="font-family: sans-serif; padding: 20px; border: 1px solid #e4e4e7; border-radius: 12px; max-width: 500px; color: #27272a;">`,
-          `<h2 style="color: #9a4a17; margin-bottom: 16px;">Olá, ${safePatientName}</h2>`,
-          `<p style="font-size: 14px; line-height: 1.5; color: #52525b;">${safeMessageHtml}</p>`,
-          `<div style="margin-top: 20px; padding: 12px; background: #f4f4f5; border-radius: 8px;">`,
+          `<html><body><div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 24px; border: 1px solid #e4e4e7; border-radius: 14px; max-width: 520px; color: #27272a; background: #ffffff;">`,
+          brandHeaderHtml,
+          `<h2 style="color: ${safeAccentColor}; margin: 0 0 12px 0; font-size: 18px;">Olá, ${safePatientName}</h2>`,
+          `<p style="font-size: 14px; line-height: 1.6; color: #52525b; margin: 0;">${safeMessageHtml}</p>`,
+          `<div style="margin-top: 20px; padding: 14px 16px; background: #f8f7f4; border-left: 3px solid ${safeAccentColor}; border-radius: 8px;">`,
           `<p style="margin: 0; font-size: 14px;"><strong>Data:</strong> ${safeDate}</p>`,
-          `<p style="margin: 4px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${safeTime}</p>`,
+          `<p style="margin: 6px 0 0 0; font-size: 14px;"><strong>Horário:</strong> ${safeTime}</p>`,
           `</div>`,
-          `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem automática enviada via OdontoAdmin integrada com seu Gmail.</p>`,
+          `<p style="margin-top: 20px; font-size: 11px; color: #a1a1aa;">Mensagem enviada por ${safeBrandTitle}.</p>`,
           `</div></body></html>`,
         ].join('\r\n');
 

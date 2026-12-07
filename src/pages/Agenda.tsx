@@ -2,19 +2,20 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, updateDoc, setDoc } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import { db, auth, handleFirestoreError, OperationType, moveToTrash } from '../firebase';
-import { Appointment, Patient, Dentist } from '../types';
+import { Appointment, Patient, Dentist, NotificationSettings, WhatsAppBotConfig } from '../types';
 import { StudioProject } from '../types/marketingStudio';
-import { Calendar as CalendarIcon, Clock, Plus, Trash2, CheckCircle, XCircle, ExternalLink, Settings, Bell, Send, AlertCircle, Loader2, MessageCircle, Edit } from 'lucide-react';
-import { format, startOfWeek, addDays, isSameDay, parseISO, isAfter, subHours } from 'date-fns';
+import { Calendar as CalendarIcon, Clock, Plus, Trash2, CheckCircle, XCircle, ExternalLink, Settings, Bell, Send, Loader2, MessageCircle, Edit } from 'lucide-react';
+import { format, startOfWeek, addDays, isSameDay, parseISO } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { motion, AnimatePresence } from 'motion/react';
-import { NotificationSettings } from '../types';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useSync } from '../context/SyncContext';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { confirmDialog, showToast } from '../context/ToastContext';
 import { googleCalendarService, getCalendarAccessToken } from '../services/googleCalendarService';
 import { getApiUrl } from '../services/gemini';
+import { buildPwaIconUrl } from '../utils/logoUtils';
 import {
   hydrateStoredStudioProjects,
   serializeStudioProjectsForStorage,
@@ -25,21 +26,39 @@ import {
 } from '../utils/agendaPostMonitorUtils';
 import { parseDateKey } from '../utils/studioCalendarUtils';
 import {
+  DEFAULT_WHATSAPP_REMINDERS_CONFIG,
+  mergeWhatsAppBotConfig,
+} from '../utils/whatsappScheduling';
+import {
+  getAutoReminderStatusSummary,
+  getManualDispatchButtonLabel,
+  mergeReminderTemplateUpdate,
+  renderAgendaReminderMessage,
+  resolveUnifiedReminderTemplate,
+} from '../utils/agendaRemindersUtils';
+import {
   AgendaDayPostsSection,
   AgendaPostMonitorCard,
 } from '../components/agenda/AgendaPostMonitorCard';
+import { AgendaRemindersModal } from '../components/agenda/AgendaRemindersModal';
 
 const getStudioProjectsStorageKey = (uid: string) =>
   `odontoadmin_marketing_studio_${uid}`;
+const getBotConfigStorageKey = (uid: string) =>
+  `odontoadmin_whatsapp_bot_${uid}`;
 
 export interface AgendaProps {
   previewData?: {
     appointments: Appointment[];
     studioProjects: StudioProject[];
+    patients?: Patient[];
+    dentists?: Dentist[];
+    botConfig?: Partial<WhatsAppBotConfig>;
   };
 }
 
 export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
+  const { accentColor, brandAppName, pwaBrandId, pwaBrandVersion } = useTheme();
   const [appointments, setAppointments] = useState<Appointment[]>(
     () => previewData?.appointments || []
   );
@@ -48,21 +67,29 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
   );
   const [isUpdatingPostId, setIsUpdatingPostId] = useState<string | null>(null);
   const [dayViewFilter, setDayViewFilter] = useState<'all' | 'appointments' | 'posts'>('all');
-  const [patients, setPatients] = useState<Patient[]>([]);
-  const [dentists, setDentists] = useState<Dentist[]>([]);
+  const [patients, setPatients] = useState<Patient[]>(() => previewData?.patients || []);
+  const [dentists, setDentists] = useState<Dentist[]>(() => previewData?.dentists || []);
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [isAdding, setIsAdding] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSending, setIsSending] = useState(false);
-  const [notifSettings, setNotifSettings] = useState<NotificationSettings>({
-    dentistId: auth.currentUser?.uid || '',
-    enabled: true,
-    type: 'whatsapp',
-    hoursBefore: 24,
-    messageTemplate: 'Olá {paciente}, confirmamos sua consulta com o(a) Dr(a) {dentista} para {data} às {hora}.',
-    senderEmail: '',
-    senderName: '',
-    updatedAt: new Date().toISOString()
+  const [botConfig, setBotConfig] = useState<WhatsAppBotConfig>(() =>
+    mergeWhatsAppBotConfig(previewData?.botConfig || null)
+  );
+  const [notifSettings, setNotifSettings] = useState<NotificationSettings>(() => {
+    const initialBot = mergeWhatsAppBotConfig(previewData?.botConfig || null);
+    return {
+      dentistId: auth.currentUser?.uid || '',
+      enabled: true,
+      type: 'whatsapp',
+      hoursBefore: initialBot.reminders?.hoursBefore || 24,
+      messageTemplate:
+        initialBot.reminders?.messageTemplate ||
+        DEFAULT_WHATSAPP_REMINDERS_CONFIG.messageTemplate,
+      senderEmail: '',
+      senderName: '',
+      updatedAt: new Date().toISOString(),
+    };
   });
   const [appointmentToDelete, setAppointmentToDelete] = useState<Appointment | null>(null);
   const [appointmentToEdit, setAppointmentToEdit] = useState<Appointment | null>(null);
@@ -91,17 +118,27 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
     if (previewData) {
       setAppointments(previewData.appointments);
       setStudioProjects(previewData.studioProjects);
+      if (previewData.patients) setPatients(previewData.patients);
+      if (previewData.dentists) setDentists(previewData.dentists);
+      if (previewData.botConfig) {
+        const merged = mergeWhatsAppBotConfig(previewData.botConfig);
+        setBotConfig(merged);
+      }
       return;
     }
 
     const uid = user?.uid;
     if (!uid) return;
 
-    // Hydrate Marketing Studio posts from local cache immediately
+    // Hydrate Marketing Studio posts & IA Atendente config from local cache immediately
     try {
       const cachedStudio = localStorage.getItem(getStudioProjectsStorageKey(uid));
       if (cachedStudio) {
         setStudioProjects(hydrateStoredStudioProjects(JSON.parse(cachedStudio)));
+      }
+      const cachedBot = localStorage.getItem(getBotConfigStorageKey(uid));
+      if (cachedBot) {
+        setBotConfig(mergeWhatsAppBotConfig(JSON.parse(cachedBot)));
       }
     } catch {
       // Ignore malformed cache
@@ -125,7 +162,7 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
       setAppointments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Appointment)));
     }, (error) => handleFirestoreError(error, OperationType.LIST, 'appointments'));
 
-    // Fetch Marketing Studio post calendar in real time
+    // Fetch Marketing Studio post calendar + IA Atendente reminder config in real time
     const unsubStudioPosts = onSnapshot(
       doc(db, 'users', uid),
       (snapshot) => {
@@ -143,13 +180,27 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
             // Ignore localStorage quota issues
           }
         }
+        if (data?.whatsappBotConfig) {
+          const mergedBot = mergeWhatsAppBotConfig(
+            data.whatsappBotConfig as Partial<WhatsAppBotConfig>
+          );
+          setBotConfig(mergedBot);
+          try {
+            localStorage.setItem(
+              getBotConfigStorageKey(uid),
+              JSON.stringify(mergedBot)
+            );
+          } catch {
+            // Ignore localStorage quota issues
+          }
+        }
       },
       (error) => {
-        console.error('Erro ao monitorar calendário de posts:', error);
+        console.error('Erro ao monitorar dados do usuário na agenda:', error);
       }
     );
 
-    // Fetch notification settings
+    // Fetch manual/email reminder settings
     const qSettings = query(collection(db, 'notificationSettings'), where('dentistId', '==', uid));
     const unsubSettings = onSnapshot(qSettings, (snapshot) => {
       if (!snapshot.empty) {
@@ -162,13 +213,12 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
               : 'whatsapp';
         setNotifSettings({ id: snapshot.docs[0].id, ...rawData, type: normalizedType } as any);
       } else {
-        // Default settings
         setNotifSettings({
           dentistId: uid,
           enabled: true,
           type: 'whatsapp',
           hoursBefore: 24,
-          messageTemplate: 'Olá {paciente}, confirmamos sua consulta com o(a) Dr(a) {dentista} para {data} às {hora}.',
+          messageTemplate: DEFAULT_WHATSAPP_REMINDERS_CONFIG.messageTemplate,
           senderEmail: '',
           senderName: '',
           updatedAt: new Date().toISOString()
@@ -184,6 +234,25 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
       unsubSettings();
     };
   }, [user?.uid, previewData]);
+
+  // Keep shared reminder template synchronized with IA Atendente when modal is closed
+  const unifiedTemplate = useMemo(
+    () => resolveUnifiedReminderTemplate(botConfig, notifSettings),
+    [botConfig, notifSettings]
+  );
+
+  const autoReminderStatus = useMemo(
+    () => getAutoReminderStatusSummary(botConfig),
+    [botConfig]
+  );
+
+  const handleOpenRemindersModal = () => {
+    setNotifSettings((prev) => ({
+      ...prev,
+      messageTemplate: unifiedTemplate,
+    }));
+    setIsSettingsOpen(true);
+  };
 
   const handleTogglePostPublished = async (projectId: string) => {
     const { updatedProjects, target, nextStatus } = togglePostPublishedStatus(
@@ -240,37 +309,89 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth.currentUser || !notifSettings) return;
+    const nowIso = new Date().toISOString();
+    const updatedBot = mergeReminderTemplateUpdate(
+      botConfig,
+      notifSettings.messageTemplate,
+      nowIso
+    );
+    const syncedTemplate =
+      updatedBot.reminders?.messageTemplate ||
+      DEFAULT_WHATSAPP_REMINDERS_CONFIG.messageTemplate;
 
-    const { id, ...data } = notifSettings as any;
-    let savePromise;
+    const nextSettings: NotificationSettings = {
+      ...notifSettings,
+      hoursBefore: updatedBot.reminders?.hoursBefore || 24,
+      messageTemplate: syncedTemplate,
+      updatedAt: nowIso,
+    };
+
+    setBotConfig(updatedBot);
+    setNotifSettings(nextSettings);
+
+    if (previewData) {
+      setIsSettingsOpen(false);
+      showToast('Configurações de lembretes salvas e sincronizadas com a IA Atendente.');
+      return;
+    }
+
+    const uid = auth.currentUser?.uid || user?.uid;
+    if (!uid) return;
+
+    const { id, ...data } = nextSettings as any;
+    let saveNotifPromise;
     if (id) {
-      savePromise = updateDoc(doc(db, 'notificationSettings', id), {
+      saveNotifPromise = updateDoc(doc(db, 'notificationSettings', id), {
         ...data,
-        updatedAt: new Date().toISOString()
+        dentistId: uid,
+        updatedAt: nowIso,
       });
     } else {
-      savePromise = addDoc(collection(db, 'notificationSettings'), {
+      saveNotifPromise = addDoc(collection(db, 'notificationSettings'), {
         ...data,
-        updatedAt: new Date().toISOString()
+        dentistId: uid,
+        updatedAt: nowIso,
       });
     }
 
-    savePromise.catch(error => {
+    saveNotifPromise.catch((error) => {
       handleFirestoreError(error, OperationType.UPDATE, 'notificationSettings');
     });
 
-    addSyncTask(savePromise);
+    try {
+      localStorage.setItem(getBotConfigStorageKey(uid), JSON.stringify(updatedBot));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    const saveBotTemplatePromise = setDoc(
+      doc(db, 'users', uid),
+      { whatsappBotConfig: updatedBot },
+      { merge: true }
+    ).catch((error) => {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+    });
+
+    addSyncTask(Promise.all([saveNotifPromise, saveBotTemplatePromise]));
     setIsSettingsOpen(false);
+    showToast('Configurações de lembretes salvas e sincronizadas com a IA Atendente.');
+  };
+
+  const handleOpenAiAttendantReminders = () => {
+    setIsSettingsOpen(false);
+    navigate('/marketing?tab=whatsapp_bot&focus=reminders');
   };
 
   const handleSendReminders = async () => {
-    if (!auth.currentUser || !notifSettings || !notifSettings.enabled) return;
+    if (!notifSettings || !notifSettings.enabled) return;
+    if (!previewData && !auth.currentUser) return;
     setIsSending(true);
 
     try {
       const upcoming = dayAppointments.filter(app => app.status === 'scheduled');
       let successCount = 0;
+      const clinicName =
+        notifSettings.senderName?.trim() || brandAppName.trim() || 'nossa clínica';
       
       for (const app of upcoming) {
         const patient = patients.find(p => p.id === app.patientId);
@@ -279,11 +400,13 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
         const date = parseISO(app.date);
         const dentist = dentists.find(d => d.id === app.responsibleDentistId);
         const dentistName = dentist ? dentist.name : (auth.currentUser?.displayName || 'seu dentista');
-        const message = notifSettings.messageTemplate
-          .replace('{paciente}', patient.name)
-          .replace('{data}', format(date, 'dd/MM/yyyy'))
-          .replace('{hora}', format(date, 'HH:mm'))
-          .replace('{dentista}', dentistName);
+        const message = renderAgendaReminderMessage(unifiedTemplate, {
+          patientName: patient.name,
+          dateBR: format(date, 'dd/MM/yyyy'),
+          timeHHMM: format(date, 'HH:mm'),
+          dentistName,
+          clinicName,
+        });
 
         // Se for WhatsApp, abre a aba diretamente (mais rápido e gratuito)
         if (notifSettings.type === 'whatsapp' || notifSettings.type === 'all') {
@@ -311,6 +434,11 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
               return;
             }
 
+            const brandLogoUrl =
+              pwaBrandId && typeof window !== 'undefined' && window.location.protocol === 'https:'
+                ? `${window.location.origin}${buildPwaIconUrl(pwaBrandId, '192', pwaBrandVersion)}`
+                : undefined;
+
             const response = await fetch(getApiUrl('/api/send-reminder'), {
               method: 'POST',
               headers: {
@@ -329,7 +457,10 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
                 date: format(date, 'dd/MM/yyyy'),
                 time: format(date, 'HH:mm'),
                 senderEmail: notifSettings.senderEmail,
-                senderName: notifSettings.senderName
+                senderName: notifSettings.senderName,
+                brandName: brandAppName.trim() || notifSettings.senderName || 'OdontoAdmin',
+                brandAccentColor: accentColor,
+                brandLogoUrl,
               })
             });
 
@@ -560,14 +691,17 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
     if (!patient || !patient.phone) return null;
     
     const date = parseISO(app.date);
-    const dentistName = auth.currentUser?.displayName || 'seu dentista';
-    const message = notifSettings?.messageTemplate
-      ? notifSettings.messageTemplate
-          .replace('{paciente}', patient.name)
-          .replace('{data}', format(date, 'dd/MM/yyyy'))
-          .replace('{hora}', format(date, 'HH:mm'))
-          .replace('{dentista}', dentistName)
-      : `Olá ${patient.name}, lembrete da sua consulta com o(a) Dr(a) ${dentistName} no dia ${format(date, 'dd/MM/yyyy')} às ${format(date, 'HH:mm')}.`;
+    const dentist = dentists.find(d => d.id === app.responsibleDentistId);
+    const dentistName = dentist ? dentist.name : (auth.currentUser?.displayName || 'seu dentista');
+    const clinicName =
+      notifSettings.senderName?.trim() || brandAppName.trim() || 'nossa clínica';
+    const message = renderAgendaReminderMessage(unifiedTemplate, {
+      patientName: patient.name,
+      dateBR: format(date, 'dd/MM/yyyy'),
+      timeHHMM: format(date, 'HH:mm'),
+      dentistName,
+      clinicName,
+    });
       
     return `https://api.whatsapp.com/send?phone=55${patient.phone.replace(/\D/g, '')}&text=${encodeURIComponent(message)}`;
   };
@@ -595,11 +729,24 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
         </div>
         <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
           <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="flex items-center justify-center gap-2 bg-surface text-text-primary border border-zinc-200 dark:border-zinc-800 px-4 py-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-sm whitespace-nowrap"
+            onClick={handleOpenRemindersModal}
+            className="flex items-center justify-center gap-2 bg-surface text-text-primary border border-zinc-200 dark:border-zinc-800 px-4 py-2 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-sm whitespace-nowrap cursor-pointer"
+            title={
+              autoReminderStatus.remindersEnabled
+                ? `Lembretes automáticos (${autoReminderStatus.badgeText})`
+                : 'Configurar lembretes manuais, Gmail e atalho para IA Atendente'
+            }
           >
             <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
-            Lembretes
+            <span>Lembretes</span>
+            {autoReminderStatus.remindersEnabled && (
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  autoReminderStatus.botEnabled ? 'bg-emerald-500' : 'bg-amber-500'
+                }`}
+                aria-hidden="true"
+              />
+            )}
           </button>
           <button
             onClick={() => setIsAdding(true)}
@@ -822,10 +969,10 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
                 <button
                   onClick={handleSendReminders}
                   disabled={isSending}
-                  className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap"
+                  className="flex items-center gap-1.5 text-xs sm:text-sm font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-500/10 px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
                 >
                   {isSending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                  Enviar Lembretes
+                  {getManualDispatchButtonLabel(notifSettings.type)}
                 </button>
               )}
             </div>
@@ -976,110 +1123,17 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
           </div>
         </div>
       </div>
-      <AnimatePresence>
-        {isSettingsOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-surface rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 w-full max-w-lg overflow-hidden"
-            >
-              <div className="p-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Bell className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
-                  <h3 className="text-xl font-bold text-text-primary">Configurar Lembretes</h3>
-                </div>
-                <button onClick={() => setIsSettingsOpen(false)} className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-xl transition-colors">
-                  <XCircle className="w-6 h-6 text-text-secondary" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveSettings} className="p-6 space-y-6">
-                <div className="flex items-center justify-between p-4 bg-zinc-50 dark:bg-zinc-800/50 rounded-2xl border border-zinc-200 dark:border-zinc-700">
-                  <div>
-                    <h4 className="font-bold text-text-primary">Ativar Lembretes</h4>
-                    <p className="text-xs text-text-secondary">Enviar notificações automáticas para pacientes.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setNotifSettings({ ...notifSettings, enabled: !notifSettings.enabled })}
-                    className={`w-12 h-6 rounded-full transition-colors relative ${notifSettings.enabled ? 'bg-indigo-600' : 'bg-zinc-300 dark:bg-zinc-700'}`}
-                  >
-                    <div className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-colors ${notifSettings.enabled ? 'left-7' : 'left-1'}`} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-1">Canal</label>
-                    <select
-                      value={notifSettings.type}
-                      onChange={e => setNotifSettings({ ...notifSettings, type: e.target.value as any })}
-                      className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500"
-                    >
-                      <option value="whatsapp">WhatsApp</option>
-                      <option value="email">E-mail (Gmail)</option>
-                      <option value="all">Ambos (WhatsApp e E-mail)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-1">Antecedência (horas)</label>
-                    <input
-                      type="number"
-                      value={notifSettings.hoursBefore}
-                      onChange={e => setNotifSettings({ ...notifSettings, hoursBefore: e.target.value === '' ? '' : parseInt(e.target.value) })}
-                      className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-1">E-mail do Remetente (Gmail)</label>
-                    <input
-                      type="email"
-                      placeholder="ex: seuemail@gmail.com"
-                      value={notifSettings.senderEmail || ''}
-                      onChange={e => setNotifSettings({ ...notifSettings, senderEmail: e.target.value })}
-                      className="w-full bg-zinc-50 dark:bg-zinc-955 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-text-secondary mb-1">Nome do Consultório</label>
-                    <input
-                      type="text"
-                      placeholder="ex: OdontoAdm"
-                      value={notifSettings.senderName || ''}
-                      onChange={e => setNotifSettings({ ...notifSettings, senderName: e.target.value })}
-                      className="w-full bg-zinc-50 dark:bg-zinc-955 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-text-secondary mb-1">Modelo da Mensagem</label>
-                  <textarea
-                    value={notifSettings.messageTemplate}
-                    onChange={e => setNotifSettings({ ...notifSettings, messageTemplate: e.target.value })}
-                    className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-text-primary focus:ring-2 focus:ring-indigo-500 resize-none h-32"
-                  />
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {['{paciente}', '{data}', '{hora}', '{dentista}'].map(tag => (
-                      <span key={tag} className="text-[10px] font-mono tabular-nums bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded-md text-text-secondary">{tag}</span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-3 pt-4">
-                  <button type="button" onClick={() => setIsSettingsOpen(false)} className="px-6 py-2 rounded-xl text-text-secondary hover:bg-zinc-100 dark:hover:bg-zinc-800">Cancelar</button>
-                  <button type="submit" className="px-6 py-2 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm shadow-indigo-200 dark:shadow-none font-medium">Salvar Configurações</button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <AgendaRemindersModal
+        isOpen={isSettingsOpen}
+        notifSettings={notifSettings}
+        botConfig={botConfig}
+        clinicName={brandAppName.trim() || 'OdontoAdmin'}
+        sampleDentistName={dentists[0]?.name || auth.currentUser?.displayName || undefined}
+        onChangeSettings={setNotifSettings}
+        onSave={handleSaveSettings}
+        onClose={() => setIsSettingsOpen(false)}
+        onOpenAiAttendantReminders={handleOpenAiAttendantReminders}
+      />
 
       <ConfirmModal
         isOpen={!!appointmentToDelete}

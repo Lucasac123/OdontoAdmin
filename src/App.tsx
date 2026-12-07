@@ -242,6 +242,47 @@ const DevAgendaPreview = import.meta.env.DEV
                   publishStatus: 'draft' as const,
                 },
               ],
+              patients: [
+                {
+                  id: 'dev-pat-1',
+                  dentistId: 'dev-uid',
+                  name: 'Mariana Oliveira',
+                  phone: '11998123456',
+                  email: 'mariana@example.com',
+                  createdAt: today.toISOString(),
+                },
+                {
+                  id: 'dev-pat-2',
+                  dentistId: 'dev-uid',
+                  name: 'Rafael Mendes',
+                  phone: '11987654321',
+                  email: 'rafael@example.com',
+                  createdAt: today.toISOString(),
+                },
+              ],
+              dentists: [
+                {
+                  id: 'dev-dent-1',
+                  dentistId: 'dev-uid',
+                  name: 'Dra. Camila Nogueira',
+                  cro: 'CRO-SP 112450',
+                  specialty: 'Odontologia Estética',
+                  createdAt: today.toISOString(),
+                },
+              ],
+              botConfig: {
+                enabled: true,
+                provider: 'evolution' as const,
+                reminders: {
+                  enabled: true,
+                  hoursBefore: 24,
+                  messageTemplate:
+                    'Olá {paciente}! Passando para lembrar da sua consulta na {clinica} em {data} às {hora}, com {dentista}. Podemos confirmar sua presença? Responda SIM para confirmar ou me avise se precisar remarcar.',
+                  metaTemplateName: '',
+                  metaTemplateLanguage: 'pt_BR',
+                },
+                updatedAt: today.toISOString(),
+              },
             };
           }, []);
 
@@ -375,6 +416,69 @@ const DevNotesPreview = import.meta.env.DEV
     )
   : null;
 
+const DevBrandPreview = import.meta.env.DEV
+  ? lazy(() =>
+      Promise.all([
+        import('./components/BrandIdentityManager'),
+        import('./components/PWAInstallCard'),
+        import('./components/Logo'),
+        import('./components/print/PrintSheet'),
+        import('./components/print/PrintHeader'),
+        import('./context/ToastContext'),
+      ]).then(([brandMod, pwaMod, logoMod, sheetMod, headerMod, toastMod]) => ({
+        default: function DevBrandHarness() {
+          return (
+            <div className="min-h-screen bg-bg text-text-primary p-4 sm:p-8">
+              <div className="max-w-5xl mx-auto space-y-6">
+                <header className="flex items-center justify-between gap-4 pb-4 border-b border-border-subtle">
+                  <logoMod.Logo />
+                  <span className="text-xs font-medium text-text-muted">
+                    Identidade Visual & PWA
+                  </span>
+                </header>
+
+                <section className="bg-surface rounded-2xl border border-border-subtle p-4 sm:p-6 shadow-xs">
+                  <brandMod.BrandIdentityManager
+                    clinicName="Clínica OdontoVida"
+                    onNotify={(msg, type) => toastMod.showToast(msg, type)}
+                  />
+                </section>
+
+                <section className="bg-surface rounded-2xl border border-border-subtle p-4 sm:p-6 shadow-xs">
+                  <pwaMod.PWAInstallCard />
+                </section>
+
+                <section className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-6 text-slate-900 shadow-xs overflow-x-auto">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
+                    Prévia de Documento Impresso (Timbre + Marca d&apos;Água)
+                  </p>
+                  <sheetMod.PrintSheet className="!min-h-[340px] !w-full !max-w-full !p-5 sm:!p-6 border border-slate-200 rounded-xl bg-white">
+                    <headerMod.PrintHeader
+                      clinic={{
+                        clinicName: 'Clínica OdontoVida',
+                        dentistName: 'Dra. Camila Nogueira',
+                        cro: 'CRO-SP 112450',
+                        address: 'Av. Paulista, 1200 — São Paulo/SP',
+                        phone: '(11) 99812-3456',
+                        email: 'contato@odontovida.com.br',
+                      }}
+                      title="Receituário Odontológico"
+                      patient={{ name: 'Mariana Oliveira', cpf: '123.456.789-00' }}
+                    />
+                    <div className="mt-6 text-sm text-slate-700 space-y-2">
+                      <p className="font-semibold">Uso Oral</p>
+                      <p>1. Amoxicilina 500mg — 1 cápsula de 8 em 8 horas por 7 dias.</p>
+                    </div>
+                  </sheetMod.PrintSheet>
+                </section>
+              </div>
+            </div>
+          );
+        },
+      }))
+    )
+  : null;
+
 export default function App() {
   React.useEffect(() => {
     let cancelled = false;
@@ -416,6 +520,9 @@ export default function App() {
                         )}
                         {DevNotesPreview && (
                           <Route path="/__notes-preview" element={<DevNotesPreview />} />
+                        )}
+                        {DevBrandPreview && (
+                          <Route path="/__brand-preview" element={<DevBrandPreview />} />
                         )}
                         <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
                         <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
