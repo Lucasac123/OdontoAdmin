@@ -1271,37 +1271,80 @@ const Marketing = () => {
         <div className="space-y-4">
           {/* Opportunity Radar Strip */}
           {opportunities.length > 0 && (
-            <section
-              aria-label="Radar de oportunidades da clínica"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
-            >
-              {opportunities.map((opp) => (
-                <div
-                  key={opp.id}
-                  className="bg-surface border border-border-subtle rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-text-primary truncate">
-                        {opp.title}
-                      </span>
-                      <span className="text-[11px] font-mono tabular-nums text-accent shrink-0">
-                        {opp.metricValue}
-                      </span>
+            <section aria-label="Radar de oportunidades da clínica">
+              {opportunities.length === 1 ? (
+                (() => {
+                  const opp = opportunities[0];
+                  const OppIcon = opp.studioPrompt ? Clapperboard : Calendar;
+                  return (
+                    <div className="bg-surface border border-border-subtle rounded-xl p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start sm:items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-bg border border-border-subtle flex items-center justify-center shrink-0 text-accent">
+                          <OppIcon className="w-4 h-4" strokeWidth={1.5} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <span className="text-sm font-medium text-text-primary">
+                              {opp.title}
+                            </span>
+                            <span className="text-[11px] font-mono tabular-nums text-accent bg-accent/10 border border-accent/20 px-2 py-0.5 rounded-md whitespace-nowrap">
+                              {opp.metricValue}
+                            </span>
+                          </div>
+                          <p className="text-xs text-text-secondary mt-0.5 leading-relaxed">
+                            {opp.detail}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerOpportunity(opp)}
+                        className="h-9 px-3.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary hover:border-accent transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                      >
+                        {opp.ctaLabel} →
+                      </button>
                     </div>
-                    <p className="text-[11px] text-text-secondary truncate">
-                      {opp.detail}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleTriggerOpportunity(opp)}
-                    className="h-7 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-primary hover:border-accent transition-colors text-left cursor-pointer w-fit"
-                  >
-                    {opp.ctaLabel} →
-                  </button>
+                  );
+                })()
+              ) : (
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 ${
+                    opportunities.length === 2
+                      ? 'lg:grid-cols-2'
+                      : opportunities.length === 3
+                        ? 'lg:grid-cols-3'
+                        : 'lg:grid-cols-4'
+                  } gap-3`}
+                >
+                  {opportunities.map((opp) => (
+                    <div
+                      key={opp.id}
+                      className="bg-surface border border-border-subtle rounded-xl p-3.5 flex flex-col justify-between gap-2.5"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-text-primary truncate">
+                            {opp.title}
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-accent shrink-0">
+                            {opp.metricValue}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-text-secondary truncate">
+                          {opp.detail}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerOpportunity(opp)}
+                        className="h-7 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-primary hover:border-accent transition-colors text-left whitespace-nowrap cursor-pointer w-fit"
+                      >
+                        {opp.ctaLabel} →
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </section>
           )}
 
