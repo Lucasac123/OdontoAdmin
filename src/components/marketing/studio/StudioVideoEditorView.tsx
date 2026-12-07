@@ -1191,7 +1191,6 @@ export const StudioVideoEditorView: React.FC<StudioVideoEditorViewProps> = ({
         <div className="xl:col-span-4 bg-surface border border-border-subtle rounded-2xl p-4 space-y-4">
           <MarketingSegmentedSwitch
             variant="segmented"
-            fullWidth
             ariaLabel="Inspetor de edição de vídeo"
             value={inspectorTab}
             onChange={setInspectorTab}

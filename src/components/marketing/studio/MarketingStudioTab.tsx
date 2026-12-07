@@ -1619,7 +1619,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <MarketingSegmentedSwitch
           variant="segmented"
-          wrapOnMobile
           ariaLabel="Áreas do Estúdio"
           value={studioView}
           onChange={setStudioView}
@@ -1645,7 +1644,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             {/* Single unified format selector */}
             <MarketingSegmentedSwitch
               variant="compact"
-              wrapOnMobile
               ariaLabel="Formato do conteúdo"
               value={createMode === 'video_edit' ? 'video_edit' : project.format}
               onChange={(id) => {
@@ -1665,9 +1663,9 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
               type="button"
               onClick={handleSaveCurrentProject}
               disabled={isSavingProject}
-              className="h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-surface hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-9 inline-flex items-center justify-center gap-2 px-3 rounded-xl bg-surface hover:bg-surface-raised border border-black/10 dark:border-white/10 text-xs font-medium text-text-primary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Save className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+              <Save className="w-4 h-4 text-text-muted" strokeWidth={1.5} />
               {isSavingProject ? 'Salvando...' : 'Salvar rascunho'}
             </button>
           </div>

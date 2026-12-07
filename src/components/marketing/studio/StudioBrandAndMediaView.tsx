@@ -206,7 +206,6 @@ export const StudioBrandAndMediaView: React.FC<
     <div className="space-y-5">
       <MarketingSegmentedSwitch
         variant="segmented"
-        wrapOnMobile
         ariaLabel="Seções de Marca e mídia"
         value={section}
         onChange={setSection}

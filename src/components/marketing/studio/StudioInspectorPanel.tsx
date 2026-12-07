@@ -271,7 +271,6 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
       {/* Inspector Tab Switcher */}
       <MarketingSegmentedSwitch
         variant="segmented"
-        fullWidth
         ariaLabel="Seções do inspetor"
         value={inspectorTab}
         onChange={setInspectorTab}
