@@ -336,6 +336,13 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
     }
   }, [selectedFinding?.id, exam?.id, isEditMode]);
 
+  const activeRoodChecks = useMemo(() => {
+    if (exam?.roodShehabChecks) {
+      return Array.from(new Set(Object.values(exam.roodShehabChecks).flat()));
+    }
+    return localRoodChecks;
+  }, [exam?.roodShehabChecks, localRoodChecks]);
+
   const handleDragOver = (e: React.DragEvent) => {
     if (!onDropFile) return;
     e.preventDefault();
@@ -462,12 +469,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   };
 
   const activeMeasurements = exam.measurements ?? localMeasurements;
-  const activeRoodChecks = useMemo(() => {
-    if (exam.roodShehabChecks) {
-      return Array.from(new Set(Object.values(exam.roodShehabChecks).flat()));
-    }
-    return localRoodChecks;
-  }, [exam.roodShehabChecks, localRoodChecks]);
 
   const handleAddMeasurementInternal = (m: RadiographicMeasurement) => {
     if (onAddMeasurement) {
