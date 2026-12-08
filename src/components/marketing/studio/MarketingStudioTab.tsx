@@ -1870,105 +1870,120 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     [savedProjects]
   );
 
+  const isSavingNow = isSavingProject || autosaveState === 'saving';
+
   return (
     <div className="space-y-5">
-      {/* Unified 1-Row Studio Workspace Bar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <MarketingSegmentedSwitch
-          variant="segmented"
-          ariaLabel="Áreas do Estúdio"
-          value={studioView}
-          onChange={setStudioView}
-          options={[
-            { id: 'create', label: 'Criar' },
-            {
-              id: 'calendar',
-              label: 'Calendário',
-              icon: CalendarDays,
-              badge: scheduledCount > 0 ? scheduledCount : undefined,
-            },
-            {
-              id: 'brand_media',
-              label: 'Marca e mídia',
-              icon: Palette,
-              badge: clinicMedia.length > 0 ? clinicMedia.length : undefined,
-            },
-          ]}
-        />
+      {/* Unified Studio Workspace Toolbar */}
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-2.5">
+        <div className="flex items-center justify-between gap-2 w-full xl:contents">
+          <MarketingSegmentedSwitch
+            variant="segmented"
+            ariaLabel="Áreas do Estúdio"
+            value={studioView}
+            onChange={setStudioView}
+            className="min-w-0 max-w-full xl:order-1"
+            options={[
+              { id: 'create', label: 'Criar' },
+              {
+                id: 'calendar',
+                label: 'Calendário',
+                icon: CalendarDays,
+                badge: scheduledCount > 0 ? scheduledCount : undefined,
+              },
+              {
+                id: 'brand_media',
+                label: 'Marca e mídia',
+                icon: Palette,
+                badge: clinicMedia.length > 0 ? clinicMedia.length : undefined,
+              },
+            ]}
+          />
 
-        {studioView === 'create' && (() => {
-          const isSavingNow = isSavingProject || autosaveState === 'saving';
-          return (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:flex-wrap">
-              {/* Single unified format selector */}
-              <MarketingSegmentedSwitch
-                variant="compact"
-                mobileGridCols={3}
-                ariaLabel="Formato do conteúdo"
-                value={createMode === 'video_edit' ? 'video_edit' : project.format}
-                onChange={(id) => {
-                  if (id === 'video_edit') handleSwitchCreateMode('video_edit');
-                  else handleChangeFormat(id);
-                }}
-                options={[
-                  { id: 'post', label: 'Post' },
-                  { id: 'carousel', label: 'Carrossel' },
-                  { id: 'reels', label: 'Reels' },
-                  { id: 'story', label: 'Story' },
-                  { id: 'landscape', label: 'Vídeo 16:9' },
-                  { id: 'video_edit', label: 'Vídeo gravado' },
-                ]}
-              />
-
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleSaveCurrentProject}
-                  disabled={isSavingNow}
-                  className={`h-9 inline-flex items-center justify-center gap-2 px-3 rounded-xl bg-surface hover:bg-surface-raised border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-75 ${
-                    autosaveState === 'error' && !isSavingNow
-                      ? 'border-red-500/35 text-red-600 dark:text-red-400'
-                      : 'border-black/10 dark:border-white/10 text-text-primary'
-                  }`}
-                >
-                  {isSavingNow ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-accent shrink-0" strokeWidth={1.5} />
-                  ) : (
-                    <Save
-                      className={`w-4 h-4 shrink-0 ${
-                        autosaveState === 'error' ? 'text-red-500' : 'text-text-muted'
-                      }`}
-                      strokeWidth={1.5}
-                    />
-                  )}
-                  <span>
-                    {isSavingNow
-                      ? 'Salvando...'
-                      : autosaveState === 'error'
-                        ? 'Tentar salvar'
-                        : 'Salvar rascunho'}
-                  </span>
-                </button>
-
-                {!isSavingNow && autosaveState === 'saved' && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-text-muted tabular-nums whitespace-nowrap">
-                    <Check
-                      className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
-                      strokeWidth={1.75}
-                    />
+          {studioView === 'create' && (
+            <button
+              type="button"
+              onClick={handleSaveCurrentProject}
+              disabled={isSavingNow}
+              title={
+                autosaveState === 'saved' && lastAutosavedAt
+                  ? `Salvo automaticamente às ${lastAutosavedAt} · Clique para salvar agora`
+                  : autosaveState === 'error'
+                    ? 'Falha no salvamento automático · Clique para tentar novamente'
+                    : 'Salvar rascunho na nuvem'
+              }
+              className={`flex-1 sm:flex-none xl:order-3 h-[42px] xl:h-9 min-w-[78px] inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 rounded-xl border text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-75 shadow-xs ${
+                autosaveState === 'error' && !isSavingNow
+                  ? 'bg-red-500/5 hover:bg-red-500/10 border-red-500/35 text-red-600 dark:text-red-400'
+                  : autosaveState === 'saved' && !isSavingNow
+                    ? 'bg-surface hover:bg-surface-raised border-emerald-500/25 text-text-primary'
+                    : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-primary'
+              }`}
+            >
+              {isSavingNow ? (
+                <>
+                  <Loader2
+                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin text-accent shrink-0"
+                    strokeWidth={1.5}
+                  />
+                  <span className="sm:hidden">Salvando</span>
+                  <span className="hidden sm:inline">Salvando...</span>
+                </>
+              ) : autosaveState === 'error' ? (
+                <>
+                  <Save
+                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-500 shrink-0"
+                    strokeWidth={1.5}
+                  />
+                  <span className="sm:hidden">Tentar</span>
+                  <span className="hidden sm:inline">Tentar salvar</span>
+                </>
+              ) : autosaveState === 'saved' ? (
+                <>
+                  <Check
+                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 dark:text-emerald-400 shrink-0"
+                    strokeWidth={1.75}
+                  />
+                  <span className="sm:hidden">Salvo</span>
+                  <span className="hidden sm:inline tabular-nums">
                     Salvo{lastAutosavedAt ? ` · ${lastAutosavedAt}` : ''}
                   </span>
-                )}
+                </>
+              ) : (
+                <>
+                  <Save
+                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-text-muted shrink-0"
+                    strokeWidth={1.5}
+                  />
+                  <span className="sm:hidden">Salvar</span>
+                  <span className="hidden sm:inline">Salvar rascunho</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
 
-                {!isSavingNow && autosaveState === 'error' && (
-                  <span className="text-[11px] text-red-600 dark:text-red-400 whitespace-nowrap">
-                    Falha no autosave
-                  </span>
-                )}
-              </div>
-            </div>
-          );
-        })()}
+        {studioView === 'create' && (
+          <MarketingSegmentedSwitch
+            variant="compact"
+            mobileGridCols={3}
+            ariaLabel="Formato do conteúdo"
+            className="xl:order-2"
+            value={createMode === 'video_edit' ? 'video_edit' : project.format}
+            onChange={(id) => {
+              if (id === 'video_edit') handleSwitchCreateMode('video_edit');
+              else handleChangeFormat(id);
+            }}
+            options={[
+              { id: 'post', label: 'Post' },
+              { id: 'carousel', label: 'Carrossel' },
+              { id: 'reels', label: 'Reels' },
+              { id: 'story', label: 'Story' },
+              { id: 'landscape', label: 'Vídeo 16:9' },
+              { id: 'video_edit', label: 'Vídeo gravado' },
+            ]}
+          />
+        )}
       </div>
 
       {/* Feedback Banner */}
