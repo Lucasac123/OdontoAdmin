@@ -301,6 +301,8 @@ export interface LetterboxCropResult {
   dataUrl: string;
   cropRect: CropRectNormalized;
   wasCropped: boolean;
+  width: number;
+  height: number;
 }
 
 function buildScaledOptimized(
@@ -428,12 +430,14 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
 
 /**
  * Detects uniform dark/light letterbox bars around radiographs and crops to the active imaging region.
- * Uses OffscreenCanvas in a Web Worker when available, generating multi-resolution payloads
- * (512px triage, 1280px boxes, 1536px clinical) in WebP/JPEG without blocking the UI thread.
+ * Uses OffscreenCanvas in a Web Worker when available, encoding a single optimized payload
+ * (default 1280px, WebP/JPEG) without blocking the UI thread.
  */
 export async function detectAndCropLetterbox(
   dataUrl: string,
-  fallbackBase64 = ''
+  fallbackBase64 = '',
+  maxDim = 1280,
+  quality = 0.85
 ): Promise<LetterboxCropResult> {
   const defaultCrop: CropRectNormalized = { x: 0, y: 0, w: 1, h: 1 };
   const cleanFallback = fallbackBase64 || (dataUrl.includes(',') ? dataUrl.split(',')[1] : '');
@@ -441,7 +445,7 @@ export async function detectAndCropLetterbox(
     ? 'image/webp'
     : 'image/jpeg';
 
-  const defaultResult = (cropped = false): LetterboxCropResult => ({
+  const defaultResult = (cropped = false, width = 0, height = 0): LetterboxCropResult => ({
     base64: cleanFallback,
     segBase64: cleanFallback,
     highResSegBase64: cleanFallback,
@@ -451,6 +455,8 @@ export async function detectAndCropLetterbox(
     dataUrl,
     cropRect: defaultCrop,
     wasCropped: cropped,
+    width,
+    height,
   });
 
   if (typeof document === 'undefined' || !dataUrl || !dataUrl.startsWith('data:image/')) {
@@ -465,9 +471,8 @@ export async function detectAndCropLetterbox(
         const workerRes = await runWorkerRequest<WorkerLetterboxResult>({
           type: 'letterbox',
           blob,
-          maxClinicalDim: 1536,
-          maxBoxesDim: 1280,
-          maxTriageDim: 512,
+          maxDim,
+          quality,
         });
         if (workerRes && workerRes.base64) {
           return workerRes;
@@ -483,7 +488,7 @@ export async function detectAndCropLetterbox(
     const w = img.naturalWidth || img.width;
     const h = img.naturalHeight || img.height;
     if (w < 64 || h < 64) {
-      return defaultResult();
+      return defaultResult(false, w, h);
     }
 
     const canvas = document.createElement('canvas');
@@ -491,7 +496,7 @@ export async function detectAndCropLetterbox(
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      return defaultResult();
+      return defaultResult(false, w, h);
     }
 
     ctx.drawImage(img, 0, 0, w, h);
@@ -520,24 +525,21 @@ export async function detectAndCropLetterbox(
       }
     }
 
-    const clinical = buildScaledOptimized(activeCanvas, 1536, 0.88);
-    const boxes = buildScaledOptimized(activeCanvas, 1280, 0.84);
-    const triage = buildScaledOptimized(activeCanvas, 512, 0.78);
-
-    const clinicalBase64 = clinical.base64 || cleanFallback;
-    const boxesBase64 = boxes.base64 || clinicalBase64;
-    const triageBase64 = triage.base64 || boxesBase64;
+    const encoded = buildScaledOptimized(activeCanvas, maxDim, quality);
+    const finalBase64 = encoded.base64 || cleanFallback;
 
     return {
-      base64: clinicalBase64,
-      segBase64: boxesBase64,
-      highResSegBase64: clinicalBase64,
-      triageBase64,
-      boxesBase64,
-      mimeType: clinical.mimeType,
-      dataUrl: clinical.dataUrl || dataUrl,
+      base64: finalBase64,
+      segBase64: finalBase64,
+      highResSegBase64: finalBase64,
+      triageBase64: finalBase64,
+      boxesBase64: finalBase64,
+      mimeType: encoded.mimeType,
+      dataUrl: encoded.dataUrl || dataUrl,
       cropRect,
       wasCropped: bounds.wasCropped,
+      width: activeCanvas.width,
+      height: activeCanvas.height,
     };
   } catch {
     return defaultResult();

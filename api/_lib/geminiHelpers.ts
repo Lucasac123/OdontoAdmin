@@ -658,8 +658,11 @@ export async function handleGeminiPost(
   const customKey = sanitizeEnvValue(request.headers.get('x-gemini-api-key'));
   const authHeader = request.headers.get('authorization');
 
+  let authMs = 0;
   if (!customKey) {
+    const authT0 = Date.now();
     const authCheck = await verifyAuth(authHeader);
+    authMs = Date.now() - authT0;
     if (!authCheck.ok) {
       return jsonResponse(
         { error: { code: 'UNAUTHORIZED', message: authCheck.message } },
@@ -755,13 +758,16 @@ export async function handleGeminiPost(
       let primaryModelForMeta = staticNormalizedModel;
       let discoveredFromApi = false;
 
+      let discoveryMs = 0;
       if (dynamicTier) {
+        const discT0 = Date.now();
         const dynamicResolved = await resolveGeminiCandidatesForTier(
           dynamicTier,
           apiKey,
           backend,
           fetchFn
         );
+        discoveryMs = Date.now() - discT0;
         candidateModels = dynamicResolved.candidates;
         primaryModelForMeta = candidateModels[0] || staticNormalizedModel;
         discoveredFromApi = dynamicResolved.discoveredFromApi;
@@ -797,6 +803,7 @@ export async function handleGeminiPost(
           reqSignal?.addEventListener('abort', onClientAbort, { once: true });
           const modelRequestBody = adaptRequestBodyForModel(variant.body, currentModel);
 
+          const upstreamT0 = Date.now();
           let geminiResponse: Response;
           try {
             geminiResponse = await fetchFn(geminiUrl, {
@@ -920,6 +927,11 @@ export async function handleGeminiPost(
               geminiResponse.status
             );
           }
+
+          const upstreamMs = Date.now() - upstreamT0;
+          console.info(
+            `[api/gemini] ok model=${currentModel} tier=${dynamicTier || inferModelTier({ id: currentModel })} authMs=${authMs} discoveryMs=${discoveryMs} upstreamMs=${upstreamMs} isFallback=${currentModel !== primaryModelForMeta}`
+          );
 
           const reader = geminiResponse.body?.getReader();
           if (!reader) {

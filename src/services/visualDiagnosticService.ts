@@ -121,9 +121,9 @@ async function runNativeMaskPass(
   signal?: AbortSignal
 ): Promise<RawSegmentationMask[]> {
   throwIfAborted(signal);
-  // Gemini 2.5 Flash native pixel-level segmentation requires omitting responseSchema/responseMimeType
+  // Omit responseSchema/responseMimeType so model can emit pixel-level PNG masks
   const res = await generateContent(
-    'gemini-2.5-flash',
+    'tier:balanced',
     [
       {
         role: 'user',
@@ -158,65 +158,33 @@ async function runFastBoxDetection(
   base64: string,
   mimeType: OptimizedImageMime,
   prompt: string,
-  maxOutputTokens = 4096,
+  maxOutputTokens = 3072,
   signal?: AbortSignal
 ): Promise<RawSegmentationMask[]> {
-  const models = ['tier:lite', 'tier:balanced'];
-  let lastError: any = null;
-
-  for (let attempt = 0; attempt < models.length; attempt++) {
-    throwIfAborted(signal);
-    try {
-      const res = await generateContent(
-        models[attempt],
-        [
-          {
-            role: 'user',
-            parts: [
-              { inlineData: { mimeType, data: base64 } },
-              { text: prompt },
-            ],
-          },
+  throwIfAborted(signal);
+  const res = await generateContent(
+    'tier:lite',
+    [
+      {
+        role: 'user',
+        parts: [
+          { inlineData: { mimeType, data: base64 } },
+          { text: prompt },
         ],
-        {
-          temperature: 0.1,
-          maxOutputTokens,
-          mediaResolution: 'MEDIA_RESOLUTION_MEDIUM',
-          responseMimeType: 'application/json',
-          responseSchema: TOOTH_SEG_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
-        signal
-      );
+      },
+    ],
+    {
+      temperature: 0.1,
+      maxOutputTokens,
+      mediaResolution: 'MEDIA_RESOLUTION_MEDIUM',
+      responseMimeType: 'application/json',
+      responseSchema: TOOTH_SEG_RESPONSE_SCHEMA,
+      thinkingConfig: { thinkingBudget: 0 },
+    },
+    signal
+  );
 
-      const parsed = parseSegmentationResponse(res.text || '');
-      if (parsed.length > 0 || attempt === models.length - 1) {
-        return parsed;
-      }
-    } catch (err: any) {
-      if (isAbortError(err) || signal?.aborted) throw err;
-      lastError = err;
-      if (attempt < models.length - 1) {
-        const msg = String(err?.message || '');
-        const isRateLimit =
-          err?.status === 429 || msg.includes('429') || msg.toLowerCase().includes('quota');
-        await new Promise((r) => setTimeout(r, isRateLimit ? 1000 : 250));
-      }
-    }
-  }
-
-  if (lastError) throw lastError;
-  return [];
-}
-
-function quadrantSpatialHint(toothNumber?: number): string {
-  if (!toothNumber) return '';
-  const q = getExpectedQuadrant(toothNumber);
-  if (q === 1) return ' (upper-left quadrant of image)';
-  if (q === 2) return ' (upper-right quadrant of image)';
-  if (q === 3) return ' (lower-right quadrant of image)';
-  if (q === 4) return ' (lower-left quadrant of image)';
-  return '';
+  return parseSegmentationResponse(res.text || '');
 }
 
 const CLINICAL_EXAM_RESPONSE_SCHEMA = {
@@ -295,11 +263,6 @@ const CLINICAL_EXAM_RESPONSE_SCHEMA = {
             enum: ['low', 'moderate', 'high', 'critical'],
           },
           locationDesc: { type: 'STRING' },
-          visualCue: {
-            type: 'STRING',
-            description:
-              'Descricao visual curta em ingles para segmentacao (ex: "impacted lower left wisdom tooth", "molar with bright white root canal filling and white crown", "upper central incisor with bright restoration")',
-          },
           proximityAlert: { type: 'STRING' },
           box_2d: {
             type: 'ARRAY',
@@ -335,7 +298,6 @@ const CLINICAL_EXAM_RESPONSE_SCHEMA = {
           'probability',
           'severity',
           'locationDesc',
-          'visualCue',
           'treatments',
         ],
       },
@@ -438,47 +400,6 @@ Regras:
   }
 }
 
-const TRIAGE_RESPONSE_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    modality: {
-      type: 'STRING',
-      enum: [
-        'panoramica',
-        'periapical',
-        'radiodontica',
-        'tomografia',
-        'intraoral',
-        'extraoral',
-        'escaneamento',
-        'teleradiografia',
-      ],
-    },
-    modalityLabel: { type: 'STRING' },
-    dentitionType: {
-      type: 'STRING',
-      enum: ['permanent', 'mixed', 'deciduous'],
-    },
-    visibleTeeth: {
-      type: 'ARRAY',
-      items: { type: 'INTEGER' },
-    },
-    archGeometry: {
-      type: 'OBJECT',
-      properties: {
-        midlineX: { type: 'INTEGER' },
-        occlusalPlaneY: { type: 'INTEGER' },
-        archBox2d: {
-          type: 'ARRAY',
-          items: { type: 'INTEGER' },
-        },
-      },
-      required: ['midlineX', 'occlusalPlaneY'],
-    },
-  },
-  required: ['modality', 'modalityLabel', 'dentitionType', 'archGeometry'],
-};
-
 const CROP_VERIFICATION_SCHEMA = {
   type: 'ARRAY',
   items: {
@@ -574,6 +495,17 @@ async function segmentTeethForExam(params: {
     'Detect every individual tooth (complete crown and roots, never merging two teeth and never splitting one tooth; ignore jawbone, implants unless replacing a tooth, and soft tissue). Output ONLY a JSON array where each entry has "box_2d": [ymin, xmin, ymax, xmax] (0..1000), "toothNumber" (FDI integer), and "label" ("upper tooth <FDI>" or "lower tooth <FDI>").';
 
   if (modality === 'panoramica') {
+    if (mode === 'fast_boxes') {
+      const fastPanoBoxPrompt = `${fallbackBoxRules} This is a full panoramic dental X-ray; detect all visible upper (Q1/Q2/Q5/Q6) and lower (Q3/Q4/Q7/Q8) teeth.`;
+      return runRegion(
+        boxesBase64 || segBase64,
+        mimeType,
+        fastPanoBoxPrompt,
+        fastPanoBoxPrompt,
+        3072
+      );
+    }
+
     const rawArchBox = parseBox2d(archBox2d);
     let [ry1, rx1, ry2, rx2] = [60, 40, 940, 960];
     if (rawArchBox && rawArchBox[3] - rawArchBox[1] >= 350 && rawArchBox[2] - rawArchBox[0] >= 200) {
@@ -1017,329 +949,56 @@ function syncDetectedTeethWithFindings(
   return Array.from(finalTeethMap.values()).sort((a, b) => a.toothNumber - b.toothNumber);
 }
 
-export async function analyzeVisualExamWithAI(
-  params: AnalyzeVisualExamParams
-): Promise<AnalyzeVisualExamResult> {
+const SOFT_BOXES_TIMEOUT_MS = 1200;
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function buildReconciledExamData(params: {
+  rawFindings: any[];
+  rawToothSegments: RawSegmentationMask[];
+  nerveTraces: { side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[];
+  modality: RadiographicExam['modality'];
+  dentitionType: 'permanent' | 'mixed' | 'deciduous';
+  visibleTeeth: number[];
+  midX: number;
+  occY: number;
+  cropRect: CropRectNormalized;
+  isStl: boolean;
+  effectiveModel: 'tier:pro' | 'tier:balanced';
+}): {
+  findings: RadiographicFinding[];
+  detectedTeeth: DetectedTooth[];
+  remappedArch?: ArchGeometry;
+  wasRefined: boolean;
+} {
   const {
-    fileType,
-    dataUrl,
-    base64,
-    fileName,
-    stlSummary,
-    patientId = '',
-    patientName = 'Sem paciente vinculado',
-    patientContext = '',
-    userQuestion = '',
-    model,
-    signal,
-    bypassCache = false,
-    onProgress,
-  } = params;
-
-  throwIfAborted(signal);
-
-  const isStl = fileType === 'stl';
-  const effectiveModel = resolveVisualModel(model, userQuestion);
-  const thinkingBudget = effectiveModel === 'tier:pro' ? 1024 : 512;
-  const cleanTitle = fileName.replace(/\.[^/.]+$/, '') || 'Exame Clínico';
-
-  // Step 0A: Local SHA-256 cache check
-  const imageSignature = isStl ? stlSummary || base64.slice(0, 4096) : base64 || dataUrl;
-  const cacheKey = await computeExamCacheKey({
-    imageSignature,
-    model: effectiveModel,
-    userQuestion,
-    fileType,
-  }).catch(() => '');
-
-  if (!bypassCache && cacheKey) {
-    const cached = await getCachedExamAnalysis(cacheKey);
-    if (cached) {
-      throwIfAborted(signal);
-      onProgress?.({
-        stage: 'cache_hit',
-        label: 'Resultado recuperado instantaneamente do cache local',
-        stepIndex: 1,
-        totalSteps: 1,
-      });
-      const rehydrated: RadiographicExam = {
-        ...cached.exam,
-        id: `exam-${Date.now()}`,
-        patientId,
-        patientName,
-        title: cleanTitle,
-        date: new Date().toLocaleDateString('pt-BR'),
-        imageUrl: isStl ? '' : dataUrl,
-        imageBase64: isStl ? undefined : base64,
-        stlBase64: isStl ? base64 : undefined,
-        stlSummary: isStl ? stlSummary : undefined,
-        qaHistory: [],
-      };
-      onProgress?.({
-        stage: 'done',
-        label: 'Análise concluída',
-        stepIndex: 1,
-        totalSteps: 1,
-      });
-      return {
-        exam: rehydrated,
-        briefChatReply: cached.briefChatReply,
-        fromCache: true,
-        cacheKey,
-      };
-    }
-  }
-
-  // Step 0B: Off-thread letterbox crop + multi-resolution WebP/JPEG encoding
-  onProgress?.({
-    stage: 'preprocessing',
-    label: 'Otimizando imagem em segundo plano...',
-    stepIndex: 1,
-    totalSteps: 4,
-  });
-
-  let aiBase64 = base64;
-  let boxesBase64 = base64;
-  let triageBase64 = base64;
-  let aiMimeType: OptimizedImageMime = inferMimeFromDataUrl(dataUrl, 'image/jpeg');
-  let croppedDataUrl = dataUrl;
-  let cropRect: CropRectNormalized = { x: 0, y: 0, w: 1, h: 1 };
-
-  if (!isStl && dataUrl) {
-    const cropped = await detectAndCropLetterbox(dataUrl, base64);
-    throwIfAborted(signal);
-    aiBase64 = cropped.base64 || base64;
-    boxesBase64 = cropped.boxesBase64 || cropped.segBase64 || aiBase64;
-    triageBase64 = cropped.triageBase64 || boxesBase64;
-    aiMimeType = cropped.mimeType || aiMimeType;
-    croppedDataUrl = cropped.dataUrl || dataUrl;
-    cropRect = cropped.cropRect;
-  }
-
-  // Stage 1: Ultra-fast Triage on 512px payload using tier:lite
-  let triageParsed: any = null;
-  if (!isStl && (triageBase64 || aiBase64)) {
-    onProgress?.({
-      stage: 'triage',
-      label: 'Classificando modalidade e arcada...',
-      stepIndex: 2,
-      totalSteps: 4,
-    });
-
-    const triagePrompt = `Classifique rapidamente este exame odontológico (${fileType === 'dcm' ? 'imagem DICOM' : 'imagem clínica ou radiográfica'}):
-- "modality": "panoramica" | "periapical" | "radiodontica" | "tomografia" | "intraoral" | "extraoral" | "escaneamento" | "teleradiografia".
-- "dentitionType": "permanent", "mixed" ou "deciduous".
-- "visibleTeeth": em periapical/bitewing isolada, lista FDI da esquerda para a direita na tela.
-- "archGeometry": { "midlineX": 0..1000, "occlusalPlaneY": 0..1000, "archBox2d": [ymin, xmin, ymax, xmax] englobando toda a arcada (coroas e raízes, incluindo sisos) }.`;
-
-    try {
-      const triageRes = await generateContent(
-        'tier:lite',
-        [
-          {
-            role: 'user',
-            parts: [
-              { inlineData: { mimeType: aiMimeType, data: triageBase64 || aiBase64 } },
-              { text: triagePrompt },
-            ],
-          },
-        ],
-        {
-          temperature: 0.1,
-          maxOutputTokens: 512,
-          mediaResolution: 'MEDIA_RESOLUTION_LOW',
-          responseMimeType: 'application/json',
-          responseSchema: TRIAGE_RESPONSE_SCHEMA,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
-        signal
-      );
-      const triageMatch = (triageRes.text || '').match(/\{[\s\S]*\}/);
-      if (triageMatch) {
-        triageParsed = JSON.parse(triageMatch[0]);
-      }
-    } catch (err) {
-      if (isAbortError(err) || signal?.aborted) throw err;
-      console.warn('Stage 1 fast triage failed, falling back to single-pass clinical call:', err);
-    }
-  }
-
-  throwIfAborted(signal);
-
-  let modality: RadiographicExam['modality'] = triageParsed
-    ? normalizeModality(triageParsed.modality, fileType)
-    : fileType === 'stl'
-      ? 'escaneamento'
-      : fileType === 'dcm'
-        ? 'tomografia'
-        : 'panoramica';
-  let modalityLabel = triageParsed?.modalityLabel || MODALITY_LABELS[modality];
-  let dentitionType: 'permanent' | 'mixed' | 'deciduous' =
-    triageParsed?.dentitionType === 'mixed' || triageParsed?.dentitionType === 'deciduous'
-      ? triageParsed.dentitionType
-      : 'permanent';
-  let visibleTeeth: number[] = Array.isArray(triageParsed?.visibleTeeth)
-    ? triageParsed.visibleTeeth
-        .map((n: any) => normalizeToothNumber(n))
-        .filter((n: number | undefined): n is number => typeof n === 'number')
-    : [];
-
-  let midX = clampCoord(Number(triageParsed?.archGeometry?.midlineX) || 500);
-  let occY = clampCoord(Number(triageParsed?.archGeometry?.occlusalPlaneY) || 500);
-  if (midX < 320 || midX > 680) midX = 500;
-  if (occY < 260 || occY > 740) occY = 500;
-
-  // Stage 2: Parallel Clinical Diagnosis + Fast FDI Box Detection + Nerve Tracing (for tomography)
-  onProgress?.({
-    stage: 'analyzing',
-    label: 'Analisando achados clínicos e dentes FDI em paralelo...',
-    stepIndex: 3,
-    totalSteps: 4,
-  });
-
-  const clinicalPrompt = `Você é um especialista sênior em Radiologia Odontológica, Estomatologia, Estética Orofacial e Odontologia Digital.
-Analise o exame enviado (${isStl ? 'modelo 3D STL' : fileType === 'dcm' ? 'imagem DICOM' : 'imagem clínica ou radiográfica'}).
-${patientContext ? `\nContexto clínico do paciente:\n${patientContext}\n` : ''}
-${userQuestion ? `\nPergunta/solicitação do dentista: "${userQuestion}"\n` : ''}
-${isStl && stlSummary ? `\nDados geométricos da malha 3D STL:\n${stlSummary}\n` : ''}
-
-CLASSIFICAÇÃO DA MODALIDADE (OBRIGATÓRIO):
-- "panoramica": radiografia panorâmica de toda a arcada em tomada única contínua.
-- "periapical": radiografia periapical isolada ou interproximal/bitewing mostrando de 1 a 5 dentes próximos em detalhe.
-- "radiodontica": levantamento periapical completo / série radiográfica / FMX (montagem/grade com vários quadros periapicais e bitewings na mesma imagem).
-- Demais: "tomografia", "intraoral", "extraoral", "escaneamento", "teleradiografia".
-
-CONVENÇÃO RADIOGRÁFICA OBRIGATÓRIA DE LATERALIDADE E ARCADAS (Notação FDI, coordenadas 0..1000):
-- Montagem labial padrão: LADO ESQUERDO da tela = LADO DIREITO do paciente (Q1 18..11 superior / Q4 48..41 inferior / decíduos 55..51, 85..81).
-- LADO DIREITO da tela = LADO ESQUERDO do paciente (Q2 21..28 superior / Q3 31..38 inferior / decíduos 61..65, 71..75).
-- Em PERIAPICAL ISOLADA: identifique corretamente grupo dental e arcada pela anatomia (raízes para cima + seio maxilar/fossa nasal = superior; raízes para baixo + canal mandibular/forame mentual = inferior; molar multirradicular vs pré-molar vs incisivo) e NÃO rotule um molar posterior como incisivo central (11/21). Preencha "visibleTeeth" com os FDI visíveis da esquerda para a direita na imagem!
-- Em RADIODÔNTICA COMPLETA: os quadros estão organizados anatomicamente (anteriores no centro, posteriores nas laterais, bitewings geralmente ao meio/laterais). Associe o "toothNumber" FDI exato ao dente alterado de cada quadro e coloque "box_2d" exatamente sobre aquele dente dentro do respectivo quadro.
-- Quando houver marcador "L" na direita da imagem, os dentes desse lado são 21–28 (sup.) e 31–38 (inf.) — NUNCA 11–18 ou 41–48!
-- Só reporte restaurações, canais ou lesões nos dentes em que forem claramente visíveis; não presuma simetria bilateral sem evidência visual.
-
-INSTRUÇÕES:
-1. Classifique "modality" e "dentitionType" ("permanent", "mixed" para dentição mista infantil com decíduos + germes permanentes, ou "deciduous"). Em "periapical", preencha "visibleTeeth".
-2. Defina "archGeometry" com "midlineX" e "occlusalPlaneY" (0..1000).
-3. Em "findings", liste todos os achados clínicos/radiográficos relevantes em dentes individuais ou estruturas focais (NÃO crie um achado genérico cobrindo toda a boca/arcada):
-   - Use "type" exato: "endodontic" (canal tratado/obturação radicular), "periapical" (lesão/rarefação apical), "impacted" (incluso/impactado), "caries" (cárie), "restoration" (restauração/coroa/implante), "bone_loss" (perda óssea), "missing" (ausência), "anatomical" (estrutura anatômica).
-   - "probability": número inteiro de 0 a 100 (ex: 92, 85, nunca 0.92).
-   - Em "treatments", "value": valor estimado inteiro em Reais BRL (ex: 450, 800, 1200) ou 0 se apenas acompanhamento.
-   - Em "visualCue", descreva brevemente o achado e posição.
-   - Inclua "box_2d": [ymin, xmin, ymax, xmax] justo ao dente inteiro envolvido (coroa + raiz), e quando houver lesão focal (ex: rarefação periapical, cárie proximal, perda óssea localizada), preencha TAMBÉM "lesion_box_2d": [ymin, xmin, ymax, xmax] justo apenas à área alterada.
-4. Em "summary", escreva o parecer técnico estruturado em português do Brasil.
-   - Em TOMOGRAFIA: descreva também a relação do canal mandibular (nervo alveolar inferior) com dentes/lesões/inclusos (ex: 38/48), em "proximityAlert".
-5. Em "briefChatReply", escreva um resumo curto (2 a 4 frases em português do Brasil) para o chat.`;
-
-  const clinicalParts: any[] = [];
-  if (!isStl && aiBase64) {
-    clinicalParts.push({ inlineData: { mimeType: aiMimeType, data: aiBase64 } });
-  }
-  clinicalParts.push({ text: clinicalPrompt });
-
-  const clinicalPromise = generateContent(
+    rawFindings,
+    rawToothSegments,
+    nerveTraces,
+    modality,
+    dentitionType,
+    visibleTeeth,
+    cropRect,
+    isStl,
     effectiveModel,
-    [{ role: 'user', parts: clinicalParts }],
-    {
-      temperature: 0.1,
-      maxOutputTokens: 6144,
-      mediaResolution: 'MEDIA_RESOLUTION_HIGH',
-      responseMimeType: 'application/json',
-      responseSchema: CLINICAL_EXAM_RESPONSE_SCHEMA,
-      thinkingConfig: { thinkingBudget },
-    },
-    signal
-  );
-
-  const shouldRunFastBoxes =
-    !isStl &&
-    triageParsed &&
-    SEGMENTABLE_MODALITIES.has(modality) &&
-    Boolean(boxesBase64 || aiBase64);
-
-  const boxesPromise: Promise<RawSegmentationMask[]> = shouldRunFastBoxes
-    ? segmentTeethForExam({
-        modality,
-        segBase64: boxesBase64,
-        highResSegBase64: aiBase64,
-        boxesBase64,
-        mimeType: aiMimeType,
-        croppedDataUrl,
-        archBox2d: triageParsed?.archGeometry?.archBox2d,
-        midlineX: midX,
-        visibleTeeth,
-        mode: 'fast_boxes',
-        signal,
-      }).catch((err) => {
-        if (isAbortError(err) || signal?.aborted) throw err;
-        console.warn('Parallel fast box detection skipped:', err);
-        return [] as RawSegmentationMask[];
-      })
-    : Promise.resolve([]);
-
-  const nervePromise =
-    !isStl && modality === 'tomografia' && aiBase64
-      ? traceInferiorAlveolarNerve(aiBase64, aiMimeType, effectiveModel, signal)
-      : Promise.resolve([] as { side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[]);
-
-  const [clinicalRes, initialRawSegments, initialNerveTraces] = await Promise.all([
-    clinicalPromise,
-    boxesPromise,
-    nervePromise,
-  ]);
-
-  throwIfAborted(signal);
-
-  const rawText = clinicalRes.text || '';
-  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    throw new Error('A IA retornou uma resposta fora do formato JSON esperado.');
-  }
-
-  const parsed = JSON.parse(jsonMatch[0]);
-  let rawToothSegments = initialRawSegments;
-  let nerveTraces = initialNerveTraces;
-
-  if (!triageParsed) {
-    modality = normalizeModality(parsed.modality, fileType);
-    modalityLabel = parsed.modalityLabel || MODALITY_LABELS[modality];
-    dentitionType =
-      parsed.dentitionType === 'mixed' || parsed.dentitionType === 'deciduous'
-        ? parsed.dentitionType
-        : 'permanent';
-    visibleTeeth = Array.isArray(parsed.visibleTeeth)
-      ? parsed.visibleTeeth
-          .map((n: any) => normalizeToothNumber(n))
-          .filter((n: number | undefined): n is number => typeof n === 'number')
-      : [];
-    midX = clampCoord(Number(parsed.archGeometry?.midlineX) || 500);
-    occY = clampCoord(Number(parsed.archGeometry?.occlusalPlaneY) || 500);
-    if (midX < 320 || midX > 680) midX = 500;
-    if (occY < 260 || occY > 740) occY = 500;
-
-    if (!isStl && SEGMENTABLE_MODALITIES.has(modality) && (boxesBase64 || aiBase64)) {
-      rawToothSegments = await segmentTeethForExam({
-        modality,
-        segBase64: boxesBase64,
-        highResSegBase64: aiBase64,
-        boxesBase64,
-        mimeType: aiMimeType,
-        croppedDataUrl,
-        archBox2d: parsed.archGeometry?.archBox2d,
-        midlineX: midX,
-        visibleTeeth,
-        mode: 'fast_boxes',
-        signal,
-      }).catch((err) => {
-        if (isAbortError(err) || signal?.aborted) throw err;
-        return [] as RawSegmentationMask[];
-      });
-    }
-    if (!isStl && modality === 'tomografia' && nerveTraces.length === 0 && aiBase64) {
-      nerveTraces = await traceInferiorAlveolarNerve(aiBase64, aiMimeType, effectiveModel, signal);
-    }
-  } else if (parsed.modalityLabel) {
-    modalityLabel = parsed.modalityLabel;
-  }
+  } = params;
+  let { midX, occY } = params;
 
   if (!isStl && modality === 'panoramica' && rawToothSegments.length > 0) {
     const validForMid = deduplicateSegments(rawToothSegments, 'panoramica');
@@ -1379,12 +1038,6 @@ INSTRUÇÕES:
       : { teeth: [] as DetectedTooth[], inferredMissingTeeth: [] as number[] };
 
   const segmentedTeethCropped = fdiAligned.teeth;
-
-  const summary = parsed.summary || 'Análise visual concluída.';
-  const briefChatReply =
-    parsed.briefChatReply || `Identifiquei este arquivo como **${modalityLabel}**. ${summary}`;
-
-  const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
   let wasRefined = segmentedTeethCropped.length > 0;
 
   const segmentedToothByNum = new Map<number, DetectedTooth>();
@@ -1397,6 +1050,7 @@ INSTRUÇÕES:
       .filter((n: number | undefined): n is number => typeof n === 'number')
   );
 
+  const nowTs = Date.now();
   const findings: RadiographicFinding[] = rawFindings.map((f: any, idx: number) => {
     let toothNumber = normalizeToothNumber(f?.toothNumber);
     const label = String(f?.label || 'Achado Clínico');
@@ -1545,7 +1199,7 @@ INSTRUÇÕES:
         : String(f?.structureName || (toothNumber ? `Dente ${toothNumber}` : `Achado ${idx + 1}`));
 
     return {
-      id: `ai-find-${Date.now()}-${idx}`,
+      id: `ai-find-${nowTs}-${idx}`,
       toothNumber,
       structureName,
       type: findingType,
@@ -1560,7 +1214,7 @@ INSTRUÇÕES:
       maskDataUrl: chosenMask,
       suggestedTreatments: Array.isArray(f?.treatments)
         ? f.treatments.map((t: any, tidx: number) => ({
-            id: `treat-${Date.now()}-${idx}-${tidx}`,
+            id: `treat-${nowTs}-${idx}-${tidx}`,
             title: t?.title || 'Avaliação Clínica',
             description: t?.description || '',
             tooth: toothNumber,
@@ -1611,7 +1265,7 @@ INSTRUÇÕES:
       const ys = pts.map((p) => p.y);
       const sideLabel = n.side === 'right' ? 'direito' : 'esquerdo';
       findings.push({
-        id: `ai-nerve-${Date.now()}-${i}`,
+        id: `ai-nerve-${nowTs}-${i}`,
         structureName: `N. alveolar inferior (${sideLabel})`,
         type: 'anatomical',
         label: `Nervo alveolar inferior ${sideLabel} delimitado (canal mandibular)`,
@@ -1646,6 +1300,281 @@ INSTRUÇÕES:
       }
     : undefined;
 
+  return { findings, detectedTeeth, remappedArch, wasRefined };
+}
+
+export async function analyzeVisualExamWithAI(
+  params: AnalyzeVisualExamParams
+): Promise<AnalyzeVisualExamResult> {
+  const {
+    fileType,
+    dataUrl,
+    base64,
+    fileName,
+    stlSummary,
+    patientId = '',
+    patientName = 'Sem paciente vinculado',
+    patientContext = '',
+    userQuestion = '',
+    model,
+    signal,
+    bypassCache = false,
+    onProgress,
+  } = params;
+
+  throwIfAborted(signal);
+
+  const isStl = fileType === 'stl';
+  const effectiveModel = resolveVisualModel(model, userQuestion);
+  const isProMode = effectiveModel === 'tier:pro';
+  const thinkingBudget = isProMode ? 1024 : 0;
+  const clinicalMediaResolution =
+    isProMode || fileType === 'dcm' ? 'MEDIA_RESOLUTION_HIGH' : 'MEDIA_RESOLUTION_MEDIUM';
+  const clinicalMaxTokens = isProMode ? 6144 : 3072;
+  const cleanTitle = fileName.replace(/\.[^/.]+$/, '') || 'Exame Clínico';
+
+  // Step 0A: Local SHA-256 cache check
+  const imageSignature = isStl ? stlSummary || base64.slice(0, 4096) : base64 || dataUrl;
+  const cacheKey = await computeExamCacheKey({
+    imageSignature,
+    model: effectiveModel,
+    userQuestion,
+    fileType,
+  }).catch(() => '');
+
+  if (!bypassCache && cacheKey) {
+    const cached = await getCachedExamAnalysis(cacheKey);
+    if (cached) {
+      throwIfAborted(signal);
+      onProgress?.({
+        stage: 'cache_hit',
+        label: 'Resultado recuperado instantaneamente do cache local',
+        stepIndex: 1,
+        totalSteps: 1,
+      });
+      const rehydrated: RadiographicExam = {
+        ...cached.exam,
+        id: `exam-${Date.now()}`,
+        patientId,
+        patientName,
+        title: cleanTitle,
+        date: new Date().toLocaleDateString('pt-BR'),
+        imageUrl: isStl ? '' : dataUrl,
+        imageBase64: isStl ? undefined : base64,
+        stlBase64: isStl ? base64 : undefined,
+        stlSummary: isStl ? stlSummary : undefined,
+        qaHistory: [],
+      };
+      onProgress?.({
+        stage: 'done',
+        label: 'Análise concluída',
+        stepIndex: 1,
+        totalSteps: 1,
+      });
+      return {
+        exam: rehydrated,
+        briefChatReply: cached.briefChatReply,
+        fromCache: true,
+        cacheKey,
+      };
+    }
+  }
+
+  // Step 1/3: Off-thread letterbox crop + single optimized payload (1280px WebP/JPEG)
+  onProgress?.({
+    stage: 'preprocessing',
+    label: 'Otimizando imagem...',
+    stepIndex: 1,
+    totalSteps: 3,
+  });
+
+  let aiBase64 = base64;
+  let aiMimeType: OptimizedImageMime = inferMimeFromDataUrl(dataUrl, 'image/jpeg');
+  let croppedDataUrl = dataUrl;
+  let cropRect: CropRectNormalized = { x: 0, y: 0, w: 1, h: 1 };
+  let imgWidth = 0;
+  let imgHeight = 0;
+
+  if (!isStl && dataUrl) {
+    const cropped = await detectAndCropLetterbox(
+      dataUrl,
+      base64,
+      isProMode ? 1536 : 1280,
+      isProMode ? 0.88 : 0.85
+    );
+    throwIfAborted(signal);
+    aiBase64 = cropped.base64 || base64;
+    aiMimeType = cropped.mimeType || aiMimeType;
+    croppedDataUrl = cropped.dataUrl || dataUrl;
+    cropRect = cropped.cropRect;
+    imgWidth = cropped.width || 0;
+    imgHeight = cropped.height || 0;
+  }
+
+  // Instant 0ms initial modality heuristic (confirmed by clinical call)
+  const aspectRatio = imgWidth > 0 && imgHeight > 0 ? imgWidth / imgHeight : 1.7;
+  const guessedModality: RadiographicExam['modality'] = isStl
+    ? 'escaneamento'
+    : fileType === 'dcm'
+      ? 'tomografia'
+      : aspectRatio >= 1.45
+        ? 'panoramica'
+        : 'periapical';
+
+  // Step 2/3: Parallel Clinical Diagnosis + Fast FDI Box Detection (no blocking triage!)
+  onProgress?.({
+    stage: 'analyzing',
+    label: 'Analisando achados clínicos e dentes FDI...',
+    stepIndex: 2,
+    totalSteps: 3,
+  });
+
+  const clinicalPrompt = `Você é um especialista sênior em Radiologia Odontológica, Estomatologia, Estética Orofacial e Odontologia Digital.
+Analise o exame enviado (${isStl ? 'modelo 3D STL' : fileType === 'dcm' ? 'imagem DICOM' : 'imagem clínica ou radiográfica'}).
+${patientContext ? `\nContexto clínico do paciente:\n${patientContext}\n` : ''}
+${userQuestion ? `\nPergunta/solicitação do dentista: "${userQuestion}"\n` : ''}
+${isStl && stlSummary ? `\nDados geométricos da malha 3D STL:\n${stlSummary}\n` : ''}
+
+CLASSIFICAÇÃO DA MODALIDADE (OBRIGATÓRIO):
+- "panoramica": radiografia panorâmica de toda a arcada em tomada única contínua.
+- "periapical": radiografia periapical isolada ou interproximal/bitewing mostrando de 1 a 5 dentes próximos em detalhe.
+- "radiodontica": levantamento periapical completo / série radiográfica / FMX (montagem/grade com vários quadros periapicais e bitewings na mesma imagem).
+- Demais: "tomografia", "intraoral", "extraoral", "escaneamento", "teleradiografia".
+
+CONVENÇÃO RADIOGRÁFICA OBRIGATÓRIA DE LATERALIDADE E ARCADAS (Notação FDI, coordenadas 0..1000):
+- Montagem labial padrão: LADO ESQUERDO da tela = LADO DIREITO do paciente (Q1 18..11 superior / Q4 48..41 inferior / decíduos 55..51, 85..81).
+- LADO DIREITO da tela = LADO ESQUERDO do paciente (Q2 21..28 superior / Q3 31..38 inferior / decíduos 61..65, 71..75).
+- Em PERIAPICAL ISOLADA: identifique corretamente grupo dental e arcada pela anatomia e preencha "visibleTeeth" com os FDI visíveis da esquerda para a direita.
+- Em RADIODÔNTICA COMPLETA: associe o "toothNumber" FDI exato ao dente alterado de cada quadro e coloque "box_2d" sobre aquele dente.
+- Só reporte restaurações, canais ou lesões onde forem claramente visíveis; não presuma simetria bilateral sem evidência visual.
+
+INSTRUÇÕES (seja objetivo para resposta rápida):
+1. Classifique "modality", "modalityLabel" e "dentitionType" ("permanent", "mixed" ou "deciduous"). Em "periapical", preencha "visibleTeeth".
+2. Defina "archGeometry" com "midlineX" e "occlusalPlaneY" (0..1000).
+3. Em "findings", liste achados relevantes em dentes individuais ou estruturas focais:
+   - "type": "endodontic", "periapical", "impacted", "caries", "restoration", "bone_loss", "missing", "anatomical".
+   - "probability": inteiro 0..100.
+   - "locationDesc": 1 frase curta e precisa.
+   - "treatments": "value" inteiro em BRL (ou 0 se acompanhamento).
+   - "box_2d": [ymin, xmin, ymax, xmax] justo ao dente envolvido; preencha "lesion_box_2d" quando houver lesão focal.
+4. Em "summary", escreva parecer técnico direto em português do Brasil (3 a 4 frases objetivas). Em tomografia, inclua relação com canal mandibular em "proximityAlert".
+5. Em "briefChatReply", escreva um resumo curto (2 a 3 frases em português do Brasil).`;
+
+  const clinicalParts: any[] = [];
+  if (!isStl && aiBase64) {
+    clinicalParts.push({ inlineData: { mimeType: aiMimeType, data: aiBase64 } });
+  }
+  clinicalParts.push({ text: clinicalPrompt });
+
+  const clinicalPromise = generateContent(
+    effectiveModel,
+    [{ role: 'user', parts: clinicalParts }],
+    {
+      temperature: 0.1,
+      maxOutputTokens: clinicalMaxTokens,
+      mediaResolution: clinicalMediaResolution,
+      responseMimeType: 'application/json',
+      responseSchema: CLINICAL_EXAM_RESPONSE_SCHEMA,
+      thinkingConfig: { thinkingBudget },
+    },
+    signal
+  );
+
+  const shouldRunParallelBoxes =
+    !isStl &&
+    fileType !== 'dcm' &&
+    SEGMENTABLE_MODALITIES.has(guessedModality) &&
+    Boolean(aiBase64);
+
+  let boxesSettled = !shouldRunParallelBoxes;
+  const boxesPromise: Promise<RawSegmentationMask[]> = shouldRunParallelBoxes
+    ? segmentTeethForExam({
+        modality: guessedModality,
+        segBase64: aiBase64,
+        highResSegBase64: aiBase64,
+        boxesBase64: aiBase64,
+        mimeType: aiMimeType,
+        croppedDataUrl,
+        midlineX: 500,
+        visibleTeeth: [],
+        mode: 'fast_boxes',
+        signal,
+      })
+        .catch((err) => {
+          if (isAbortError(err) || signal?.aborted) throw err;
+          console.warn('Parallel fast box detection skipped:', err);
+          return [] as RawSegmentationMask[];
+        })
+        .finally(() => {
+          boxesSettled = true;
+        })
+    : Promise.resolve([]);
+
+  const nervePromise =
+    !isStl && fileType === 'dcm' && aiBase64
+      ? traceInferiorAlveolarNerve(aiBase64, aiMimeType, effectiveModel, signal)
+      : Promise.resolve(
+          [] as { side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[]
+        );
+
+  const [clinicalRes, dcmNerveTraces] = await Promise.all([clinicalPromise, nervePromise]);
+  throwIfAborted(signal);
+
+  const rawText = clinicalRes.text || '';
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error('A IA retornou uma resposta fora do formato JSON esperado.');
+  }
+
+  const parsed = JSON.parse(jsonMatch[0]);
+  const modality = normalizeModality(parsed.modality, fileType);
+  const modalityLabel = parsed.modalityLabel || MODALITY_LABELS[modality];
+  const dentitionType: 'permanent' | 'mixed' | 'deciduous' =
+    parsed.dentitionType === 'mixed' || parsed.dentitionType === 'deciduous'
+      ? parsed.dentitionType
+      : 'permanent';
+  const visibleTeeth: number[] = Array.isArray(parsed.visibleTeeth)
+    ? parsed.visibleTeeth
+        .map((n: any) => normalizeToothNumber(n))
+        .filter((n: number | undefined): n is number => typeof n === 'number')
+    : [];
+
+  let midX = clampCoord(Number(parsed.archGeometry?.midlineX) || 500);
+  let occY = clampCoord(Number(parsed.archGeometry?.occlusalPlaneY) || 500);
+  if (midX < 320 || midX > 680) midX = 500;
+  if (occY < 260 || occY > 740) occY = 500;
+
+  // Soft race cap: wait at most 1200ms for parallel FDI boxes if still running
+  let initialRawSegments: RawSegmentationMask[] = [];
+  if (shouldRunParallelBoxes && SEGMENTABLE_MODALITIES.has(modality)) {
+    if (!boxesSettled) {
+      await Promise.race([boxesPromise, sleepWithAbort(SOFT_BOXES_TIMEOUT_MS, signal)]);
+    }
+    if (boxesSettled) {
+      initialRawSegments = await boxesPromise;
+    }
+  }
+  throwIfAborted(signal);
+
+  const summary = parsed.summary || 'Análise visual concluída.';
+  const briefChatReply =
+    parsed.briefChatReply || `Identifiquei este arquivo como **${modalityLabel}**. ${summary}`;
+  const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
+
+  const reconciled = buildReconciledExamData({
+    rawFindings,
+    rawToothSegments: initialRawSegments,
+    nerveTraces: dcmNerveTraces,
+    modality,
+    dentitionType,
+    visibleTeeth,
+    midX,
+    occY,
+    cropRect,
+    isStl,
+    effectiveModel,
+  });
+
   const exam: RadiographicExam = {
     id: `exam-${Date.now()}`,
     patientId,
@@ -1662,16 +1591,16 @@ INSTRUÇÕES:
     isAiAnalyzed: true,
     aiError: null,
     analyzedAt: new Date().toLocaleString('pt-BR'),
-    findingsCount: findings.length,
-    criticalAlertsCount: findings.filter((f) => f.severity === 'critical').length,
-    findings,
+    findingsCount: reconciled.findings.length,
+    criticalAlertsCount: reconciled.findings.filter((f) => f.severity === 'critical').length,
+    findings: reconciled.findings,
     clinicalSummary: summary,
     qaHistory: [],
-    archGeometry: remappedArch,
-    detectedTeeth,
+    archGeometry: reconciled.remappedArch,
+    detectedTeeth: reconciled.detectedTeeth,
     dentitionType,
     modelUsed: effectiveModel,
-    wasRefined,
+    wasRefined: reconciled.wasRefined,
   };
 
   if (cacheKey) {
@@ -1681,44 +1610,112 @@ INSTRUÇÕES:
   onProgress?.({
     stage: 'done',
     label: 'Análise concluída',
-    stepIndex: 4,
-    totalSteps: 4,
+    stepIndex: 3,
+    totalSteps: 3,
   });
 
-  // Non-blocking background high-zoom verification for critical / uncertain findings
+  // Non-blocking background refinement: finish late FDI boxes, non-DCM CBCT nerve trace, or critical zoom
+  const needsLateBoxes =
+    !isStl &&
+    SEGMENTABLE_MODALITIES.has(modality) &&
+    ((shouldRunParallelBoxes && !boxesSettled) || (!shouldRunParallelBoxes && Boolean(aiBase64)));
+  const needsLateNerve = !isStl && fileType !== 'dcm' && modality === 'tomografia' && Boolean(aiBase64);
+  const needsZoom = !isStl && Boolean(dataUrl) && shouldRunBackgroundZoom(modality, reconciled.findings);
+
   let backgroundRefinement: Promise<RadiographicExam | null> | undefined;
-  if (!isStl && dataUrl && shouldRunBackgroundZoom(modality, findings) && !signal?.aborted) {
+  if ((needsLateBoxes || needsLateNerve || needsZoom) && !signal?.aborted) {
     backgroundRefinement = (async () => {
       try {
-        onProgress?.({
-          stage: 'zoom_background',
-          label: 'Refinando achados críticos em alta ampliação...',
-          stepIndex: 4,
-          totalSteps: 4,
-        });
-        const zoomRes = await verifyFindingsWithZoomCrops(dataUrl, findings, signal);
-        if (!zoomRes.verified || signal?.aborted) return null;
+        let changed = false;
+        let workingExam = exam;
 
-        const refinedTeeth = syncDetectedTeethWithFindings(
-          exam.detectedTeeth || [],
-          zoomRes.findings,
-          exam.modality
-        );
-        const refinedExam: RadiographicExam = {
-          ...exam,
-          findings: zoomRes.findings,
-          findingsCount: zoomRes.findings.length,
-          criticalAlertsCount: zoomRes.findings.filter((f) => f.severity === 'critical').length,
-          detectedTeeth: refinedTeeth,
-          wasRefined: true,
-        };
-        if (cacheKey) {
-          void updateCachedExam(cacheKey, refinedExam, briefChatReply);
+        if (needsLateBoxes || needsLateNerve) {
+          const [lateSegments, lateNerves] = await Promise.all([
+            needsLateBoxes
+              ? shouldRunParallelBoxes
+                ? boxesPromise
+                : segmentTeethForExam({
+                    modality,
+                    segBase64: aiBase64,
+                    highResSegBase64: aiBase64,
+                    boxesBase64: aiBase64,
+                    mimeType: aiMimeType,
+                    croppedDataUrl,
+                    archBox2d: parsed.archGeometry?.archBox2d,
+                    midlineX: midX,
+                    visibleTeeth,
+                    mode: 'fast_boxes',
+                    signal,
+                  }).catch(() => [] as RawSegmentationMask[])
+              : Promise.resolve([] as RawSegmentationMask[]),
+            needsLateNerve
+              ? traceInferiorAlveolarNerve(aiBase64, aiMimeType, effectiveModel, signal)
+              : Promise.resolve(
+                  [] as { side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[]
+                ),
+          ]);
+
+          if (!signal?.aborted && (lateSegments.length > 0 || lateNerves.length > 0)) {
+            const lateReconciled = buildReconciledExamData({
+              rawFindings,
+              rawToothSegments: lateSegments,
+              nerveTraces: [...dcmNerveTraces, ...lateNerves],
+              modality,
+              dentitionType,
+              visibleTeeth,
+              midX,
+              occY,
+              cropRect,
+              isStl,
+              effectiveModel,
+            });
+            workingExam = {
+              ...workingExam,
+              findings: lateReconciled.findings,
+              findingsCount: lateReconciled.findings.length,
+              criticalAlertsCount: lateReconciled.findings.filter((f) => f.severity === 'critical').length,
+              detectedTeeth: lateReconciled.detectedTeeth,
+              archGeometry: lateReconciled.remappedArch,
+              wasRefined: lateReconciled.wasRefined || workingExam.wasRefined,
+            };
+            changed = true;
+          }
         }
-        return refinedExam;
+
+        if (!signal?.aborted && dataUrl && shouldRunBackgroundZoom(modality, workingExam.findings)) {
+          onProgress?.({
+            stage: 'zoom_background',
+            label: 'Refinando achados críticos em alta ampliação...',
+            stepIndex: 3,
+            totalSteps: 3,
+          });
+          const zoomRes = await verifyFindingsWithZoomCrops(dataUrl, workingExam.findings, signal);
+          if (zoomRes.verified && !signal?.aborted) {
+            const refinedTeeth = syncDetectedTeethWithFindings(
+              workingExam.detectedTeeth || [],
+              zoomRes.findings,
+              workingExam.modality
+            );
+            workingExam = {
+              ...workingExam,
+              findings: zoomRes.findings,
+              findingsCount: zoomRes.findings.length,
+              criticalAlertsCount: zoomRes.findings.filter((f) => f.severity === 'critical').length,
+              detectedTeeth: refinedTeeth,
+              wasRefined: true,
+            };
+            changed = true;
+          }
+        }
+
+        if (!changed || signal?.aborted) return null;
+        if (cacheKey) {
+          void updateCachedExam(cacheKey, workingExam, briefChatReply);
+        }
+        return workingExam;
       } catch (err) {
         if (!isAbortError(err)) {
-          console.warn('Background zoom refinement skipped:', err);
+          console.warn('Background refinement skipped:', err);
         }
         return null;
       }
@@ -2034,7 +2031,7 @@ export async function refineExamContoursWithMasksAI(params: {
     throw new Error('Contornos pixel-a-pixel disponíveis para panorâmica, periapical, radiodôntica e intraoral.');
   }
 
-  const cropped = await detectAndCropLetterbox(sourceDataUrl, exam.imageBase64 || '');
+  const cropped = await detectAndCropLetterbox(sourceDataUrl, exam.imageBase64 || '', 1536, 0.88);
   throwIfAborted(signal);
 
   const midX = exam.archGeometry?.midlineX ?? 500;

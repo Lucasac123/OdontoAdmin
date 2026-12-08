@@ -258,7 +258,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       stage: 'preprocessing',
       label: 'Preparando arquivo de exame...',
       stepIndex: 1,
-      totalSteps: 4,
+      totalSteps: 3,
     });
 
     try {
@@ -408,7 +408,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           ? 'Reanalisando com Gemini Pro...'
           : 'Reanalisando exame com IA...',
       stepIndex: 1,
-      totalSteps: 4,
+      totalSteps: 3,
     });
     try {
       const { exam: analyzed, backgroundRefinement } = await analyzeVisualExamWithAI({

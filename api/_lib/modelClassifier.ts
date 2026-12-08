@@ -257,8 +257,11 @@ export function inferModelTier(model: DiscoveredModel): ModelTier {
     }
   }
 
-  // 3) Pro / deep-reasoning cues
-  if (PRO_PATTERNS.some((p) => p.test(id))) {
+  // 3) Pro / deep-reasoning cues (and Gemini 4+ flagship codenames without flash/lite)
+  if (
+    PRO_PATTERNS.some((p) => p.test(id)) ||
+    (/^gemini-(?:[4-9]|[1-9]\d)\b/i.test(id) && !/\b(flash|lite)\b/i.test(id))
+  ) {
     // Distinguish "flash" vs "pro" cleanly: e.g., "gemini-2.5-flash-thinking" is balanced/pro;
     // "flash" without "pro"/"opus"/"reasoner" stays balanced.
     if (/\bflash\b/i.test(id) && !/\b(pro|thinking|reasoner)\b/i.test(id)) {
@@ -353,6 +356,11 @@ export function rankModelsForTier(
       const perMillion = rawModel.promptPricePerToken * 1_000_000;
       if (perMillion <= 0.15) score += 12;
       else if (perMillion <= 0.4) score += 6;
+    }
+
+    // For Balanced tier, strongly prefer real Flash models over non-flash codenames
+    if (targetTier === 'balanced' && /\bflash\b/i.test(lower) && !/\b(lite|pro)\b/i.test(lower)) {
+      score += 16;
     }
 
     // For Pro tier, slightly reward larger context window / explicit reasoning models

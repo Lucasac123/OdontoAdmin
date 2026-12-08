@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { LetterboxCropResult } from '../utils/aiFileUtils';
 import {
   applyClaheToRgba,
   detectLetterboxBounds,
@@ -236,4 +237,20 @@ test('parseSegmentationResponse, resolveVisualModel, and assignFdiWithMissingInf
     aligned.teeth.map((t) => t.toothNumber),
     [11, 21]
   );
+
+  // Compile-time check that LetterboxCropResult includes width & height for aspect ratio detection
+  const sampleCrop: LetterboxCropResult = {
+    base64: 'AA==',
+    segBase64: 'AA==',
+    highResSegBase64: 'AA==',
+    triageBase64: 'AA==',
+    boxesBase64: 'AA==',
+    mimeType: 'image/webp',
+    dataUrl: 'data:image/webp;base64,AA==',
+    cropRect: { x: 0, y: 0, w: 1, h: 1 },
+    wasCropped: false,
+    width: 1024,
+    height: 587,
+  };
+  assert.ok(sampleCrop.width / sampleCrop.height >= 1.45);
 });

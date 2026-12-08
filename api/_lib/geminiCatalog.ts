@@ -18,7 +18,7 @@ import {
 } from './modelClassifier.js';
 
 const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const DISCOVERY_TIMEOUT_MS = 3500;
+const DISCOVERY_TIMEOUT_MS = 1500;
 const COOLDOWN_404_MS = 30 * 60 * 1000; // 30 minutes for retired/unavailable models
 const COOLDOWN_TRANSIENT_MS = 2 * 60 * 1000; // 2 minutes for 429/503 spikes
 

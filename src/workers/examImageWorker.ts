@@ -6,9 +6,8 @@ export interface WorkerLetterboxRequest {
   id: number;
   type: 'letterbox';
   blob: Blob;
-  maxClinicalDim?: number;
-  maxBoxesDim?: number;
-  maxTriageDim?: number;
+  maxDim?: number;
+  quality?: number;
 }
 
 export interface WorkerClaheRequest {
@@ -34,6 +33,8 @@ export interface WorkerLetterboxResult {
   dataUrl: string;
   cropRect: { x: number; y: number; w: number; h: number };
   wasCropped: boolean;
+  width: number;
+  height: number;
 }
 
 export interface WorkerClaheResult {
@@ -116,9 +117,8 @@ async function encodeScaledOffscreen(
 }
 
 async function handleLetterbox(req: WorkerLetterboxRequest): Promise<WorkerLetterboxResult> {
-  const maxClinicalDim = req.maxClinicalDim ?? 1536;
-  const maxBoxesDim = req.maxBoxesDim ?? 1280;
-  const maxTriageDim = req.maxTriageDim ?? 512;
+  const maxDim = req.maxDim ?? 1280;
+  const quality = req.quality ?? 0.85;
 
   const bitmap = await createImageBitmap(req.blob);
   const w = bitmap.width;
@@ -157,22 +157,20 @@ async function handleLetterbox(req: WorkerLetterboxRequest): Promise<WorkerLette
     }
   }
 
-  const [clinical, boxes, triage] = await Promise.all([
-    encodeScaledOffscreen(activeCanvas, maxClinicalDim, 0.88),
-    encodeScaledOffscreen(activeCanvas, maxBoxesDim, 0.84),
-    encodeScaledOffscreen(activeCanvas, maxTriageDim, 0.78),
-  ]);
+  const encoded = await encodeScaledOffscreen(activeCanvas, maxDim, quality);
 
   return {
-    base64: clinical.base64,
-    segBase64: boxes.base64,
-    highResSegBase64: clinical.base64,
-    triageBase64: triage.base64,
-    boxesBase64: boxes.base64,
-    mimeType: clinical.mimeType,
-    dataUrl: clinical.dataUrl,
+    base64: encoded.base64,
+    segBase64: encoded.base64,
+    highResSegBase64: encoded.base64,
+    triageBase64: encoded.base64,
+    boxesBase64: encoded.base64,
+    mimeType: encoded.mimeType,
+    dataUrl: encoded.dataUrl,
     cropRect,
     wasCropped: bounds.wasCropped,
+    width: activeCanvas.width,
+    height: activeCanvas.height,
   };
 }
 

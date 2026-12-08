@@ -119,10 +119,26 @@ async function verifyJwtWithGoogleCerts(
   }
 
   let certs = await getGooglePublicCerts(false);
+  if (!certs) {
+    return {
+      ok: false,
+      uid: '',
+      status: 503,
+      message: 'Certificados públicos do Google indisponíveis no momento.',
+    };
+  }
   let cert = certs?.[String(header.kid)];
   if (!cert) {
     // Google may have rotated signing keys while cachedCerts was warm in Lambda memory
     certs = await getGooglePublicCerts(true);
+    if (!certs) {
+      return {
+        ok: false,
+        uid: '',
+        status: 503,
+        message: 'Certificados públicos do Google indisponíveis no momento.',
+      };
+    }
     cert = certs?.[String(header.kid)];
   }
   if (!cert) {
@@ -189,9 +205,27 @@ export async function verifyFirebaseIdToken(
     tokenCache.set(idToken, { uid, expiresAt: now + TOKEN_CACHE_TTL_MS });
   };
 
-  const firebaseApiKey = getFirebaseApiKey();
   const firebaseProjectId = getFirebaseProjectId();
 
+  // Prefer fast local RS256 JWT verification using cached Google public certs (<1ms warm)
+  if (firebaseProjectId) {
+    try {
+      const jwtResult = await verifyJwtWithGoogleCerts(idToken, firebaseProjectId);
+      if (jwtResult.ok) {
+        cacheValidToken(jwtResult.uid);
+        return jwtResult;
+      }
+      // Only return 401 immediately when token signature/claims are invalid;
+      // if certs could not be fetched, fall through to Identity Toolkit below.
+      if (jwtResult.status === 401) {
+        return jwtResult;
+      }
+    } catch (err) {
+      console.warn('[verifyFirebaseAuth] Local JWT verification failed, trying Identity Toolkit:', err);
+    }
+  }
+
+  const firebaseApiKey = getFirebaseApiKey();
   if (firebaseApiKey) {
     try {
       const verifyRes = await fetch(
@@ -221,9 +255,8 @@ export async function verifyFirebaseIdToken(
             message: 'Sessão inválida ou expirada. Faça login novamente.',
           };
         }
-        // Key may have HTTP-referer restrictions or transient error: fall through to JWT cert verification
         console.warn(
-          `[verifyFirebaseAuth] Identity Toolkit returned ${verifyRes.status} (${errMsg || 'no message'}), falling back to JWT cert verification.`
+          `[verifyFirebaseAuth] Identity Toolkit returned ${verifyRes.status} (${errMsg || 'no message'}).`
         );
       } else {
         const data = await verifyRes.json().catch(() => null);
@@ -237,26 +270,6 @@ export async function verifyFirebaseIdToken(
       }
     } catch (err) {
       console.error('[verifyFirebaseAuth] Token verification via Identity Toolkit failed:', err);
-      if (!firebaseProjectId) {
-        return {
-          ok: false,
-          uid: '',
-          status: 503,
-          message: 'Serviço de autenticação temporariamente indisponível. Tente novamente.',
-        };
-      }
-    }
-  }
-
-  if (firebaseProjectId) {
-    try {
-      const jwtResult = await verifyJwtWithGoogleCerts(idToken, firebaseProjectId);
-      if (jwtResult.ok) {
-        cacheValidToken(jwtResult.uid);
-      }
-      return jwtResult;
-    } catch (err) {
-      console.error('[verifyFirebaseAuth] Fallback JWT verification failed:', err);
       return {
         ok: false,
         uid: '',

@@ -223,3 +223,22 @@ test('Legacy stored models migrate cleanly to universal tier IDs', () => {
   assert.equal(detectWebSearchIntent('Qual o valor da anuidade CRO-SP?'), true);
   assert.equal(detectWebSearchIntent('Qual dente é o 36 na notação FDI?'), false);
 });
+
+test('Gemini 4 non-flash codenames classify as pro so balanced tier prioritizes real Flash models', () => {
+  assert.equal(inferModelTier({ id: 'gemini-4-argon' }), 'pro');
+  assert.equal(inferModelTier({ id: 'gemini-4-carbon' }), 'pro');
+  assert.equal(inferModelTier({ id: 'gemini-4-hydrogen' }), 'pro');
+  assert.equal(inferModelTier({ id: 'gemini-4-flash' }), 'balanced');
+
+  const catalog = parseModelsApiPayload({
+    models: [
+      { name: 'models/gemini-4-argon', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-4-carbon', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.8-flash-lite', supportedGenerationMethods: ['generateContent'] },
+    ],
+  });
+
+  assert.equal(rankModelsForTier(catalog, 'balanced')[0].id, 'gemini-3.8-flash');
+  assert.equal(rankModelsForTier(catalog, 'lite')[0].id, 'gemini-3.8-flash-lite');
+});
