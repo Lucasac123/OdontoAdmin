@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Instagram,
   Loader2,
+  Maximize2,
   Pause,
   Pencil,
   Play,
@@ -17,6 +18,7 @@ import {
   Share2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { ClinicProfile } from '../../../../hooks/useClinicProfile';
 import {
@@ -38,6 +40,10 @@ import {
   LoadedStudioMedia,
 } from '../../../../utils/marketingStudioRenderer';
 import { exportQuickPlatformVideo } from '../../../../utils/studioVideoRenderer';
+import {
+  exportCustomHyperframesAsWebm,
+  exportCustomHyperframesSlideAsPng,
+} from '../../../../utils/hyperframesCaptureExporter';
 import {
   publishStudioProjectToInstagram,
   uploadFileToStudioBlob,
@@ -93,6 +99,9 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   const [showSafeZones, setShowSafeZones] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [inlineEditing, setInlineEditing] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const fullscreenIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [fullscreenDims, setFullscreenDims] = useState({ width: 960, height: 540 });
 
   const [isExportingPng, setIsExportingPng] = useState(false);
   const [isExportingVideo, setIsExportingVideo] = useState(false);
@@ -101,6 +110,17 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   const [exportPlatform] = useState<StudioExportPlatform>('reels');
 
   const isVideoEditMode = project.mode === 'video_edit' && Boolean(project.videoEdit);
+  const isCustomCodeMode =
+    project.mode === 'hyperframes_code' && Boolean(project.customHyperframes?.html);
+  const isCustomSlidesMode =
+    isCustomCodeMode && project.customHyperframes?.engine === 'html-slides';
+  const customChapters =
+    isCustomCodeMode && !isCustomSlidesMode
+      ? project.customHyperframes?.chapters || []
+      : [];
+  const customSlideCount = isCustomSlidesMode
+    ? Math.max(1, project.customHyperframes?.slideCount || 1)
+    : 0;
   const formatCfg = getFormatConfig(project.format);
 
   const compiled = useMemo(
@@ -140,7 +160,13 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
     const el = stageWrapperRef.current;
     if (!el) return;
     const update = () => {
-      const maxW = Math.min(el.clientWidth || 320, compiled.height > compiled.width ? 340 : 400);
+      const capW =
+        compiled.width > compiled.height
+          ? 680
+          : compiled.height > compiled.width
+            ? 340
+            : 400;
+      const maxW = Math.min(el.clientWidth || 320, capW);
       setStageWidthPx(Math.max(240, maxW));
     };
     update();
@@ -154,9 +180,37 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   const scaleFactor = stageWidthPx / compiled.width;
   const stageHeightPx = Math.round(compiled.height * scaleFactor);
 
-  // PostMessage helpers to HyperFrames iframe
+  // Compute fullscreen viewport scaling when modal is open
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const updateFs = () => {
+      const maxW = Math.max(320, window.innerWidth - 96);
+      const maxH = Math.max(240, window.innerHeight - 170);
+      const scale = Math.min(maxW / compiled.width, maxH / compiled.height, 1);
+      setFullscreenDims({
+        width: Math.round(compiled.width * scale),
+        height: Math.round(compiled.height * scale),
+      });
+    };
+    updateFs();
+    window.addEventListener('resize', updateFs);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', updateFs);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isFullscreen, compiled.width, compiled.height]);
+
+  // PostMessage helpers to HyperFrames iframe(s)
   const postSeek = (t: number) => {
     iframeRef.current?.contentWindow?.postMessage(
+      { type: 'hf:seek', timeSec: t },
+      '*'
+    );
+    fullscreenIframeRef.current?.contentWindow?.postMessage(
       { type: 'hf:seek', timeSec: t },
       '*'
     );
@@ -167,21 +221,26 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       { type: 'hf:play', playing, timeSec: t },
       '*'
     );
+    fullscreenIframeRef.current?.contentWindow?.postMessage(
+      { type: 'hf:play', playing, timeSec: t },
+      '*'
+    );
   };
 
   useEffect(() => {
     setIsPlaying(false);
-    const start = isVideoEditMode
-      ? 0
-      : getSceneStartTime(project.scenes, selectedSceneIndex);
+    const start =
+      isVideoEditMode || isCustomCodeMode
+        ? 0
+        : getSceneStartTime(project.scenes, selectedSceneIndex);
     setCurrentTime(start);
-  }, [project.id, project.format, isVideoEditMode]);
+  }, [project.id, project.format, project.mode, isVideoEditMode, isCustomCodeMode]);
 
   useEffect(() => {
     if (!isPlaying) {
       postSeek(currentTime);
     }
-  }, [currentTime, isPlaying, compiled.html]);
+  }, [currentTime, isPlaying, compiled.html, isFullscreen]);
 
   useEffect(() => {
     const orig = isMuted
@@ -198,7 +257,11 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       { type: 'hf:volume', original: orig, voiceover: vo },
       '*'
     );
-  }, [isMuted, project.originalAudioVolume, project.voiceoverVolume, compiled.html]);
+    fullscreenIframeRef.current?.contentWindow?.postMessage(
+      { type: 'hf:volume', original: orig, voiceover: vo },
+      '*'
+    );
+  }, [isMuted, project.originalAudioVolume, project.voiceoverVolume, compiled.html, isFullscreen]);
 
   // Playback animation loop
   useEffect(() => {
@@ -223,10 +286,18 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       setCurrentTime(nextTime);
       postSeek(nextTime);
 
-      if (!isVideoEditMode) {
+      if (!isVideoEditMode && !isCustomCodeMode) {
         const active = getSceneAtTime(project.scenes, nextTime);
         if (active && active.sceneIndex !== selectedSceneIndex) {
           onSelectSceneIndex(active.sceneIndex);
+        }
+      } else if (customChapters.length > 1) {
+        let activeChapIdx = 0;
+        for (let i = 0; i < customChapters.length; i++) {
+          if (nextTime >= customChapters[i].startSec) activeChapIdx = i;
+        }
+        if (activeChapIdx !== selectedSceneIndex) {
+          onSelectSceneIndex(activeChapIdx);
         }
       }
 
@@ -269,6 +340,38 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       return [{ blob: res.blob, fileName: res.fileName, isVideo: true }];
     }
 
+    if (isCustomCodeMode) {
+      if (isCustomSlidesMode) {
+        const count = project.format === 'carousel' ? customSlideCount : 1;
+        const files: { blob: Blob; fileName: string; isVideo: boolean }[] = [];
+        for (let i = 0; i < count; i++) {
+          const idx = project.format === 'carousel' ? i : selectedSceneIndex;
+          const res = await exportCustomHyperframesSlideAsPng({
+            html: compiled.html,
+            width: compiled.width,
+            height: compiled.height,
+            slideIndex: idx,
+            title: project.title,
+            skipDownload,
+          });
+          files.push({ blob: res.blob, fileName: res.fileName, isVideo: false });
+        }
+        return files;
+      }
+      const res = await exportCustomHyperframesAsWebm({
+        html: compiled.html,
+        width: compiled.width,
+        height: compiled.height,
+        durationSec: compiled.durationSec,
+        title: project.title,
+        voiceoverUrl: project.voiceoverUrl,
+        voiceoverVolume: project.voiceoverVolume,
+        skipDownload,
+        onProgress: (pct) => setExportProgress(pct),
+      });
+      return [{ blob: res.blob, fileName: res.fileName, isVideo: true }];
+    }
+
     if (formatCfg.isVideo) {
       if (directOmniVideoUrl && skipDownload) {
         return [{ externalUrl: directOmniVideoUrl, fileName: 'reels.mp4', isVideo: true }];
@@ -305,6 +408,20 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   const handleExportPng = async () => {
     setIsExportingPng(true);
     try {
+      if (isCustomSlidesMode) {
+        await exportCustomHyperframesSlideAsPng({
+          html: compiled.html,
+          width: compiled.width,
+          height: compiled.height,
+          slideIndex: selectedSceneIndex,
+          title: project.title,
+        });
+        onExportFeedback({
+          type: 'success',
+          text: `Slide ${selectedSceneIndex + 1} PNG (${compiled.width}×${compiled.height}) exportado.`,
+        });
+        return;
+      }
       const idx = formatCfg.isVideo
         ? getSceneAtTime(project.scenes, currentTime)?.sceneIndex ?? selectedSceneIndex
         : selectedSceneIndex;
@@ -326,6 +443,23 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
   const handleExportAllSlides = async () => {
     setIsExportingPng(true);
     try {
+      if (isCustomSlidesMode) {
+        for (let i = 0; i < customSlideCount; i++) {
+          await exportCustomHyperframesSlideAsPng({
+            html: compiled.html,
+            width: compiled.width,
+            height: compiled.height,
+            slideIndex: i,
+            title: project.title,
+          });
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        onExportFeedback({
+          type: 'success',
+          text: `${customSlideCount} slides PNG exportados em alta definição.`,
+        });
+        return;
+      }
       for (let i = 0; i < project.scenes.length; i++) {
         await exportSceneAsPng(project, i, clinicProfile, mediaMap, logoImage);
         await new Promise((r) => setTimeout(r, 200));
@@ -349,7 +483,22 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
     setIsExportingVideo(true);
     setExportProgress(0);
     try {
-      if (isVideoEditMode && project.videoEdit) {
+      if (isCustomCodeMode && !isCustomSlidesMode) {
+        const res = await exportCustomHyperframesAsWebm({
+          html: compiled.html,
+          width: compiled.width,
+          height: compiled.height,
+          durationSec: compiled.durationSec,
+          title: project.title,
+          voiceoverUrl: project.voiceoverUrl,
+          voiceoverVolume: project.voiceoverVolume,
+          onProgress: (pct) => setExportProgress(pct),
+        });
+        onExportFeedback({
+          type: 'success',
+          text: `Vídeo "${res.fileName}" exportado (${compiled.width}×${compiled.height}) com áudio sincronizado!`,
+        });
+      } else if (isVideoEditMode && project.videoEdit) {
         const res = await exportQuickPlatformVideo(
           project.videoEdit,
           exportPlatform,
@@ -548,8 +697,41 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
     }
   };
 
+  const navCount = isCustomSlidesMode
+    ? customSlideCount
+    : isCustomCodeMode
+      ? customChapters.length
+      : project.scenes.length;
   const canPrevSlide = selectedSceneIndex > 0;
-  const canNextSlide = selectedSceneIndex < project.scenes.length - 1;
+  const canNextSlide = selectedSceneIndex < navCount - 1;
+
+  const handleJumpToNavIndex = (nextIdx: number) => {
+    if (nextIdx < 0 || nextIdx >= navCount) return;
+    setIsPlaying(false);
+    onSelectSceneIndex(nextIdx);
+    if (isCustomSlidesMode) {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'hf:slide', slideIndex: nextIdx },
+        '*'
+      );
+      fullscreenIframeRef.current?.contentWindow?.postMessage(
+        { type: 'hf:slide', slideIndex: nextIdx },
+        '*'
+      );
+      return;
+    }
+    if (isCustomCodeMode && customChapters[nextIdx]) {
+      const targetTime = customChapters[nextIdx].startSec;
+      setCurrentTime(targetTime);
+      postSeek(targetTime);
+      return;
+    }
+    if (formatCfg.isVideo) {
+      const targetTime = getSceneStartTime(project.scenes, nextIdx);
+      setCurrentTime(targetTime);
+      postSeek(targetTime);
+    }
+  };
 
   return (
     <section
@@ -567,7 +749,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {!isVideoEditMode && onUpdateScene && (
+          {!isVideoEditMode && !isCustomCodeMode && onUpdateScene && (
             <button
               type="button"
               onClick={() => setInlineEditing((v) => !v)}
@@ -607,6 +789,15 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             <Grid className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
             <span>Safe zone</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen(true)}
+            title="Assistir em tela cheia"
+            className="h-8 sm:h-7 px-2.5 rounded-md border border-border-subtle bg-bg text-text-secondary hover:text-text-primary text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+            <span>Tela cheia</span>
+          </button>
         </div>
       </div>
 
@@ -640,7 +831,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       </div>
 
       {/* Quick Inline Stage Editor */}
-      {inlineEditing && !isVideoEditMode && onUpdateScene && project.scenes[selectedSceneIndex] && (
+      {inlineEditing && !isVideoEditMode && !isCustomCodeMode && onUpdateScene && project.scenes[selectedSceneIndex] && (
         <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
           <div className="flex items-center justify-between text-[11px] text-text-secondary">
             <span>Edição direta · Cena {selectedSceneIndex + 1}</span>
@@ -698,9 +889,9 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
       )}
 
       {/* Playback / Slide Controls */}
-      {(isVideoEditMode || formatCfg.isVideo || project.scenes.length > 1) && (
+      {(isVideoEditMode || formatCfg.isVideo || navCount > 1) && (
         <div className="space-y-2">
-          {(isVideoEditMode || formatCfg.isVideo) && (
+          {(isVideoEditMode || (formatCfg.isVideo && !isCustomSlidesMode)) && (
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -746,25 +937,26 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             </div>
           )}
 
-          {!isVideoEditMode && project.scenes.length > 1 && (
+          {!isVideoEditMode && navCount > 1 && (
             <div className="flex items-center justify-between gap-2 text-xs">
               <button
                 type="button"
                 disabled={!canPrevSlide}
-                onClick={() => onSelectSceneIndex(selectedSceneIndex - 1)}
+                onClick={() => handleJumpToNavIndex(selectedSceneIndex - 1)}
                 className="px-2.5 py-1.5 rounded-lg border border-border-subtle bg-bg text-text-primary disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 Anterior
               </button>
-              <span className="font-mono text-[11px] text-text-secondary">
-                {project.format === 'carousel' ? 'Slide' : 'Cena'}{' '}
-                {selectedSceneIndex + 1} de {project.scenes.length}
+              <span className="font-mono text-[11px] text-text-secondary truncate max-w-[200px]">
+                {isCustomCodeMode && !isCustomSlidesMode && customChapters[selectedSceneIndex]
+                  ? `${selectedSceneIndex + 1}/${navCount} · ${customChapters[selectedSceneIndex].label}`
+                  : `${project.format === 'carousel' ? 'Slide' : 'Cena'} ${selectedSceneIndex + 1} de ${navCount}`}
               </span>
               <button
                 type="button"
                 disabled={!canNextSlide}
-                onClick={() => onSelectSceneIndex(selectedSceneIndex + 1)}
+                onClick={() => handleJumpToNavIndex(selectedSceneIndex + 1)}
                 className="px-2.5 py-1.5 rounded-lg border border-border-subtle bg-bg text-text-primary disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
               >
                 Próximo
@@ -861,7 +1053,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
                 ) : (
                   <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
                 )}
-                Baixar {project.scenes.length} PNGs
+                Baixar {isCustomSlidesMode ? customSlideCount : project.scenes.length} PNGs
               </button>
               <button
                 type="button"
@@ -942,6 +1134,99 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Fullscreen HyperFrames Viewer */}
+      {isFullscreen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Visualização em tela cheia"
+          className="fixed inset-0 z-50 bg-black/92 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3"
+        >
+          <div className="w-full max-w-5xl flex items-center justify-between text-white text-xs">
+            <span className="font-medium truncate">
+              {project.title} · {compiled.width}×{compiled.height}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setIsFullscreen(false);
+              }}
+              aria-label="Fechar tela cheia"
+              className="h-8 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              Fechar
+            </button>
+          </div>
+
+          <div
+            style={{
+              width: `${fullscreenDims.width}px`,
+              height: `${fullscreenDims.height}px`,
+            }}
+            className="relative rounded-xl overflow-hidden border border-white/15 bg-black shadow-2xl shrink-0"
+          >
+            <iframe
+              ref={fullscreenIframeRef}
+              title="Preview HyperFrames Tela Cheia"
+              srcDoc={compiled.html}
+              sandbox="allow-scripts allow-same-origin"
+              style={{
+                width: `${compiled.width}px`,
+                height: `${compiled.height}px`,
+                transform: `scale(${fullscreenDims.width / compiled.width})`,
+                transformOrigin: 'top left',
+                border: 0,
+                display: 'block',
+              }}
+            />
+          </div>
+
+          {(isVideoEditMode || (formatCfg.isVideo && !isCustomSlidesMode)) && (
+            <div className="w-full max-w-2xl flex items-center gap-2.5 bg-white/10 px-3.5 py-2 rounded-xl text-white">
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                className="p-2 rounded-lg bg-accent hover:bg-accent-hover text-white cursor-pointer shrink-0"
+                aria-label={isPlaying ? 'Pausar' : 'Reproduzir'}
+              >
+                {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setCurrentTime(0);
+                  postSeek(0);
+                }}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                aria-label="Voltar ao início"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={totalDuration}
+                step={0.05}
+                value={Math.min(currentTime, totalDuration)}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setIsPlaying(false);
+                  setCurrentTime(next);
+                  postSeek(next);
+                }}
+                className="flex-1 accent-accent cursor-pointer"
+              />
+              <span className="text-[11px] font-mono tabular-nums shrink-0">
+                {formatTimecode(currentTime)} / {formatTimecode(totalDuration)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };

@@ -64,6 +64,8 @@ import {
   formatFileSize,
 } from '../utils/aiFileUtils';
 import { getGreetingByHour } from '../utils/dashboardMetrics';
+import { formatDentistGreetingName } from '../utils/userGender';
+import { useClinicProfile } from '../hooks/useClinicProfile';
 import {
   getRememberedAISessionId,
   setRememberedAISession,
@@ -99,6 +101,7 @@ const MAX_PERSISTED_SESSIONS = 25;
 
 export const AIAssistant: React.FC = () => {
   const { user } = useAuth();
+  const clinicProfile = useClinicProfile();
   const { storageLocation } = useStorage();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -2307,16 +2310,7 @@ export const AIAssistant: React.FC = () => {
                   <div className="text-center space-y-1.5">
                     <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
                       <span className="brand-gradient-text">
-                        {(() => {
-                          const raw = (user?.displayName || '').trim();
-                          const tokens = raw ? raw.split(/\s+/) : [];
-                          const greetingName = !raw
-                            ? 'Doutor(a)'
-                            : /^(dr\.?|dra\.?|dr\(a\)\.?)$/i.test(tokens[0]) && tokens[1]
-                              ? `${tokens[0]} ${tokens[1]}`
-                              : `Dr(a). ${tokens[0]}`;
-                          return `${getGreetingByHour()}, ${greetingName}`;
-                        })()}
+                        {`${getGreetingByHour()}, ${formatDentistGreetingName(clinicProfile.dentistName || user?.displayName || '', clinicProfile.gender)}`}
                       </span>
                     </h1>
                     <p className="text-sm text-text-secondary">

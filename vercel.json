@@ -182,7 +182,7 @@
       "destination": "/api/whatsapp-reminders?route=send-reminder"
     },
     {
-      "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js|icon(?:-.*)?\\.png|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|.*\\.).*)",
       "destination": "/index.html"
     }
   ]

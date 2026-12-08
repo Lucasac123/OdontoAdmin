@@ -71,6 +71,7 @@ const FORMAT_META: Record<
   carousel: { label: 'Carrossel', dotClass: 'bg-sky-600' },
   post: { label: 'Post', dotClass: 'bg-emerald-600' },
   story: { label: 'Story', dotClass: 'bg-amber-500' },
+  landscape: { label: 'Vídeo 16:9', dotClass: 'bg-indigo-600' },
 };
 
 export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({

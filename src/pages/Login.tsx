@@ -3,9 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import { motion } from 'motion/react';
 import { Logo } from '../components/Logo';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, Eye, EyeOff, AlertCircle, Copy, Check, ExternalLink } from 'lucide-react';
+import { Loader2, Eye, EyeOff, AlertCircle, Copy, Check, ExternalLink, ChevronDown } from 'lucide-react';
 import { firebaseProjectId } from '../firebase';
 import { buildFirebaseAuthorizedDomainsUrl } from '../utils/logoUtils';
+import { USER_GENDER_OPTIONS, UserGender } from '../utils/userGender';
 
 export const Login: React.FC = () => {
   const { signIn, signInWithEmail, signUpWithEmail, resetPassword, user, isSigningIn, authError, clearAuthError } = useAuth();
@@ -17,6 +18,7 @@ export const Login: React.FC = () => {
   const [phone, setPhone] = React.useState('');
   const [birthDate, setBirthDate] = React.useState('');
   const [cro, setCro] = React.useState('');
+  const [gender, setGender] = React.useState<UserGender | ''>('');
   const [rememberMe, setRememberMe] = React.useState(true);
   const [isSignUp, setIsSignUp] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
@@ -118,7 +120,7 @@ export const Login: React.FC = () => {
                 setFormMessage({ text: 'As senhas informadas não coincidem', type: 'error' });
                 return;
               }
-              signUpWithEmail(email, password, name, phone, birthDate, cro);
+              signUpWithEmail(email, password, name, phone, birthDate, cro, gender);
             } else {
               signInWithEmail(email, password, rememberMe);
             }
@@ -136,6 +138,25 @@ export const Login: React.FC = () => {
                 className={inputClass}
                 required
               />
+              <div className="relative w-full">
+                <select
+                  aria-label="Gênero"
+                  value={gender}
+                  onChange={(e) => setGender(e.target.value as UserGender | '')}
+                  className={`${inputClass} appearance-none pr-9 cursor-pointer ${gender === '' ? 'text-text-muted' : ''}`}
+                  required
+                >
+                  <option value="" disabled className="bg-surface text-text-muted">
+                    Gênero
+                  </option>
+                  {USER_GENDER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value} className="bg-surface text-text-primary">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-text-muted pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" strokeWidth={1.5} />
+              </div>
               <input
                 type="date"
                 placeholder="Data de nascimento"

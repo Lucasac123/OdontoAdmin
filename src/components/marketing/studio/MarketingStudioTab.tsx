@@ -43,6 +43,7 @@ import {
   createProjectFromPreset,
   createStudioId,
   DEFAULT_STUDIO_BRAND_KIT,
+  getFormatConfig,
   STUDIO_PRESET_TEMPLATES,
 } from '../../../utils/marketingStudioUtils';
 import {
@@ -58,9 +59,12 @@ import { downloadSrtFile } from '../../../utils/studioVideoRenderer';
 import { formatShortDateBr } from '../../../utils/studioCalendarUtils';
 import { LoadedStudioMedia } from '../../../utils/marketingStudioRenderer';
 import {
+  detectPromptRequestedFormat,
   extractMediaAssetFromFile,
   extractVisualStyleFromLinkWithAI,
   generateThreeDirectionsWithAI,
+  promptRequestsVoiceover,
+  runHyperframesCodeDirectorWithAI,
   runStudioDirectorWithAI,
 } from '../../../services/marketingStudioAiService';
 import {
@@ -138,7 +142,9 @@ function getInitialStudioView(): {
 
 function deriveCreateModeFromProject(proj: StudioProject): StudioCreateMode {
   if (proj.mode === 'video_edit') return 'video_edit';
-  if (proj.format === 'reels' || proj.format === 'story') return 'reels_story';
+  if (proj.format === 'reels' || proj.format === 'story' || proj.format === 'landscape') {
+    return 'reels_story';
+  }
   return 'post_carousel';
 }
 
@@ -200,8 +206,20 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     initialRoute.requestedVideoEdit ? 'video_edit' : deriveCreateModeFromProject(project)
   );
   const [applyStyleToNewTemplates, setApplyStyleToNewTemplates] = useState(true);
+  const [postEngineMode, setPostEngineMode] = useState<'free' | 'templates'>(() =>
+    project.mode === 'hyperframes_code' ? 'free' : 'free'
+  );
   const [isSavingProject, setIsSavingProject] = useState(false);
+  const [autosaveState, setAutosaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [lastAutosavedAt, setLastAutosavedAt] = useState<string | null>(null);
   const [isSavingBrandKit, setIsSavingBrandKit] = useState(false);
+
+  const hasUserMutationsRef = useRef(false);
+  const lastPersistedStampRef = useRef<string>('');
+  const savedProjectsRef = useRef(savedProjects);
+  savedProjectsRef.current = savedProjects;
+  const projectRef = useRef(project);
+  projectRef.current = project;
   const [banner, setBanner] = useState<{
     type: 'success' | 'error' | 'info';
     text: string;
@@ -286,7 +304,11 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         mode: 'composition',
         format: targetFmt,
       }));
-      setCreateMode(targetFmt === 'reels' || targetFmt === 'story' ? 'reels_story' : 'post_carousel');
+      setCreateMode(
+        targetFmt === 'reels' || targetFmt === 'story' || targetFmt === 'landscape'
+          ? 'reels_story'
+          : 'post_carousel'
+      );
     }
   }, [initialStudioSeed?.nonce]);
 
@@ -537,9 +559,27 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleChangeFormat = (format: StudioFormat) => {
+    hasUserMutationsRef.current = true;
+    const nextFmtCfg = getFormatConfig(format);
     setProject((prev) => {
       if (prev.format === format) return prev;
       pushUndoSnapshot(prev);
+      if (prev.mode === 'hyperframes_code' && prev.customHyperframes) {
+        const prevIsVideo = getFormatConfig(prev.format).isVideo;
+        if (prevIsVideo === nextFmtCfg.isVideo) {
+          return {
+            ...prev,
+            format,
+            customHyperframes: {
+              ...prev.customHyperframes,
+              width: nextFmtCfg.width,
+              height: nextFmtCfg.height,
+              updatedAt: new Date().toISOString(),
+            },
+            updatedAt: new Date().toISOString(),
+          };
+        }
+      }
       let nextScenes = [...prev.scenes];
       if (format === 'post' && nextScenes.length > 1) {
         nextScenes = [nextScenes[0]];
@@ -554,7 +594,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         updatedAt: new Date().toISOString(),
       };
     });
-    setCreateMode(format === 'reels' || format === 'story' ? 'reels_story' : 'post_carousel');
+    setCreateMode(nextFmtCfg.isVideo ? 'reels_story' : 'post_carousel');
     setSelectedSceneIndex(0);
   };
 
@@ -647,6 +687,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   const handleApplyAssetToActiveScene = (assetId: string) => {
     const asset = assets.find((a) => a.id === assetId);
     if (!asset) return;
+    hasUserMutationsRef.current = true;
     setProject((prev) => {
       pushUndoSnapshot(prev);
       const nextScenes = prev.scenes.map((scene, idx) => {
@@ -674,12 +715,151 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     handleApplyAssetToActiveScene(mediaId);
     setStudioView('create');
     if (createMode === 'video_edit') {
-      setCreateMode(project.format === 'reels' || project.format === 'story' ? 'reels_story' : 'post_carousel');
+      setCreateMode(
+        project.format === 'reels' || project.format === 'story' || project.format === 'landscape'
+          ? 'reels_story'
+          : 'post_carousel'
+      );
     }
     setBanner({
       type: 'success',
       text: `Foto "${target.title}" aplicada à cena ${selectedSceneIndex + 1} do editor.`,
     });
+  };
+
+  const persistStudioProject = async (
+    targetProject: StudioProject,
+    opts?: { showSuccessBanner?: boolean }
+  ) => {
+    setIsSavingProject(true);
+    setAutosaveState('saving');
+    try {
+      let projectToSave: StudioProject = {
+        ...targetProject,
+        updatedAt: targetProject.updatedAt || new Date().toISOString(),
+      };
+
+      if (
+        projectToSave.mode === 'hyperframes_code' &&
+        projectToSave.customHyperframes?.html &&
+        projectToSave.customHyperframes.html.length > 35_000 &&
+        !projectToSave.customHyperframes.htmlBlobUrl
+      ) {
+        try {
+          const htmlFile = new File(
+            [projectToSave.customHyperframes.html],
+            `${projectToSave.id}.html`,
+            { type: 'text/html' }
+          );
+          const uploaded = await uploadFileToStudioBlob(
+            htmlFile,
+            `${projectToSave.id}.html`,
+            'html'
+          );
+          if (uploaded.storage === 'blob' && uploaded.url.startsWith('https://')) {
+            projectToSave = {
+              ...projectToSave,
+              customHyperframes: {
+                ...projectToSave.customHyperframes,
+                htmlBlobUrl: uploaded.url,
+              },
+            };
+          }
+        } catch {
+          // Fallback to inline capped HTML in serializeStudioProjectsForStorage
+        }
+      }
+
+      const others = savedProjectsRef.current.filter((p) => p.id !== projectToSave.id);
+      await onSaveProjects([projectToSave, ...others]);
+      lastPersistedStampRef.current = projectToSave.updatedAt;
+      setAutosaveState('saved');
+      const nowTime = new Date();
+      setLastAutosavedAt(
+        `${String(nowTime.getHours()).padStart(2, '0')}:${String(nowTime.getMinutes()).padStart(2, '0')}`
+      );
+      if (
+        projectToSave.customHyperframes?.htmlBlobUrl &&
+        projectRef.current.id === projectToSave.id &&
+        !projectRef.current.customHyperframes?.htmlBlobUrl
+      ) {
+        setProject((prev) =>
+          prev.id === projectToSave.id && prev.customHyperframes
+            ? {
+                ...prev,
+                customHyperframes: {
+                  ...prev.customHyperframes,
+                  htmlBlobUrl: projectToSave.customHyperframes?.htmlBlobUrl || null,
+                },
+              }
+            : prev
+        );
+      }
+      if (opts?.showSuccessBanner) {
+        setBanner({
+          type: 'success',
+          text: `Projeto "${projectToSave.title}" salvo nos rascunhos da clínica.`,
+        });
+      }
+    } catch {
+      setAutosaveState('error');
+      if (opts?.showSuccessBanner) {
+        setBanner({
+          type: 'error',
+          text: 'Não foi possível salvar o projeto no momento.',
+        });
+      }
+    } finally {
+      setIsSavingProject(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!hasUserMutationsRef.current) return;
+    if (!project.updatedAt || project.updatedAt === lastPersistedStampRef.current) return;
+    const timer = setTimeout(() => {
+      void persistStudioProject(projectRef.current);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [project.id, project.updatedAt]);
+
+  const openSavedProjectInEditor = async (loaded: StudioProject) => {
+    pushUndoSnapshot(project);
+    hasUserMutationsRef.current = false;
+    lastPersistedStampRef.current = loaded.updatedAt || '';
+    let hydrated = loaded;
+    if (
+      loaded.mode === 'hyperframes_code' &&
+      loaded.customHyperframes &&
+      !loaded.customHyperframes.html?.trim() &&
+      loaded.customHyperframes.htmlBlobUrl
+    ) {
+      try {
+        const res = await fetch(loaded.customHyperframes.htmlBlobUrl);
+        if (res.ok) {
+          const html = await res.text();
+          hydrated = {
+            ...loaded,
+            customHyperframes: {
+              ...loaded.customHyperframes,
+              html,
+            },
+          };
+        }
+      } catch {
+        // Keep existing state if fetch fails
+      }
+    }
+    setProject(hydrated);
+    setCreateMode(deriveCreateModeFromProject(hydrated));
+    if (hydrated.mode === 'hyperframes_code') {
+      setPostEngineMode('free');
+    } else if (hydrated.format === 'post' || hydrated.format === 'carousel') {
+      setPostEngineMode('templates');
+    }
+    setSelectedSceneIndex(0);
+    setStudioView('create');
+    setBanner({ type: 'info', text: `Projeto "${hydrated.title}" aberto no editor.` });
   };
 
   const handleRunPrompt = async (
@@ -699,18 +879,37 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           ? { ...project, customStyle: extractedStyle }
           : project;
 
-      const { project: generated, summary } = await runStudioDirectorWithAI({
-        mode,
-        prompt: effectivePrompt,
-        targetFormat: project.format,
-        currentProject: baseProject,
-        assets,
-        autoUseClinicMedia,
-        clinicProfile,
-        brandKit,
-      });
+      const targetFmt = detectPromptRequestedFormat(prompt, project.format);
+      const targetFmtCfg = getFormatConfig(targetFmt);
+      const shouldUseHyperframesCode =
+        targetFmtCfg.isVideo ||
+        postEngineMode === 'free' ||
+        (mode === 'edit' && baseProject.mode === 'hyperframes_code');
+
+      const { project: generated, summary } = shouldUseHyperframesCode
+        ? await runHyperframesCodeDirectorWithAI({
+            mode,
+            prompt: effectivePrompt,
+            targetFormat: targetFmt,
+            currentProject: baseProject,
+            assets,
+            autoUseClinicMedia,
+            clinicProfile,
+            brandKit,
+          })
+        : await runStudioDirectorWithAI({
+            mode,
+            prompt: effectivePrompt,
+            targetFormat: targetFmt,
+            currentProject: baseProject,
+            assets,
+            autoUseClinicMedia,
+            clinicProfile,
+            brandKit,
+          });
 
       pushUndoSnapshot(project);
+      hasUserMutationsRef.current = true;
 
       const now = new Date().toISOString();
       const userMsg: StudioChatMessage = {
@@ -727,13 +926,61 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         appliedSummary: summary,
       };
 
-      setProject({
+      let finalProject: StudioProject = {
         ...generated,
-        mode: 'composition',
+        mode: shouldUseHyperframesCode ? 'hyperframes_code' : 'composition',
         promptHistory: [...project.promptHistory, userMsg, aiMsg].slice(-12),
-      });
+        updatedAt: now,
+      };
+
+      if (finalProject.customHyperframes?.narrationScript) {
+        setVoiceText(finalProject.customHyperframes.narrationScript);
+      }
+
+      setProject(finalProject);
+      setCreateMode(deriveCreateModeFromProject(finalProject));
       setSelectedSceneIndex(0);
-      setBanner({ type: 'success', text: summary });
+
+      // Auto-TTS when video prompt asks for narration/voiceover/TTS
+      let finalSummary = summary;
+      const narrationScript = finalProject.customHyperframes?.narrationScript?.trim();
+      if (
+        shouldUseHyperframesCode &&
+        getFormatConfig(finalProject.format).isVideo &&
+        promptRequestsVoiceover(prompt) &&
+        narrationScript
+      ) {
+        try {
+          setBanner({
+            type: 'info',
+            text: `${summary} Sintetizando narração (TTS) automaticamente...`,
+          });
+          const useCloned =
+            voiceEngine === 'gemini_cloned' && Boolean(brandKit.clonedVoice?.voiceId);
+          const ttsRes = await generateStudioVoiceoverWithAI({
+            text: narrationScript,
+            engine: useCloned ? 'gemini_cloned' : 'gemini_preset',
+            voiceId: useCloned ? brandKit.clonedVoice?.voiceId : undefined,
+            presetVoice,
+            style: voiceStyle,
+          });
+          finalProject = {
+            ...finalProject,
+            voiceoverUrl: ttsRes.url,
+            voiceoverEngine: ttsRes.engine,
+            originalAudioVolume: finalProject.originalAudioVolume ?? 0.35,
+            voiceoverVolume: finalProject.voiceoverVolume ?? 1,
+            updatedAt: new Date().toISOString(),
+          };
+          setProject(finalProject);
+          finalSummary = `${summary} Narração (TTS) gerada e sincronizada automaticamente.`;
+        } catch (ttsErr: any) {
+          finalSummary = `${summary} (Aviso: narração automática falhou — você pode tentar em "Narração IA": ${ttsErr?.message || 'erro'}).`;
+        }
+      }
+
+      setBanner({ type: 'success', text: finalSummary });
+      await persistStudioProject(finalProject);
       return true;
     } catch (err: any) {
       console.warn('[Studio AI Director]', err);
@@ -803,16 +1050,19 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         clinicProfile,
       });
 
+      hasUserMutationsRef.current = true;
       setExtractedStyle(style);
       setApplyStyleToNewTemplates(true);
       pushUndoSnapshot(project);
-      setProject((prev) => applyExtractedStyleToProject(prev, style));
+      const styledProject = applyExtractedStyleToProject(project, style);
+      setProject(styledProject);
       const countLabel =
         urls.length > 1 ? `${urls.length} links (${style.platform})` : style.platform;
       setBanner({
         type: 'success',
-        text: `Diretrizes "${style.styleName}" extraídas de ${countLabel} e ativadas para os novos templates.`,
+        text: `Diretrizes "${style.styleName}" extraídas de ${countLabel} e ativadas para os novos conteúdos.`,
       });
+      void persistStudioProject(styledProject);
     } catch (err: any) {
       setStyleError(
         err?.message ||
@@ -824,6 +1074,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleApplyExtractedStyle = (style: StudioExtractedStyle) => {
+    hasUserMutationsRef.current = true;
     pushUndoSnapshot(project);
     setProject((prev) => applyExtractedStyleToProject(prev, style));
     setBanner({
@@ -833,6 +1084,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleClearCustomStyle = () => {
+    hasUserMutationsRef.current = true;
     pushUndoSnapshot(project);
     setExtractedStyle(null);
     setProject((prev) => ({
@@ -857,6 +1109,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleUpdateProjectMeta = (patch: Partial<StudioProject>) => {
+    hasUserMutationsRef.current = true;
     setProject((prev) => ({
       ...prev,
       ...patch,
@@ -865,6 +1118,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleUpdateScene = (index: number, patch: Partial<StudioScene>) => {
+    hasUserMutationsRef.current = true;
     setProject((prev) => ({
       ...prev,
       scenes: prev.scenes.map((scene, i) => (i === index ? { ...scene, ...patch } : scene)),
@@ -873,6 +1127,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleUpdateBrandOverlay = (patch: Partial<StudioBrandOverlay>) => {
+    hasUserMutationsRef.current = true;
     setProject((prev) => ({
       ...prev,
       brandOverlay: { ...prev.brandOverlay, ...patch },
@@ -882,6 +1137,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
   const handleAddScene = () => {
     if (project.scenes.length >= 8) return;
+    hasUserMutationsRef.current = true;
     pushUndoSnapshot(project);
     const nextIdx = project.scenes.length;
     setProject((prev) => ({
@@ -896,6 +1152,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     if (project.scenes.length >= 8) return;
     const source = project.scenes[index];
     if (!source) return;
+    hasUserMutationsRef.current = true;
     pushUndoSnapshot(project);
     const clone: StudioScene = { ...source, id: createStudioId('scene') };
     setProject((prev) => {
@@ -908,6 +1165,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
   const handleDeleteScene = (index: number) => {
     if (project.scenes.length <= 1) return;
+    hasUserMutationsRef.current = true;
     pushUndoSnapshot(project);
     setProject((prev) => ({
       ...prev,
@@ -919,6 +1177,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
   const handleMoveScene = (fromIndex: number, toIndex: number) => {
     if (toIndex < 0 || toIndex >= project.scenes.length) return;
+    hasUserMutationsRef.current = true;
     pushUndoSnapshot(project);
     setProject((prev) => {
       const next = [...prev.scenes];
@@ -930,27 +1189,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handleSaveCurrentProject = async () => {
-    setIsSavingProject(true);
-    try {
-      const updatedProject: StudioProject = {
-        ...project,
-        updatedAt: new Date().toISOString(),
-      };
-      const others = savedProjects.filter((p) => p.id !== updatedProject.id);
-      await onSaveProjects([updatedProject, ...others]);
-      setProject(updatedProject);
-      setBanner({
-        type: 'success',
-        text: `Projeto "${updatedProject.title}" salvo nos rascunhos da clínica.`,
-      });
-    } catch {
-      setBanner({
-        type: 'error',
-        text: 'Não foi possível salvar o projeto no momento.',
-      });
-    } finally {
-      setIsSavingProject(false);
-    }
+    hasUserMutationsRef.current = true;
+    await persistStudioProject(project, { showSuccessBanner: true });
   };
 
   const handleDeleteSavedProject = async (id: string) => {
@@ -961,14 +1201,17 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
 
   const handleCreateNewProject = () => {
     pushUndoSnapshot(project);
+    hasUserMutationsRef.current = false;
+    lastPersistedStampRef.current = '';
+    setAutosaveState('idle');
     const fresh = createProjectFromPreset(STUDIO_PRESET_TEMPLATES[0], assets);
     const nextProj =
       brandKit.enabled && brandKit.updatedAt
         ? applyBrandKitToProject(fresh, brandKit, clinicProfile.clinicName)
         : fresh;
-    setProject({ ...nextProj, mode: 'composition' });
+    setProject({ ...nextProj, mode: 'composition', customHyperframes: null });
     setCreateMode(
-      nextProj.format === 'reels' || nextProj.format === 'story'
+      nextProj.format === 'reels' || nextProj.format === 'story' || nextProj.format === 'landscape'
         ? 'reels_story'
         : 'post_carousel'
     );
@@ -1219,8 +1462,12 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     setBanner(null);
 
     try {
-      const targetAspect: '3:4' | '1:1' | '9:16' | '4:5' =
-        project.format === 'reels' || project.format === 'story' ? '9:16' : '4:5';
+      const targetAspect: '3:4' | '1:1' | '9:16' | '4:5' | '16:9' =
+        project.format === 'landscape'
+          ? '16:9'
+          : project.format === 'reels' || project.format === 'story'
+            ? '9:16'
+            : '4:5';
 
       const refUrls = assets
         .filter((a) => a.kind === 'image' && (a.blobUrl || a.url.startsWith('https://')))
@@ -1265,11 +1512,15 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         };
       }
 
-      setProject((prev) => ({
-        ...prev,
+      hasUserMutationsRef.current = true;
+      pushUndoSnapshot(project);
+      const nextProjWithImage: StudioProject = {
+        ...project,
         scenes: updatedScenes,
         updatedAt: new Date().toISOString(),
-      }));
+      };
+      setProject(nextProjWithImage);
+      void persistStudioProject(nextProjWithImage);
 
       setBanner({
         type: 'success',
@@ -1427,15 +1678,18 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         style: voiceStyle,
       });
 
+      hasUserMutationsRef.current = true;
       pushUndoSnapshot(project);
-      setProject((prev) => ({
-        ...prev,
+      const nextProjWithVoice: StudioProject = {
+        ...project,
         voiceoverUrl: res.url,
         voiceoverEngine: res.engine,
-        originalAudioVolume: prev.originalAudioVolume ?? 0.35,
-        voiceoverVolume: prev.voiceoverVolume ?? 1,
+        originalAudioVolume: project.originalAudioVolume ?? 0.35,
+        voiceoverVolume: project.voiceoverVolume ?? 1,
         updatedAt: new Date().toISOString(),
-      }));
+      };
+      setProject(nextProjWithVoice);
+      void persistStudioProject(nextProjWithVoice);
 
       setBanner({
         type: 'success',
@@ -1658,9 +1912,28 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                 { id: 'carousel', label: 'Carrossel' },
                 { id: 'reels', label: 'Reels' },
                 { id: 'story', label: 'Story' },
+                { id: 'landscape', label: 'Vídeo 16:9' },
                 { id: 'video_edit', label: 'Vídeo gravado' },
               ]}
             />
+
+            {autosaveState !== 'idle' && (
+              <span
+                className={`text-[11px] px-2.5 py-1 rounded-lg border whitespace-nowrap ${
+                  autosaveState === 'saving'
+                    ? 'border-border-subtle bg-surface text-text-secondary'
+                    : autosaveState === 'error'
+                      ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400'
+                      : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                }`}
+              >
+                {autosaveState === 'saving'
+                  ? 'Salvando...'
+                  : autosaveState === 'error'
+                    ? 'Falha no autosave'
+                    : `Salvo automaticamente${lastAutosavedAt ? ` · ${lastAutosavedAt}` : ''}`}
+              </span>
+            )}
 
             <button
               type="button"
@@ -1777,15 +2050,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             });
           }}
           onOpenProjectInEditor={(loaded) => {
-            pushUndoSnapshot(project);
-            setProject(loaded);
-            setCreateMode(deriveCreateModeFromProject(loaded));
-            setSelectedSceneIndex(0);
-            setStudioView('create');
-            setBanner({
-              type: 'info',
-              text: `Projeto "${loaded.title}" aberto no editor`,
-            });
+            void openSavedProjectInEditor(loaded);
           }}
         />
       ) : (
@@ -2069,9 +2334,11 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                       const combined =
                         createMode === 'video_edit' && project.videoEdit
                           ? project.videoEdit.subtitles.map((s) => s.text).join(' ')
-                          : project.scenes
-                              .map((s) => `${s.title}. ${s.subtitle}`.trim())
-                              .join(' ');
+                          : project.mode === 'hyperframes_code' && project.customHyperframes?.narrationScript
+                            ? project.customHyperframes.narrationScript
+                            : project.scenes
+                                .map((s) => `${s.title}. ${s.subtitle}`.trim())
+                                .join(' ');
                       setVoiceText(combined);
                     }}
                     className="h-9 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary cursor-pointer"
@@ -2535,6 +2802,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                   onApplyExtractedStyle={handleApplyExtractedStyle}
                   onClearCustomStyle={handleClearCustomStyle}
                   onUndo={handleUndo}
+                  postEngineMode={postEngineMode}
+                  onChangePostEngineMode={setPostEngineMode}
                 />
               )}
             </div>
@@ -2576,11 +2845,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                 onUpdateBrandOverlay={handleUpdateBrandOverlay}
                 onSaveCurrentProject={handleSaveCurrentProject}
                 onLoadProject={(loaded) => {
-                  pushUndoSnapshot(project);
-                  setProject(loaded);
-                  setCreateMode(deriveCreateModeFromProject(loaded));
-                  setSelectedSceneIndex(0);
-                  setBanner({ type: 'info', text: `Projeto "${loaded.title}" aberto` });
+                  void openSavedProjectInEditor(loaded);
                 }}
                 onDeleteSavedProject={handleDeleteSavedProject}
                 onCreateNewProject={handleCreateNewProject}
@@ -2588,8 +2853,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             </div>
           </div>
 
-          {/* Full-Width Scene Timeline (composition mode) */}
-          {createMode !== 'video_edit' && (
+          {/* Full-Width Scene Timeline (structured composition mode) */}
+          {createMode !== 'video_edit' && project.mode !== 'hyperframes_code' && (
             <StudioTimelineBar
               project={project}
               assets={assets}

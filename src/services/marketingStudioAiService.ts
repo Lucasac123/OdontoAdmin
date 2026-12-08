@@ -12,12 +12,15 @@ import {
 import { generateContentRouterStream } from './aiRouter';
 import { getApiUrl } from './gemini';
 import { buildInventoryAiRouterConfig } from './inventoryAiService';
+import { generateStudioImageWithAI } from './studioAiMediaService';
 import {
   applyBrandKitToProject,
   brandKitToCustomStyle,
+  clampNumber,
   computeContrastTextColor,
   createProjectFromPreset,
   createStudioId,
+  getFormatConfig,
   parseExtractedStyleFromAI,
   parseStudioJsonPayload,
   parseStudioProjectFromAI,
@@ -526,18 +529,60 @@ ${verbalParts.length > 0 ? `- Identidade verbal: ${verbalParts.join(' | ')}` : '
 Respeite rigorosamente essa identidade visual e verbal na estrutura, no tom, nas legendas e na sugestão de layout.`;
 }
 
-function describeActiveReferenceStyle(style?: StudioExtractedStyle | null): string {
+function describeActiveReferenceStyle(
+  style?: StudioExtractedStyle | null,
+  promptHasOverrides = false
+): string {
   if (!style) return '';
   if (style.sourceUrl === 'brand-kit://clinic') return '';
   const refs = style.sourceUrls && style.sourceUrls.length > 0 ? style.sourceUrls.join(', ') : style.sourceUrl;
+  const overrideRule = promptHasOverrides
+    ? 'IMPORTANTE — PRIORIDADE DE ESTILO: O prompt do usuário informou cores hex ou fontes explícitas. As cores e fontes do PROMPT PREVALECEM obrigatoriamente sobre a paleta/tipografia desta referência; use a referência para guiar direção de arte, ritmo, espaçamento, hierarquia visual e preencher tudo o que o prompt não especificou.'
+    : 'Aplique fielmente essas diretrizes visuais (cores predominantes, tipografia, tipo de imagem e ritmo) na criação, mantendo os textos 100% originais e em conformidade ética CFO para a clínica.';
   return `DIRETRIZES VISUAIS DE REFERÊNCIA ATIVAS (extraídas de ${style.platform} — ${refs}):
 - Nome do estilo: ${style.styleName}
-- Cores predominantes: fundo principal ${style.palette.bgPrimary}, fundo secundário ${style.palette.bgSecondary}, destaque ${style.palette.accent}, texto ${style.palette.textPrimary} (${style.palette.isDark ? 'tema escuro' : 'tema claro'})
-- Tipografia: ${style.fontStyle} — ${style.typographyNotes}
+- Cores da referência: fundo principal ${style.palette.bgPrimary}, fundo secundário ${style.palette.bgSecondary}, destaque ${style.palette.accent}, texto ${style.palette.textPrimary} (${style.palette.isDark ? 'tema escuro' : 'tema claro'})
+- Tipografia da referência: ${style.fontStyle} — ${style.typographyNotes}
 - Tipo de imagem e enquadramento: ${style.imageStyle}
 - Diretrizes gerais: ${style.styleNotes}
 - Ritmo e movimento: ${style.recommendedPaceSec}s por cena | Animação: ${style.recommendedAnimation} | Transição: ${style.recommendedTransition} | Layout principal: ${style.recommendedLayout}
-Aplique fielmente essas diretrizes visuais (cores predominantes, tipografia, tipo de imagem e ritmo) na criação do novo template, mantendo os textos 100% originais e em conformidade ética CFO para a clínica.`;
+${overrideRule}`;
+}
+
+export function promptHasExplicitStyleOverrides(prompt: string): boolean {
+  const txt = prompt || '';
+  const hasHex = /#[0-9a-f]{3,6}\b/i.test(txt);
+  const hasFont =
+    /\b(Plus Jakarta Sans|Inter|Outfit|Montserrat|DM Sans|Playfair Display|Cormorant Garamond|Source Serif|Poppins|Roboto)\b/i.test(
+      txt
+    );
+  return hasHex || hasFont;
+}
+
+export function detectPromptRequestedFormat(
+  prompt: string,
+  fallback: StudioFormat
+): StudioFormat {
+  const txt = prompt || '';
+  if (/\b(?:16\s*:\s*9|1920\s*[x×]\s*1080|widescreen|horizontal)\b/i.test(txt)) {
+    return 'landscape';
+  }
+  if (/\b(?:9\s*:\s*16|1080\s*[x×]\s*1920)\b/i.test(txt)) {
+    return fallback === 'story' ? 'story' : 'reels';
+  }
+  if (/\b(?:stories|story)\b/i.test(txt) && !/\breels\b/i.test(txt)) {
+    return 'story';
+  }
+  if (/\breels\b/i.test(txt)) {
+    return 'reels';
+  }
+  return fallback;
+}
+
+export function promptRequestsVoiceover(prompt: string): boolean {
+  return /narra[çc][ãa]o|\btts\b|locu[çc][ãa]o|[áa]udio\s+narrado|gere\s+narra/i.test(
+    prompt || ''
+  );
 }
 
 export async function fetchReferenceLinkMetadata(
@@ -923,11 +968,12 @@ export async function runStudioDirectorWithAI({
           .join('\n')
       : 'Nenhuma mídia enviada (use composição tipográfica editorial limpa com assetId: null).';
 
+  const hasExplicitOverrides = promptHasExplicitStyleOverrides(prompt);
   const textLines: string[] = [
     `Clínica: ${clinicProfile.clinicName} | Profissional: ${clinicProfile.dentistName} (${clinicProfile.specialty}) | CRO: ${clinicProfile.cro || 'a informar'}.`,
     `Formato alvo: ${targetFormat}.`,
     describeClinicBrandKit(brandKit, clinicProfile.clinicName),
-    describeActiveReferenceStyle(currentProject.customStyle),
+    describeActiveReferenceStyle(currentProject.customStyle, hasExplicitOverrides),
     `Mídias e fotos reais da clínica disponíveis para referência e encaixe nas cenas:\n${assetCatalog}`,
   ].filter(Boolean);
 
@@ -1010,11 +1056,292 @@ export async function runStudioDirectorWithAI({
     currentProject.customStyle &&
       currentProject.customStyle.sourceUrl !== 'brand-kit://clinic'
   );
-  if (mode === 'create' && brandKit?.enabled && !hasExplicitLinkStyle) {
+  if (mode === 'create' && hasExplicitOverrides && finalProject.customStyle) {
+    finalProject = {
+      ...finalProject,
+      customStyle: {
+        ...finalProject.customStyle,
+        palette: {
+          ...STUDIO_THEMES[finalProject.theme],
+        },
+      },
+    };
+  }
+  if (mode === 'create' && brandKit?.enabled && !hasExplicitLinkStyle && !hasExplicitOverrides) {
     finalProject = applyBrandKitToProject(finalProject, brandKit, clinicProfile.clinicName);
   }
 
   return { project: finalProject, summary: parsed.summary };
+}
+
+function buildHyperframesCodeSystemInstruction(isSlidesMode: boolean): string {
+  return `Você é o Diretor de Motion Graphics e Design Editorial HyperFrames para clínicas odontológicas brasileiras.
+Você cria composições autocontidas em HTML5 + CSS3 + SVGs vetoriais limpos${isSlidesMode ? '' : ' + GSAP 3'}.
+
+REGRAS ÉTICAS OBRIGATÓRIAS (Resolução CFO-118/2012):
+- PROIBIDO incluir preços, descontos, promoções, gratuidade, sorteios, promessas de resultado garantido, "sem dor", "indolor" ou montagens de "antes e depois".
+
+REGRAS TÉCNICAS DA COMPOSIÇÃO:
+1. Retorne ESTRITAMENTE um JSON válido (sem markdown fora do JSON) no formato:
+{
+  "title": "Título curto do projeto",
+  "format": "landscape" | "reels" | "story" | "carousel" | "post",
+  "summary": "Resumo em 1 frase do que foi criado ou adaptado",
+  "durationSec": 65,
+  "slideCount": 1,
+  "chapters": [ { "label": "Cena 1 · Abertura", "startSec": 0 } ],
+  "narrationScript": "Texto completo contínuo da narração em PT-BR (ou vazio se não aplicável)",
+  "instagramCaption": "Legenda pronta para publicação em PT-BR",
+  "hashtags": ["#odontologia", "#saudebucal"],
+  "imagePrompts": [ { "placeholderId": "slot-1", "prompt": "Descrição fotográfica/editorial em PT-BR ou EN", "aspectRatio": "3:4" } ],
+  "html": "<!DOCTYPE html>..."
+}
+2. ${
+    isSlidesMode
+      ? `MODO SLIDES (Post / Carrossel 1080×1350):
+- Cada slide deve ser <section class="hf-slide" data-slide-index="0">...</section> (0, 1, 2...), ocupando exatamente width: 100%; height: 100%; overflow: hidden; box-sizing: border-box.
+- Use tipografia geométrica via Google Fonts (@import), contraste forte, cards limpos, SVGs vetoriais nítidos e ZERO texto cortado ou vazando da área 1080×1350.
+- Se o post ou slides se beneficiarem de foto/ilustração editorial realista, coloque <img data-ai-img="slot-1" alt="..." style="object-fit:cover;..." /> (máximo 3 slots: slot-1, slot-2, slot-3) e descreva cada um em "imagePrompts" para que o Nano Banana 2.1 gere a imagem com a referência visual.`
+      : `MODO VÍDEO MOTION GRAPHICS (GSAP 3 + SVG):
+- Crie o HTML na resolução EXATA pedida (1920×1080 para landscape/16:9, ou 1080×1920 para reels/story 9:16), com container raiz position:relative; width:100%; height:100%; overflow:hidden.
+- Inclua <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script> antes do script de animação.
+- CRIE uma única timeline GSAP pausada atribuída a window.__hfTimeline = gsap.timeline({ paused: true }); contendo TODAS as cenas em sequência exata de tempo (ex: 0s-8s, 8s-22s, etc.), somando exatamente "durationSec" segundos!
+- NUNCA deixe a primeira cena invisível em t=0 (deixe o estado inicial de abertura visível ou use .fromTo com immediateRender apropriado para que em t=0 haja composição clara na tela).
+- Use SVGs vetoriais inline ricos e limpos (ícones anatômicos, cortes de dente, partículas animadas, cards modernos, checks, badges) animados via GSAP (x, y, scale, opacity, strokeDashoffset, rotation) com easing power3.out.
+- Inclua uma barra/pílula discreta de legendas dinâmicas na parte inferior (z-index alto) alternando frases sincronizadas na timeline GSAP conforme a narração.
+- NÃO inclua tag <audio> nem botões de UI no HTML (o player do Estúdio injeta o áudio TTS e os controles).`
+  }
+3. Se o prompt pedir explicitamente cores hex ou fontes, elas TÊM PRIORIDADE ABSOLUTA sobre a referência por link.
+4. No modo EDIÇÃO, adapte estruturalmente o HTML/CSS/GSAP existente (ex.: ao adaptar de 16:9 para 9:16, troque as dimensões para 1080×1920 e reorganize grids horizontais em flex-direction: column / pilha vertical sem cortes nem sobreposição).`;
+}
+
+export async function runHyperframesCodeDirectorWithAI({
+  mode,
+  prompt,
+  targetFormat,
+  currentProject,
+  assets,
+  autoUseClinicMedia = true,
+  clinicProfile,
+  brandKit,
+  signal,
+}: {
+  mode: 'create' | 'edit';
+  prompt: string;
+  targetFormat: StudioFormat;
+  currentProject: StudioProject;
+  assets: StudioMediaAsset[];
+  autoUseClinicMedia?: boolean;
+  clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'specialty' | 'phone'>;
+  brandKit?: StudioBrandKit | null;
+  signal?: AbortSignal;
+}): Promise<{ project: StudioProject; summary: string }> {
+  const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
+  const resolvedFormat =
+    mode === 'create'
+      ? detectPromptRequestedFormat(prompt, targetFormat)
+      : detectPromptRequestedFormat(prompt, currentProject.format);
+  const fmtCfg = getFormatConfig(resolvedFormat);
+  const isSlidesMode = !fmtCfg.isVideo;
+  const hasExplicitOverrides = promptHasExplicitStyleOverrides(prompt);
+
+  const eligibleAssets = autoUseClinicMedia
+    ? selectRelevantClinicMediaForTopic(prompt, assets, 6)
+    : assets.filter((a) => a.source !== 'library');
+
+  const assetHints = eligibleAssets
+    .filter((a) => a.url.startsWith('https://'))
+    .slice(0, 4)
+    .map((a) => `- "${a.name}" (${a.kind}): ${a.url}`)
+    .join('\n');
+
+  const textLines: string[] = [
+    `Clínica: ${clinicProfile.clinicName} | Profissional: ${clinicProfile.dentistName} (${clinicProfile.specialty}) | CRO: ${clinicProfile.cro || 'a informar'}.`,
+    `RESOLUÇÃO ALVO OBRIGATÓRIA: ${fmtCfg.width}×${fmtCfg.height}px (${fmtCfg.label}, proporção ${fmtCfg.ratioLabel}).`,
+    describeClinicBrandKit(brandKit, clinicProfile.clinicName),
+    describeActiveReferenceStyle(currentProject.customStyle, hasExplicitOverrides),
+    assetHints ? `URLs de mídia real da clínica (use se pertinente):\n${assetHints}` : '',
+  ].filter(Boolean);
+
+  if (mode === 'edit' && currentProject.customHyperframes?.html) {
+    const prevCh = currentProject.customHyperframes;
+    const htmlSnapshot = prevCh.html.slice(0, 36_000);
+    textLines.push(
+      `PROJETO ATUAL (${prevCh.width}×${prevCh.height}, ${prevCh.durationSec}s, engine=${prevCh.engine}):\n${htmlSnapshot}`
+    );
+    textLines.push(
+      `COMANDO DE EDIÇÃO/ADAPTAÇÃO DO USUÁRIO (mantenha conteúdo e fidelidade clínica aplicando exatamente a mudança pedida, ajustando CSS/GSAP para ${fmtCfg.width}×${fmtCfg.height}):\n"${prompt.trim()}"`
+    );
+  } else {
+    textLines.push(`PROMPT CRIATIVO DO USUÁRIO:\n"${prompt.trim()}"`);
+  }
+
+  const parts: any[] = [{ text: textLines.join('\n\n') }];
+  const refThumb = currentProject.customStyle?.thumbnailDataUrl;
+  if (refThumb) {
+    const m = refThumb.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (m) {
+      parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
+    }
+  }
+
+  const fullText = await runStudioJsonPrompt({
+    providersPriority,
+    apiKeys,
+    parts,
+    systemInstruction: buildHyperframesCodeSystemInstruction(isSlidesMode),
+    temperature: 0.55,
+    maxOutputTokens: 16384,
+    signal,
+  });
+
+  const parsed = parseStudioJsonPayload(fullText) || {};
+  let html = typeof parsed.html === 'string' ? parsed.html.trim() : '';
+  if (!html) {
+    throw new Error('A IA não retornou o código HTML da composição HyperFrames.');
+  }
+
+  // Hybrid Posts/Carousels: generate editorial visuals via Nano Banana 2.1 using reference thumbnail
+  const imagePrompts: { placeholderId: string; prompt: string; aspectRatio?: string }[] =
+    Array.isArray(parsed.imagePrompts)
+      ? parsed.imagePrompts
+          .filter(
+            (ip: any) =>
+              ip &&
+              typeof ip.placeholderId === 'string' &&
+              typeof ip.prompt === 'string' &&
+              ip.prompt.trim().length > 0
+          )
+          .slice(0, 3)
+      : [];
+
+  if (imagePrompts.length > 0) {
+    const refUrls: string[] = [];
+    if (refThumb) refUrls.push(refThumb);
+    const brandCtx = currentProject.customStyle
+      ? `${currentProject.customStyle.styleName}: ${currentProject.customStyle.styleNotes}`
+      : brandKit?.enabled
+        ? `Cores ${brandKit.palette.primary} e ${brandKit.palette.background}`
+        : undefined;
+
+    const results = await Promise.allSettled(
+      imagePrompts.map(async (slot) => {
+        const aspectRatio =
+          slot.aspectRatio === '1:1' || slot.aspectRatio === '3:4' || slot.aspectRatio === '9:16'
+            ? slot.aspectRatio
+            : fmtCfg.ratioLabel === '4:5'
+              ? '3:4'
+              : '1:1';
+        const res = await generateStudioImageWithAI({
+          prompt: slot.prompt,
+          aspectRatio,
+          referenceImageUrls: refUrls.length > 0 ? refUrls : undefined,
+          brandContext: brandCtx,
+          clinicProfile,
+        });
+        return { placeholderId: slot.placeholderId, url: res.url };
+      })
+    );
+
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value.url) {
+        const escId = r.value.placeholderId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const tagRegex = new RegExp(
+          `(<img\\b[^>]*\\bdata-ai-img\\s*=\\s*["']${escId}["'][^>]*)(>)`,
+          'gi'
+        );
+        html = html.replace(tagRegex, (_full, openTag: string, close: string) => {
+          if (/\bsrc\s*=/i.test(openTag)) {
+            return (
+              openTag.replace(/\bsrc\s*=\s*["'][^"']*["']/i, `src="${r.value.url}"`) +
+              close
+            );
+          }
+          return `${openTag} src="${r.value.url}"${close}`;
+        });
+      }
+    }
+  }
+
+  const finalFormat: StudioFormat =
+    parsed.format === 'landscape' ||
+    parsed.format === 'reels' ||
+    parsed.format === 'story' ||
+    parsed.format === 'carousel' ||
+    parsed.format === 'post'
+      ? detectPromptRequestedFormat(prompt, parsed.format)
+      : resolvedFormat;
+  const finalFmtCfg = getFormatConfig(finalFormat);
+
+  const chapters = Array.isArray(parsed.chapters)
+    ? parsed.chapters
+        .filter((c: any) => c && typeof c.label === 'string')
+        .slice(0, 20)
+        .map((c: any) => ({
+          label: String(c.label).trim().slice(0, 80),
+          startSec: clampNumber(c.startSec, 0, 180, 0),
+        }))
+    : [];
+
+  const slideCount = isSlidesMode
+    ? Math.max(
+        1,
+        Math.min(
+          12,
+          Number(parsed.slideCount) ||
+            (html.match(/data-slide-index=|class=["'][^"']*hf-slide/gi)?.length || 1)
+        )
+      )
+    : undefined;
+
+  const durationSec = isSlidesMode
+    ? slideCount || 1
+    : clampNumber(parsed.durationSec, 3, 180, 30);
+
+  const narrationScript =
+    typeof parsed.narrationScript === 'string'
+      ? parsed.narrationScript.trim().slice(0, 4000)
+      : '';
+
+  const now = new Date().toISOString();
+  const nextProject: StudioProject = {
+    ...currentProject,
+    mode: 'hyperframes_code',
+    title:
+      typeof parsed.title === 'string' && parsed.title.trim()
+        ? parsed.title.trim().slice(0, 90)
+        : currentProject.title,
+    format: finalFormat,
+    instagramCaption:
+      typeof parsed.instagramCaption === 'string' && parsed.instagramCaption.trim()
+        ? parsed.instagramCaption.trim().slice(0, 1800)
+        : currentProject.instagramCaption,
+    hashtags: Array.isArray(parsed.hashtags)
+      ? parsed.hashtags
+          .filter((h: unknown): h is string => typeof h === 'string' && h.trim().length > 0)
+          .slice(0, 10)
+      : currentProject.hashtags,
+    customHyperframes: {
+      html,
+      htmlBlobUrl: null,
+      durationSec,
+      width: finalFmtCfg.width,
+      height: finalFmtCfg.height,
+      ...(slideCount ? { slideCount } : {}),
+      ...(narrationScript ? { narrationScript } : {}),
+      ...(chapters.length > 0 ? { chapters } : {}),
+      engine: isSlidesMode ? 'html-slides' : 'gsap-svg',
+      updatedAt: now,
+    },
+    updatedAt: now,
+  };
+
+  const summary =
+    typeof parsed.summary === 'string' && parsed.summary.trim()
+      ? parsed.summary.trim().slice(0, 220)
+      : `Composição HyperFrames (${finalFmtCfg.width}×${finalFmtCfg.height}) gerada com sucesso.`;
+
+  return { project: nextProject, summary };
 }
 
 export async function extractBrandSystemWithAI({

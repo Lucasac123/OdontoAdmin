@@ -122,6 +122,8 @@ export async function POST(request: Request) {
             'audio/mpeg',
             'audio/mp4',
             'audio/webm',
+            'text/html',
+            'text/plain',
           ],
           maximumSizeInBytes: 120 * 1024 * 1024, // 120 MB
           addRandomSuffix: true,

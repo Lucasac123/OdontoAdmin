@@ -41,6 +41,8 @@ export function formatPostFormatLabel(format: StudioFormat): string {
       return 'Carrossel';
     case 'story':
       return 'Story';
+    case 'landscape':
+      return 'Vídeo 16:9';
     case 'post':
     default:
       return 'Post';

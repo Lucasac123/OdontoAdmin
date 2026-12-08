@@ -288,7 +288,98 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
       />
 
       {/* TAB 1: SCENE INSPECTOR */}
-      {inspectorTab === 'scene' && scene && (
+      {inspectorTab === 'scene' && project.mode === 'hyperframes_code' && project.customHyperframes ? (
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl border border-accent/25 bg-bg space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                {project.customHyperframes.engine === 'html-slides'
+                  ? 'Modo Livre · HTML/SVG + Nano Banana'
+                  : 'HyperFrames Motion Livre · GSAP + SVG'}
+              </span>
+              <span className="text-[11px] font-mono text-text-secondary tabular-nums">
+                {project.customHyperframes.width}×{project.customHyperframes.height}
+              </span>
+            </div>
+            <p className="text-xs text-text-secondary leading-relaxed">
+              {project.customHyperframes.engine === 'html-slides'
+                ? `${project.customHyperframes.slideCount || 1} ${(project.customHyperframes.slideCount || 1) === 1 ? 'slide' : 'slides'} gerados em composição HTML/CSS/SVG livre.`
+                : `Animação contínua de ${project.customHyperframes.durationSec.toFixed(1)}s controlada por GSAP 3 e SVGs vetoriais.`}
+            </p>
+            <p className="text-[11px] text-text-muted leading-relaxed">
+              Para ajustar textos, cores, ritmo, SVGs ou adaptar de 16:9 para 9:16, use o modo{' '}
+              <strong className="text-text-primary">Editar atual</strong> no painel de prompt ao lado.
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="hf-project-title"
+              className="block text-[11px] font-semibold text-text-secondary mb-1"
+            >
+              Título do projeto
+            </label>
+            <input
+              id="hf-project-title"
+              type="text"
+              maxLength={90}
+              value={project.title}
+              onChange={(e) => onUpdateProjectMeta({ title: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+
+          {project.customHyperframes.chapters && project.customHyperframes.chapters.length > 0 && (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold text-text-secondary">
+                Capítulos / Cenas da Timeline
+              </p>
+              <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                {project.customHyperframes.chapters.map((ch, idx) => (
+                  <div
+                    key={`${ch.label}-${idx}`}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg border border-border-subtle text-xs"
+                  >
+                    <span className="truncate text-text-primary">{ch.label}</span>
+                    <span className="font-mono text-[11px] text-text-muted tabular-nums shrink-0">
+                      {ch.startSec.toFixed(1)}s
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="p-2.5 rounded-lg bg-bg border border-border-subtle space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-text-primary">
+                <Link2 className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
+                Link rastreável para Bio / Story
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyTrackLink}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface border border-border-subtle text-[11px] text-text-primary hover:border-accent cursor-pointer"
+              >
+                {copiedTrackLink ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-600" />
+                    Copiado
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3 text-accent" />
+                    Copiar link
+                  </>
+                )}
+              </button>
+            </div>
+            <p className="text-[10px] text-text-muted leading-snug">
+              Quando um paciente chama por este link, o funil identifica automaticamente que ele veio deste conteúdo.
+            </p>
+          </div>
+        </div>
+      ) : inspectorTab === 'scene' && scene && (
         <div className="space-y-4">
           {/* Visual Theme Swatches */}
           <div className="space-y-2">

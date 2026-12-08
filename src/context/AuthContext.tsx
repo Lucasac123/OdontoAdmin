@@ -15,6 +15,7 @@ import {
 } from '../firebase';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { showToast } from './ToastContext';
+import { UserGender, normalizeUserGender } from '../utils/userGender';
 
 export interface AuthErrorState {
   code: string;
@@ -31,7 +32,7 @@ interface AuthContextType {
   clearAuthError: () => void;
   signIn: () => Promise<void>;
   signInWithEmail: (e: string, p: string, rememberMe?: boolean) => Promise<void>;
-  signUpWithEmail: (e: string, p: string, name: string, phone: string, birthDate: string, cro: string) => Promise<void>;
+  signUpWithEmail: (e: string, p: string, name: string, phone: string, birthDate: string, cro: string, gender?: UserGender | '') => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   logOut: () => Promise<void>;
 }
@@ -327,7 +328,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signUpWithEmail = async (email: string, pass: string, name: string, phone: string, birthDate: string, cro: string) => {
+  const signUpWithEmail = async (email: string, pass: string, name: string, phone: string, birthDate: string, cro: string, gender?: UserGender | '') => {
+    const selectedGender = normalizeUserGender(gender);
     try {
       setIsSigningIn(true);
       const userCred = await createUserWithEmailAndPassword(auth, email, pass);
@@ -346,6 +348,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         phone: phone,
         birthDate: birthDate,
         cro: cro || '',
+        ...(selectedGender ? { gender: selectedGender } : {}),
         role: 'dentist',
         createdAt: new Date().toISOString()
       });

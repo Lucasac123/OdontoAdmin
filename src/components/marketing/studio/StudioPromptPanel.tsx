@@ -65,6 +65,8 @@ interface StudioPromptPanelProps {
   onApplyExtractedStyle: (style: StudioExtractedStyle) => void;
   onClearCustomStyle: () => void;
   onUndo: () => void;
+  postEngineMode?: 'free' | 'templates';
+  onChangePostEngineMode?: (mode: 'free' | 'templates') => void;
 }
 
 const QUICK_PROMPT_SUGGESTIONS: {
@@ -130,6 +132,8 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
   onApplyExtractedStyle,
   onClearCustomStyle,
   onUndo,
+  postEngineMode = 'free',
+  onChangePostEngineMode,
 }) => {
   const [promptMode, setPromptMode] = useState<'create' | 'edit'>('create');
   const [selectedTone, setSelectedTone] = useState<StudioTemplateTone>('educativo');
@@ -210,6 +214,29 @@ export const StudioPromptPanel: React.FC<StudioPromptPanelProps> = ({
             </button>
           )}
         </div>
+
+        {project.format === 'post' || project.format === 'carousel' ? (
+          onChangePostEngineMode && (
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-text-secondary">Motor de criação</span>
+              <MarketingSegmentedSwitch
+                variant="compact"
+                ariaLabel="Motor de criação para Post e Carrossel"
+                value={postEngineMode}
+                onChange={onChangePostEngineMode}
+                options={[
+                  { id: 'free', label: 'Livre (HTML/SVG + Nano Banana)' },
+                  { id: 'templates', label: 'Templates' },
+                ]}
+              />
+            </div>
+          )
+        ) : (
+          <p className="text-[11px] text-text-secondary flex items-center gap-1.5">
+            <Film className="w-3.5 h-3.5 text-accent shrink-0" strokeWidth={1.5} />
+            <span>HyperFrames Motion Livre · HTML + CSS + GSAP + SVG</span>
+          </p>
+        )}
 
         <div>
           <label htmlFor="studio-ai-prompt" className="sr-only">

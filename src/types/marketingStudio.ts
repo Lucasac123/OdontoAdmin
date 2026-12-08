@@ -1,4 +1,4 @@
-export type StudioFormat = 'reels' | 'post' | 'carousel' | 'story';
+export type StudioFormat = 'reels' | 'post' | 'carousel' | 'story' | 'landscape';
 
 export type StudioVisualTheme =
   | 'editorial-warm'
@@ -268,13 +268,32 @@ export type StudioVoiceoverEngine =
   | 'gemini_preset'
   | 'fish_audio';
 
+export interface StudioHyperframesChapter {
+  label: string;
+  startSec: number;
+}
+
+export interface StudioCustomHyperframes {
+  html: string;
+  htmlBlobUrl?: string | null;
+  durationSec: number;
+  width: number;
+  height: number;
+  slideCount?: number;
+  narrationScript?: string;
+  chapters?: StudioHyperframesChapter[];
+  engine: 'gsap-svg' | 'html-slides';
+  updatedAt?: string;
+}
+
 export interface StudioProject {
   id: string;
-  mode?: 'composition' | 'video_edit';
+  mode?: 'composition' | 'hyperframes_code' | 'video_edit';
   title: string;
   format: StudioFormat;
   theme: StudioVisualTheme;
   customStyle?: StudioExtractedStyle | null;
+  customHyperframes?: StudioCustomHyperframes | null;
   layoutSuggestionReason?: string;
   scheduledDate?: string | null;
   scheduledTime?: string | null;

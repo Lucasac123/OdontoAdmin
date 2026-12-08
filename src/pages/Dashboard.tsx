@@ -420,6 +420,7 @@ export const Dashboard: React.FC = () => {
       <DashboardHeader
         clinicName={clinicProfile.clinicName}
         dentistName={clinicProfile.dentistName}
+        dentistGender={clinicProfile.gender}
         hideFinancialValues={hideFinancialValues}
         onTogglePrivacy={togglePrivacyMode}
         onNavigateAgenda={() => navigate('/agenda')}

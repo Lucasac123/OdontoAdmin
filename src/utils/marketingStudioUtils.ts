@@ -73,6 +73,15 @@ export const STUDIO_FORMATS: {
     isVideo: true,
     description: 'Formato vertical rápido com safe-zone de Story',
   },
+  {
+    id: 'landscape',
+    label: 'Vídeo 16:9',
+    ratioLabel: '16:9',
+    width: 1920,
+    height: 1080,
+    isVideo: true,
+    description: 'Vídeo widescreen animado em motion graphics (HTML + GSAP + SVG)',
+  },
 ];
 
 export function getFormatConfig(format: StudioFormat) {
@@ -191,7 +200,7 @@ export const STUDIO_TRANSITION_OPTIONS: { id: StudioTransition; label: string }[
   { id: 'cut', label: 'Corte Seco' },
 ];
 
-const VALID_FORMATS = new Set<StudioFormat>(['reels', 'post', 'carousel', 'story']);
+const VALID_FORMATS = new Set<StudioFormat>(['reels', 'post', 'carousel', 'story', 'landscape']);
 const VALID_THEMES = new Set<StudioVisualTheme>([
   'editorial-warm',
   'clinical-dark',
@@ -1586,6 +1595,23 @@ export function auditStudioProjectCompliance(
     pushWarnings(label, combined);
   });
 
+  if (project.mode === 'hyperframes_code' && project.customHyperframes) {
+    if (project.customHyperframes.narrationScript) {
+      pushWarnings('Narração (Roteiro)', project.customHyperframes.narrationScript);
+    }
+    if (project.customHyperframes.html) {
+      const stripped = project.customHyperframes.html
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (stripped) {
+        pushWarnings('Composição HyperFrames', stripped.slice(0, 6000));
+      }
+    }
+  }
+
   pushWarnings('Legenda Instagram', project.instagramCaption);
 
   const hasCroValue = Boolean(clinicProfile.cro?.trim());
@@ -1701,8 +1727,47 @@ export function serializeStudioProjectsForStorage(
       ...(typeof proj.publishError === 'string' && proj.publishError
         ? { publishError: proj.publishError.slice(0, 300) }
         : {}),
-      ...(proj.mode === 'video_edit' || proj.mode === 'composition'
+      ...(proj.mode === 'video_edit' || proj.mode === 'composition' || proj.mode === 'hyperframes_code'
         ? { mode: proj.mode }
+        : {}),
+      ...(proj.customHyperframes
+        ? {
+            customHyperframes: (() => {
+              const ch = proj.customHyperframes!;
+              const safeBlobUrl = sanitizeSafeMediaUrl(ch.htmlBlobUrl);
+              const rawHtml = typeof ch.html === 'string' ? ch.html : '';
+              const storedHtml =
+                safeBlobUrl && rawHtml.length > 35_000
+                  ? ''
+                  : rawHtml.slice(0, 85_000);
+              return {
+                html: storedHtml,
+                ...(safeBlobUrl ? { htmlBlobUrl: safeBlobUrl } : {}),
+                durationSec: clampNumber(ch.durationSec, 1, 180, 15),
+                width: clampNumber(ch.width, 320, 3840, 1080),
+                height: clampNumber(ch.height, 320, 3840, 1920),
+                ...(typeof ch.slideCount === 'number'
+                  ? { slideCount: Math.max(1, Math.min(20, Math.round(ch.slideCount))) }
+                  : {}),
+                ...(typeof ch.narrationScript === 'string' && ch.narrationScript.trim()
+                  ? { narrationScript: ch.narrationScript.trim().slice(0, 4000) }
+                  : {}),
+                ...(Array.isArray(ch.chapters)
+                  ? {
+                      chapters: ch.chapters
+                        .filter((c) => c && typeof c.label === 'string')
+                        .slice(0, 20)
+                        .map((c) => ({
+                          label: String(c.label).slice(0, 80),
+                          startSec: clampNumber(c.startSec, 0, 180, 0),
+                        })),
+                    }
+                  : {}),
+                engine: ch.engine === 'html-slides' ? ('html-slides' as const) : ('gsap-svg' as const),
+                ...(typeof ch.updatedAt === 'string' ? { updatedAt: ch.updatedAt } : {}),
+              };
+            })(),
+          }
         : {}),
       ...(proj.videoEdit ? { videoEdit: proj.videoEdit } : {}),
       ...(sanitizeSafeMediaUrl(proj.voiceoverUrl)

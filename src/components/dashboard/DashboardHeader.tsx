@@ -1,38 +1,29 @@
 import React from 'react';
 import { Eye, EyeOff, Plus, Users } from 'lucide-react';
 import { getGreetingByHour } from '../../utils/dashboardMetrics';
+import { formatDentistGreetingName, UserGender } from '../../utils/userGender';
 
 interface DashboardHeaderProps {
   clinicName: string;
   dentistName: string;
+  dentistGender?: UserGender | '';
   hideFinancialValues: boolean;
   onTogglePrivacy: () => void;
   onNavigateAgenda: () => void;
   onNavigatePatients: () => void;
 }
 
-function formatDentistGreetingName(dentistName: string): string {
-  const rawName = (dentistName || '').trim();
-  if (!rawName || rawName === 'Cirurgião(ã)-Dentista') {
-    return 'Doutor(a)';
-  }
-  const tokens = rawName.split(/\s+/);
-  if (/^(dr\.?|dra\.?|dr\(a\)\.?)$/i.test(tokens[0]) && tokens[1]) {
-    return `${tokens[0]} ${tokens[1]}`;
-  }
-  return `Dr(a). ${tokens[0]}`;
-}
-
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   clinicName,
   dentistName,
+  dentistGender,
   hideFinancialValues,
   onTogglePrivacy,
   onNavigateAgenda,
   onNavigatePatients,
 }) => {
   const greeting = getGreetingByHour();
-  const greetingName = formatDentistGreetingName(dentistName);
+  const greetingName = formatDentistGreetingName(dentistName, dentistGender);
   const formattedDate = new Date().toLocaleDateString('pt-BR', {
     weekday: 'long',
     day: '2-digit',

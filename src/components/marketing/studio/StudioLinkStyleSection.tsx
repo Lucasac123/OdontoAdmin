@@ -78,7 +78,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
   const handleAddLinksFromInput = () => {
     const parsed = parseReferenceLinkList(linkInput, MAX_REFERENCE_LINKS);
     if (parsed.length === 0) {
-      setLocalError('Link inválido. Exemplo: https://instagram.com/reel/...');
+      setLocalError('Link inválido. Exemplo: https://youtube.com/watch?v=... ou instagram.com/reel/...');
       return;
     }
     const merged = Array.from(new Set([...queuedLinks, ...parsed])).slice(0, MAX_REFERENCE_LINKS);
@@ -123,7 +123,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
     const fromInput = trimmed ? parseReferenceLinkList(trimmed, MAX_REFERENCE_LINKS) : [];
 
     if (trimmed && fromInput.length === 0) {
-      setLocalError('Link inválido. Exemplo: https://instagram.com/reel/...');
+      setLocalError('Link inválido. Exemplo: https://youtube.com/watch?v=... ou instagram.com/reel/...');
       return;
     }
 
@@ -133,7 +133,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
     );
 
     if (finalUrls.length === 0) {
-      setLocalError('Cole pelo menos um link de vídeo ou post do Instagram.');
+      setLocalError('Cole pelo menos um link público (YouTube, Instagram, TikTok ou Vimeo).');
       return;
     }
 
@@ -155,13 +155,13 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
   return (
     <div className="space-y-3 pt-2">
       <p className="text-xs text-text-secondary leading-relaxed">
-        Cole até 3 links públicos do Instagram para extrair cores, tipografia e estilo visual
+        Cole até 3 links públicos (YouTube, Instagram, TikTok, Vimeo) para extrair paleta, tipografia e direção visual
       </p>
 
       <form onSubmit={handleExtractSubmit} className="space-y-2.5">
         <div className="flex items-center gap-1.5">
           <label htmlFor="studio-reference-link" className="sr-only">
-            Links de vídeos ou posts do Instagram
+            Links de referência visual (YouTube, Instagram, TikTok, Vimeo)
           </label>
           <input
             id="studio-reference-link"
@@ -172,7 +172,7 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
               setLinkInput(e.target.value);
               if (localError) setLocalError(null);
             }}
-            placeholder="https://instagram.com/reel/... ou /p/..."
+            placeholder="https://youtube.com/watch?v=... ou instagram.com/reel/..."
             className="flex-1 min-w-0 h-9 rounded-lg border border-border-subtle bg-bg px-3 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
           />
           <button

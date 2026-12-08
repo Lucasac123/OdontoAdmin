@@ -17,6 +17,11 @@ import {
   Sparkles 
 } from 'lucide-react';
 import { BackupManager } from '../components/sync/BackupManager';
+import {
+  USER_GENDER_OPTIONS,
+  UserGender,
+  normalizeUserGender,
+} from '../utils/userGender';
 
 // Premium color presets specifically designed for clinical and dental aesthetics
 const COLOR_PRESETS = [
@@ -51,6 +56,7 @@ export const Profile: React.FC = () => {
   // Form Fields State
   const [formData, setFormData] = useState({
     name: '',
+    gender: '' as UserGender | '',
     email: '',
     phone: '',
     birthDate: '',
@@ -95,6 +101,7 @@ export const Profile: React.FC = () => {
           const data = userSnap.data();
           setFormData({
             name: data.name || user.displayName || '',
+            gender: normalizeUserGender(data.gender),
             email: data.email || user.email || '',
             phone: data.phone || '',
             birthDate: data.birthDate || '',
@@ -136,18 +143,25 @@ export const Profile: React.FC = () => {
     try {
       setSaving(true);
       const userRef = doc(db, 'users', user.uid);
-      await updateDoc(userRef, {
-        name: formData.name,
-        phone: formData.phone,
-        birthDate: formData.birthDate,
-        cro: formData.cro,
-        cpfCnpj: formData.cpfCnpj,
-        type: formData.type,
-        address: formData.address,
-        epao: formData.epao,
-        responsibleTechnician: formData.responsibleTechnician,
-        clinicName: formData.clinicName
-      });
+      await setDoc(
+        userRef,
+        {
+          uid: user.uid,
+          email: formData.email || user.email || '',
+          name: formData.name,
+          gender: formData.gender,
+          phone: formData.phone,
+          birthDate: formData.birthDate,
+          cro: formData.cro,
+          cpfCnpj: formData.cpfCnpj,
+          type: formData.type,
+          address: formData.address,
+          epao: formData.epao,
+          responsibleTechnician: formData.responsibleTechnician,
+          clinicName: formData.clinicName,
+        },
+        { merge: true }
+      );
       await setDoc(
         doc(db, 'clinic_settings', user.uid),
         stripUndefined({
@@ -581,6 +595,30 @@ export const Profile: React.FC = () => {
                                 className="w-full pl-11 pr-4 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/50 text-zinc-450 dark:text-zinc-500 outline-none cursor-not-allowed text-sm font-semibold"
                                 disabled
                               />
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 md:col-span-2">
+                            <label htmlFor="profile-gender" className="text-[9px] font-semibold text-zinc-400 uppercase tracking-normal ml-1">Gênero</label>
+                            <div className="relative group">
+                              <select
+                                id="profile-gender"
+                                name="gender"
+                                value={formData.gender}
+                                onChange={handleChange}
+                                className="w-full pl-4 pr-10 py-3 rounded-xl sm:rounded-2xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50/20 dark:bg-zinc-800/10 focus:ring-2 outline-none transition-colors text-sm font-semibold text-text-primary focus:border-transparent appearance-none cursor-pointer"
+                                style={{ '--tw-ring-color': accentColor } as React.CSSProperties}
+                              >
+                                <option value="">Não informado (Dr(a).)</option>
+                                {USER_GENDER_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none text-zinc-400">
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+                              </div>
                             </div>
                           </div>
                         </div>

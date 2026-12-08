@@ -3,11 +3,13 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { ThemeContext } from '../context/ThemeContext';
+import { UserGender, normalizeUserGender } from '../utils/userGender';
 
 export interface ClinicProfile {
   clinicName: string;
   clinicType: 'consultorio' | 'clinica';
   dentistName: string;
+  gender?: UserGender | '';
   cro: string;
   cpfCnpj: string;
   specialty: string;
@@ -85,6 +87,7 @@ const buildDefaultProfile = (
       raw?.name ||
       auth.currentUser?.displayName ||
       'Cirurgião(ã)-Dentista',
+    gender: normalizeUserGender(override?.gender ?? raw?.gender),
     cro: override?.cro || raw?.cro || '',
     cpfCnpj: override?.cpfCnpj || raw?.cpfCnpj || '',
     specialty: override?.specialty || raw?.specialty || 'Cirurgião-Dentista',

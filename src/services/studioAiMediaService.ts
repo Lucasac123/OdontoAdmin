@@ -30,7 +30,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 export async function uploadFileToStudioBlob(
   file: Blob,
   fileName: string,
-  folder: 'images' | 'videos' | 'audio' | 'exports' = 'videos',
+  folder: 'images' | 'videos' | 'audio' | 'exports' | 'html' = 'videos',
   onProgress?: (pct: number) => void
 ): Promise<{ url: string; storage: 'blob' | 'local' }> {
   await auth.authStateReady().catch(() => {});
@@ -87,7 +87,7 @@ export async function generateStudioImageWithAI({
   clinicProfile,
 }: {
   prompt: string;
-  aspectRatio: '3:4' | '1:1' | '9:16' | '4:5';
+  aspectRatio: '3:4' | '1:1' | '9:16' | '4:5' | '16:9';
   referenceImageUrls?: string[];
   brandContext?: string;
   clinicProfile?: Partial<ClinicProfile>;
