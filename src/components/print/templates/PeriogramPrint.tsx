@@ -5,6 +5,7 @@ import { PrintSheet } from '../PrintSheet';
 import { PrintHeader } from '../PrintHeader';
 import { PrintFooter } from '../PrintFooter';
 import { PeriogramChartSvg, PeriogramRulerSvg } from '../../dental/PeriogramChartSvg';
+import { hasToothFurcation } from '../../dental/dentalAnatomyData';
 
 export interface PeriogramPrintProps extends CommonPrintOptions {
   selectedPeriogramId?: string;
@@ -185,7 +186,7 @@ export const PeriogramPrint: React.FC<PeriogramPrintProps> = ({
               {teeth.map((id, tIdx) => {
                 const isMissing = missingTeeth.has(id);
                 const mob = data[id]?.mob || '0';
-                const furc = data[id]?.furc || '';
+                const furc = hasToothFurcation(id) ? data[id]?.furc || '' : '';
                 return (
                   <td
                     key={`mf-${id}`}

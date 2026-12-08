@@ -1,5 +1,5 @@
 import React from 'react';
-import { getToothAnatomy } from './dentalAnatomyData';
+import { getToothAnatomy, hasToothFurcation } from './dentalAnatomyData';
 import { DentalSvgDefs } from './DentalSvgDefs';
 import { RealisticImplantFixture } from './RealisticToothSvg';
 
@@ -170,7 +170,10 @@ export const PeriogramChartSvg: React.FC<PeriogramChartSvgProps> = ({
             const isFocused = focusedTooth === toothId && activeSurface === surface;
             const toothRecord = data[toothId];
             const isImplant = !isMissing && Boolean(toothRecord?.imp);
-            const furcationGrade = !isMissing ? parseFurcationGrade(toothRecord?.furc) : null;
+            const furcationGrade =
+              !isMissing && hasToothFurcation(toothId)
+                ? parseFurcationGrade(toothRecord?.furc)
+                : null;
 
             const { template, mirrorX } = getToothAnatomy(toothId);
             const frontal = surface === 'v' ? template.vestibular : template.palatalLingual;

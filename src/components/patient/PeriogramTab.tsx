@@ -37,6 +37,7 @@ import {
 } from '../../services/voicePeriogramParser';
 import { showToast } from '../../context/ToastContext';
 import { PeriogramChartSvg, PeriogramRulerSvg } from '../dental/PeriogramChartSvg';
+import { hasToothFurcation } from '../dental/dentalAnatomyData';
 
 interface SiteData {
   mg: string;
@@ -283,6 +284,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   };
 
   const updateTooth = (tooth: number, field: keyof ToothData, value: string | boolean) => {
+    if (field === 'furc' && !hasToothFurcation(tooth)) return;
     setData(prev => ({
       ...prev,
       [tooth]: { ...(prev[tooth] || defaultTooth(tooth)), [field]: value }
@@ -294,6 +296,7 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
       const updated = { ...prev };
       for (const op of operations) {
         if (!op.tooth) continue;
+        if (op.field === 'furc' && !hasToothFurcation(op.tooth)) continue;
         const currentTooth = updated[op.tooth] || defaultTooth(op.tooth);
 
         if (op.field === 'mob' || op.field === 'imp' || op.field === 'furc') {
@@ -850,27 +853,37 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
               <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
                 Furca
               </th>
-              {arch.map((id, tIdx) => (
-                <td
-                  key={`f-${id}`}
-                  colSpan={3}
-                  className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${midlineCls(tIdx)} ${
-                    focusedTooth === id
-                      ? 'bg-indigo-50/60 dark:bg-indigo-950/30'
-                      : missingTeeth.has(id)
-                      ? 'bg-zinc-100 dark:bg-zinc-800/30'
-                      : ''
-                  }`}
-                >
-                  <input
-                    type="text"
-                    className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium text-[11px]"
-                    disabled={missingTeeth.has(id)}
-                    value={data[id]?.furc || ''}
-                    onChange={(e) => updateTooth(id, 'furc', e.target.value)}
-                  />
-                </td>
-              ))}
+              {arch.map((id, tIdx) => {
+                const canFurcate = hasToothFurcation(id);
+                const isMissing = missingTeeth.has(id);
+                return (
+                  <td
+                    key={`f-${id}`}
+                    colSpan={3}
+                    className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${midlineCls(tIdx)} ${
+                      !canFurcate
+                        ? 'bg-zinc-100/80 dark:bg-zinc-800/40 text-zinc-400 dark:text-zinc-600 select-none text-[10px] font-mono'
+                        : focusedTooth === id
+                        ? 'bg-indigo-50/60 dark:bg-indigo-950/30'
+                        : isMissing
+                        ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                        : ''
+                    }`}
+                  >
+                    {canFurcate ? (
+                      <input
+                        type="text"
+                        className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium text-[11px]"
+                        disabled={isMissing}
+                        value={data[id]?.furc || ''}
+                        onChange={(e) => updateTooth(id, 'furc', e.target.value)}
+                      />
+                    ) : (
+                      '----'
+                    )}
+                  </td>
+                );
+              })}
               <td className="p-0 border-0 bg-transparent" />
             </tr>,
           ]

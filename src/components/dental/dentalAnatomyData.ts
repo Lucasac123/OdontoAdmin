@@ -86,6 +86,19 @@ export const isDeciduousTooth = (id: number): boolean => id >= 51 && id <= 85;
 export const isLeftQuadrant = (id: number): boolean =>
   (id >= 21 && id <= 38) || (id >= 61 && id <= 75);
 
+/** Dentes unirradiculares sem área de furca clínica */
+export const NON_FURCATED_TEETH = new Set<number>([
+  13, 12, 11, 21, 22, 23,
+  31, 32, 33, 34, 35,
+  41, 42, 43, 44, 45,
+  51, 52, 53,
+  61, 62, 63,
+  71, 72, 73,
+  81, 82, 83,
+]);
+
+export const hasToothFurcation = (id: number): boolean => !NON_FURCATED_TEETH.has(id);
+
 export const getToothFacesMapping = (id: number) => {
   const isUpper = isUpperArch(id);
   const isRight = !isLeftQuadrant(id);
@@ -381,6 +394,7 @@ const ANATOMY_TEMPLATES: Record<number, ToothAnatomyTemplate> = {
       ],
       cejLine: 'M 12 54 Q 24 49 36 54',
       canalPaths: ['M 24 56 Q 21 32 20 9'],
+      furcationPoints: [{ x: 24, y: 39 }],
       implantBounds: { neckY: 54, apexY: 10, neckWidth: 14, apexWidth: 9 },
     },
     palatalLingual: {
@@ -397,6 +411,7 @@ const ANATOMY_TEMPLATES: Record<number, ToothAnatomyTemplate> = {
       crownDetails: ['M 24 65 Q 24 78 24 89'],
       cejLine: 'M 12 54 Q 24 49 36 54',
       canalPaths: ['M 24 56 L 21 9'],
+      furcationPoints: [{ x: 24, y: 39 }],
       implantBounds: { neckY: 54, apexY: 10, neckWidth: 14, apexWidth: 9 },
     },
     occlusal: {
