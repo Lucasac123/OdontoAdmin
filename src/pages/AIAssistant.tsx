@@ -43,7 +43,10 @@ import { getDataService } from '../services/storageService';
 import { db, auth } from '../firebase';
 import { checkServerAIHealth, getApiUrl } from '../services/gemini';
 import { generateContentRouterStream } from '../services/aiRouter';
-import { analyzeVisualExamWithAI } from '../services/visualDiagnosticService';
+import {
+  analyzeVisualExamWithAI,
+  type ExamAnalysisProgress,
+} from '../services/visualDiagnosticService';
 import { startAIQuotaFirestoreSync } from '../services/aiQuotaSyncService';
 import { Patient } from '../types';
 import { RadiographicExam } from '../data/radiologyMockData';
@@ -224,6 +227,14 @@ export const AIAssistant: React.FC = () => {
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [isStreamingActive, setIsStreamingActive] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [visualProgress, setVisualProgress] = useState<ExamAnalysisProgress | null>(null);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Patient Context
   const [patientsList, setPatientsList] = useState<Patient[]>([]);
@@ -691,6 +702,7 @@ export const AIAssistant: React.FC = () => {
     }
     setIsChatLoading(false);
     setIsStreamingActive(false);
+    setVisualProgress(null);
     clearRememberedAISession();
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
@@ -712,6 +724,7 @@ export const AIAssistant: React.FC = () => {
       }
       setIsChatLoading(false);
       setIsStreamingActive(false);
+      setVisualProgress(null);
       const matched = sessionsRef.current.find((s) => s.id === id);
       if (matched) {
         setRememberedAISession(user?.uid, id);
@@ -1122,7 +1135,7 @@ export const AIAssistant: React.FC = () => {
         // FLOW A: Visual Exam attached in Chat -> Brief reply + Canvas-style Bubble
         // ──────────────────────────────────────────────────────────────────────────
         if (isVisualAttachment && userMsgObj.fileBase64) {
-          const { exam, briefChatReply } = await analyzeVisualExamWithAI({
+          const { exam, briefChatReply, backgroundRefinement } = await analyzeVisualExamWithAI({
             fileType: userMsgObj.fileType as 'image' | 'dcm' | 'stl',
             dataUrl: userMsgObj.filePreview || '',
             base64: userMsgObj.fileBase64,
@@ -1133,6 +1146,12 @@ export const AIAssistant: React.FC = () => {
             patientContext: patientCtx,
             userQuestion: userMsgObj.text,
             model: selectedModel,
+            signal,
+            onProgress: (prog) => {
+              if (isMountedRef.current && !signal.aborted) {
+                setVisualProgress(prog);
+              }
+            },
           });
 
           setVisualExams((prev) => [exam, ...prev]);
@@ -1156,8 +1175,32 @@ export const AIAssistant: React.FC = () => {
           setChatMessages(finalized);
           setIsChatLoading(false);
           setIsStreamingActive(false);
+          setVisualProgress(null);
           abortControllerRef.current = null;
           await persistSessions(finalized, 'visual_card');
+
+          if (backgroundRefinement) {
+            void backgroundRefinement.then((refinedExam) => {
+              if (!refinedExam || !isMountedRef.current || signal.aborted) return;
+              setVisualExams((prev) =>
+                prev.map((ex) => (ex.id === refinedExam.id ? refinedExam : ex))
+              );
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.visualExamCard?.examId === refinedExam.id
+                    ? {
+                        ...m,
+                        visualExamCard: {
+                          ...m.visualExamCard,
+                          findingsCount: refinedExam.findingsCount,
+                          criticalCount: refinedExam.criticalAlertsCount,
+                        },
+                      }
+                    : m
+                )
+              );
+            });
+          }
           return;
         }
 
@@ -1461,10 +1504,14 @@ export const AIAssistant: React.FC = () => {
         setChatMessages(finalizedHistory);
         await persistSessions(finalizedHistory, deepResearchFlag ? 'deep_research' : 'unified');
       } catch (err: any) {
-        if (err?.name === 'AbortError') return;
         setIsChatLoading(false);
         setIsStreamingActive(false);
+        setVisualProgress(null);
         abortControllerRef.current = null;
+        if (err?.name === 'AbortError') {
+          setChatMessages(baseHistory.length > 0 ? [...baseHistory, userMsgObj] : [userMsgObj]);
+          return;
+        }
 
         const errInfo = formatErrorInfo(err);
         const errorMessages: ChatMessage[] = [
@@ -2492,10 +2539,17 @@ export const AIAssistant: React.FC = () => {
                               <div className="flex items-center gap-2 py-1 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                                 <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
                                 <span>
-                                  {msg.isDeepResearch
-                                    ? 'Investigando e consolidando fontes...'
-                                    : 'Analisando...'}
+                                  {visualProgress
+                                    ? visualProgress.label
+                                    : msg.isDeepResearch
+                                      ? 'Investigando e consolidando fontes...'
+                                      : 'Analisando...'}
                                 </span>
+                                {visualProgress && visualProgress.totalSteps > 1 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono tabular-nums text-[10px]">
+                                    {visualProgress.stepIndex}/{visualProgress.totalSteps}
+                                  </span>
+                                )}
                                 <span className="font-mono tabular-nums text-[11px] opacity-70">
                                   {elapsedSeconds}s
                                 </span>

@@ -18,6 +18,7 @@ interface MarketingSegmentedSwitchProps<T extends string> {
   ariaLabel: string;
   variant?: 'header-bar' | 'segmented' | 'compact';
   mobileGrid2?: boolean;
+  mobileGridCols?: 2 | 3;
   className?: string;
 }
 
@@ -53,9 +54,9 @@ const VARIANT_CLASSES = {
   },
   compact: {
     track:
-      'inline-flex w-fit max-w-full items-center p-1 rounded-xl bg-surface-raised dark:bg-bg border border-black/10 dark:border-white/10 overflow-x-auto hide-scrollbar',
+      'p-1 rounded-xl bg-surface-raised dark:bg-bg border border-black/10 dark:border-white/10',
     button:
-      'h-7 px-2.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+      'rounded-lg font-medium inline-flex items-center justify-center whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
     active:
       'bg-surface dark:bg-surface-raised text-text-primary shadow-xs ring-1 ring-black/8 dark:ring-white/12',
     inactive:
@@ -79,31 +80,42 @@ export function MarketingSegmentedSwitch<T extends string>({
   ariaLabel,
   variant = 'segmented',
   mobileGrid2 = false,
+  mobileGridCols,
   className = '',
 }: MarketingSegmentedSwitchProps<T>) {
   const styles = VARIANT_CLASSES[variant];
   const isHeaderBar = variant === 'header-bar';
+  const resolvedMobileCols = mobileGridCols ?? (mobileGrid2 ? 2 : undefined);
 
   const trackLayoutClass = isHeaderBar
     ? ''
-    : mobileGrid2 && variant === 'segmented'
-      ? 'grid grid-cols-2 gap-1 w-full sm:w-fit sm:max-w-full sm:inline-flex sm:items-center sm:gap-0 sm:overflow-x-auto sm:hide-scrollbar'
-      : variant === 'segmented'
-        ? 'inline-flex w-fit max-w-full items-center overflow-x-auto hide-scrollbar'
+    : resolvedMobileCols === 3
+      ? 'grid grid-cols-3 gap-1 w-full sm:w-fit sm:max-w-full sm:inline-flex sm:items-center sm:gap-0 sm:overflow-x-auto sm:hide-scrollbar'
+      : resolvedMobileCols === 2
+        ? 'grid grid-cols-2 gap-1 w-full sm:w-fit sm:max-w-full sm:inline-flex sm:items-center sm:gap-0 sm:overflow-x-auto sm:hide-scrollbar'
+        : 'inline-flex w-fit max-w-full items-center overflow-x-auto hide-scrollbar';
+
+  const compactDefaultSizeClass =
+    variant === 'compact' && !resolvedMobileCols
+      ? 'h-7 px-2.5 text-xs gap-1.5 shrink-0'
+      : variant === 'compact' && resolvedMobileCols === 2
+        ? 'h-7 text-xs'
         : '';
 
   const mobileCellClass =
-    !isHeaderBar && mobileGrid2 && variant === 'segmented'
-      ? 'min-w-0 shrink sm:shrink-0 px-2 sm:px-3 gap-1 sm:gap-2'
-      : '';
+    !isHeaderBar && resolvedMobileCols === 3
+      ? 'min-w-0 shrink sm:shrink-0 h-8 sm:h-7 px-1.5 sm:px-2.5 text-[11px] sm:text-xs gap-1 sm:gap-1.5'
+      : !isHeaderBar && resolvedMobileCols === 2
+        ? 'min-w-0 shrink sm:shrink-0 px-2 sm:px-3 gap-1 sm:gap-2'
+        : '';
 
   const mobileInactiveCellBg =
-    !isHeaderBar && mobileGrid2 && variant === 'segmented'
+    !isHeaderBar && Boolean(resolvedMobileCols)
       ? 'bg-surface/45 sm:bg-transparent'
       : '';
 
   const dividerResponsiveClass =
-    !isHeaderBar && mobileGrid2 && variant === 'segmented' ? 'hidden sm:block' : '';
+    !isHeaderBar && Boolean(resolvedMobileCols) ? 'hidden sm:block' : '';
 
   return (
     <div
@@ -133,7 +145,7 @@ export function MarketingSegmentedSwitch<T extends string>({
               role="tab"
               aria-selected={isActive}
               onClick={() => onChange(opt.id)}
-              className={`${styles.button} ${mobileCellClass} ${
+              className={`${styles.button} ${compactDefaultSizeClass} ${mobileCellClass} ${
                 isActive ? styles.active : `${mobileInactiveCellBg} ${styles.inactive}`
               }`.trim()}
             >

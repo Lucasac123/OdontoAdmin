@@ -10,7 +10,10 @@ import { RadiographyCanvasStage } from './RadiographyCanvasStage';
 import {
   analyzeVisualExamWithAI,
   askAboutVisualExam,
+  type ExamAnalysisProgress,
   getFindingVisualStyle,
+  inspectToothWithZoomAI,
+  refineExamContoursWithMasksAI,
   updateFindingOverlayFromBox2d,
 } from '../../services/visualDiagnosticService';
 import {
@@ -42,6 +45,7 @@ import {
   Pencil,
   RefreshCw,
   ShieldCheck,
+  ZoomIn,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
@@ -96,11 +100,25 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     activeExam?.findings?.[0]?.toothNumber || null
   );
   const [isUploading, setIsUploading] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState<ExamAnalysisProgress | null>(null);
+  const [isBackgroundRefining, setIsBackgroundRefining] = useState(false);
+  const [zoomingTargetId, setZoomingTargetId] = useState<string | null>(null);
+  const [isRefiningContours, setIsRefiningContours] = useState(false);
+  const analysisAbortRef = useRef<AbortController | null>(null);
+  const isMountedRef = useRef(true);
   const [addedTreatments, setAddedTreatments] = useState<Record<string, boolean>>({});
   const [addingTreatmentId, setAddingTreatmentId] = useState<string | null>(null);
   const [qaInput, setQaInput] = useState('');
   const [isAskingQa, setIsAskingQa] = useState(false);
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      analysisAbortRef.current?.abort();
+    };
+  }, []);
 
   const [toastMessage, setToastMessage] = useState<{
     text: string;
@@ -190,9 +208,58 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     }
   };
 
+  const handleCancelAnalysis = () => {
+    if (analysisAbortRef.current) {
+      analysisAbortRef.current.abort();
+      analysisAbortRef.current = null;
+    }
+    setIsUploading(false);
+    setAnalysisProgress(null);
+    setIsBackgroundRefining(false);
+  };
+
+  const attachBackgroundRefinement = (
+    examId: string,
+    bgPromise: Promise<RadiographicExam | null> | undefined,
+    signal: AbortSignal
+  ) => {
+    if (!bgPromise) return;
+    setIsBackgroundRefining(true);
+    void bgPromise
+      .then((refinedExam) => {
+        if (!refinedExam || !isMountedRef.current || signal.aborted) return;
+        const normalizedRefined = { ...refinedExam, id: examId };
+        setExams((prev) =>
+          prev.map((e) => (e.id === examId ? { ...normalizedRefined, qaHistory: e.qaHistory || [] } : e))
+        );
+        setSelectedFinding((prevSel) =>
+          prevSel
+            ? normalizedRefined.findings.find((f) => f.toothNumber === prevSel.toothNumber) ||
+              normalizedRefined.findings[0] ||
+              null
+            : null
+        );
+        showToast('Verificação em zoom concluída!', 'success');
+      })
+      .finally(() => {
+        if (isMountedRef.current) {
+          setIsBackgroundRefining(false);
+        }
+      });
+  };
+
   const handleUploadNewFile = async (file: File) => {
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
+
     setIsUploading(true);
-    showToast('Identificando exame e analisando com IA...', 'info');
+    setAnalysisProgress({
+      stage: 'preprocessing',
+      label: 'Preparando arquivo de exame...',
+      stepIndex: 1,
+      totalSteps: 4,
+    });
 
     try {
       const lower = file.name.toLowerCase();
@@ -220,9 +287,16 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         base64 = compressed.base64;
       }
 
+      if (controller.signal.aborted) {
+        showToast('Análise cancelada.', 'info');
+        return;
+      }
+
       let newExam: RadiographicExam;
+      let fromCache = false;
+      let backgroundRefinement: Promise<RadiographicExam | null> | undefined;
       try {
-        const { exam } = await analyzeVisualExamWithAI({
+        const res = await analyzeVisualExamWithAI({
           fileType,
           dataUrl,
           base64,
@@ -231,9 +305,21 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           patientId: selectedPatientId,
           patientName,
           model: selectedModel,
+          signal: controller.signal,
+          onProgress: (prog) => {
+            if (isMountedRef.current && !controller.signal.aborted) {
+              setAnalysisProgress(prog);
+            }
+          },
         });
-        newExam = exam;
+        newExam = res.exam;
+        fromCache = Boolean(res.fromCache);
+        backgroundRefinement = res.backgroundRefinement;
       } catch (aiErr: any) {
+        if (aiErr?.name === 'AbortError' || controller.signal.aborted) {
+          showToast('Análise cancelada.', 'info');
+          return;
+        }
         newExam = {
           id: `exam-${Date.now()}`,
           patientId: selectedPatientId,
@@ -274,17 +360,31 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       }
 
       if (newExam.isAiAnalyzed) {
-        showToast(`${newExam.modalityLabel} analisado com sucesso!`, 'success');
+        showToast(
+          fromCache
+            ? `${newExam.modalityLabel} carregado do cache local!`
+            : `${newExam.modalityLabel} analisado com sucesso!`,
+          'success'
+        );
+        attachBackgroundRefinement(newExam.id, backgroundRefinement, controller.signal);
       } else {
         showToast(newExam.aiError || 'Exame carregado, mas a análise IA falhou.', 'error');
       }
 
       if (!isDesktop) setMobileTab('canvas');
     } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        showToast('Análise cancelada.', 'info');
+        return;
+      }
       console.error('Erro no upload visual:', err);
       showToast(err?.message || 'Não foi possível processar o arquivo.', 'error');
     } finally {
+      if (analysisAbortRef.current === controller) {
+        analysisAbortRef.current = null;
+      }
       setIsUploading(false);
+      setAnalysisProgress(null);
     }
   };
 
@@ -295,16 +395,23 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       (exam.imageUrl?.startsWith('data:image/') ? exam.imageUrl.split(',')[1] : '');
     if (!base64) return;
 
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
+
     const targetModel = overrideModel || selectedModel;
     setIsUploading(true);
-    showToast(
-      overrideModel === 'gemini-3.1-pro-preview' || overrideModel === 'gemini-2.5-pro'
-        ? 'Reanalisando com Gemini 3.1 Pro (alta precisão)...'
-        : 'Reanalisando exame com IA...',
-      'info'
-    );
+    setAnalysisProgress({
+      stage: 'preprocessing',
+      label:
+        overrideModel === 'gemini-3.1-pro-preview' || overrideModel === 'gemini-2.5-pro'
+          ? 'Reanalisando com Gemini Pro...'
+          : 'Reanalisando exame com IA...',
+      stepIndex: 1,
+      totalSteps: 4,
+    });
     try {
-      const { exam: analyzed } = await analyzeVisualExamWithAI({
+      const { exam: analyzed, backgroundRefinement } = await analyzeVisualExamWithAI({
         fileType: exam.isStl ? 'stl' : 'image',
         dataUrl: exam.imageUrl,
         base64,
@@ -313,6 +420,13 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         patientId: exam.patientId,
         patientName: exam.patientName,
         model: targetModel,
+        bypassCache: true,
+        signal: controller.signal,
+        onProgress: (prog) => {
+          if (isMountedRef.current && !controller.signal.aborted) {
+            setAnalysisProgress(prog);
+          }
+        },
       });
 
       const updated: RadiographicExam = {
@@ -329,12 +443,74 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         setSelectedTooth(null);
       }
       showToast('Análise concluída!', 'success');
+      attachBackgroundRefinement(exam.id, backgroundRefinement, controller.signal);
     } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        showToast('Reanálise cancelada.', 'info');
+        return;
+      }
       const msg = err?.message || 'Falha na reanálise.';
       setExams((prev) => prev.map((e) => (e.id === exam.id ? { ...e, aiError: msg } : e)));
       showToast(msg, 'error');
     } finally {
+      if (analysisAbortRef.current === controller) {
+        analysisAbortRef.current = null;
+      }
       setIsUploading(false);
+      setAnalysisProgress(null);
+    }
+  };
+
+  const handleInspectToothZoom = async (
+    finding?: RadiographicFinding | null,
+    toothNum?: number | null
+  ) => {
+    if (!activeExam || activeExam.isStl) return;
+    const targetKey = finding?.id || (toothNum ? `tooth-${toothNum}` : 'zoom');
+    setZoomingTargetId(targetKey);
+    try {
+      const { exam: updatedExam, finding: nextFinding, summary } = await inspectToothWithZoomAI({
+        exam: activeExam,
+        findingId: finding?.id,
+        toothNumber: toothNum ?? finding?.toothNumber,
+        model: selectedModel,
+      });
+      setExams((prev) => prev.map((e) => (e.id === activeExam.id ? updatedExam : e)));
+      if (nextFinding) {
+        setSelectedFinding(nextFinding);
+        if (nextFinding.toothNumber) setSelectedTooth(nextFinding.toothNumber);
+      }
+      showToast(summary, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Não foi possível executar o Zoom IA neste dente.', 'error');
+    } finally {
+      setZoomingTargetId(null);
+    }
+  };
+
+  const handleRefineContours = async () => {
+    if (!activeExam || activeExam.isStl || isRefiningContours || isUploading) return;
+    setIsRefiningContours(true);
+    showToast('Segmentando contornos anatômicos...', 'info');
+    try {
+      const { exam: updatedExam, masksCount } = await refineExamContoursWithMasksAI({
+        exam: activeExam,
+      });
+      setExams((prev) => prev.map((e) => (e.id === activeExam.id ? updatedExam : e)));
+      if (selectedFinding) {
+        const refreshed = updatedExam.findings.find((f) => f.id === selectedFinding.id);
+        if (refreshed) setSelectedFinding(refreshed);
+      }
+      showToast(
+        masksCount > 0
+          ? `Contornos refinados em ${masksCount} dentes!`
+          : 'Análise de contornos concluída.',
+        masksCount > 0 ? 'success' : 'info'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Não foi possível refinar os contornos.', 'error');
+    } finally {
+      setIsRefiningContours(false);
     }
   };
 
@@ -590,6 +766,16 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                   <>
                     <button
                       type="button"
+                      onClick={handleRefineContours}
+                      disabled={isUploading || isRefiningContours}
+                      className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Gerar contornos anatômicos pixel-a-pixel dos dentes"
+                    >
+                      <Scan className={`w-3 h-3 ${isRefiningContours ? 'animate-pulse text-indigo-500' : ''}`} />
+                      <span>{isRefiningContours ? 'Refinando...' : 'Contornos'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleRetryAnalysis(activeExam, 'gemini-3.1-pro-preview')}
                       disabled={isUploading}
                       className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
@@ -662,15 +848,21 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 <div className="flex items-center gap-1.5">
                   {activeExam.modelUsed && (
                     <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                      {activeExam.modelUsed.includes('3.1') && activeExam.modelUsed.includes('pro')
-                        ? '3.1 Pro'
-                        : activeExam.modelUsed.includes('pro')
-                          ? 'Pro'
-                          : activeExam.modelUsed.includes('lite')
-                            ? '3.1 Lite'
+                      {activeExam.modelUsed === 'tier:pro' || activeExam.modelUsed.includes('pro')
+                        ? 'Pro'
+                        : activeExam.modelUsed === 'tier:lite' || activeExam.modelUsed.includes('lite')
+                          ? 'Lite'
+                          : activeExam.modelUsed === 'tier:balanced'
+                            ? 'Flash'
                             : activeExam.modelUsed.includes('3.5')
                               ? '3.5 Flash'
-                              : '2.5 Flash'}
+                              : 'Flash'}
+                    </span>
+                  )}
+                  {isBackgroundRefining && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+                      <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                      Refinando zoom
                     </span>
                   )}
                   {activeExam.wasRefined && (
@@ -699,6 +891,31 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 </p>
               )}
             </div>
+
+            {/* Quick Zoom IA action for a selected healthy tooth without mapped findings */}
+            {!activeExam.isStl &&
+              selectedTooth &&
+              !activeExam.findings.some((f) => f.toothNumber === selectedTooth) &&
+              activeExam.detectedTeeth?.some((dt) => dt.toothNumber === selectedTooth) && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60">
+                  <span className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                    Dente {selectedTooth} sem achados mapeados
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleInspectToothZoom(null, selectedTooth)}
+                    disabled={zoomingTargetId === `tooth-${selectedTooth}` || isUploading}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    {zoomingTargetId === `tooth-${selectedTooth}` ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <ZoomIn className="w-3 h-3" />
+                    )}
+                    <span>Zoom IA no #{selectedTooth}</span>
+                  </button>
+                </div>
+              )}
 
             {/* Findings List */}
             {activeExam.findings.length > 0 && (
@@ -742,6 +959,26 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                             </h4>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            {!activeExam.isStl && (finding.box2d || finding.toothNumber) && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSelectFinding(finding);
+                                  handleInspectToothZoom(finding, finding.toothNumber);
+                                }}
+                                disabled={zoomingTargetId === finding.id || isUploading}
+                                className="px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                                title="Inspecionar este dente em alta ampliação com Zoom IA"
+                              >
+                                {zoomingTargetId === finding.id ? (
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                ) : (
+                                  <ZoomIn className="w-2.5 h-2.5" />
+                                )}
+                                <span className="hidden sm:inline">Zoom IA</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1019,6 +1256,9 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             onRetryAnalysis={handleRetryAnalysis}
             onUpdateFindingBox={handleUpdateFindingBox}
             isUploading={isUploading}
+            analysisProgress={analysisProgress}
+            isBackgroundRefining={isBackgroundRefining}
+            onCancelAnalysis={handleCancelAnalysis}
           />
           <AnimatePresence initial={false}>
             {isInspectorOpen && (
@@ -1052,6 +1292,9 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 onRetryAnalysis={handleRetryAnalysis}
                 onUpdateFindingBox={handleUpdateFindingBox}
                 isUploading={isUploading}
+                analysisProgress={analysisProgress}
+                isBackgroundRefining={isBackgroundRefining}
+                onCancelAnalysis={handleCancelAnalysis}
               />
             ) : (
               inspectorPanel

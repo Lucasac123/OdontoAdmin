@@ -172,15 +172,26 @@ function normalizeClientContents(contents: any): any[] {
 export async function generateContent(
   model: string,
   contents: any,
-  config?: any
+  config?: any,
+  signal?: AbortSignal
 ): Promise<{ text: string }> {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
   let fullText = '';
-  const stream = generateContentStream(model, contents, config);
+  const stream = generateContentStream(model, contents, config, signal);
 
   for await (const chunk of stream) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     if (chunk.text) {
       fullText += chunk.text;
     }
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
   }
 
   return { text: fullText };
@@ -195,6 +206,9 @@ export async function* generateContentStream(
   config?: any,
   signal?: AbortSignal
 ): AsyncGenerator<any, void, unknown> {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new GeminiError(
       'Você está offline. Conecte-se à internet para consultar a inteligência artificial.',
@@ -387,6 +401,12 @@ export async function* generateContentStream(
 
   try {
     while (true) {
+      if (signal?.aborted) {
+        try {
+          await reader.cancel();
+        } catch {}
+        throw new DOMException('Aborted', 'AbortError');
+      }
       const { done, value } = await reader.read();
       if (done) {
         const trailing = buffer.trim();

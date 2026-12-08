@@ -1,5 +1,10 @@
 import { DetectedTooth } from '../data/radiologyMockData';
-import { applyClaheToCanvas, CropRectNormalized } from './aiFileUtils';
+import {
+  applyClaheAsync,
+  CropRectNormalized,
+  encodeCanvasOptimized,
+  OptimizedImageMime,
+} from './aiFileUtils';
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -184,6 +189,7 @@ export interface ContactSheetTileMeta {
 
 export interface ToothCropContactSheetResult {
   base64: string;
+  mimeType: OptimizedImageMime;
   tiles: ContactSheetTileMeta[];
 }
 
@@ -332,7 +338,7 @@ export async function renderToothCropContactSheet(
         tileCtx.imageSmoothingEnabled = true;
         tileCtx.imageSmoothingQuality = 'high';
         tileCtx.drawImage(img, sx, sy, sw, sh, 0, 0, drawW, drawH);
-        applyClaheToCanvas(tileCanvas, 4, 2.0, 0.65);
+        await applyClaheAsync(tileCanvas, 4, 2.0, 0.65);
         ctx.drawImage(tileCanvas, drawX, drawY);
       } else {
         ctx.drawImage(img, sx, sy, sw, sh, drawX, drawY, drawW, drawH);
@@ -361,11 +367,10 @@ export async function renderToothCropContactSheet(
       });
     }
 
-    const out = canvas.toDataURL('image/jpeg', 0.9);
-    const base64 = out.split(',')[1] || '';
-    if (!base64) return null;
+    const encoded = encodeCanvasOptimized(canvas, 0.9);
+    if (!encoded.base64) return null;
 
-    return { base64, tiles };
+    return { base64: encoded.base64, mimeType: encoded.mimeType, tiles };
   } catch {
     return null;
   }

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { STLLoader } from 'three-stdlib';
 import daikon from 'daikon';
+import { applyClaheToRgba, detectLetterboxBounds } from './imageProcessingCore';
+import type {
+  WorkerClaheResult,
+  WorkerLetterboxResult,
+} from '../workers/examImageWorker';
 
 export interface CompressedImageResult {
   dataUrl: string;
@@ -242,6 +247,43 @@ export function analyzeStlBuffer(arrayBuffer: ArrayBuffer, fileName = 'modelo.st
   };
 }
 
+export type OptimizedImageMime = 'image/webp' | 'image/jpeg';
+
+let cachedMainThreadWebpSupport: boolean | null = null;
+
+/**
+ * Encodes an HTMLCanvasElement as WebP when supported by the browser,
+ * falling back transparently to JPEG.
+ */
+export function encodeCanvasOptimized(
+  canvas: HTMLCanvasElement,
+  quality = 0.88
+): { dataUrl: string; base64: string; mimeType: OptimizedImageMime } {
+  if (cachedMainThreadWebpSupport !== false) {
+    try {
+      const webpUrl = canvas.toDataURL('image/webp', quality);
+      if (webpUrl.startsWith('data:image/webp')) {
+        cachedMainThreadWebpSupport = true;
+        return {
+          dataUrl: webpUrl,
+          base64: webpUrl.split(',')[1] || '',
+          mimeType: 'image/webp',
+        };
+      }
+      cachedMainThreadWebpSupport = false;
+    } catch {
+      cachedMainThreadWebpSupport = false;
+    }
+  }
+
+  const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+  return {
+    dataUrl: jpegUrl,
+    base64: jpegUrl.split(',')[1] || '',
+    mimeType: 'image/jpeg',
+  };
+}
+
 export interface CropRectNormalized {
   x: number;
   y: number;
@@ -253,16 +295,19 @@ export interface LetterboxCropResult {
   base64: string;
   segBase64: string;
   highResSegBase64: string;
+  triageBase64: string;
+  boxesBase64: string;
+  mimeType: OptimizedImageMime;
   dataUrl: string;
   cropRect: CropRectNormalized;
   wasCropped: boolean;
 }
 
-function buildScaledJpegBase64(
+function buildScaledOptimized(
   sourceCanvas: HTMLCanvasElement,
   maxDim: number,
   quality: number
-): string {
+): { base64: string; dataUrl: string; mimeType: OptimizedImageMime } {
   const sw = sourceCanvas.width;
   const sh = sourceCanvas.height;
   let tw = sw;
@@ -276,15 +321,115 @@ function buildScaledJpegBase64(
   c.width = tw;
   c.height = th;
   const ctx = c.getContext('2d');
-  if (!ctx) return '';
+  if (!ctx) return { base64: '', dataUrl: '', mimeType: 'image/jpeg' };
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(sourceCanvas, 0, 0, tw, th);
-  const url = c.toDataURL('image/jpeg', quality);
-  return url.split(',')[1] || '';
+  return encodeCanvasOptimized(c, quality);
+}
+
+let examWorkerInstance: Worker | null = null;
+let examWorkerFailed = false;
+let workerMsgSeq = 0;
+const pendingWorkerRequests = new Map<
+  number,
+  { resolve: (val: any) => void; reject: (err: any) => void }
+>();
+
+function canUseExamWorker(): boolean {
+  return (
+    !examWorkerFailed &&
+    typeof window !== 'undefined' &&
+    typeof Worker !== 'undefined' &&
+    typeof OffscreenCanvas !== 'undefined' &&
+    typeof createImageBitmap !== 'undefined'
+  );
+}
+
+function getExamWorker(): Worker | null {
+  if (!canUseExamWorker()) return null;
+  if (examWorkerInstance) return examWorkerInstance;
+  try {
+    const worker = new Worker(
+      new URL('../workers/examImageWorker.ts', import.meta.url),
+      { type: 'module' }
+    );
+    worker.onmessage = (event: MessageEvent<{ id: number; result?: any; error?: string }>) => {
+      const { id, result, error } = event.data || {};
+      const pending = pendingWorkerRequests.get(id);
+      if (!pending) return;
+      pendingWorkerRequests.delete(id);
+      if (error) {
+        pending.reject(new Error(error));
+      } else {
+        pending.resolve(result);
+      }
+    };
+    worker.onerror = () => {
+      examWorkerFailed = true;
+      examWorkerInstance = null;
+      for (const [, pending] of pendingWorkerRequests) {
+        pending.reject(new Error('Exam image worker failed'));
+      }
+      pendingWorkerRequests.clear();
+    };
+    examWorkerInstance = worker;
+    return worker;
+  } catch {
+    examWorkerFailed = true;
+    return null;
+  }
+}
+
+function runWorkerRequest<T>(
+  payload: Record<string, any>,
+  transfer: Transferable[] = []
+): Promise<T> {
+  const worker = getExamWorker();
+  if (!worker) {
+    return Promise.reject(new Error('Exam image worker unavailable'));
+  }
+  const id = ++workerMsgSeq;
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (pendingWorkerRequests.delete(id)) {
+        reject(new Error('Exam image worker timeout'));
+      }
+    }, 15000);
+    pendingWorkerRequests.set(id, {
+      resolve: (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      reject: (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    });
+    worker.postMessage({ ...payload, id }, transfer);
+  });
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+  const header = dataUrl.slice(0, commaIdx);
+  const b64 = dataUrl.slice(commaIdx + 1);
+  const mimeMatch = header.match(/data:([^;]+)/i);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binStr = window.atob(b64);
+  const len = binStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
 }
 
 /**
- * Detects uniform dark/black letterbox bars around radiographs and crops to the active imaging region
- * so Gemini segmentation focuses maximum resolution on the dental arches.
+ * Detects uniform dark/light letterbox bars around radiographs and crops to the active imaging region.
+ * Uses OffscreenCanvas in a Web Worker when available, generating multi-resolution payloads
+ * (512px triage, 1280px boxes, 1536px clinical) in WebP/JPEG without blocking the UI thread.
  */
 export async function detectAndCropLetterbox(
   dataUrl: string,
@@ -292,11 +437,17 @@ export async function detectAndCropLetterbox(
 ): Promise<LetterboxCropResult> {
   const defaultCrop: CropRectNormalized = { x: 0, y: 0, w: 1, h: 1 };
   const cleanFallback = fallbackBase64 || (dataUrl.includes(',') ? dataUrl.split(',')[1] : '');
+  const fallbackMime: OptimizedImageMime = dataUrl.startsWith('data:image/webp')
+    ? 'image/webp'
+    : 'image/jpeg';
 
   const defaultResult = (cropped = false): LetterboxCropResult => ({
     base64: cleanFallback,
     segBase64: cleanFallback,
     highResSegBase64: cleanFallback,
+    triageBase64: cleanFallback,
+    boxesBase64: cleanFallback,
+    mimeType: fallbackMime,
     dataUrl,
     cropRect: defaultCrop,
     wasCropped: cropped,
@@ -304,6 +455,27 @@ export async function detectAndCropLetterbox(
 
   if (typeof document === 'undefined' || !dataUrl || !dataUrl.startsWith('data:image/')) {
     return defaultResult();
+  }
+
+  // Offload to Web Worker when supported
+  if (canUseExamWorker()) {
+    try {
+      const blob = dataUrlToBlob(dataUrl);
+      if (blob) {
+        const workerRes = await runWorkerRequest<WorkerLetterboxResult>({
+          type: 'letterbox',
+          blob,
+          maxClinicalDim: 1536,
+          maxBoxesDim: 1280,
+          maxTriageDim: 512,
+        });
+        if (workerRes && workerRes.base64) {
+          return workerRes;
+        }
+      }
+    } catch {
+      // Fall back to main-thread canvas processing below
+    }
   }
 
   try {
@@ -324,104 +496,48 @@ export async function detectAndCropLetterbox(
 
     ctx.drawImage(img, 0, 0, w, h);
     const pixels = ctx.getImageData(0, 0, w, h).data;
+    const bounds = detectLetterboxBounds(pixels, w, h);
 
-    const isBorderLine = (
-      count: number,
-      getPixelOffset: (i: number) => number
-    ): boolean => {
-      let darkCount = 0;
-      let lightCount = 0;
-      let minL = 255;
-      let maxL = 0;
-      for (let i = 0; i < count; i++) {
-        const idx = getPixelOffset(i);
-        const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
-        if (lum < 26) darkCount++;
-        if (lum > 244) lightCount++;
-        if (lum < minL) minL = lum;
-        if (lum > maxL) maxL = lum;
+    let activeCanvas = canvas;
+    let cropRect = defaultCrop;
+
+    if (bounds.wasCropped) {
+      const cw = Math.max(32, bounds.right - bounds.left + 1);
+      const ch = Math.max(32, bounds.bottom - bounds.top + 1);
+      const cropCanvas = document.createElement('canvas');
+      cropCanvas.width = cw;
+      cropCanvas.height = ch;
+      const cropCtx = cropCanvas.getContext('2d');
+      if (cropCtx) {
+        cropCtx.drawImage(canvas, bounds.left, bounds.top, cw, ch, 0, 0, cw, ch);
+        activeCanvas = cropCanvas;
+        cropRect = {
+          x: bounds.left / w,
+          y: bounds.top / h,
+          w: cw / w,
+          h: ch / h,
+        };
       }
-      if (count <= 0) return false;
-      const spread = maxL - minL;
-      const isDarkBorder = darkCount / count >= 0.96 && spread < 30;
-      const isLightBorder = lightCount / count >= 0.97 && spread < 16;
-      return isDarkBorder || isLightBorder;
-    };
-
-    const rowStep = Math.max(1, Math.floor(w / 120));
-    const rowSamples = Math.ceil(w / rowStep);
-    const isBorderRow = (y: number): boolean =>
-      isBorderLine(rowSamples, (i) => (y * w + Math.min(w - 1, i * rowStep)) * 4);
-
-    const isBorderCol = (x: number, topY: number, botY: number): boolean => {
-      const span = Math.max(1, botY - topY);
-      const colStep = Math.max(1, Math.floor(span / 100));
-      const colSamples = Math.ceil((span + 1) / colStep);
-      return isBorderLine(colSamples, (i) => (Math.min(botY, topY + i * colStep) * w + x) * 4);
-    };
-
-    let top = 0;
-    while (top < Math.floor(h * 0.42) && isBorderRow(top)) top++;
-    let bottom = h - 1;
-    while (bottom > Math.floor(h * 0.58) && bottom > top + 40 && isBorderRow(bottom)) bottom--;
-
-    let left = 0;
-    while (left < Math.floor(w * 0.35) && isBorderCol(left, top, bottom)) left++;
-    let right = w - 1;
-    while (right > Math.floor(w * 0.65) && right > left + 40 && isBorderCol(right, top, bottom)) right--;
-
-    // Add 1% safety margin
-    const padX = Math.round(w * 0.01);
-    const padY = Math.round(h * 0.01);
-    left = Math.max(0, left - padX);
-    right = Math.min(w - 1, right + padX);
-    top = Math.max(0, top - padY);
-    bottom = Math.min(h - 1, bottom + padY);
-
-    const cropW = (right - left + 1) / w;
-    const cropH = (bottom - top + 1) / h;
-
-    if (cropW >= 0.94 && cropH >= 0.94) {
-      const segBase64 = buildScaledJpegBase64(canvas, 1536, 0.88) || cleanFallback;
-      const highResSegBase64 = buildScaledJpegBase64(canvas, 1920, 0.90) || segBase64;
-      return {
-        base64: cleanFallback,
-        segBase64,
-        highResSegBase64,
-        dataUrl,
-        cropRect: defaultCrop,
-        wasCropped: false,
-      };
     }
 
-    const cw = Math.max(32, right - left + 1);
-    const ch = Math.max(32, bottom - top + 1);
-    const cropCanvas = document.createElement('canvas');
-    cropCanvas.width = cw;
-    cropCanvas.height = ch;
-    const cropCtx = cropCanvas.getContext('2d');
-    if (!cropCtx) {
-      return defaultResult();
-    }
+    const clinical = buildScaledOptimized(activeCanvas, 1536, 0.88);
+    const boxes = buildScaledOptimized(activeCanvas, 1280, 0.84);
+    const triage = buildScaledOptimized(activeCanvas, 512, 0.78);
 
-    cropCtx.drawImage(canvas, left, top, cw, ch, 0, 0, cw, ch);
-    const croppedDataUrl = cropCanvas.toDataURL('image/jpeg', 0.92);
-    const croppedBase64 = croppedDataUrl.split(',')[1] || cleanFallback;
-    const segBase64 = buildScaledJpegBase64(cropCanvas, 1536, 0.88) || croppedBase64;
-    const highResSegBase64 = buildScaledJpegBase64(cropCanvas, 1920, 0.90) || segBase64;
+    const clinicalBase64 = clinical.base64 || cleanFallback;
+    const boxesBase64 = boxes.base64 || clinicalBase64;
+    const triageBase64 = triage.base64 || boxesBase64;
 
     return {
-      base64: croppedBase64,
-      segBase64,
-      highResSegBase64,
-      dataUrl: croppedDataUrl,
-      cropRect: {
-        x: left / w,
-        y: top / h,
-        w: cw / w,
-        h: ch / h,
-      },
-      wasCropped: true,
+      base64: clinicalBase64,
+      segBase64: boxesBase64,
+      highResSegBase64: clinicalBase64,
+      triageBase64,
+      boxesBase64,
+      mimeType: clinical.mimeType,
+      dataUrl: clinical.dataUrl || dataUrl,
+      cropRect,
+      wasCropped: bounds.wasCropped,
     };
   } catch {
     return defaultResult();
@@ -463,119 +579,50 @@ export function applyClaheToCanvas(
   if (!ctx) return;
 
   const imgData = ctx.getImageData(0, 0, w, h);
-  const data = imgData.data;
-  const total = w * h;
-  const lum = new Uint8Array(total);
-
-  for (let i = 0; i < total; i++) {
-    const idx = i * 4;
-    const v = Math.round(0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]);
-    lum[i] = v < 0 ? 0 : v > 255 ? 255 : v;
-  }
-
-  const g = Math.max(2, Math.min(16, Math.round(gridSize)));
-  const luts: Uint8Array[] = new Array(g * g);
-  const hist = new Int32Array(256);
-
-  for (let ty = 0; ty < g; ty++) {
-    const yStart = Math.floor((ty * h) / g);
-    const yEnd = Math.floor(((ty + 1) * h) / g);
-    for (let tx = 0; tx < g; tx++) {
-      const xStart = Math.floor((tx * w) / g);
-      const xEnd = Math.floor(((tx + 1) * w) / g);
-      hist.fill(0);
-
-      let tilePixels = 0;
-      for (let y = yStart; y < yEnd; y++) {
-        const rowOff = y * w;
-        for (let x = xStart; x < xEnd; x++) {
-          hist[lum[rowOff + x]]++;
-          tilePixels++;
-        }
-      }
-
-      const lut = new Uint8Array(256);
-      if (tilePixels === 0) {
-        for (let k = 0; k < 256; k++) lut[k] = k;
-        luts[ty * g + tx] = lut;
-        continue;
-      }
-
-      const limit = Math.max(1, Math.round((tilePixels / 256) * clipLimit));
-      let excess = 0;
-      for (let k = 0; k < 256; k++) {
-        if (hist[k] > limit) {
-          excess += hist[k] - limit;
-          hist[k] = limit;
-        }
-      }
-
-      const addAll = Math.floor(excess / 256);
-      const rem = excess % 256;
-      const step = rem > 0 ? Math.max(1, Math.floor(256 / rem)) : 256;
-      let remLeft = rem;
-      for (let k = 0; k < 256; k++) {
-        hist[k] += addAll;
-        if (remLeft > 0 && k % step === 0) {
-          hist[k]++;
-          remLeft--;
-        }
-      }
-
-      let cdf = 0;
-      for (let k = 0; k < 256; k++) {
-        cdf += hist[k];
-        const mapped = Math.round((cdf / tilePixels) * 255);
-        lut[k] = mapped < 0 ? 0 : mapped > 255 ? 255 : mapped;
-      }
-      luts[ty * g + tx] = lut;
-    }
-  }
-
-  for (let y = 0; y < h; y++) {
-    const gy = ((y + 0.5) / h) * g - 0.5;
-    const y0 = Math.max(0, Math.min(g - 1, Math.floor(gy)));
-    const y1 = Math.min(g - 1, y0 + 1);
-    const fy = Math.max(0, Math.min(1, gy - y0));
-    const rowOff = y * w;
-
-    for (let x = 0; x < w; x++) {
-      const gx = ((x + 0.5) / w) * g - 0.5;
-      const x0 = Math.max(0, Math.min(g - 1, Math.floor(gx)));
-      const x1 = Math.min(g - 1, x0 + 1);
-      const fx = Math.max(0, Math.min(1, gx - x0));
-
-      const i = rowOff + x;
-      const v = lum[i];
-
-      const v00 = luts[y0 * g + x0][v];
-      const v10 = luts[y0 * g + x1][v];
-      const v01 = luts[y1 * g + x0][v];
-      const v11 = luts[y1 * g + x1][v];
-
-      const top = v00 + (v10 - v00) * fx;
-      const bot = v01 + (v11 - v01) * fx;
-      const claheLum = top + (bot - top) * fy;
-
-      const idx = i * 4;
-      const rawLum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
-      const newLum = rawLum * (1 - blend) + claheLum * blend;
-
-      if (rawLum < 1) {
-        const c = Math.max(0, Math.min(255, Math.round(newLum)));
-        data[idx] = c;
-        data[idx + 1] = c;
-        data[idx + 2] = c;
-      } else {
-        const ratio = newLum / rawLum;
-        data[idx] = Math.max(0, Math.min(255, Math.round(data[idx] * ratio)));
-        data[idx + 1] = Math.max(0, Math.min(255, Math.round(data[idx + 1] * ratio)));
-        data[idx + 2] = Math.max(0, Math.min(255, Math.round(data[idx + 2] * ratio)));
-      }
-    }
-  }
-
+  applyClaheToRgba(imgData.data, w, h, gridSize, clipLimit, blend);
   ctx.putImageData(imgData, 0, 0);
+}
+
+/**
+ * Offloads CLAHE calculation to the Web Worker when available, falling back synchronously.
+ */
+export async function applyClaheAsync(
+  canvas: HTMLCanvasElement,
+  gridSize = 8,
+  clipLimit = 2.2,
+  blend = 0.72
+): Promise<void> {
+  const w = canvas.width;
+  const h = canvas.height;
+  if (w < 16 || h < 16) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  if (canUseExamWorker()) {
+    try {
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const buffer = imgData.data.buffer;
+      const res = await runWorkerRequest<WorkerClaheResult>(
+        {
+          type: 'clahe',
+          width: w,
+          height: h,
+          buffer,
+          gridSize,
+          clipLimit,
+          blend,
+        },
+        [buffer]
+      );
+      const updated = new ImageData(new Uint8ClampedArray(res.buffer), w, h);
+      ctx.putImageData(updated, 0, 0);
+      return;
+    } catch {
+      // Fallback to synchronous CLAHE below
+    }
+  }
+
+  applyClaheToCanvas(canvas, gridSize, clipLimit, blend);
 }
 
 export async function cropRegionForAI(
@@ -584,7 +631,7 @@ export async function cropRegionForAI(
   maxDim = 1280,
   quality = 0.88,
   options?: { enhanceClahe?: boolean }
-): Promise<{ base64: string; cropRect: CropRectNormalized } | null> {
+): Promise<{ base64: string; mimeType: OptimizedImageMime; cropRect: CropRectNormalized } | null> {
   if (typeof document === 'undefined' || !dataUrl || !dataUrl.startsWith('data:image/')) {
     return null;
   }
@@ -623,14 +670,14 @@ export async function cropRegionForAI(
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
     if (options?.enhanceClahe) {
-      applyClaheToCanvas(canvas, 8, 2.2, 0.7);
+      await applyClaheAsync(canvas, 8, 2.2, 0.7);
     }
-    const croppedUrl = canvas.toDataURL('image/jpeg', quality);
-    const base64 = croppedUrl.split(',')[1] || '';
-    if (!base64) return null;
+    const encoded = encodeCanvasOptimized(canvas, quality);
+    if (!encoded.base64) return null;
 
     return {
-      base64,
+      base64: encoded.base64,
+      mimeType: encoded.mimeType,
       cropRect: {
         x: sx / imgW,
         y: sy / imgH,

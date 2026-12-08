@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { RadiographicExam, RadiographicFinding } from '../../data/radiologyMockData';
+import type { ExamAnalysisProgress } from '../../services/visualDiagnosticService';
 import { SVGSegmentationLayer } from './SVGSegmentationLayer';
 import { DentalArchBottomBar } from './DentalArchBottomBar';
 import { STLStageViewer } from './STLStageViewer';
@@ -20,6 +21,7 @@ import {
   Stethoscope,
   Hash,
   Crosshair,
+  X,
 } from 'lucide-react';
 
 interface RadiographyCanvasStageProps {
@@ -35,6 +37,9 @@ interface RadiographyCanvasStageProps {
   onRetryAnalysis?: (exam: RadiographicExam) => void;
   onUpdateFindingBox?: (findingId: string, newBox2d: [number, number, number, number]) => void;
   isUploading?: boolean;
+  analysisProgress?: ExamAnalysisProgress | null;
+  isBackgroundRefining?: boolean;
+  onCancelAnalysis?: () => void;
 }
 
 function getCentroid(points?: { x: number; y: number }[]): { x: number; y: number } | null {
@@ -56,6 +61,9 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   onRetryAnalysis,
   onUpdateFindingBox,
   isUploading = false,
+  analysisProgress = null,
+  isBackgroundRefining = false,
+  onCancelAnalysis,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -448,6 +456,48 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
         </div>
       </div>
 
+      {/* Live Step Progress & Cancel Banner */}
+      {isUploading && (
+        <div className="absolute top-16 left-4 right-4 z-30 max-w-md mx-auto bg-white/95 dark:bg-zinc-900/95 border border-indigo-200 dark:border-indigo-500/40 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-xl space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-2 font-semibold text-zinc-800 dark:text-zinc-100 min-w-0 truncate">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500 shrink-0" />
+              <span className="truncate">{analysisProgress?.label || 'Analisando exame com IA...'}</span>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {analysisProgress && analysisProgress.totalSteps > 1 && (
+                <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                  {analysisProgress.stepIndex}/{analysisProgress.totalSteps}
+                </span>
+              )}
+              {onCancelAnalysis && (
+                <button
+                  type="button"
+                  onClick={onCancelAnalysis}
+                  className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-zinc-700 dark:text-zinc-200 hover:text-rose-600 dark:hover:text-rose-300 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  Cancelar
+                </button>
+              )}
+            </div>
+          </div>
+          {analysisProgress && analysisProgress.totalSteps > 0 && (
+            <div className="w-full h-1 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+              <div
+                className="h-full bg-indigo-600 dark:bg-indigo-400 transition-[width] duration-300"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.max(12, Math.round((analysisProgress.stepIndex / analysisProgress.totalSteps) * 100))
+                  )}%`,
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Honest AI Error Banner */}
       {exam.aiError && (
         <div className="absolute top-16 left-4 right-4 z-20 max-w-xl mx-auto bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -667,6 +717,13 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           {isEditMode && (
             <div className="absolute bottom-2 right-3 bg-amber-500/95 text-zinc-950 px-3 py-1 rounded-full text-[11px] font-bold shadow-lg pointer-events-none">
               Modo ajuste: arraste a marcação selecionada ou os cantos para reposicionar
+            </div>
+          )}
+
+          {!isUploading && isBackgroundRefining && (
+            <div className="absolute bottom-2 right-3 bg-zinc-900/90 dark:bg-zinc-800/95 text-zinc-100 border border-indigo-500/40 px-3 py-1 rounded-full text-[11px] font-medium shadow-lg pointer-events-none flex items-center gap-1.5 backdrop-blur-md">
+              <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+              <span>Refinando zoom em segundo plano...</span>
             </div>
           )}
 
