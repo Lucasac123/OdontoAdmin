@@ -38,7 +38,6 @@ import {
   Search,
   Ruler,
   Activity,
-  Compass,
 } from 'lucide-react';
 
 interface RadiographyCanvasStageProps {
@@ -55,7 +54,6 @@ interface RadiographyCanvasStageProps {
   onUpdateFindingBox?: (findingId: string, newBox2d: [number, number, number, number]) => void;
   onAddMeasurement?: (measurement: RadiographicMeasurement) => void;
   onRemoveMeasurement?: (measurementId: string) => void;
-  onToggleRoodSign?: (signId: string) => void;
   isUploading?: boolean;
   isStreamingFindings?: boolean;
   analysisProgress?: ExamAnalysisProgress | null;
@@ -91,7 +89,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   onUpdateFindingBox,
   onAddMeasurement,
   onRemoveMeasurement,
-  onToggleRoodSign,
   isUploading = false,
   isStreamingFindings = false,
   analysisProgress = null,
@@ -129,7 +126,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const [activeMeasurementTool, setActiveMeasurementTool] = useState<MeasurementToolType>('none');
   const [calibrationPxPerMm, setCalibrationPxPerMm] = useState<number | undefined>(undefined);
   const [localMeasurements, setLocalMeasurements] = useState<RadiographicMeasurement[]>([]);
-  const [localRoodChecks, setLocalRoodChecks] = useState<string[]>([]);
 
   const [overlayOpacity, setOverlayOpacity] = useState(0.9);
   const [showFilterControls, setShowFilterControls] = useState(false);
@@ -173,7 +169,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
     setActiveMeasurementTool('none');
     setCalibrationPxPerMm(undefined);
     setLocalMeasurements([]);
-    setLocalRoodChecks([]);
     setIsEditMode(false);
     setImageSize({ width: 1000, height: 500 });
   }, [exam?.id]);
@@ -274,7 +269,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       const k = e.key.toLowerCase();
       if (k === 'i') {
         e.preventDefault();
-        setIsInverted((v) => !v);
+        applyPreset(preset === 'invert' ? 'default' : 'invert');
       } else if (k === 'l') {
         e.preventDefault();
         setLoupeEnabled((v) => !v);
@@ -301,7 +296,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [exam?.id, exam?.isStl, zoomToQuadrant]);
+  }, [exam?.id, exam?.isStl, zoomToQuadrant, preset, applyPreset]);
 
   useEffect(() => {
     if (!exam) return;
@@ -335,13 +330,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       focusOnNormPoint(centroid.x, centroid.y);
     }
   }, [selectedFinding?.id, exam?.id, isEditMode]);
-
-  const activeRoodChecks = useMemo(() => {
-    if (exam?.roodShehabChecks) {
-      return Array.from(new Set(Object.values(exam.roodShehabChecks).flat()));
-    }
-    return localRoodChecks;
-  }, [exam?.roodShehabChecks, localRoodChecks]);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (!onDropFile) return;
@@ -486,16 +474,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
     }
   };
 
-  const handleToggleRoodSignInternal = (signId: string) => {
-    if (onToggleRoodSign) {
-      onToggleRoodSign(signId);
-    } else {
-      setLocalRoodChecks((prev) =>
-        prev.includes(signId) ? prev.filter((id) => id !== signId) : [...prev, signId]
-      );
-    }
-  };
-
   const hasDeciduousBar =
     exam.dentitionType === 'mixed' ||
     exam.dentitionType === 'deciduous' ||
@@ -612,19 +590,6 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 </button>
 
                 <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
-
-                <button
-                  type="button"
-                  onClick={() => setIsInverted((v) => !v)}
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                    isInverted
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                  }`}
-                  title="Inverter negatoscópio (Tecla I)"
-                >
-                  <Contrast className="w-3.5 h-3.5" />
-                </button>
 
                 <button
                   type="button"
@@ -807,249 +772,73 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   <Activity className="w-3 h-3" />
                   <span>Perio %</span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveMeasurementTool((t) =>
-                      t === 'winter_angle' ? 'none' : 'winter_angle'
-                    )
-                  }
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
-                    activeMeasurementTool === 'winter_angle'
-                      ? 'bg-purple-600 text-white'
-                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                  }`}
-                  title="Angulação de Winter + Rood & Shehab (1990)"
-                >
-                  <Compass className="w-3 h-3" />
-                  <span>Winter + Rood &amp; Shehab</span>
-                </button>
               </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* Live Step Progress & Cancel Banner */}
-      {isUploading && (
-        <div className="absolute top-16 left-4 right-4 z-30 max-w-md mx-auto bg-white/95 dark:bg-zinc-900/95 border border-indigo-200 dark:border-indigo-500/40 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-xl space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="flex items-center gap-2 font-semibold text-zinc-800 dark:text-zinc-100 min-w-0 truncate">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500 shrink-0" />
-              <span className="truncate">{analysisProgress?.label || 'Analisando exame com IA...'}</span>
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              {analysisProgress && analysisProgress.totalSteps > 1 && (
-                <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
-                  {analysisProgress.stepIndex}/{analysisProgress.totalSteps}
+      {/* Non-overlapping Status & Error Flow Strip */}
+      {(isUploading || exam.aiError) && (
+        <div className="px-3 pb-1.5 z-20 flex flex-col items-center gap-1.5 shrink-0">
+          {isUploading && (
+            <div className="w-full max-w-md bg-white/95 dark:bg-zinc-900/95 border border-indigo-200 dark:border-indigo-500/40 backdrop-blur-md px-4 py-2 rounded-2xl shadow-md space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="flex items-center gap-2 font-semibold text-zinc-800 dark:text-zinc-100 min-w-0 truncate">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500 shrink-0" />
+                  <span className="truncate">{analysisProgress?.label || 'Analisando exame com IA...'}</span>
                 </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {analysisProgress && analysisProgress.totalSteps > 1 && (
+                    <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                      {analysisProgress.stepIndex}/{analysisProgress.totalSteps}
+                    </span>
+                  )}
+                  {onCancelAnalysis && (
+                    <button
+                      type="button"
+                      onClick={onCancelAnalysis}
+                      className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-zinc-700 dark:text-zinc-200 hover:text-rose-600 dark:hover:text-rose-300 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                      Cancelar
+                    </button>
+                  )}
+                </div>
+              </div>
+              {analysisProgress && analysisProgress.totalSteps > 0 && (
+                <div className="w-full h-1 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                  <div
+                    className="h-full bg-indigo-600 dark:bg-indigo-400 transition-[width] duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(12, Math.round((analysisProgress.stepIndex / analysisProgress.totalSteps) * 100))
+                      )}%`,
+                    }}
+                  />
+                </div>
               )}
-              {onCancelAnalysis && (
+            </div>
+          )}
+
+          {!isUploading && exam.aiError && (
+            <div className="w-full max-w-xl bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2 rounded-xl shadow-md flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="flex-1 min-w-[180px] font-medium">
+                Análise IA indisponível: {exam.aiError}
+              </span>
+              {onRetryAnalysis && (
                 <button
                   type="button"
-                  onClick={onCancelAnalysis}
-                  className="px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-zinc-700 dark:text-zinc-200 hover:text-rose-600 dark:hover:text-rose-300 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                  onClick={() => onRetryAnalysis(exam)}
+                  disabled={isUploading}
+                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                 >
-                  <X className="w-3 h-3" />
-                  Cancelar
+                  Reanalisar com IA
                 </button>
               )}
             </div>
-          </div>
-          {analysisProgress && analysisProgress.totalSteps > 0 && (
-            <div className="w-full h-1 rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-              <div
-                className="h-full bg-indigo-600 dark:bg-indigo-400 transition-[width] duration-300"
-                style={{
-                  width: `${Math.min(
-                    100,
-                    Math.max(12, Math.round((analysisProgress.stepIndex / analysisProgress.totalSteps) * 100))
-                  )}%`,
-                }}
-              />
-            </div>
           )}
-        </div>
-      )}
-
-      {/* Honest AI Error Banner */}
-      {exam.aiError && (
-        <div className="absolute top-16 left-4 right-4 z-20 max-w-xl mx-auto bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2.5 rounded-xl shadow-xl flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="flex-1 min-w-[180px] font-medium">
-            Análise IA indisponível: {exam.aiError}
-          </span>
-          {onRetryAnalysis && (
-            <button
-              type="button"
-              onClick={() => onRetryAnalysis(exam)}
-              disabled={isUploading}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              {isUploading ? 'Analisando...' : 'Reanalisar com IA'}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Filter & Layer Customizer Popover */}
-      {showFilterControls && !exam.isStl && (
-        <div className="absolute top-16 right-4 z-30 w-72 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200 dark:border-zinc-800 p-4 rounded-2xl shadow-2xl space-y-3.5 text-xs text-zinc-700 dark:text-zinc-200">
-          <div className="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-800">
-            <span className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" /> Ajustes Visuais
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowFilterControls(false)}
-              className="text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white text-xs cursor-pointer"
-            >
-              Fechar
-            </button>
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-              <span className="flex items-center gap-1">
-                <Sun className="w-3 h-3" /> Brilho
-              </span>
-              <span>{brightness}%</span>
-            </div>
-            <input
-              type="range"
-              min="50"
-              max="180"
-              value={brightness}
-              onChange={(e) => setBrightness(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-              <span className="flex items-center gap-1">
-                <Contrast className="w-3 h-3" /> Contraste
-              </span>
-              <span>{contrast}%</span>
-            </div>
-            <input
-              type="range"
-              min="60"
-              max="200"
-              value={contrast}
-              onChange={(e) => setContrast(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-              <span>Gamma</span>
-              <span>{gamma.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min="0.55"
-              max="1.65"
-              step="0.05"
-              value={gamma}
-              onChange={(e) => setGamma(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-              <span>Nitidez (Unsharp)</span>
-              <span>{Math.round(sharpen * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="1.5"
-              step="0.05"
-              value={sharpen}
-              onChange={(e) => setSharpen(Number(e.target.value))}
-              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-              <span className="flex items-center gap-1">
-                <Layers className="w-3 h-3" /> Opacidade das Máscaras IA
-              </span>
-              <span>{Math.round(overlayOpacity * 100)}%</span>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={overlayOpacity}
-              onChange={(e) => setOverlayOpacity(Number(e.target.value))}
-              className="w-full accent-pink-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
-            />
-          </div>
-
-          <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
-            <span className="text-[10px] font-mono tabular-nums uppercase text-zinc-500 dark:text-zinc-400 font-bold block">
-              Camadas Anatômicas
-            </span>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={visibleLayers.caries}
-                  onChange={(e) => setVisibleLayers((v) => ({ ...v, caries: e.target.checked }))}
-                  className="rounded text-pink-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
-                />
-                <span className="text-pink-600 dark:text-pink-300">Lesões / Cáries</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={visibleLayers.nerve}
-                  onChange={(e) => setVisibleLayers((v) => ({ ...v, nerve: e.target.checked }))}
-                  className="rounded text-emerald-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
-                />
-                <span className="text-emerald-600 dark:text-emerald-300">Estruturas</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={visibleLayers.bone}
-                  onChange={(e) => setVisibleLayers((v) => ({ ...v, bone: e.target.checked }))}
-                  className="rounded text-cyan-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
-                />
-                <span className="text-cyan-600 dark:text-cyan-300">Tecido Ósseo</span>
-              </label>
-
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={visibleLayers.teeth}
-                  onChange={(e) => setVisibleLayers((v) => ({ ...v, teeth: e.target.checked }))}
-                  className="rounded text-purple-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
-                />
-                <span className="text-purple-600 dark:text-purple-300">Dentes</span>
-              </label>
-
-              {exam.detectedTeeth && exam.detectedTeeth.length > 0 && (
-                <label className="flex items-center gap-2 cursor-pointer col-span-2 pt-1 border-t border-zinc-200 dark:border-zinc-800/80">
-                  <input
-                    type="checkbox"
-                    checked={showToothMap}
-                    onChange={(e) => setShowToothMap(e.target.checked)}
-                    className="rounded text-indigo-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
-                  />
-                  <span className="text-indigo-600 dark:text-indigo-300">Contorno de Todos os Dentes (Mapa FDI)</span>
-                </label>
-              )}
-            </div>
-          </div>
         </div>
       )}
 
@@ -1077,6 +866,171 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 : 'cursor-grab'
           }`}
         >
+          {/* Filter & Layer Customizer Popover anchored cleanly inside canvas stage */}
+          {showFilterControls && (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-2 right-3 z-30 w-72 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200 dark:border-zinc-800 p-4 rounded-2xl shadow-2xl space-y-3.5 text-xs text-zinc-700 dark:text-zinc-200 max-h-[calc(100%-1rem)] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-800">
+                <span className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400" /> Ajustes Visuais
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowFilterControls(false)}
+                  className="text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white text-xs cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                  <span className="flex items-center gap-1">
+                    <Sun className="w-3 h-3" /> Brilho
+                  </span>
+                  <span>{brightness}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="50"
+                  max="180"
+                  value={brightness}
+                  onChange={(e) => setBrightness(Number(e.target.value))}
+                  className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                  <span className="flex items-center gap-1">
+                    <Contrast className="w-3 h-3" /> Contraste
+                  </span>
+                  <span>{contrast}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="60"
+                  max="200"
+                  value={contrast}
+                  onChange={(e) => setContrast(Number(e.target.value))}
+                  className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                  <span>Gamma</span>
+                  <span>{gamma.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="0.55"
+                  max="1.65"
+                  step="0.05"
+                  value={gamma}
+                  onChange={(e) => setGamma(Number(e.target.value))}
+                  className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                  <span>Nitidez (Unsharp)</span>
+                  <span>{Math.round(sharpen * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1.5"
+                  step="0.05"
+                  value={sharpen}
+                  onChange={(e) => setSharpen(Number(e.target.value))}
+                  className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                  <span className="flex items-center gap-1">
+                    <Layers className="w-3 h-3" /> Opacidade das Máscaras IA
+                  </span>
+                  <span>{Math.round(overlayOpacity * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={overlayOpacity}
+                  onChange={(e) => setOverlayOpacity(Number(e.target.value))}
+                  className="w-full accent-pink-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                <span className="text-[10px] font-mono tabular-nums uppercase text-zinc-500 dark:text-zinc-400 font-bold block">
+                  Camadas Anatômicas
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleLayers.caries}
+                      onChange={(e) => setVisibleLayers((v) => ({ ...v, caries: e.target.checked }))}
+                      className="rounded text-pink-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
+                    />
+                    <span className="text-pink-600 dark:text-pink-300">Lesões / Cáries</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleLayers.nerve}
+                      onChange={(e) => setVisibleLayers((v) => ({ ...v, nerve: e.target.checked }))}
+                      className="rounded text-emerald-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
+                    />
+                    <span className="text-emerald-600 dark:text-emerald-300">Estruturas</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleLayers.bone}
+                      onChange={(e) => setVisibleLayers((v) => ({ ...v, bone: e.target.checked }))}
+                      className="rounded text-cyan-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
+                    />
+                    <span className="text-cyan-600 dark:text-cyan-300">Tecido Ósseo</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleLayers.teeth}
+                      onChange={(e) => setVisibleLayers((v) => ({ ...v, teeth: e.target.checked }))}
+                      className="rounded text-purple-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
+                    />
+                    <span className="text-purple-600 dark:text-purple-300">Dentes</span>
+                  </label>
+
+                  {exam.detectedTeeth && exam.detectedTeeth.length > 0 && (
+                    <label className="flex items-center gap-2 cursor-pointer col-span-2 pt-1 border-t border-zinc-200 dark:border-zinc-800/80">
+                      <input
+                        type="checkbox"
+                        checked={showToothMap}
+                        onChange={(e) => setShowToothMap(e.target.checked)}
+                        className="rounded text-indigo-500 focus:ring-0 bg-zinc-100 dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700"
+                      />
+                      <span className="text-indigo-600 dark:text-indigo-300">Contorno de Todos os Dentes (Mapa FDI)</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div
             ref={stageContentRef}
             style={{
@@ -1125,31 +1079,33 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               imageWidth={imageSize.width}
               imageHeight={imageSize.height}
               calibrationPxPerMm={calibrationPxPerMm}
-              roodShehabChecks={activeRoodChecks}
               onAddMeasurement={handleAddMeasurementInternal}
               onRemoveMeasurement={handleRemoveMeasurementInternal}
-              onToggleRoodSign={handleToggleRoodSignInternal}
               onCalibrateMm={(pxPerMm) => setCalibrationPxPerMm(pxPerMm)}
             />
           </div>
 
-          {isStreamingFindings && isUploading && (
-            <div className="absolute bottom-2 right-3 bg-indigo-950/90 text-indigo-100 border border-indigo-400/50 px-3 py-1 rounded-full text-[11px] font-semibold shadow-lg pointer-events-none flex items-center gap-1.5 backdrop-blur-md">
-              <Loader2 className="w-3 h-3 animate-spin text-indigo-300" />
-              <span>Detectando achados ao vivo...</span>
-            </div>
-          )}
+          {( (isStreamingFindings && isUploading) || isEditMode || (!isUploading && isBackgroundRefining) ) && (
+            <div className="absolute bottom-2 right-3 z-20 flex flex-col items-end gap-1.5 pointer-events-none">
+              {isStreamingFindings && isUploading && (
+                <div className="bg-indigo-950/90 text-indigo-100 border border-indigo-400/50 px-3 py-1 rounded-full text-[11px] font-semibold shadow-lg flex items-center gap-1.5 backdrop-blur-md">
+                  <Loader2 className="w-3 h-3 animate-spin text-indigo-300" />
+                  <span>Detectando achados ao vivo...</span>
+                </div>
+              )}
 
-          {isEditMode && (
-            <div className="absolute bottom-2 right-3 bg-amber-500/95 text-zinc-950 px-3 py-1 rounded-full text-[11px] font-bold shadow-lg pointer-events-none">
-              Modo ajuste: arraste a marcação selecionada ou os cantos para reposicionar
-            </div>
-          )}
+              {isEditMode && (
+                <div className="bg-amber-500/95 text-zinc-950 px-3 py-1 rounded-full text-[11px] font-bold shadow-lg">
+                  Modo ajuste: arraste a marcação selecionada ou os cantos para reposicionar
+                </div>
+              )}
 
-          {!isUploading && isBackgroundRefining && (
-            <div className="absolute bottom-2 right-3 bg-zinc-900/90 dark:bg-zinc-800/95 text-zinc-100 border border-indigo-500/40 px-3 py-1 rounded-full text-[11px] font-medium shadow-lg pointer-events-none flex items-center gap-1.5 backdrop-blur-md">
-              <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
-              <span>Refinando zoom em segundo plano...</span>
+              {!isUploading && isBackgroundRefining && (
+                <div className="bg-zinc-900/90 dark:bg-zinc-800/95 text-zinc-100 border border-indigo-500/40 px-3 py-1 rounded-full text-[11px] font-medium shadow-lg flex items-center gap-1.5 backdrop-blur-md">
+                  <Loader2 className="w-3 h-3 animate-spin text-indigo-400" />
+                  <span>Refinando zoom em segundo plano...</span>
+                </div>
+              )}
             </div>
           )}
 

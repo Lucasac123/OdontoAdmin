@@ -168,12 +168,12 @@ async function runFastBoxDetection(
   base64: string,
   mimeType: OptimizedImageMime,
   prompt: string,
-  maxOutputTokens = 3072,
+  maxOutputTokens = 4096,
   signal?: AbortSignal
 ): Promise<RawSegmentationMask[]> {
   throwIfAborted(signal);
   const res = await generateContent(
-    'tier:lite',
+    'tier:balanced',
     [
       {
         role: 'user',
@@ -186,7 +186,7 @@ async function runFastBoxDetection(
     {
       temperature: 0.1,
       maxOutputTokens,
-      mediaResolution: 'MEDIA_RESOLUTION_MEDIUM',
+      mediaResolution: 'MEDIA_RESOLUTION_HIGH',
       responseMimeType: 'application/json',
       responseSchema: TOOTH_SEG_RESPONSE_SCHEMA,
       thinkingConfig: { thinkingBudget: 0 },
@@ -509,14 +509,14 @@ async function segmentTeethForExam(params: {
     'Detect every individual tooth, dental implant, pontic, or developing tooth germ (complete crown and roots/threads, never merging two teeth and never splitting one tooth; ignore jawbone and soft tissue). Output ONLY a JSON array where each entry has "box_2d": [ymin, xmin, ymax, xmax] (0..1000), "toothNumber" (FDI integer), and "label" ("upper tooth <FDI>" or "lower tooth <FDI>").';
 
   if (modality === 'panoramica') {
-    if (mode === 'fast_boxes') {
+    if (mode === 'fast_boxes' && !croppedDataUrl) {
       const fastPanoBoxPrompt = `${fallbackBoxRules} This is a full panoramic dental X-ray; detect all visible upper (Q1/Q2/Q5/Q6) and lower (Q3/Q4/Q7/Q8) teeth.`;
       return runRegion(
         boxesBase64 || segBase64,
         mimeType,
         fastPanoBoxPrompt,
         fastPanoBoxPrompt,
-        3072
+        4096
       );
     }
 
@@ -557,8 +557,8 @@ async function segmentTeethForExam(params: {
       h: Math.max(0.2, (ry2 - ry1) / 1000),
     };
 
-    const tileMaxDim = mode === 'native_masks' ? 1280 : 1024;
-    const tileQuality = mode === 'native_masks' ? 0.88 : 0.84;
+    const tileMaxDim = mode === 'native_masks' ? 1280 : 1152;
+    const tileQuality = mode === 'native_masks' ? 0.88 : 0.86;
 
     const [leftTile, rightTile] = croppedDataUrl
       ? await Promise.all([
@@ -986,7 +986,7 @@ function syncDetectedTeethWithFindings(
   return Array.from(finalTeethMap.values()).sort((a, b) => a.toothNumber - b.toothNumber);
 }
 
-const SOFT_BOXES_TIMEOUT_MS = 1200;
+const SOFT_BOXES_TIMEOUT_MS = 2200;
 
 function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -1126,15 +1126,17 @@ function normalizeRawFindingRecord(params: {
         const mappedIou = boxIoU(chosenBox, mapped.box2d);
         const mappedDist = Math.hypot(cx - mC.cx, cy - mC.cy);
 
-        if (mappedIou > 0.12 || mappedDist < 85) {
+        if (mappedIou >= 0.28 || mappedDist < 28) {
           chosenBox = mapped.box2d;
           chosenMask = mapped.maskDataUrl;
         } else if (
           bestToothMatch &&
-          (bestIou > 0.25 || bestDist < 55) &&
+          bestIou >= 0.38 &&
+          bestDist < 28 &&
           toothNumber &&
-          Math.abs(bestToothMatch.toothNumber - toothNumber) <= 2 &&
-          getExpectedQuadrant(bestToothMatch.toothNumber) === expectedQ
+          Math.abs(bestToothMatch.toothNumber - toothNumber) <= 1 &&
+          getExpectedQuadrant(bestToothMatch.toothNumber) === expectedQ &&
+          !claimedToothNumbers.has(bestToothMatch.toothNumber)
         ) {
           chosenBox = bestToothMatch.box2d;
           chosenMask = bestToothMatch.maskDataUrl;
@@ -1143,9 +1145,9 @@ function normalizeRawFindingRecord(params: {
             refinedByMatch = true;
           }
         }
-        // Otherwise keep chosenBox intact instead of blindly teleporting when IoU === 0 && mappedDist >= 85
+        // Keep Gemini's clinical chosenBox intact rather than teleporting onto another tooth
       }
-    } else if (bestToothMatch && bestScore > 0) {
+    } else if (bestToothMatch && bestIou >= 0.38 && bestDist < 28) {
       chosenBox = bestToothMatch.box2d;
       chosenMask = bestToothMatch.maskDataUrl;
     }
@@ -1282,12 +1284,24 @@ function fuseOnnxDetectionsWithFindings(params: {
   onnxDetections: OnnxDentalDetection[];
   modality: RadiographicExam['modality'];
   dentitionType: 'permanent' | 'mixed' | 'deciduous';
+  clinicalSummary?: string;
   nowTs: number;
 }): RadiographicFinding[] {
-  const { findings, detectedTeeth, onnxDetections, modality, dentitionType, nowTs } = params;
+  const { findings, detectedTeeth, onnxDetections, modality, dentitionType, clinicalSummary = '', nowTs } = params;
   if (modality !== 'panoramica' || dentitionType === 'mixed' || onnxDetections.length === 0) {
     return findings;
   }
+
+  const summaryRulesOutImplants =
+    /n[aã]o\s+h[aá][^.]*implante|sem\s+(?:evid[eê]ncias?\s+de\s+|sinais?\s+de\s+)?implante|aus[eê]ncia\s+de\s+implante/i.test(
+      clinicalSummary
+    );
+  const endoTeethSet = new Set(
+    findings.filter((f) => f.type === 'endodontic' && f.toothNumber).map((f) => f.toothNumber as number)
+  );
+  const findingsTeethSet = new Set(
+    findings.filter((f) => f.type !== 'healthy' && f.toothNumber).map((f) => f.toothNumber as number)
+  );
 
   const out = findings.map((f) => ({ ...f }));
   let addedIdx = 0;
@@ -1304,8 +1318,9 @@ function fuseOnnxDetectionsWithFindings(params: {
       const dist = Math.hypot(detCenter.cx - fCenter.cx, detCenter.cy - fCenter.cy);
       const compatible =
         f.type === mappedType ||
-        (mappedType === 'implant' && f.type === 'restoration');
-      if (compatible && (iou >= 0.22 || dist < 50)) {
+        // 4-class YOLO model confuses radiopaque endodontic gutta-percha with titanium implants
+        (mappedType === 'implant' && (f.type === 'restoration' || f.type === 'endodontic'));
+      if (compatible && (iou >= 0.15 || dist < 45)) {
         matchedFinding = f;
         break;
       }
@@ -1316,20 +1331,24 @@ function fuseOnnxDetectionsWithFindings(params: {
       continue;
     }
 
+    if (mappedType === 'implant' && summaryRulesOutImplants) {
+      continue;
+    }
+
     const highConfThreshold =
       det.className === 'Implant'
-        ? 0.50
+        ? 0.72
         : det.className === 'Impacted Tooth'
-          ? 0.52
+          ? 0.68
           : det.className === 'Cavity'
-            ? 0.58
+            ? 0.70
             : 1.01; // Do not promote unmapped Fillings blindly
 
     if (det.confidence < highConfThreshold) continue;
 
     // Skip if any existing finding already covers the exact same box
     const alreadyCovered = out.some(
-      (f) => f.box2d && (boxIoU(det.box2d, f.box2d) >= 0.35)
+      (f) => f.box2d && (boxIoU(det.box2d, f.box2d) >= 0.28 || Math.hypot(detCenter.cx - boxCenter(f.box2d).cx, detCenter.cy - boxCenter(f.box2d).cy) < 35)
     );
     if (alreadyCovered) continue;
 
@@ -1343,6 +1362,10 @@ function fuseOnnxDetectionsWithFindings(params: {
       }
     }
     const toothNumber = bestToothIou >= 0.25 ? matchedTooth?.toothNumber : undefined;
+    if (toothNumber && (findingsTeethSet.has(toothNumber) || (mappedType === 'implant' && endoTeethSet.has(toothNumber)))) {
+      continue;
+    }
+    if (toothNumber) findingsTeethSet.add(toothNumber);
     const style = getFindingVisualStyle(mappedType, det.className === 'Cavity' ? 'moderate' : 'low');
     const prob = Math.round(Math.min(99, det.confidence * 100));
     const labelMap: Record<OnnxDentalDetection['className'], string> = {
@@ -1399,6 +1422,7 @@ function buildReconciledExamData(params: {
   onnxDetections?: OnnxDentalDetection[];
   modality: RadiographicExam['modality'];
   dentitionType: 'permanent' | 'mixed' | 'deciduous';
+  clinicalSummary?: string;
   visibleTeeth: number[];
   midX: number;
   occY: number;
@@ -1418,6 +1442,7 @@ function buildReconciledExamData(params: {
     onnxDetections = [],
     modality,
     dentitionType,
+    clinicalSummary = '',
     visibleTeeth,
     cropRect,
     isStl,
@@ -1563,6 +1588,7 @@ function buildReconciledExamData(params: {
       onnxDetections,
       modality,
       dentitionType,
+      clinicalSummary,
       nowTs,
     });
     detectedTeeth = syncDetectedTeethWithFindings(
@@ -1991,6 +2017,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
     onnxDetections,
     modality,
     dentitionType,
+    clinicalSummary: summary,
     visibleTeeth,
     midX,
     occY,
@@ -2090,6 +2117,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
               onnxDetections,
               modality,
               dentitionType,
+              clinicalSummary: summary,
               visibleTeeth,
               midX,
               occY,

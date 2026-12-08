@@ -1,5 +1,3 @@
-import { ROOD_SHEHAB_SIGNS } from '../components/radiology/ClinicalMeasurementLayer';
-
 export interface AnnotatedExportOptions {
   patientMode?: boolean;
   includeHealthy?: boolean;
@@ -371,18 +369,6 @@ export async function renderAnnotatedExamToDataUrl(
         ctx.moveTo(pts[0].x, pts[0].y);
         ctx.lineTo(pts[1].x, pts[1].y);
         ctx.stroke();
-      } else if (m.kind === 'winter_angle' && pts.length >= 4) {
-        ctx.strokeStyle = '#34d399';
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        ctx.lineTo(pts[1].x, pts[1].y);
-        ctx.stroke();
-
-        ctx.strokeStyle = '#c084fc';
-        ctx.beginPath();
-        ctx.moveTo(pts[2].x, pts[2].y);
-        ctx.lineTo(pts[3].x, pts[3].y);
-        ctx.stroke();
       }
 
       for (const p of pts) {
@@ -635,29 +621,19 @@ export function buildStructuredLaudoMarkdown(exam: any): string {
     `- **Cristas Alveolares:** ${crestNote}`
   );
 
-  // Measurements & Rood & Shehab (1990)
-  const measurements: any[] = exam?.measurements || exam?.clinicalMeasurements || [];
-  const roodChecks: string[] = Array.isArray(exam?.roodShehabChecks) ? exam.roodShehabChecks : [];
+  // Medições Clínicas
+  const measurements: any[] = (exam?.measurements || exam?.clinicalMeasurements || []).filter(
+    (m: any) => m?.kind === 'ruler' || m?.kind === 'perio_ratio'
+  );
 
-  if (measurements.length > 0 || roodChecks.length > 0) {
-    sections.push('', '## Medições Clínicas e Critérios de Rood & Shehab (1990)');
+  if (measurements.length > 0) {
+    sections.push('', '## Medições Clínicas');
     for (const m of measurements) {
       const kindLabel =
         m.kind === 'ruler'
           ? 'Régua Linear'
-          : m.kind === 'perio_ratio'
-            ? 'Índice Periodontal (JCE/Crista/Ápice)'
-            : 'Angulação de Winter (3º Molar)';
+          : 'Índice Periodontal (JCE/Crista/Ápice)';
       sections.push(`- **${kindLabel}:** ${m.valueLabel}${m.stageLabel ? ` (${m.stageLabel})` : ''}`);
-    }
-    if (roodChecks.length > 0) {
-      const signNames = roodChecks
-        .map((id) => ROOD_SHEHAB_SIGNS.find((s) => s.id === id)?.label || id)
-        .join(', ');
-      sections.push(
-        `- **Rood & Shehab (${roodChecks.length}/7 sinais):** ${signNames}.`,
-        `- **Conduta Sugerida:** Presença de sinal radiográfico de relação íntima com o canal mandibular — considerar solicitação de Tomografia Computadorizada de Feixe Cônico (TCFC).`
-      );
     }
   }
 

@@ -5,7 +5,7 @@ import {
   RadiographicExam,
   RadiographicFinding,
 } from '../data/radiologyMockData';
-import { alignQuadrantFdiDP } from '../utils/fdiAlignment';
+import { alignQuadrantFdiDP, coupleInterArchMidlines } from '../utils/fdiAlignment';
 
 export const MODALITY_LABELS: Record<RadiographicExam['modality'], string> = {
   panoramica: 'Panorâmica Digital',
@@ -817,12 +817,15 @@ function refineArchMidlineX(
   const rightCentral = archSegs.find((s) => s.toothNumber === rightCentralFdi);
   if (leftCentral && rightCentral) {
     const mid = (boxCenter(leftCentral.box2d).cx + boxCenter(rightCentral.box2d).cx) / 2;
-    if (Math.abs(mid - fallbackMidX) <= 120) {
+    if (Math.abs(mid - fallbackMidX) <= 65) {
       return mid;
     }
   }
   if (archSegs.length === 16) {
-    return (boxCenter(archSegs[7].box2d).cx + boxCenter(archSegs[8].box2d).cx) / 2;
+    const pairMid = (boxCenter(archSegs[7].box2d).cx + boxCenter(archSegs[8].box2d).cx) / 2;
+    if (Math.abs(pairMid - fallbackMidX) <= 65) {
+      return pairMid;
+    }
   }
   return fallbackMidX;
 }
@@ -986,8 +989,35 @@ export function assignFdiWithMissingInfo(
   upperRaw.sort((a, b) => boxCenter(a.box2d).cx - boxCenter(b.box2d).cx);
   lowerRaw.sort((a, b) => boxCenter(a.box2d).cx - boxCenter(b.box2d).cx);
 
-  const upperMidX = refineArchMidlineX(upperRaw, 11, 21, midX);
-  const lowerMidX = refineArchMidlineX(lowerRaw, 41, 31, midX);
+  const rawUpperMidX = refineArchMidlineX(upperRaw, 11, 21, midX);
+  const rawLowerMidX = refineArchMidlineX(lowerRaw, 41, 31, midX);
+
+  const upperCentralA = upperRaw.find((s) => s.toothNumber === 11);
+  const upperCentralB = upperRaw.find((s) => s.toothNumber === 21);
+  const upperHasCentralAnchor = Boolean(
+    upperCentralA &&
+      upperCentralB &&
+      Math.abs((boxCenter(upperCentralA.box2d).cx + boxCenter(upperCentralB.box2d).cx) / 2 - midX) <= 55
+  );
+
+  const lowerCentralA = lowerRaw.find((s) => s.toothNumber === 41);
+  const lowerCentralB = lowerRaw.find((s) => s.toothNumber === 31);
+  const lowerHasCentralAnchor = Boolean(
+    lowerCentralA &&
+      lowerCentralB &&
+      Math.abs((boxCenter(lowerCentralA.box2d).cx + boxCenter(lowerCentralB.box2d).cx) / 2 - midX) <= 55
+  );
+
+  const { upperMidX, lowerMidX } = coupleInterArchMidlines({
+    upperBoxes: upperRaw.map((s) => s.box2d),
+    lowerBoxes: lowerRaw.map((s) => s.box2d),
+    upperMidX: rawUpperMidX,
+    lowerMidX: rawLowerMidX,
+    fallbackMidX: midX,
+    upperHasCentralAnchor,
+    lowerHasCentralAnchor,
+    maxDelta: 18,
+  });
 
   const qBuckets: Record<1 | 2 | 3 | 4, RawSegmentationMask[]> = { 1: [], 2: [], 3: [], 4: [] };
   for (const s of upperRaw) {

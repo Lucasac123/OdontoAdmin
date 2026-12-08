@@ -344,3 +344,47 @@ test('computeExamCacheKey separates different patientContext values and computeF
   assert.equal(h1, h2);
   assert.equal(h1.length, 64);
 });
+
+test('assignFdiWithMissingInfo couples shifted upper midline to anchored lower arch midline', () => {
+  // Construct symmetric lower arch centered at x=500 (41 at 475, 31 at 525)
+  const lower = [
+    ...[41, 42, 43, 44, 45, 46, 47, 48].map((num, idx) => ({
+      box2d: [530, 460 - idx * 45, 760, 490 - idx * 45] as [number, number, number, number],
+      label: `lower tooth ${num}`,
+      toothNumber: num,
+    })),
+    ...[31, 32, 33, 34, 35, 36, 37, 38].map((num, idx) => ({
+      box2d: [530, 510 + idx * 45, 760, 540 + idx * 45] as [number, number, number, number],
+      label: `lower tooth ${num}`,
+      toothNumber: num,
+    })),
+  ];
+
+  // Upper arch with mislabeled central incisors shifted left (11/21 midpoint at 420 -> >65 off 500)
+  const upper = [
+    ...[11, 12, 13, 14, 15, 16, 17, 18].map((num, idx) => ({
+      box2d: [220, 460 - idx * 45, 450, 490 - idx * 45] as [number, number, number, number],
+      label: `upper tooth`,
+      toothNumber: num === 11 ? 12 : num === 12 ? 13 : num,
+    })),
+    ...[21, 22, 23, 24, 25, 26, 27, 28].map((num, idx) => ({
+      box2d: [220, 510 + idx * 45, 450, 540 + idx * 45] as [number, number, number, number],
+      label: `upper tooth`,
+      toothNumber: num === 21 ? 11 : num === 22 ? 21 : num,
+    })),
+  ];
+
+  // Simulate upper midpoint pulled left by mislabeled raw 11 & 21 (~450 -> rejected by <=65 or coupled to lower 500)
+  upper[8].box2d = [220, 415, 450, 445]; // mislabeled 11 far left
+  const res = assignFdiWithMissingInfo(
+    [...upper, ...lower],
+    { midlineX: 500, occlusalPlaneY: 490 },
+    'permanent',
+    'panoramica'
+  );
+
+  // Tooth physically centered at x=475 must remain Q1 (11), never pushed into Q2
+  const tooth11 = res.teeth.find((t) => t.toothNumber === 11);
+  assert.ok(tooth11, 'Expected tooth 11 to be assigned');
+  assert.ok((tooth11.box2d[1] + tooth11.box2d[3]) / 2 <= 505);
+});

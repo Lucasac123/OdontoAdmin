@@ -524,11 +524,8 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
             />
           );
 
-          // Never auto-run Otsu mask extraction on all 32 background teeth on mount:
-          // only run when a precomputed mask exists OR on the selected/hovered tooth.
-          const shouldRenderToothMask =
-            Boolean(tooth.maskDataUrl) ||
-            (isRadiograph && Boolean(imageUrl) && (isToothSelected || isToothHovered));
+          // Only render pixel mask if native/specialist maskDataUrl is available (avoid jagged Otsu bone/sinus blobs)
+          const shouldRenderToothMask = Boolean(tooth.maskDataUrl);
 
           return (
             <g
@@ -693,17 +690,9 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
               : isGerm
                 ? overlay.strokeDasharray || '4 3'
                 : overlay.strokeDasharray;
-          const isClinicalFinding =
-            f.type !== 'healthy' &&
-            f.type !== 'missing' &&
-            f.type !== 'anatomical' &&
-            f.type !== 'tooth_germ';
-          const shouldRenderFindingMask =
-            Boolean(f.maskDataUrl) ||
-            (isRadiograph &&
-              Boolean(imageUrl) &&
-              Boolean(f.box2d) &&
-              (isClinicalFinding || isSelected || isHovered));
+          // Render pixel mask ONLY when native Gemini/specialist maskDataUrl exists;
+          // otherwise render crisp tapered vector contour so jagged Otsu thresholds never bleed into neighboring bone/teeth.
+          const shouldRenderFindingMask = Boolean(f.maskDataUrl);
 
           const vectorShapeFallback = simpleRect ? (
             <rect
@@ -758,7 +747,7 @@ export const SVGSegmentationLayer: React.FC<SVGSegmentationLayerProps> = ({
                   imageUrl={imageUrl}
                   box2d={f.box2d}
                   isRadiograph={isRadiograph}
-                  allowRadiographFallback={isClinicalFinding || isSelected || isHovered}
+                  allowRadiographFallback={false}
                   strokeColor={strokeColor}
                   fillAlpha={isSelected || isHovered ? 0.32 : 0.18}
                   isHighlighted={isSelected || isHovered}

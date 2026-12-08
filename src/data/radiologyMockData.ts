@@ -25,7 +25,7 @@ export interface ArchGeometry {
 
 export interface RadiographicMeasurement {
   id: string;
-  kind: 'ruler' | 'perio_ratio' | 'winter_angle';
+  kind: 'ruler' | 'perio_ratio';
   toothNumber?: number;
   points: { x: number; y: number }[];
   valueLabel: string;

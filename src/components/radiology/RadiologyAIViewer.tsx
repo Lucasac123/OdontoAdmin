@@ -1136,29 +1136,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     );
   };
 
-  const handleToggleRoodSign = (signId: string) => {
-    if (!activeExam) return;
-    const examId = activeExam.id;
-    const bucketKey = selectedTooth || 0;
-    setExams((prev) =>
-      prev.map((ex) => {
-        if (ex.id !== examId) return ex;
-        const currentMap = { ...(ex.roodShehabChecks || {}) };
-        const existingList = Object.values(currentMap).flat();
-        const isChecked = existingList.includes(signId);
-        if (isChecked) {
-          for (const key of Object.keys(currentMap)) {
-            const kNum = Number(key);
-            currentMap[kNum] = (currentMap[kNum] || []).filter((id) => id !== signId);
-          }
-        } else {
-          currentMap[bucketKey] = [...(currentMap[bucketKey] || []), signId];
-        }
-        return { ...ex, roodShehabChecks: currentMap };
-      })
-    );
-  };
-
   const handleAskExamQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeExam || !qaInput.trim() || isAskingQa) return;
@@ -2285,7 +2262,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             onUpdateFindingBox={handleUpdateFindingBox}
             onAddMeasurement={handleAddMeasurement}
             onRemoveMeasurement={handleRemoveMeasurement}
-            onToggleRoodSign={handleToggleRoodSign}
             isUploading={isUploading}
             isStreamingFindings={isStreamingFindings}
             analysisProgress={analysisProgress}
@@ -2325,7 +2301,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 onUpdateFindingBox={handleUpdateFindingBox}
                 onAddMeasurement={handleAddMeasurement}
                 onRemoveMeasurement={handleRemoveMeasurement}
-                onToggleRoodSign={handleToggleRoodSign}
                 isUploading={isUploading}
                 isStreamingFindings={isStreamingFindings}
                 analysisProgress={analysisProgress}
