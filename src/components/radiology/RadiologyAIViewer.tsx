@@ -30,6 +30,7 @@ import {
   buildWhatsAppPatientSummary,
   renderAnnotatedExamToDataUrl,
 } from '../../utils/annotatedExamExport';
+import { downloadYoloTrainingSample } from '../../utils/yoloDatasetExport';
 import { collection, query, getDocs, doc, getDoc, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db, auth } from '../../firebase';
 import { usePrint } from '../../context/PrintContext';
@@ -60,6 +61,7 @@ import {
   Cpu,
   UserCheck,
   CheckCheck,
+  Database,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import Markdown from 'react-markdown';
@@ -554,21 +556,9 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   };
 
   const handleUploadNewFile = async (file: File) => {
-    analysisAbortRef.current?.abort();
-    const controller = new AbortController();
-    analysisAbortRef.current = controller;
-
     setIsUploading(true);
-    setIsStreamingFindings(false);
-    setAnalysisProgress({
-      stage: 'preprocessing',
-      label: 'Preparando arquivo de exame...',
-      stepIndex: 1,
-      totalSteps: 3,
-    });
 
     const pendingExamId = `exam-${Date.now()}`;
-    let insertedStreamingPlaceholder = false;
 
     try {
       const lower = file.name.toLowerCase();
@@ -596,12 +586,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         base64 = compressed.base64;
       }
 
-      if (controller.signal.aborted) {
-        showToast('Análise cancelada.', 'info');
-        return;
-      }
-
-      // Deduplicate by SHA-256 fileHash before starting a redundant Gemini request
+      // Deduplicate by SHA-256 fileHash before opening a duplicate tab
       const uploadHash = await computeFileSha256(base64 || dataUrl).catch(() => '');
       if (uploadHash) {
         const existingDup = exams.find((ex) => ex.fileHash && ex.fileHash === uploadHash);
@@ -614,7 +599,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       }
 
       const cleanTitle = file.name.replace(/\.[^/.]+$/, '') || 'Exame Visual';
-      const placeholderExam: RadiographicExam = {
+      const loadedExam: RadiographicExam = {
         id: pendingExamId,
         patientId: selectedPatientId,
         patientName,
@@ -626,148 +611,41 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             ? 'Escaneamento 3D (STL)'
             : fileType === 'dcm'
               ? 'Tomografia / DICOM'
-              : 'Analisando Exame...',
+              : 'Radiografia / Imagem Clínica',
         imageUrl: dataUrl,
         imageBase64: fileType === 'stl' ? undefined : base64,
         isStl: fileType === 'stl',
         stlBase64: fileType === 'stl' ? base64 : undefined,
         stlSummary,
         isAiAnalyzed: false,
+        aiError: null,
         findingsCount: 0,
         criticalAlertsCount: 0,
         findings: [],
-        clinicalSummary: 'Detectando achados clínicos ao vivo...',
+        clinicalSummary:
+          'Arquivo carregado. Clique em "Diagnóstico IA" para iniciar a análise radiográfica.',
         fileHash: uploadHash || undefined,
         qaHistory: [],
       };
 
-      let newExam: RadiographicExam;
-      let fromCache = false;
-      let backgroundRefinement: Promise<RadiographicExam | null> | undefined;
-      try {
-        const res = await analyzeVisualExamWithAI({
-          fileType,
-          dataUrl,
-          base64,
-          fileName: file.name,
-          stlSummary,
-          patientId: selectedPatientId,
-          patientName,
-          model: selectedModel,
-          signal: controller.signal,
-          onProgress: (prog) => {
-            if (isMountedRef.current && !controller.signal.aborted) {
-              setAnalysisProgress(prog);
-            }
-          },
-          onPartialFindings: (partialFindings) => {
-            if (!isMountedRef.current || controller.signal.aborted) return;
-            setIsStreamingFindings(true);
-            if (!insertedStreamingPlaceholder) {
-              insertedStreamingPlaceholder = true;
-              setExams((prev) => [
-                {
-                  ...placeholderExam,
-                  findings: partialFindings,
-                  findingsCount: partialFindings.length,
-                  criticalAlertsCount: partialFindings.filter((f) => f.severity === 'critical').length,
-                },
-                ...prev,
-              ]);
-              setSelectedExamId(pendingExamId);
-            } else {
-              setExams((prev) =>
-                prev.map((e) =>
-                  e.id === pendingExamId
-                    ? {
-                        ...e,
-                        findings: partialFindings,
-                        findingsCount: partialFindings.length,
-                        criticalAlertsCount: partialFindings.filter((f) => f.severity === 'critical').length,
-                      }
-                    : e
-                )
-              );
-            }
-          },
-        });
-        newExam = { ...res.exam, id: pendingExamId, fileHash: res.exam.fileHash || uploadHash || undefined };
-        fromCache = Boolean(res.fromCache);
-        backgroundRefinement = res.backgroundRefinement;
-      } catch (aiErr: any) {
-        if (aiErr?.name === 'AbortError' || controller.signal.aborted) {
-          if (insertedStreamingPlaceholder) {
-            setExams((prev) => prev.filter((e) => e.id !== pendingExamId));
-          }
-          showToast('Análise cancelada.', 'info');
-          return;
-        }
-        newExam = {
-          ...placeholderExam,
-          modalityLabel:
-            fileType === 'stl'
-              ? 'Escaneamento 3D (STL)'
-              : fileType === 'dcm'
-                ? 'Tomografia / DICOM'
-                : 'Imagem Clínica',
-          isAiAnalyzed: false,
-          aiError: aiErr?.message || 'Falha ao consultar a IA para este exame.',
-          findingsCount: 0,
-          criticalAlertsCount: 0,
-          findings: [],
-          clinicalSummary:
-            'Não foi possível concluir a análise automática. Clique em "Reanalisar com IA" para tentar novamente.',
-        };
-      }
-
-      setIsStreamingFindings(false);
       setExams((prev) => {
-        if (insertedStreamingPlaceholder) {
-          return prev.map((e) => (e.id === pendingExamId ? newExam : e));
-        }
-        const dup = newExam.fileHash ? prev.find((e) => e.fileHash === newExam.fileHash) : undefined;
+        const dup = loadedExam.fileHash
+          ? prev.find((e) => e.fileHash === loadedExam.fileHash)
+          : undefined;
         if (dup) return prev;
-        return [newExam, ...prev];
+        return [loadedExam, ...prev];
       });
-      setSelectedExamId(newExam.id);
-      if (newExam.findings.length > 0) {
-        setSelectedFinding(newExam.findings[0]);
-        setSelectedTooth(newExam.findings[0].toothNumber || null);
-      } else {
-        setSelectedFinding(null);
-        setSelectedTooth(null);
-      }
+      setSelectedExamId(loadedExam.id);
+      setSelectedFinding(null);
+      setSelectedTooth(null);
 
-      if (newExam.isAiAnalyzed) {
-        showToast(
-          fromCache
-            ? `${newExam.modalityLabel} carregado do cache local!`
-            : `${newExam.modalityLabel} analisado com sucesso!`,
-          'success'
-        );
-        if (selectedPatientId) {
-          void saveExamToFirestore(newExam, selectedPatientId, false);
-        }
-        attachBackgroundRefinement(newExam.id, backgroundRefinement, controller.signal);
-      } else {
-        showToast(newExam.aiError || 'Exame carregado, mas a análise IA falhou.', 'error');
-      }
-
+      showToast('Arquivo carregado! Clique em "Diagnóstico IA" quando quiser analisar.', 'info');
       if (!isDesktop) setMobileTab('canvas');
     } catch (err: any) {
-      if (err?.name === 'AbortError' || controller.signal.aborted) {
-        showToast('Análise cancelada.', 'info');
-        return;
-      }
       console.error('Erro no upload visual:', err);
       showToast(err?.message || 'Não foi possível processar o arquivo.', 'error');
     } finally {
-      if (analysisAbortRef.current === controller) {
-        analysisAbortRef.current = null;
-      }
       setIsUploading(false);
-      setIsStreamingFindings(false);
-      setAnalysisProgress(null);
     }
   };
 
@@ -790,13 +668,15 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       label:
         overrideModel === 'gemini-3.1-pro-preview' || overrideModel === 'gemini-2.5-pro'
           ? 'Reanalisando com Gemini Pro...'
-          : 'Reanalisando exame com IA...',
+          : exam.isAiAnalyzed || exam.aiError
+            ? 'Reanalisando exame com IA...'
+            : 'Iniciando Diagnóstico IA...',
       stepIndex: 1,
       totalSteps: 3,
     });
     try {
-      const { exam: analyzed, backgroundRefinement } = await analyzeVisualExamWithAI({
-        fileType: exam.isStl ? 'stl' : 'image',
+      const { exam: analyzed, fromCache, backgroundRefinement } = await analyzeVisualExamWithAI({
+        fileType: exam.isStl ? 'stl' : exam.modality === 'tomografia' ? 'dcm' : 'image',
         dataUrl: exam.imageUrl,
         base64,
         fileName: exam.title,
@@ -804,7 +684,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         patientId: exam.patientId,
         patientName: exam.patientName,
         model: targetModel,
-        bypassCache: true,
+        bypassCache: Boolean(exam.isAiAnalyzed || exam.aiError),
         signal: controller.signal,
         onProgress: (prog) => {
           if (isMountedRef.current && !controller.signal.aborted) {
@@ -846,7 +726,10 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         setSelectedFinding(null);
         setSelectedTooth(null);
       }
-      showToast('Análise concluída!', 'success');
+      showToast(
+        fromCache ? 'Diagnóstico recuperado do cache local!' : 'Análise concluída!',
+        'success'
+      );
       if (selectedPatientId) {
         void saveExamToFirestore(updated, selectedPatientId, false);
       }
@@ -1435,22 +1318,22 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
             {activeExam && (
               <>
+                <button
+                  type="button"
+                  onClick={() => handleRetryAnalysis(activeExam)}
+                  disabled={isUploading}
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  title="Executar diagnóstico completo do exame com IA"
+                >
+                  {isUploading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isUploading ? 'Analisando...' : 'Diagnóstico IA'}</span>
+                </button>
                 {!activeExam.isStl && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => handleRetryAnalysis(activeExam)}
-                      disabled={isUploading}
-                      className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Executar diagnóstico completo da radiografia com IA"
-                    >
-                      {isUploading ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5" />
-                      )}
-                      <span>{isUploading ? 'Analisando...' : 'Diagnóstico IA'}</span>
-                    </button>
                     <button
                       type="button"
                       onClick={handleExportExam}
@@ -1464,6 +1347,24 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                         <Download className="w-3.5 h-3.5" />
                       )}
                     </button>
+                    {activeExam.isAiAnalyzed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ok = downloadYoloTrainingSample(activeExam);
+                          showToast(
+                            ok
+                              ? 'Dataset YOLO anônimo exportado para treino!'
+                              : 'Nenhuma caixa disponível para exportar neste exame.',
+                            ok ? 'success' : 'info'
+                          );
+                        }}
+                        className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                        title="Exportar dataset YOLO anônimo (para treinar IA da clínica no Colab)"
+                      >
+                        <Database className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </>
                 )}
                 <button
@@ -1675,6 +1576,23 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 </p>
               )}
             </div>
+
+            {!activeExam.isAiAnalyzed && !isUploading && !activeExam.aiError && (
+              <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 flex items-center justify-between gap-3">
+                <p className="text-xs text-indigo-900 dark:text-indigo-200 leading-snug">
+                  Análise sob demanda — visualize a imagem à vontade e clique abaixo quando quiser rodar a IA.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleRetryAnalysis(activeExam)}
+                  disabled={isUploading}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Iniciar Diagnóstico IA</span>
+                </button>
+              </div>
+            )}
 
             {/* Quick Zoom IA action for a selected healthy tooth without mapped findings */}
             {!activeExam.isStl &&

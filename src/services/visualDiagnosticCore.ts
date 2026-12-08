@@ -598,6 +598,208 @@ function radiographicXOrderKey(fdi: number): number {
   return q === 1 || q === 4 || q === 5 || q === 8 ? -pos : pos;
 }
 
+/**
+ * Rejects panoramic tooth segments whose centers drift into orbits/cranial base,
+ * submandibular neck margin, extreme lateral borders, or >1.85x median tooth height
+ * outside the vertical dental arch envelope.
+ */
+export function filterAnatomicalOutliers(
+  segments: RawSegmentationMask[],
+  modality: RadiographicExam['modality'],
+  occY = 500
+): RawSegmentationMask[] {
+  if (modality !== 'panoramica' || segments.length === 0) {
+    return segments;
+  }
+
+  const boundFiltered = segments.filter((seg) => {
+    const { cx, cy } = boxCenter(seg.box2d);
+    return cy >= 210 && cy <= 880 && cx >= 45 && cx <= 955;
+  });
+
+  if (boundFiltered.length < 4) {
+    return boundFiltered;
+  }
+
+  const uppers: RawSegmentationMask[] = [];
+  const lowers: RawSegmentationMask[] = [];
+  for (const seg of boundFiltered) {
+    const lbl = seg.label.toLowerCase();
+    const isUp = lbl.includes('upper')
+      ? true
+      : lbl.includes('lower')
+        ? false
+        : boxCenter(seg.box2d).cy <= occY;
+    if (isUp) uppers.push(seg);
+    else lowers.push(seg);
+  }
+
+  const getMedStats = (list: RawSegmentationMask[]) => {
+    const cys = list.map((s) => boxCenter(s.box2d).cy).sort((a, b) => a - b);
+    const hs = list.map((s) => s.box2d[2] - s.box2d[0]).sort((a, b) => a - b);
+    return {
+      medY: cys[Math.floor(cys.length / 2)],
+      medH: Math.max(40, hs[Math.floor(hs.length / 2)]),
+    };
+  };
+
+  const upperStats = uppers.length >= 4 ? getMedStats(uppers) : null;
+  const lowerStats = lowers.length >= 4 ? getMedStats(lowers) : null;
+
+  return boundFiltered.filter((seg) => {
+    const { cy } = boxCenter(seg.box2d);
+    const isUpper = uppers.includes(seg);
+    if (isUpper && upperStats) {
+      return cy >= upperStats.medY - 1.85 * upperStats.medH;
+    }
+    if (!isUpper && lowerStats) {
+      return cy <= lowerStats.medY + 1.85 * lowerStats.medH;
+    }
+    return true;
+  });
+}
+
+/**
+ * Fits a symmetric panoramic arch parabola `y(x) = c + a * ((x - midX) / 400)^2`
+ * from at least 3 tooth centroids.
+ */
+export function fitArchParabola(
+  teeth: { box2d: [number, number, number, number] }[],
+  midX = 500
+): ((x: number) => number) | null {
+  if (!teeth || teeth.length < 3) return null;
+  const pts = teeth.map((t) => {
+    const { cx, cy } = boxCenter(t.box2d);
+    const u = Math.pow((cx - midX) / 400, 2);
+    return { u, y: cy };
+  });
+
+  const n = pts.length;
+  let sumU = 0;
+  let sumY = 0;
+  let sumUU = 0;
+  let sumUY = 0;
+  for (const p of pts) {
+    sumU += p.u;
+    sumY += p.y;
+    sumUU += p.u * p.u;
+    sumUY += p.u * p.y;
+  }
+
+  const denom = n * sumUU - sumU * sumU;
+  if (Math.abs(denom) < 1e-6) {
+    const meanY = sumY / n;
+    return () => meanY;
+  }
+  const a = (n * sumUY - sumU * sumY) / denom;
+  const c = (sumY - a * sumU) / n;
+  return (x: number) => c + a * Math.pow((x - midX) / 400, 2);
+}
+
+/**
+ * Enforces hard panoramic anatomical geometry after reconciliation:
+ * 1) Never leaves tooth findings stranded inside orbital/cranial zones (`cy < 215`).
+ * 2) Enforces the mesial -> distal third-molar rule (`18/28/38/48` cannot sit mesial to
+ *    another detected molar in the same quadrant when a more distal molar anchor exists).
+ */
+export function enforceFindingAnatomicalGeometry(params: {
+  findings: RadiographicFinding[];
+  detectedTeeth: DetectedTooth[];
+  modality: RadiographicExam['modality'];
+  dentitionType: 'permanent' | 'mixed' | 'deciduous';
+  midX: number;
+  occY: number;
+}): RadiographicFinding[] {
+  const { findings, detectedTeeth, modality, dentitionType, midX } = params;
+  if (modality !== 'panoramica' || findings.length === 0) {
+    return findings;
+  }
+
+  const validTeeth = detectedTeeth.filter((dt) => boxCenter(dt.box2d).cy >= 215);
+  const upperTeeth = validTeeth.filter(
+    (dt) => dt.toothNumber < 30 || (dt.toothNumber >= 50 && dt.toothNumber < 70)
+  );
+  const upperParabola = fitArchParabola(upperTeeth, midX);
+  const hs = validTeeth.map((dt) => dt.box2d[2] - dt.box2d[0]).sort((a, b) => a - b);
+  const medH = hs.length > 0 ? Math.max(60, hs[Math.floor(hs.length / 2)]) : 135;
+
+  const thirdMolarSet = new Set([18, 28, 38, 48]);
+  const out = findings.map((f) => ({ ...f }));
+
+  for (const f of out) {
+    if (f.type === 'anatomical' || f.type === 'missing' || !f.box2d) continue;
+
+    const { cx, cy } = boxCenter(f.box2d);
+    const isUpperTooth = !f.toothNumber || f.toothNumber < 30 || (f.toothNumber >= 50 && f.toothNumber < 70);
+    const isOrbitDrift =
+      cy < 215 ||
+      (upperParabola !== null && isUpperTooth && cy < upperParabola(cx) - 1.75 * medH);
+
+    if (isOrbitDrift) {
+      const anchor = f.toothNumber
+        ? validTeeth.find((dt) => dt.toothNumber === f.toothNumber)
+        : undefined;
+      if (anchor) {
+        f.box2d = anchor.box2d;
+        f.maskDataUrl = anchor.maskDataUrl || f.maskDataUrl;
+        f.overlay = {
+          ...f.overlay,
+          type: 'polygon',
+          points: box2dToPolygon(anchor.box2d),
+        };
+      } else {
+        f.box2d = undefined;
+        f.overlay = {
+          ...f.overlay,
+          type: f.overlay?.type || 'polygon',
+          points: undefined,
+        };
+        continue;
+      }
+    }
+
+    if (
+      dentitionType === 'permanent' &&
+      f.toothNumber &&
+      thirdMolarSet.has(f.toothNumber) &&
+      f.box2d
+    ) {
+      const q = Math.floor(f.toothNumber / 10);
+      const qTeeth = validTeeth.filter((dt) => Math.floor(dt.toothNumber / 10) === q);
+      if (qTeeth.length > 0) {
+        const mostDistal = qTeeth.reduce((best, dt) =>
+          Math.abs(boxCenter(dt.box2d).cx - midX) > Math.abs(boxCenter(best.box2d).cx - midX)
+            ? dt
+            : best
+        );
+        const findingDist = Math.abs(boxCenter(f.box2d).cx - midX);
+        const distalDist = Math.abs(boxCenter(mostDistal.box2d).cx - midX);
+        const targetIsDistalMolar =
+          mostDistal.toothNumber === q * 10 + 8 || mostDistal.toothNumber === q * 10 + 7;
+        const alreadyClaimedByImpacted = out.some(
+          (other) =>
+            other.id !== f.id &&
+            other.type === 'impacted' &&
+            other.toothNumber !== f.toothNumber &&
+            other.box2d &&
+            boxIoU(other.box2d, mostDistal.box2d) > 0.3
+        );
+        if (targetIsDistalMolar && !alreadyClaimedByImpacted && distalDist - findingDist >= 35) {
+          f.box2d = mostDistal.box2d;
+          f.maskDataUrl = mostDistal.maskDataUrl || f.maskDataUrl;
+          f.overlay = {
+            ...f.overlay,
+            type: 'polygon',
+            points: box2dToPolygon(mostDistal.box2d),
+          };
+        }
+      }
+    }
+  }
+
+  return out;
+}
+
 function isUpperFdi(fdi: number): boolean {
   const q = Math.floor(fdi / 10);
   return q === 1 || q === 2 || q === 5 || q === 6;
@@ -851,7 +1053,11 @@ export function assignFdiWithMissingInfo(
   }
 
   const dedupeMode = modality === 'intraoral' ? 'intraoral' : 'panoramica';
-  const deduped = deduplicateSegments(segments, dedupeMode);
+  const deduped = filterAnatomicalOutliers(
+    deduplicateSegments(segments, dedupeMode),
+    modality,
+    archGeom.occlusalPlaneY
+  );
   if (deduped.length === 0) return { teeth: [], inferredMissingTeeth: [] };
 
   const midX = archGeom.midlineX;

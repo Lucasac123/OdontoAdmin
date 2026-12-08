@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   letterboxRgbForYolo,
   ONNX_DENTAL_CLASSES,
+  ONNX_FDI_TOOTH_CLASSES,
+  parseYoloFdiTeethOutput,
   parseYoloOnnxOutput,
+  remapBoxToCropSpace,
   runOnnxDentalDetection,
+  runOnnxFdiToothDetection,
 } from './onnxDentalDetector';
 
 test('letterboxRgbForYolo preserves aspect ratio with 114/255 gray padding in NCHW layout', () => {
@@ -101,4 +105,58 @@ test('runOnnxDentalDetection degrades gracefully when window/browser runtime is 
   assert.deepEqual(res.detections, []);
   assert.equal(res.backend, 'none');
   assert.ok(res.elapsedMs >= 0);
+});
+
+test('parseYoloFdiTeethOutput decodes [1, N, 6] and [1, 4+32, N] layouts with class-agnostic NMS', () => {
+  const meta = {
+    scale: 0.64,
+    padX: 0,
+    padY: 160,
+    inputSize: 640,
+    origW: 1000,
+    origH: 500,
+  };
+
+  // Class 0 = tooth 11 (upper), Class 23 = tooth 38 (lower), overlapping duplicate on class 1
+  const e2e = new Float32Array([
+    280, 224, 320, 310, 0.92, 0,
+    281, 225, 319, 309, 0.65, 1,
+    560, 320, 610, 416, 0.85, 23,
+  ]);
+  const e2eTeeth = parseYoloFdiTeethOutput(e2e, [1, 3, 6], 1000, 500, meta, 0.3);
+  assert.equal(e2eTeeth.length, 2);
+  assert.equal(e2eTeeth[0].toothNumber, ONNX_FDI_TOOTH_CLASSES[0]);
+  assert.equal(e2eTeeth[0].arch, 'upper');
+  assert.equal(e2eTeeth[1].toothNumber, ONNX_FDI_TOOTH_CLASSES[23]);
+  assert.equal(e2eTeeth[1].arch, 'lower');
+
+  const N = 2;
+  const C = 32;
+  const transposed = new Float32Array((4 + C) * N);
+  const setVal = (row: number, col: number, v: number) => {
+    transposed[row * N + col] = v;
+  };
+  setVal(0, 0, 300); setVal(1, 0, 260); setVal(2, 0, 40); setVal(3, 0, 90);
+  setVal(0, 1, 520); setVal(1, 1, 360); setVal(2, 1, 50); setVal(3, 1, 90);
+  setVal(4 + 5, 0, 0.89); // tooth 16
+  setVal(4 + 29, 1, 0.84); // tooth 46
+  const planarTeeth = parseYoloFdiTeethOutput(transposed, [1, 36, N], 1000, 500, meta, 0.3);
+  assert.equal(planarTeeth.length, 2);
+  assert.equal(planarTeeth[0].toothNumber, 16);
+  assert.equal(planarTeeth[1].toothNumber, 46);
+});
+
+test('remapBoxToCropSpace converts full-image 0..1000 boxes into cropped 0..1000 coordinates', async () => {
+  const crop = { x: 0.1, y: 0.2, w: 0.8, h: 0.5 };
+  // Full image [300, 260, 550, 340] -> cropped y: (0.3-0.2)/0.5 = 200, (0.55-0.2)/0.5 = 700
+  const remapped = remapBoxToCropSpace([300, 260, 550, 340], crop);
+  assert.deepEqual(remapped, [200, 200, 700, 300]);
+
+  const outside = remapBoxToCropSpace([10, 10, 50, 50], crop);
+  assert.equal(outside, null);
+
+  const rgba = new Uint8ClampedArray(64 * 64 * 4);
+  const fdiRes = await runOnnxFdiToothDetection({ rgba, width: 64, height: 64 });
+  assert.deepEqual(fdiRes.teeth, []);
+  assert.equal(fdiRes.backend, 'none');
 });

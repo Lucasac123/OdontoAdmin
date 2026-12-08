@@ -18,6 +18,8 @@ import { alignQuadrantFdiDP } from '../utils/fdiAlignment';
 import {
   assignFdiWithMissingInfo,
   buildPatientFriendlyExplanation,
+  enforceFindingAnatomicalGeometry,
+  filterAnatomicalOutliers,
   getFindingVisualStyle,
   normalizeFindingType,
   parseSegmentationResponse,
@@ -387,4 +389,56 @@ test('assignFdiWithMissingInfo couples shifted upper midline to anchored lower a
   const tooth11 = res.teeth.find((t) => t.toothNumber === 11);
   assert.ok(tooth11, 'Expected tooth 11 to be assigned');
   assert.ok((tooth11.box2d[1] + tooth11.box2d[3]) / 2 <= 505);
+});
+
+test('filterAnatomicalOutliers strips orbital boxes while preserving dental arch teeth', () => {
+  const segments = [
+    { box2d: [130, 160, 220, 230] as [number, number, number, number], label: 'upper tooth 18', toothNumber: 18 },
+    { box2d: [120, 770, 210, 840] as [number, number, number, number], label: 'upper tooth 28', toothNumber: 28 },
+    { box2d: [280, 320, 440, 370] as [number, number, number, number], label: 'upper tooth 15', toothNumber: 15 },
+    { box2d: [280, 380, 440, 430] as [number, number, number, number], label: 'upper tooth 14', toothNumber: 14 },
+    { box2d: [280, 570, 440, 620] as [number, number, number, number], label: 'upper tooth 24', toothNumber: 24 },
+    { box2d: [530, 320, 740, 380] as [number, number, number, number], label: 'lower tooth 46', toothNumber: 46 },
+  ];
+
+  const clean = filterAnatomicalOutliers(segments, 'panoramica', 490);
+  assert.equal(clean.length, 4);
+  assert.equal(clean.some((s) => s.toothNumber === 18 || s.toothNumber === 28), false);
+});
+
+test('enforceFindingAnatomicalGeometry re-anchors orbit-drifted 18 and snaps mesial 48 onto distal 48 anchor', () => {
+  const detectedTeeth = [
+    { toothNumber: 18, box2d: [290, 120, 430, 175] as [number, number, number, number], status: 'impacted' as const },
+    { toothNumber: 16, box2d: [280, 220, 440, 280] as [number, number, number, number], status: 'healthy' as const },
+    { toothNumber: 26, box2d: [280, 720, 440, 780] as [number, number, number, number], status: 'healthy' as const },
+    { toothNumber: 46, box2d: [540, 240, 760, 310] as [number, number, number, number], status: 'healthy' as const },
+    { toothNumber: 48, box2d: [560, 100, 740, 175] as [number, number, number, number], status: 'impacted' as const },
+  ];
+
+  const findings = [
+    makeFinding({
+      id: 'f-18',
+      toothNumber: 18,
+      type: 'impacted',
+      box2d: [110, 140, 200, 210], // drifted inside right eye orbit
+    }),
+    makeFinding({
+      id: 'f-48',
+      toothNumber: 48,
+      type: 'impacted',
+      box2d: [545, 242, 755, 308], // mistakenly placed on tooth 46 while real 48 sits distally at x=100..175
+    }),
+  ];
+
+  const corrected = enforceFindingAnatomicalGeometry({
+    findings,
+    detectedTeeth,
+    modality: 'panoramica',
+    dentitionType: 'permanent',
+    midX: 500,
+    occY: 490,
+  });
+
+  assert.deepEqual(corrected[0].box2d, [290, 120, 430, 175]);
+  assert.deepEqual(corrected[1].box2d, [560, 100, 740, 175]);
 });

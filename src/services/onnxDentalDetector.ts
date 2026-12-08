@@ -7,6 +7,29 @@ export const ONNX_DENTAL_CLASSES = [
 
 export type OnnxDentalClass = (typeof ONNX_DENTAL_CLASSES)[number];
 
+/**
+ * Canonical 32-class adult permanent FDI tooth sequence matching YOLOv8/YOLOv11 FDI training scripts.
+ */
+export const ONNX_FDI_TOOTH_CLASSES = [
+  11, 12, 13, 14, 15, 16, 17, 18,
+  21, 22, 23, 24, 25, 26, 27, 28,
+  31, 32, 33, 34, 35, 36, 37, 38,
+  41, 42, 43, 44, 45, 46, 47, 48,
+] as const;
+
+export interface OnnxToothDetection {
+  toothNumber: number;
+  confidence: number;
+  box2d: [number, number, number, number]; // [ymin, xmin, ymax, xmax] in 0..1000
+  arch: 'upper' | 'lower';
+}
+
+export interface OnnxFdiToothResult {
+  teeth: OnnxToothDetection[];
+  backend: 'webgpu' | 'wasm' | 'none';
+  elapsedMs: number;
+}
+
 export interface LetterboxYoloMeta {
   scale: number;
   padX: number;
@@ -36,6 +59,7 @@ export interface OnnxDetectionResult {
 
 const CACHE_NAME = 'odontoadmin-onnx-v1';
 const LOCAL_MODEL_URL = '/models/dental-pathology.onnx';
+const LOCAL_FDI_MODEL_URL = '/models/dental-teeth-fdi.onnx';
 const HF_FALLBACK_MODEL_URL =
   'https://huggingface.co/kenantabak/yolo26s-dental-xray-pathology-detection-tr/resolve/main/best.onnx';
 const LOCAL_ORT_WASM_PATHS = '/models/ort/';
@@ -46,6 +70,38 @@ let cachedOrtSession: any = null;
 let cachedOrtBackend: 'webgpu' | 'wasm' | 'none' = 'none';
 let sessionInitPromise: Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'none' }> | null =
   null;
+
+let cachedFdiSession: any = null;
+let cachedFdiBackend: 'webgpu' | 'wasm' | 'none' = 'none';
+let fdiSessionInitPromise: Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'none' }> | null =
+  null;
+
+/**
+ * Remaps an uncropped 0..1000 box into cropped 0..1000 image space defined by cropRect.
+ * Returns null when the box falls outside the crop or collapses below minimum dimensions.
+ */
+export function remapBoxToCropSpace(
+  box2d: [number, number, number, number],
+  cropRect: { x: number; y: number; w: number; h: number }
+): [number, number, number, number] | null {
+  const safeW = Math.max(1e-4, cropRect.w);
+  const safeH = Math.max(1e-4, cropRect.h);
+  const clamp1000 = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
+
+  const y1 = ((box2d[0] / 1000 - cropRect.y) / safeH) * 1000;
+  const x1 = ((box2d[1] / 1000 - cropRect.x) / safeW) * 1000;
+  const y2 = ((box2d[2] / 1000 - cropRect.y) / safeH) * 1000;
+  const x2 = ((box2d[3] / 1000 - cropRect.x) / safeW) * 1000;
+
+  if (y2 <= 0 || x2 <= 0 || y1 >= 1000 || x1 >= 1000) return null;
+
+  const ymin = clamp1000(Math.min(y1, y2));
+  const xmin = clamp1000(Math.min(x1, x2));
+  const ymax = clamp1000(Math.max(y1, y2));
+  const xmax = clamp1000(Math.max(x1, x2));
+  if (xmax - xmin < 4 || ymax - ymin < 4) return null;
+  return [ymin, xmin, ymax, xmax];
+}
 
 /**
  * Pure RGBA -> letterboxed NCHW Float32Array [1, 3, size, size] normalized to 0..1.
@@ -296,7 +352,148 @@ export function parseYoloOnnxOutput(
   return [];
 }
 
-async function fetchModelBytesWithCache(timeoutMs = 12000): Promise<ArrayBuffer | null> {
+function greedyToothNms(
+  dets: OnnxToothDetection[],
+  iouThreshold = 0.5
+): OnnxToothDetection[] {
+  const sorted = [...dets].sort((a, b) => b.confidence - a.confidence);
+  const kept: OnnxToothDetection[] = [];
+  for (const cand of sorted) {
+    const suppressed = kept.some((k) => boxIoU1000(k.box2d, cand.box2d) > iouThreshold);
+    if (!suppressed) {
+      kept.push(cand);
+    }
+  }
+  return kept;
+}
+
+/**
+ * Decodes 32-class adult FDI YOLO ONNX outputs (`[1, N, 6]`, `[1, 4+32, N]`, or `[1, N, 4+32]`)
+ * into normalized 0..1000 tooth detections with class-agnostic greedy NMS.
+ */
+export function parseYoloFdiTeethOutput(
+  data: Float32Array | number[],
+  dims: readonly number[],
+  origW: number,
+  origH: number,
+  letterboxMeta: LetterboxYoloMeta,
+  confThreshold = 0.3
+): OnnxToothDetection[] {
+  if (!data || data.length === 0 || !dims || dims.length < 2) return [];
+  const meta: LetterboxYoloMeta = {
+    ...letterboxMeta,
+    origW: origW || letterboxMeta.origW,
+    origH: origH || letterboxMeta.origH,
+  };
+  const numClasses = ONNX_FDI_TOOTH_CLASSES.length;
+  const toToothDet = (
+    clsIdx: number,
+    conf: number,
+    box2d: [number, number, number, number]
+  ): OnnxToothDetection => {
+    const toothNumber = ONNX_FDI_TOOTH_CLASSES[clsIdx];
+    return {
+      toothNumber,
+      confidence: Number(Math.min(1, conf).toFixed(4)),
+      box2d,
+      arch: toothNumber < 30 ? 'upper' : 'lower',
+    };
+  };
+
+  if ((dims.length === 3 && dims[2] === 6) || (dims.length === 2 && dims[1] === 6)) {
+    const rows = dims.length === 3 ? dims[1] : dims[0];
+    const out: OnnxToothDetection[] = [];
+    for (let i = 0; i < rows; i++) {
+      const off = i * 6;
+      const conf = Number(data[off + 4]);
+      const cls = Math.round(Number(data[off + 5]));
+      if (!Number.isFinite(conf) || conf < confThreshold) continue;
+      if (cls < 0 || cls >= numClasses) continue;
+      let x1 = Number(data[off]);
+      let y1 = Number(data[off + 1]);
+      let x2 = Number(data[off + 2]);
+      let y2 = Number(data[off + 3]);
+      if (Math.max(Math.abs(x1), Math.abs(y1), Math.abs(x2), Math.abs(y2)) <= 2.0) {
+        x1 *= meta.inputSize;
+        y1 *= meta.inputSize;
+        x2 *= meta.inputSize;
+        y2 *= meta.inputSize;
+      }
+      const box2d = toNormalizedBox(x1, y1, x2, y2, meta);
+      if (box2d) out.push(toToothDet(cls, conf, box2d));
+    }
+    return greedyToothNms(out, 0.5);
+  }
+
+  if (dims.length === 3 && dims[1] === 4 + numClasses) {
+    const nAnchors = dims[2];
+    const out: OnnxToothDetection[] = [];
+    for (let i = 0; i < nAnchors; i++) {
+      let bestCls = -1;
+      let bestConf = confThreshold;
+      for (let c = 0; c < numClasses; c++) {
+        const score = Number(data[(4 + c) * nAnchors + i]);
+        if (score >= bestConf) {
+          bestConf = score;
+          bestCls = c;
+        }
+      }
+      if (bestCls === -1) continue;
+      let cx = Number(data[0 * nAnchors + i]);
+      let cy = Number(data[1 * nAnchors + i]);
+      let bw = Number(data[2 * nAnchors + i]);
+      let bh = Number(data[3 * nAnchors + i]);
+      if (Math.max(Math.abs(cx), Math.abs(cy), Math.abs(bw), Math.abs(bh)) <= 2.0) {
+        cx *= meta.inputSize;
+        cy *= meta.inputSize;
+        bw *= meta.inputSize;
+        bh *= meta.inputSize;
+      }
+      const box2d = toNormalizedBox(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2, meta);
+      if (box2d) out.push(toToothDet(bestCls, bestConf, box2d));
+    }
+    return greedyToothNms(out, 0.5);
+  }
+
+  if (dims.length === 3 && dims[2] === 4 + numClasses) {
+    const nAnchors = dims[1];
+    const stride = 4 + numClasses;
+    const out: OnnxToothDetection[] = [];
+    for (let i = 0; i < nAnchors; i++) {
+      const off = i * stride;
+      let bestCls = -1;
+      let bestConf = confThreshold;
+      for (let c = 0; c < numClasses; c++) {
+        const score = Number(data[off + 4 + c]);
+        if (score >= bestConf) {
+          bestConf = score;
+          bestCls = c;
+        }
+      }
+      if (bestCls === -1) continue;
+      let cx = Number(data[off]);
+      let cy = Number(data[off + 1]);
+      let bw = Number(data[off + 2]);
+      let bh = Number(data[off + 3]);
+      if (Math.max(Math.abs(cx), Math.abs(cy), Math.abs(bw), Math.abs(bh)) <= 2.0) {
+        cx *= meta.inputSize;
+        cy *= meta.inputSize;
+        bw *= meta.inputSize;
+        bh *= meta.inputSize;
+      }
+      const box2d = toNormalizedBox(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2, meta);
+      if (box2d) out.push(toToothDet(bestCls, bestConf, box2d));
+    }
+    return greedyToothNms(out, 0.5);
+  }
+
+  return [];
+}
+
+async function fetchModelBytesWithCache(
+  urls: string[] = [LOCAL_MODEL_URL, HF_FALLBACK_MODEL_URL],
+  timeoutMs = 12000
+): Promise<ArrayBuffer | null> {
   if (typeof fetch !== 'function') return null;
 
   const isBinaryResponse = (res: Response): boolean => {
@@ -308,7 +505,8 @@ async function fetchModelBytesWithCache(timeoutMs = 12000): Promise<ArrayBuffer 
     typeof caches !== 'undefined' ? await caches.open(CACHE_NAME).catch(() => null) : null;
 
   if (cache) {
-    for (const url of [LOCAL_MODEL_URL, HF_FALLBACK_MODEL_URL]) {
+    for (const url of urls) {
+      if (!url) continue;
       const hit = await cache.match(url).catch(() => undefined);
       if (hit && isBinaryResponse(hit)) {
         const ab = await hit.arrayBuffer().catch(() => null);
@@ -317,40 +515,26 @@ async function fetchModelBytesWithCache(timeoutMs = 12000): Promise<ArrayBuffer 
     }
   }
 
-  // Try local self-hosted ONNX first (short timeout)
-  try {
-    const localCtrl = new AbortController();
-    const localTimer = setTimeout(() => localCtrl.abort(), 3000);
-    const localRes = await fetch(LOCAL_MODEL_URL, { signal: localCtrl.signal });
-    clearTimeout(localTimer);
-    if (isBinaryResponse(localRes)) {
-      const clone = localRes.clone();
-      const ab = await localRes.arrayBuffer();
-      if (ab.byteLength > 100_000) {
-        if (cache) void cache.put(LOCAL_MODEL_URL, clone).catch(() => {});
-        return ab;
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i];
+    if (!url) continue;
+    const isLocal = url.startsWith('/');
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), isLocal ? Math.min(3000, timeoutMs) : timeoutMs);
+      const res = await fetch(url, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (isBinaryResponse(res)) {
+        const clone = res.clone();
+        const ab = await res.arrayBuffer();
+        if (ab.byteLength > 100_000) {
+          if (cache) void cache.put(url, clone).catch(() => {});
+          return ab;
+        }
       }
+    } catch {
+      // Try next URL if available
     }
-  } catch {
-    // Fallback to Hugging Face CC-BY-4.0 weights below
-  }
-
-  // Fallback to Hugging Face CC-BY-4.0 model with strict timeout
-  try {
-    const hfCtrl = new AbortController();
-    const hfTimer = setTimeout(() => hfCtrl.abort(), timeoutMs);
-    const hfRes = await fetch(HF_FALLBACK_MODEL_URL, { signal: hfCtrl.signal });
-    clearTimeout(hfTimer);
-    if (isBinaryResponse(hfRes)) {
-      const clone = hfRes.clone();
-      const ab = await hfRes.arrayBuffer();
-      if (ab.byteLength > 100_000) {
-        if (cache) void cache.put(HF_FALLBACK_MODEL_URL, clone).catch(() => {});
-        return ab;
-      }
-    }
-  } catch {
-    return null;
   }
 
   return null;
@@ -376,6 +560,32 @@ async function resolveWasmPaths(): Promise<string> {
   return CDN_ORT_WASM_PATHS;
 }
 
+async function createSessionFromBytes(
+  ort: any,
+  modelBytes: ArrayBuffer
+): Promise<{ session: any; backend: 'webgpu' | 'wasm' }> {
+  ort.env.wasm.wasmPaths = await resolveWasmPaths();
+  const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
+
+  if (hasWebGpu) {
+    try {
+      const session = await ort.InferenceSession.create(modelBytes, {
+        executionProviders: ['webgpu'],
+        graphOptimizationLevel: 'all',
+      });
+      return { session, backend: 'webgpu' };
+    } catch {
+      // Automatic fallback to WASM
+    }
+  }
+
+  const session = await ort.InferenceSession.create(modelBytes, {
+    executionProviders: ['wasm'],
+    graphOptimizationLevel: 'all',
+  });
+  return { session, backend: 'wasm' };
+}
+
 async function getOrCreateSession(
   ort: any,
   timeoutMs: number
@@ -389,35 +599,17 @@ async function getOrCreateSession(
 
   sessionInitPromise = (async () => {
     try {
-      const modelBytes = await fetchModelBytesWithCache(timeoutMs);
+      const modelBytes = await fetchModelBytesWithCache(
+        [LOCAL_MODEL_URL, HF_FALLBACK_MODEL_URL],
+        timeoutMs
+      );
       if (!modelBytes) {
         return { session: null, backend: 'none' as const };
       }
-
-      ort.env.wasm.wasmPaths = await resolveWasmPaths();
-      const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
-
-      if (hasWebGpu) {
-        try {
-          const session = await ort.InferenceSession.create(modelBytes, {
-            executionProviders: ['webgpu'],
-            graphOptimizationLevel: 'all',
-          });
-          cachedOrtSession = session;
-          cachedOrtBackend = 'webgpu';
-          return { session, backend: 'webgpu' as const };
-        } catch {
-          // Automatic fallback to WASM
-        }
-      }
-
-      const session = await ort.InferenceSession.create(modelBytes, {
-        executionProviders: ['wasm'],
-        graphOptimizationLevel: 'all',
-      });
-      cachedOrtSession = session;
-      cachedOrtBackend = 'wasm';
-      return { session, backend: 'wasm' as const };
+      const created = await createSessionFromBytes(ort, modelBytes);
+      cachedOrtSession = created.session;
+      cachedOrtBackend = created.backend;
+      return created;
     } catch {
       return { session: null, backend: 'none' as const };
     } finally {
@@ -426,6 +618,49 @@ async function getOrCreateSession(
   })();
 
   return sessionInitPromise;
+}
+
+async function getOrCreateFdiSession(
+  ort: any,
+  timeoutMs: number
+): Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'none' }> {
+  if (cachedFdiSession) {
+    return { session: cachedFdiSession, backend: cachedFdiBackend };
+  }
+  if (fdiSessionInitPromise) {
+    return fdiSessionInitPromise;
+  }
+
+  fdiSessionInitPromise = (async () => {
+    try {
+      const modelBytes = await fetchModelBytesWithCache([LOCAL_FDI_MODEL_URL], timeoutMs);
+      if (!modelBytes) {
+        return { session: null, backend: 'none' as const };
+      }
+      const created = await createSessionFromBytes(ort, modelBytes);
+      cachedFdiSession = created.session;
+      cachedFdiBackend = created.backend;
+      return created;
+    } catch {
+      return { session: null, backend: 'none' as const };
+    } finally {
+      fdiSessionInitPromise = null;
+    }
+  })();
+
+  return fdiSessionInitPromise;
+}
+
+async function decodeInputToRgba(
+  input: { rgba: Uint8ClampedArray; width: number; height: number } | { dataUrl: string }
+): Promise<{ rgba: Uint8ClampedArray; width: number; height: number } | null> {
+  if ('dataUrl' in input) {
+    return decodeDataUrlToRgba(input.dataUrl);
+  }
+  if (input.width < 32 || input.height < 32 || input.rgba.length < input.width * input.height * 4) {
+    return null;
+  }
+  return input;
 }
 
 async function decodeDataUrlToRgba(
@@ -539,6 +774,71 @@ export async function runOnnxDentalDetection(
   } catch {
     return {
       detections: [],
+      backend: 'none',
+      elapsedMs: Date.now() - startMs,
+    };
+  }
+}
+
+/**
+ * Runs the optional local 32-class FDI tooth detector (`/models/dental-teeth-fdi.onnx`)
+ * when self-hosted in `public/models/`. Returns `{ teeth: [], backend: 'none' }` gracefully if absent.
+ */
+export async function runOnnxFdiToothDetection(
+  input: { rgba: Uint8ClampedArray; width: number; height: number } | { dataUrl: string },
+  options?: { confThreshold?: number; timeoutMs?: number }
+): Promise<OnnxFdiToothResult> {
+  const startMs = Date.now();
+  const confThreshold = options?.confThreshold ?? 0.3;
+  const timeoutMs = options?.timeoutMs ?? 4500;
+
+  if (
+    typeof window === 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false && !('caches' in window))
+  ) {
+    return { teeth: [], backend: 'none', elapsedMs: Date.now() - startMs };
+  }
+
+  try {
+    const decoded = await decodeInputToRgba(input);
+    if (!decoded) {
+      return { teeth: [], backend: 'none', elapsedMs: Date.now() - startMs };
+    }
+
+    const ort = await import('onnxruntime-web');
+    const { session, backend } = await getOrCreateFdiSession(ort, timeoutMs);
+    if (!session || backend === 'none') {
+      return { teeth: [], backend: 'none', elapsedMs: Date.now() - startMs };
+    }
+
+    const { tensorData, meta } = letterboxRgbForYolo(decoded.rgba, decoded.width, decoded.height, 640);
+    const inputName = session.inputNames?.[0] || 'images';
+    const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+    const outputs = await session.run({ [inputName]: inputTensor });
+    const outputName = session.outputNames?.[0] || Object.keys(outputs)[0];
+    const outTensor = outputs[outputName];
+
+    if (!outTensor || !outTensor.data) {
+      return { teeth: [], backend, elapsedMs: Date.now() - startMs };
+    }
+
+    const teeth = parseYoloFdiTeethOutput(
+      outTensor.data as Float32Array,
+      outTensor.dims as readonly number[],
+      decoded.width,
+      decoded.height,
+      meta,
+      confThreshold
+    );
+
+    return {
+      teeth,
+      backend,
+      elapsedMs: Date.now() - startMs,
+    };
+  } catch {
+    return {
+      teeth: [],
       backend: 'none',
       elapsedMs: Date.now() - startMs,
     };
