@@ -16,8 +16,6 @@ import {
   type ExamAnalysisProgress,
   getFindingVisualStyle,
   inspectToothWithZoomAI,
-  refineExamContoursWithMasksAI,
-  runQuadrantDeepScanAI,
   updateFindingOverlayFromBox2d,
 } from '../../services/visualDiagnosticService';
 import {
@@ -54,14 +52,12 @@ import {
   Stethoscope,
   MessageSquare,
   Pencil,
-  RefreshCw,
   ShieldCheck,
   ZoomIn,
   GitCompare,
   Share2,
   History,
   Cpu,
-  Grid2x2,
   UserCheck,
   CheckCheck,
 } from 'lucide-react';
@@ -236,9 +232,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   const [analysisProgress, setAnalysisProgress] = useState<ExamAnalysisProgress | null>(null);
   const [isBackgroundRefining, setIsBackgroundRefining] = useState(false);
   const [zoomingTargetId, setZoomingTargetId] = useState<string | null>(null);
-  const [isRefiningContours, setIsRefiningContours] = useState(false);
-  const [isQuadrantScanning, setIsQuadrantScanning] = useState(false);
-  const [quadrantProgressText, setQuadrantProgressText] = useState('');
   const analysisAbortRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef(true);
   const [addedTreatments, setAddedTreatments] = useState<Record<string, boolean>>({});
@@ -289,9 +282,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     setAddedTreatments({});
     setQaInput('');
     setZoomingTargetId(null);
-    setIsRefiningContours(false);
-    setIsQuadrantScanning(false);
-    setQuadrantProgressText('');
     setActiveFilter('all');
     if (activeExam) {
       setSelectedFinding(activeExam.findings?.[0] || null);
@@ -867,7 +857,10 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         return;
       }
       const msg = err?.message || 'Falha na reanálise.';
-      setExams((prev) => prev.map((e) => (e.id === exam.id ? { ...e, aiError: msg } : e)));
+      const hasValidResults = exam.isAiAnalyzed && exam.findings.length > 0;
+      if (!hasValidResults) {
+        setExams((prev) => prev.map((e) => (e.id === exam.id ? { ...e, aiError: msg } : e)));
+      }
       showToast(msg, 'error');
     } finally {
       if (analysisAbortRef.current === controller) {
@@ -906,74 +899,6 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       showToast(err?.message || 'Não foi possível executar o Zoom IA neste dente.', 'error');
     } finally {
       setZoomingTargetId(null);
-    }
-  };
-
-  const handleRefineContours = async () => {
-    if (!activeExam || activeExam.isStl || isRefiningContours || isUploading) return;
-    setIsRefiningContours(true);
-    showToast('Segmentando contornos anatômicos...', 'info');
-    try {
-      const { exam: updatedExam, masksCount, refined } = await refineExamContoursWithMasksAI({
-        exam: activeExam,
-      });
-      if (!refined || masksCount <= 0) {
-        showToast(
-          'Não foi possível extrair contornos pixel-a-pixel neste exame. Tente novamente.',
-          'error'
-        );
-        return;
-      }
-      const safeUpdated = mergeBackgroundRefinedExam(activeExam, updatedExam);
-      setExams((prev) => prev.map((e) => (e.id === activeExam.id ? safeUpdated : e)));
-      if (selectedFinding) {
-        const refreshed = safeUpdated.findings.find((f) => f.id === selectedFinding.id);
-        if (refreshed) setSelectedFinding(refreshed);
-      }
-      showToast(`Contornos refinados em ${masksCount} dentes!`, 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'Não foi possível refinar os contornos.', 'error');
-    } finally {
-      setIsRefiningContours(false);
-    }
-  };
-
-  const handleRunQuadrantScan = async () => {
-    if (!activeExam || activeExam.isStl || isQuadrantScanning || isUploading) return;
-    setIsQuadrantScanning(true);
-    setQuadrantProgressText('0/4');
-    showToast('Iniciando Lupa IA nos 4 quadrantes (Q1–Q4)...', 'info');
-    try {
-      const { exam: scannedExam, addedFindings } = await runQuadrantDeepScanAI(activeExam, {
-        model: selectedModel,
-        onQuadrantProgress: (done, total) => {
-          if (isMountedRef.current) {
-            setQuadrantProgressText(`${done}/${total}`);
-          }
-        },
-      });
-      const safeMerged = mergeBackgroundRefinedExam(activeExam, scannedExam);
-      setExams((prev) => prev.map((e) => (e.id === activeExam.id ? safeMerged : e)));
-      if (addedFindings.length > 0) {
-        const firstAdded =
-          safeMerged.findings.find((f) => f.id === addedFindings[0].id) || addedFindings[0];
-        setSelectedFinding(firstAdded);
-        if (firstAdded.toothNumber) setSelectedTooth(firstAdded.toothNumber);
-      }
-      if (selectedPatientId) {
-        void saveExamToFirestore(safeMerged, selectedPatientId, false);
-      }
-      showToast(
-        addedFindings.length > 0
-          ? `+${addedFindings.length} achados refinados nos 4 quadrantes!`
-          : 'Lupa IA 4 Quadrantes concluída — nenhum achado adicional.',
-        addedFindings.length > 0 ? 'success' : 'info'
-      );
-    } catch (err: any) {
-      showToast(err?.message || 'Falha ao executar Lupa IA nos 4 quadrantes.', 'error');
-    } finally {
-      setIsQuadrantScanning(false);
-      setQuadrantProgressText('');
     }
   };
 
@@ -1514,45 +1439,17 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                   <>
                     <button
                       type="button"
-                      onClick={handleRefineContours}
-                      disabled={isUploading || isRefiningContours || isQuadrantScanning}
-                      className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Gerar contornos anatômicos pixel-a-pixel dos dentes"
-                    >
-                      <Scan className={`w-3 h-3 ${isRefiningContours ? 'animate-pulse text-indigo-500' : ''}`} />
-                      <span>{isRefiningContours ? 'Refinando...' : 'Contornos'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleRunQuadrantScan}
-                      disabled={isUploading || isQuadrantScanning || isRefiningContours}
-                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${
-                        activeExam.quadrantScanDone
-                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
-                      }`}
-                      title="Lupa IA: inspeção em alta resolução nos 4 quadrantes (Q1–Q4)"
-                    >
-                      {isQuadrantScanning ? (
-                        <Loader2 className="w-3 h-3 animate-spin text-indigo-500" />
-                      ) : (
-                        <Grid2x2 className="w-3 h-3" />
-                      )}
-                      <span>
-                        {isQuadrantScanning
-                          ? `Q ${quadrantProgressText || '...'}`
-                          : '4 Quadrantes'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRetryAnalysis(activeExam, 'gemini-3.1-pro-preview')}
+                      onClick={() => handleRetryAnalysis(activeExam)}
                       disabled={isUploading}
-                      className="px-2 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Reanalisar com Gemini 3.1 Pro (máxima precisão)"
+                      className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Executar diagnóstico completo da radiografia com IA"
                     >
-                      <RefreshCw className={`w-3 h-3 ${isUploading ? 'animate-spin' : ''}`} />
-                      <span>Pro</span>
+                      {isUploading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{isUploading ? 'Analisando...' : 'Diagnóstico IA'}</span>
                     </button>
                     <button
                       type="button"
@@ -2259,6 +2156,12 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
             onQuickUpload={() => uploadInputRef.current?.click()}
             onDropFile={handleUploadNewFile}
             onRetryAnalysis={handleRetryAnalysis}
+            onDismissError={() =>
+              activeExam &&
+              setExams((prev) =>
+                prev.map((e) => (e.id === activeExam.id ? { ...e, aiError: null } : e))
+              )
+            }
             onUpdateFindingBox={handleUpdateFindingBox}
             onAddMeasurement={handleAddMeasurement}
             onRemoveMeasurement={handleRemoveMeasurement}
@@ -2298,6 +2201,12 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
                 onQuickUpload={() => uploadInputRef.current?.click()}
                 onDropFile={handleUploadNewFile}
                 onRetryAnalysis={handleRetryAnalysis}
+                onDismissError={() =>
+                  activeExam &&
+                  setExams((prev) =>
+                    prev.map((e) => (e.id === activeExam.id ? { ...e, aiError: null } : e))
+                  )
+                }
                 onUpdateFindingBox={handleUpdateFindingBox}
                 onAddMeasurement={handleAddMeasurement}
                 onRemoveMeasurement={handleRemoveMeasurement}

@@ -532,8 +532,8 @@ test('403 aiplatform.googleapis.com disabled marks vertex-express unhealthy, rec
     if (key === 'AIzaDisabledVertexKey1') {
       if (u.includes('generativelanguage.googleapis.com')) {
         return new Response(
-          JSON.stringify({ error: { message: 'Temporary rate limit' } }),
-          { status: 429, headers: { 'Content-Type': 'application/json' } }
+          JSON.stringify({ error: { message: 'API key not valid on developer endpoint.' } }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
         );
       }
       return new Response(
@@ -674,6 +674,91 @@ test('handleGeminiPost fails fast on structural 400 and caps model-specific 400 
   assert.equal(modelSpecificRes.status, 400);
   // 1 initial attempt + 2 fallback attempts = 3 total attempts
   assert.equal(modelSpecificAttempts, 3);
+});
+
+test('503 high demand on gemini-developer skips vertex-express, retries once, and returns Portuguese HIGH_DEMAND without leaking Agent Platform API URLs', async () => {
+  const { clearGeminiCatalogCache } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+
+  const calledUrls: string[] = [];
+  const res = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', contents: 'Analise radiografia' }),
+    }),
+    {
+      fetchImpl: async (url) => {
+        const u = String(url);
+        calledUrls.push(u);
+        return new Response(
+          JSON.stringify({
+            error: {
+              message:
+                'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.',
+            },
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaDeveloperKey503'],
+      transientRetryDelayMs: 0,
+    }
+  );
+
+  assert.equal(res.status, 503);
+  assert.equal(
+    calledUrls.some((u) => u.includes('aiplatform.googleapis.com')),
+    false
+  );
+  const errPayload = await res.json();
+  assert.equal(errPayload.error.code, 'HIGH_DEMAND');
+  assert.match(errPayload.error.message, /alta demanda/i);
+  assert.equal(/Agent Platform|console\.developers\.google\.com/i.test(errPayload.error.message), false);
+  clearGeminiCatalogCache();
+});
+
+test('503 transient spike recovers on single backoff retry', async () => {
+  const { clearGeminiCatalogCache } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+
+  const candidateCount = buildCandidateModels('gemini-3.6-flash').length;
+  let calls = 0;
+  const res = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', contents: 'Analise radiografia' }),
+    }),
+    {
+      fetchImpl: async () => {
+        calls++;
+        if (calls <= candidateCount) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: 'This model is currently experiencing high demand.',
+              },
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return makeSseResponse([
+          { candidates: [{ content: { parts: [{ text: 'Recuperado no retry!' }] } }] },
+        ]);
+      },
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaRetrySpikeKey'],
+      transientRetryDelayMs: 0,
+    }
+  );
+
+  assert.equal(res.status, 200);
+  const chunks = await readNdjson(res);
+  assert.equal(chunks.find((c) => c.text)?.text, 'Recuperado no retry!');
+  assert.equal(calls, candidateCount + 1);
+  clearGeminiCatalogCache();
 });
 
 

@@ -575,12 +575,24 @@ async function segmentTeethForExam(params: {
 
       const leftBoxPrompt = `${fallbackBoxRules} Focus on the right-side arch crop (upper Q1/Q5 and lower Q4/Q8).`;
       const rightBoxPrompt = `${fallbackBoxRules} Focus on the left-side arch crop (upper Q2/Q6 and lower Q3/Q7).`;
-      const maxTok = mode === 'native_masks' ? 8192 : 3072;
+      const maxTok = mode === 'native_masks' ? 8192 : 4096;
 
-      const [leftSegs, rightSegs] = await Promise.all([
-        runRegion(leftTile.base64, leftTile.mimeType, leftPrompt, leftBoxPrompt, maxTok),
-        runRegion(rightTile.base64, rightTile.mimeType, rightPrompt, rightBoxPrompt, maxTok),
-      ]);
+      const [leftSegs, rightSegs] =
+        mode === 'fast_boxes'
+          ? [
+              await runRegion(leftTile.base64, leftTile.mimeType, leftPrompt, leftBoxPrompt, maxTok),
+              await runRegion(
+                rightTile.base64,
+                rightTile.mimeType,
+                rightPrompt,
+                rightBoxPrompt,
+                maxTok
+              ),
+            ]
+          : await Promise.all([
+              runRegion(leftTile.base64, leftTile.mimeType, leftPrompt, leftBoxPrompt, maxTok),
+              runRegion(rightTile.base64, rightTile.mimeType, rightPrompt, rightBoxPrompt, maxTok),
+            ]);
 
       return [
         ...leftSegs.map((seg) => ({

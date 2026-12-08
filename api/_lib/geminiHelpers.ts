@@ -368,6 +368,12 @@ export function classifyGeminiError(status: number, errBody: any): {
   const upstreamMsg: string =
     errBody?.error?.message || `Erro da API do Gemini (HTTP ${status})`;
   const lowerMsg = upstreamMsg.toLowerCase();
+  const errReason = Array.isArray(errBody?.error?.details)
+    ? errBody.error.details
+        .map((d: any) => `${d?.reason || ''} ${d?.message || ''}`)
+        .join(' ')
+    : '';
+  const errStatus = String(errBody?.error?.status || '');
 
   const isGroundingError =
     lowerMsg.includes('grounding') ||
@@ -375,6 +381,19 @@ export function classifyGeminiError(status: number, errBody: any): {
     lowerMsg.includes('googlesearch') ||
     lowerMsg.includes('search retrieval') ||
     lowerMsg.includes('tool use with');
+
+  if (
+    status === 403 &&
+    /aiplatform\.googleapis\.com|has not been used|is disabled|SERVICE_DISABLED/i.test(
+      `${upstreamMsg} ${errReason} ${errStatus}`
+    )
+  ) {
+    return {
+      code: 'BACKEND_DISABLED',
+      message: 'Endpoint alternativo de IA desabilitado neste projeto. Tente novamente em instantes.',
+      isGroundingError: false,
+    };
+  }
 
   if (
     status === 401 ||
@@ -391,10 +410,24 @@ export function classifyGeminiError(status: number, errBody: any): {
     };
   }
 
+  if (
+    status === 503 ||
+    /high demand|overloaded|currently experiencing high demand/i.test(lowerMsg)
+  ) {
+    return {
+      code: 'HIGH_DEMAND',
+      message:
+        'Os servidores da IA estão com alta demanda temporária. Tente novamente em alguns segundos.',
+      isGroundingError: false,
+    };
+  }
+
   if (status === 429) {
     return {
       code: 'RATE_LIMIT',
-      message: upstreamMsg,
+      message: isGroundingError
+        ? upstreamMsg
+        : 'Limite temporário de requisições da IA atingido. Aguarde alguns segundos e tente novamente.',
       isGroundingError,
     };
   }
@@ -624,6 +657,23 @@ export interface HandleGeminiDependencies {
   verifyAuth?: (authHeader: string | null | undefined) => Promise<FirebaseTokenCheckResult>;
   getServerKeys?: () => string[];
   upstreamTimeoutMs?: number;
+  transientRetryDelayMs?: number;
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  if (ms <= 0) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export async function handleGeminiPost(
@@ -755,9 +805,13 @@ export async function handleGeminiPost(
     const allBackends = getGeminiBackendsForKey(apiKey);
     const healthyBackends = allBackends.filter((b) => !isGeminiBackendUnhealthy(apiKey, b));
     const backends = healthyBackends.length > 0 ? healthyBackends : allBackends;
+    let keyAcceptedOnDeveloper = false;
 
     for (let backendIdx = 0; backendIdx < backends.length; backendIdx++) {
       const backend = backends[backendIdx];
+      if (backend === 'vertex-express' && keyAcceptedOnDeveloper) {
+        continue;
+      }
       const hasNextBackend = backendIdx < backends.length - 1;
 
       let candidateModels = sortByModelHealth(staticCandidateModels, apiKey, backend);
@@ -779,52 +833,22 @@ export async function handleGeminiPost(
         discoveredFromApi = dynamicResolved.discoveredFromApi;
       }
 
-      modelLoop: for (const currentModel of candidateModels) {
-        const toolVariants = bodyHasSearchTool
-          ? [
-              { body: baseRequestBody, groundingDisabled: false },
-              { body: bodyWithoutSearchTool, groundingDisabled: true },
-            ]
-          : [{ body: baseRequestBody, groundingDisabled: false }];
+      for (let transientPass = 0; transientPass < 2; transientPass++) {
+        const passModels = transientPass === 0 ? candidateModels : candidateModels.slice(0, 2);
+        let sawTransient503 = false;
+        let sawNon503Failure = false;
 
-        for (let variantIdx = 0; variantIdx < toolVariants.length; variantIdx++) {
-          const variant = toolVariants[variantIdx];
-          const hasWithoutSearchVariant = variantIdx < toolVariants.length - 1;
+        modelLoop: for (const currentModel of passModels) {
+          const toolVariants = bodyHasSearchTool
+            ? [
+                { body: baseRequestBody, groundingDisabled: false },
+                { body: bodyWithoutSearchTool, groundingDisabled: true },
+              ]
+            : [{ body: baseRequestBody, groundingDisabled: false }];
 
-          if (reqSignal?.aborted) {
-            return jsonResponse(
-              { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
-              499
-            );
-          }
-
-          const geminiUrl = buildGeminiEndpointUrl(
-            backend,
-            currentModel,
-            'streamGenerateContent'
-          );
-          const upstreamAbort = new AbortController();
-          const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), timeoutMs);
-          const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
-          reqSignal?.addEventListener('abort', onClientAbort, { once: true });
-          const modelRequestBody = adaptRequestBodyForModel(variant.body, currentModel);
-
-          const upstreamT0 = Date.now();
-          let geminiResponse: Response;
-          try {
-            geminiResponse = await fetchFn(geminiUrl, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': apiKey,
-                'User-Agent': 'aistudio-build',
-              },
-              body: JSON.stringify(modelRequestBody),
-              signal: upstreamAbort.signal,
-            });
-          } catch (networkErr: any) {
-            clearTimeout(timeoutId);
-            reqSignal?.removeEventListener('abort', onClientAbort);
+          for (let variantIdx = 0; variantIdx < toolVariants.length; variantIdx++) {
+            const variant = toolVariants[variantIdx];
+            const hasWithoutSearchVariant = variantIdx < toolVariants.length - 1;
 
             if (reqSignal?.aborted) {
               return jsonResponse(
@@ -833,275 +857,341 @@ export async function handleGeminiPost(
               );
             }
 
-            const isTimeout =
-              networkErr?.name === 'AbortError' || upstreamAbort.signal.reason === 'TIMEOUT';
-            lastError = {
-              status: isTimeout ? 504 : 502,
-              code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
-              message: isTimeout
-                ? `A conexão com o modelo ${currentModel} expirou.`
-                : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
-            };
-            continue modelLoop;
-          }
+            const geminiUrl = buildGeminiEndpointUrl(
+              backend,
+              currentModel,
+              'streamGenerateContent'
+            );
+            const upstreamAbort = new AbortController();
+            const timeoutId = setTimeout(() => upstreamAbort.abort('TIMEOUT'), timeoutMs);
+            const onClientAbort = () => upstreamAbort.abort('CLIENT_ABORT');
+            reqSignal?.addEventListener('abort', onClientAbort, { once: true });
+            const modelRequestBody = adaptRequestBodyForModel(variant.body, currentModel);
 
-          clearTimeout(timeoutId);
-
-          if (!geminiResponse.ok) {
-            reqSignal?.removeEventListener('abort', onClientAbort);
-            let errBody: any = {};
+            const upstreamT0 = Date.now();
+            let geminiResponse: Response;
             try {
-              errBody = await geminiResponse.json();
-            } catch {}
+              geminiResponse = await fetchFn(geminiUrl, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey,
+                  'User-Agent': 'aistudio-build',
+                },
+                body: JSON.stringify(modelRequestBody),
+                signal: upstreamAbort.signal,
+              });
+            } catch (networkErr: any) {
+              clearTimeout(timeoutId);
+              reqSignal?.removeEventListener('abort', onClientAbort);
 
-            const classified = classifyGeminiError(geminiResponse.status, errBody);
-            const quotaInfo =
-              geminiResponse.status === 429
-                ? extractGeminiQuotaErrorInfo(geminiResponse.headers, errBody)
-                : undefined;
-            lastError = {
-              status: geminiResponse.status,
-              code: classified.code,
-              message: classified.message,
-              ...(quotaInfo ? { quotaInfo } : {}),
-            };
-
-            const errReason = Array.isArray(errBody?.error?.details)
-              ? errBody.error.details
-                  .map((d: any) => `${d?.reason || ''} ${d?.message || ''}`)
-                  .join(' ')
-              : '';
-            const backendDisabledText = `${classified.message} ${errReason} ${errBody?.error?.status || ''}`;
-            if (
-              geminiResponse.status === 403 &&
-              /aiplatform\.googleapis\.com|has not been used|is disabled|SERVICE_DISABLED/i.test(
-                backendDisabledText
-              )
-            ) {
-              markGeminiBackendUnhealthy(apiKey, backend);
-              console.warn(
-                `[api/gemini] Backend ${backend} disabled for candidate key #${keyIdx + 1} (403), marking backend unhealthy.`
-              );
-              break modelLoop;
-            }
-
-            if (classified.code === 'INVALID_API_KEY') {
-              if (hasNextBackend) {
-                console.warn(
-                  `[api/gemini] Key rejected on ${backend} (${geminiResponse.status}), trying alternate endpoint.`
+              if (reqSignal?.aborted) {
+                return jsonResponse(
+                  { error: { code: 'ABORTED', message: 'Requisição cancelada pelo cliente.' } },
+                  499
                 );
-                break modelLoop; // try next backend for the same key
               }
-              if (hasNextKey) {
-                console.warn(
-                  `[api/gemini] Candidate key #${keyIdx + 1} rejected (${geminiResponse.status}), trying next configured key.`
-                );
-                continue keyLoop; // try next server/fallback key
-              }
-              return jsonResponse({ error: { code: classified.code, message: classified.message } }, geminiResponse.status);
-            }
 
-            // If Google Search grounding caused a 400, 403 (grounding permission), or 429 (free-tier grounding quota),
-            // immediately retry the SAME model without the googleSearch tool.
-            if (
-              hasWithoutSearchVariant &&
-              (geminiResponse.status === 400 ||
-                geminiResponse.status === 429 ||
-                (geminiResponse.status === 403 && classified.isGroundingError))
-            ) {
-              console.warn(
-                `[api/gemini] Model ${currentModel} returned ${geminiResponse.status} with googleSearch enabled; retrying without search grounding.`
-              );
-              continue; // tries variantIdx = 1 (without googleSearch)
-            }
-
-            if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
-              if (
-                geminiResponse.status === 429 &&
-                !rateLimitedModels.some((entry) => entry.model === currentModel)
-              ) {
-                rateLimitedModels.push({
-                  model: currentModel,
-                  tier: inferModelTier({ id: currentModel }),
-                  ...(quotaInfo?.retryAfterSeconds !== undefined
-                    ? { retryAfterSeconds: quotaInfo.retryAfterSeconds }
-                    : {}),
-                  ...(quotaInfo?.isDailyLimit ? { isDailyLimit: true } : {}),
-                  ...(quotaInfo?.reason ? { reason: quotaInfo.reason } : {}),
-                });
-              }
-              if ([404, 429, 503].includes(geminiResponse.status)) {
-                markGeminiModelUnhealthy(apiKey, backend, currentModel, geminiResponse.status);
-              }
-              console.warn(
-                `[api/gemini] Model ${currentModel} on ${backend} returned ${geminiResponse.status}, trying fallback model.`
-              );
+              const isTimeout =
+                networkErr?.name === 'AbortError' || upstreamAbort.signal.reason === 'TIMEOUT';
+              sawNon503Failure = true;
+              lastError = {
+                status: isTimeout ? 504 : 502,
+                code: isTimeout ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR',
+                message: isTimeout
+                  ? `A conexão com o modelo ${currentModel} expirou.`
+                  : `Falha ao conectar com a API do Gemini: ${networkErr?.message || 'Erro de rede'}`,
+              };
               continue modelLoop;
             }
 
-            // On non-key 400 after stripping tools: only retry model-specific errors (capped at 2); fail fast on structural 400s
-            if (geminiResponse.status === 400) {
-              const isModelSpecific400 = /thinking|Interactions API|not supported|deprecated|unknown model/i.test(
-                classified.message
-              );
-              if (isModelSpecific400 && model400Fallbacks < 2) {
-                model400Fallbacks++;
+            clearTimeout(timeoutId);
+
+            if (!geminiResponse.ok) {
+              reqSignal?.removeEventListener('abort', onClientAbort);
+              let errBody: any = {};
+              try {
+                errBody = await geminiResponse.json();
+              } catch {}
+
+              const classified = classifyGeminiError(geminiResponse.status, errBody);
+              if (classified.code === 'BACKEND_DISABLED') {
+                markGeminiBackendUnhealthy(apiKey, backend);
+                if (!lastError) {
+                  lastError = {
+                    status: geminiResponse.status,
+                    code: classified.code,
+                    message: classified.message,
+                  };
+                }
+                sawNon503Failure = true;
                 console.warn(
-                  `[api/gemini] Model ${currentModel} on ${backend} returned model-specific 400 (${classified.message}), trying fallback model (${model400Fallbacks}/2).`
+                  `[api/gemini] Backend ${backend} disabled for candidate key #${keyIdx + 1} (403), marking backend unhealthy.`
+                );
+                break modelLoop;
+              }
+
+              if (backend === 'gemini-developer' && classified.code !== 'INVALID_API_KEY') {
+                keyAcceptedOnDeveloper = true;
+              }
+
+              const quotaInfo =
+                geminiResponse.status === 429
+                  ? extractGeminiQuotaErrorInfo(geminiResponse.headers, errBody)
+                  : undefined;
+              lastError = {
+                status: geminiResponse.status,
+                code: classified.code,
+                message: classified.message,
+                ...(quotaInfo ? { quotaInfo } : {}),
+              };
+
+              if (
+                geminiResponse.status === 503 ||
+                geminiResponse.status === 502 ||
+                geminiResponse.status === 504
+              ) {
+                sawTransient503 = true;
+              } else {
+                sawNon503Failure = true;
+              }
+
+              if (classified.code === 'INVALID_API_KEY') {
+                if (hasNextBackend) {
+                  console.warn(
+                    `[api/gemini] Key rejected on ${backend} (${geminiResponse.status}), trying alternate endpoint.`
+                  );
+                  break modelLoop; // try next backend for the same key
+                }
+                if (hasNextKey) {
+                  console.warn(
+                    `[api/gemini] Candidate key #${keyIdx + 1} rejected (${geminiResponse.status}), trying next configured key.`
+                  );
+                  continue keyLoop; // try next server/fallback key
+                }
+                return jsonResponse({ error: { code: classified.code, message: classified.message } }, geminiResponse.status);
+              }
+
+              // If Google Search grounding caused a 400, 403 (grounding permission), or 429 (free-tier grounding quota),
+              // immediately retry the SAME model without the googleSearch tool.
+              if (
+                hasWithoutSearchVariant &&
+                (geminiResponse.status === 400 ||
+                  geminiResponse.status === 429 ||
+                  (geminiResponse.status === 403 && classified.isGroundingError))
+              ) {
+                console.warn(
+                  `[api/gemini] Model ${currentModel} returned ${geminiResponse.status} with googleSearch enabled; retrying without search grounding.`
+                );
+                continue; // tries variantIdx = 1 (without googleSearch)
+              }
+
+              if ([404, 429, 500, 502, 503, 504].includes(geminiResponse.status)) {
+                if (
+                  geminiResponse.status === 429 &&
+                  !rateLimitedModels.some((entry) => entry.model === currentModel)
+                ) {
+                  rateLimitedModels.push({
+                    model: currentModel,
+                    tier: inferModelTier({ id: currentModel }),
+                    ...(quotaInfo?.retryAfterSeconds !== undefined
+                      ? { retryAfterSeconds: quotaInfo.retryAfterSeconds }
+                      : {}),
+                    ...(quotaInfo?.isDailyLimit ? { isDailyLimit: true } : {}),
+                    ...(quotaInfo?.reason ? { reason: quotaInfo.reason } : {}),
+                  });
+                }
+                if ([404, 429, 503].includes(geminiResponse.status)) {
+                  markGeminiModelUnhealthy(apiKey, backend, currentModel, geminiResponse.status);
+                }
+                console.warn(
+                  `[api/gemini] Model ${currentModel} on ${backend} returned ${geminiResponse.status}, trying fallback model.`
                 );
                 continue modelLoop;
               }
+
+              // On non-key 400 after stripping tools: only retry model-specific errors (capped at 2); fail fast on structural 400s
+              if (geminiResponse.status === 400) {
+                const isModelSpecific400 = /thinking|Interactions API|not supported|deprecated|unknown model/i.test(
+                  classified.message
+                );
+                if (isModelSpecific400 && model400Fallbacks < 2) {
+                  model400Fallbacks++;
+                  console.warn(
+                    `[api/gemini] Model ${currentModel} on ${backend} returned model-specific 400 (${classified.message}), trying fallback model (${model400Fallbacks}/2).`
+                  );
+                  continue modelLoop;
+                }
+                return jsonResponse(
+                  { error: { code: classified.code, message: classified.message } },
+                  400
+                );
+              }
+
               return jsonResponse(
                 { error: { code: classified.code, message: classified.message } },
-                400
+                geminiResponse.status
               );
             }
 
-            return jsonResponse(
-              { error: { code: classified.code, message: classified.message } },
-              geminiResponse.status
+            const upstreamMs = Date.now() - upstreamT0;
+            console.info(
+              `[api/gemini] ok model=${currentModel} tier=${dynamicTier || inferModelTier({ id: currentModel })} authMs=${authMs} discoveryMs=${discoveryMs} upstreamMs=${upstreamMs} isFallback=${currentModel !== primaryModelForMeta}`
             );
-          }
 
-          const upstreamMs = Date.now() - upstreamT0;
-          console.info(
-            `[api/gemini] ok model=${currentModel} tier=${dynamicTier || inferModelTier({ id: currentModel })} authMs=${authMs} discoveryMs=${discoveryMs} upstreamMs=${upstreamMs} isFallback=${currentModel !== primaryModelForMeta}`
-          );
-
-          const reader = geminiResponse.body?.getReader();
-          if (!reader) {
-            reqSignal?.removeEventListener('abort', onClientAbort);
-            lastError = {
-              status: 502,
-              code: 'EMPTY_STREAM',
-              message: 'Resposta vazia ou formato de stream incompatível da API do Gemini.',
-            };
-            continue modelLoop;
-          }
-
-          const encoder = new TextEncoder();
-          const decoder = new TextDecoder();
-          const upstreamRateLimit = extractUpstreamRateLimitHeaders(geminiResponse.headers);
-
-          const stream = new ReadableStream({
-            async start(controller) {
-              let sseBuffer = '';
-              let emittedText = false;
-              let lastBlockReason: string | undefined;
-              let latestUsage: GeminiUsageMetadata | undefined;
-
-              const processSseLine = (rawLine: string) => {
-                const trimmed = rawLine.trim();
-                if (!trimmed || trimmed === 'data: [DONE]' || trimmed === '[DONE]') return;
-                const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
-                try {
-                  const parsed = JSON.parse(data);
-                  const payload = extractChunkPayload(parsed);
-                  if (!payload) return;
-                  if (payload.error) {
-                    controller.enqueue(
-                      encoder.encode(JSON.stringify({ error: payload.error }) + '\n')
-                    );
-                    return;
-                  }
-                  if (payload.usage) latestUsage = payload.usage;
-                  if (payload.text) emittedText = true;
-                  if (payload.blockReason) lastBlockReason = payload.blockReason;
-                  if (payload.text || payload.groundingMetadata) {
-                    const out: Record<string, any> = {};
-                    if (payload.text) out.text = payload.text;
-                    if (payload.groundingMetadata) {
-                      out.groundingMetadata = payload.groundingMetadata;
-                    }
-                    controller.enqueue(encoder.encode(JSON.stringify(out) + '\n'));
-                  }
-                } catch {
-                  // Ignore partial/malformed SSE chunk
-                }
+            const reader = geminiResponse.body?.getReader();
+            if (!reader) {
+              reqSignal?.removeEventListener('abort', onClientAbort);
+              sawNon503Failure = true;
+              lastError = {
+                status: 502,
+                code: 'EMPTY_STREAM',
+                message: 'Resposta vazia ou formato de stream incompatível da API do Gemini.',
               };
+              continue modelLoop;
+            }
 
-              try {
-                controller.enqueue(
-                  encoder.encode(
-                    JSON.stringify({
-                      meta: {
-                        modelUsed: currentModel,
-                        tierUsed: dynamicTier || undefined,
-                        actualTier: inferModelTier({ id: currentModel }),
-                        discoveredFromApi,
-                        isFallback: currentModel !== primaryModelForMeta,
-                        usedServerFallback,
-                        groundingFallback: variant.groundingDisabled,
-                        provider: 'gemini',
-                        apiBackend: backend,
-                        ...(upstreamRateLimit ? { rateLimit: upstreamRateLimit } : {}),
-                        ...(rateLimitedModels.length > 0 ? { rateLimitedModels } : {}),
-                      },
-                    }) + '\n'
-                  )
-                );
+            const encoder = new TextEncoder();
+            const decoder = new TextDecoder();
+            const upstreamRateLimit = extractUpstreamRateLimitHeaders(geminiResponse.headers);
 
-                while (true) {
-                  const { done, value } = await reader.read();
-                  if (done) break;
+            const stream = new ReadableStream({
+              async start(controller) {
+                let sseBuffer = '';
+                let emittedText = false;
+                let lastBlockReason: string | undefined;
+                let latestUsage: GeminiUsageMetadata | undefined;
 
-                  sseBuffer += decoder.decode(value, { stream: true });
-                  const lines = sseBuffer.split('\n');
-                  sseBuffer = lines.pop() || '';
-                  for (const line of lines) {
-                    processSseLine(line);
+                const processSseLine = (rawLine: string) => {
+                  const trimmed = rawLine.trim();
+                  if (!trimmed || trimmed === 'data: [DONE]' || trimmed === '[DONE]') return;
+                  const data = trimmed.startsWith('data: ') ? trimmed.slice(6) : trimmed;
+                  try {
+                    const parsed = JSON.parse(data);
+                    const payload = extractChunkPayload(parsed);
+                    if (!payload) return;
+                    if (payload.error) {
+                      controller.enqueue(
+                        encoder.encode(JSON.stringify({ error: payload.error }) + '\n')
+                      );
+                      return;
+                    }
+                    if (payload.usage) latestUsage = payload.usage;
+                    if (payload.text) emittedText = true;
+                    if (payload.blockReason) lastBlockReason = payload.blockReason;
+                    if (payload.text || payload.groundingMetadata) {
+                      const out: Record<string, any> = {};
+                      if (payload.text) out.text = payload.text;
+                      if (payload.groundingMetadata) {
+                        out.groundingMetadata = payload.groundingMetadata;
+                      }
+                      controller.enqueue(encoder.encode(JSON.stringify(out) + '\n'));
+                    }
+                  } catch {
+                    // Ignore partial/malformed SSE chunk
                   }
-                }
+                };
 
-                if (sseBuffer.trim()) {
-                  processSseLine(sseBuffer);
-                }
-
-                if (!emittedText && lastBlockReason) {
+                try {
                   controller.enqueue(
                     encoder.encode(
                       JSON.stringify({
-                        error: {
-                          code: 'RESPONSE_BLOCKED',
-                          message: `A resposta foi interrompida pelos filtros do modelo (${lastBlockReason}). Reformule a pergunta e tente novamente.`,
+                        meta: {
+                          modelUsed: currentModel,
+                          tierUsed: dynamicTier || undefined,
+                          actualTier: inferModelTier({ id: currentModel }),
+                          discoveredFromApi,
+                          isFallback: currentModel !== primaryModelForMeta,
+                          usedServerFallback,
+                          groundingFallback: variant.groundingDisabled,
+                          provider: 'gemini',
+                          apiBackend: backend,
+                          ...(upstreamRateLimit ? { rateLimit: upstreamRateLimit } : {}),
+                          ...(rateLimitedModels.length > 0 ? { rateLimitedModels } : {}),
                         },
                       }) + '\n'
                     )
                   );
-                }
 
-                if (latestUsage) {
-                  controller.enqueue(
-                    encoder.encode(JSON.stringify({ usage: latestUsage }) + '\n')
-                  );
+                  while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    sseBuffer += decoder.decode(value, { stream: true });
+                    const lines = sseBuffer.split('\n');
+                    sseBuffer = lines.pop() || '';
+                    for (const line of lines) {
+                      processSseLine(line);
+                    }
+                  }
+
+                  if (sseBuffer.trim()) {
+                    processSseLine(sseBuffer);
+                  }
+
+                  if (!emittedText && lastBlockReason) {
+                    controller.enqueue(
+                      encoder.encode(
+                        JSON.stringify({
+                          error: {
+                            code: 'RESPONSE_BLOCKED',
+                            message: `A resposta foi interrompida pelos filtros do modelo (${lastBlockReason}). Reformule a pergunta e tente novamente.`,
+                          },
+                        }) + '\n'
+                      )
+                    );
+                  }
+
+                  if (latestUsage) {
+                    controller.enqueue(
+                      encoder.encode(JSON.stringify({ usage: latestUsage }) + '\n')
+                    );
+                  }
+                } catch (streamErr) {
+                  if (!reqSignal?.aborted) {
+                    console.error('[api/gemini] Streaming error:', streamErr);
+                  }
+                } finally {
+                  reqSignal?.removeEventListener('abort', onClientAbort);
+                  try {
+                    reader.releaseLock();
+                  } catch {}
+                  controller.close();
                 }
-              } catch (streamErr) {
-                if (!reqSignal?.aborted) {
-                  console.error('[api/gemini] Streaming error:', streamErr);
-                }
-              } finally {
+              },
+              cancel() {
+                upstreamAbort.abort('CLIENT_CANCELLED');
                 reqSignal?.removeEventListener('abort', onClientAbort);
-                try {
-                  reader.releaseLock();
-                } catch {}
-                controller.close();
-              }
-            },
-            cancel() {
-              upstreamAbort.abort('CLIENT_CANCELLED');
-              reqSignal?.removeEventListener('abort', onClientAbort);
-            },
-          });
+              },
+            });
 
-          return new Response(stream, {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/x-ndjson',
-              'Cache-Control': 'no-cache, no-transform',
-              'X-Accel-Buffering': 'no',
-            },
-          });
+            return new Response(stream, {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/x-ndjson',
+                'Cache-Control': 'no-cache, no-transform',
+                'X-Accel-Buffering': 'no',
+              },
+            });
+          }
         }
+
+        if (
+          backend === 'gemini-developer' &&
+          transientPass === 0 &&
+          sawTransient503 &&
+          !sawNon503Failure
+        ) {
+          const ok = await sleepAbortable(deps.transientRetryDelayMs ?? 900, reqSignal);
+          if (!ok) {
+            return jsonResponse(
+              { error: { code: 'CLIENT_ABORTED', message: 'Requisição cancelada.' } },
+              499
+            );
+          }
+          continue;
+        }
+        break;
       }
     }
   }

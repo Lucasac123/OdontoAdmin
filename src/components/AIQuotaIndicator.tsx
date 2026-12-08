@@ -170,25 +170,6 @@ export const AIQuotaIndicator: React.FC<AIQuotaIndicatorProps> = ({
 
   const activeModeLabel = MODE_LABELS[snapshot.activeMode];
 
-  const sourceBadge =
-    snapshot.source === 'api-rate-limit'
-      ? {
-          label: 'Limite atingido',
-          className:
-            'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border-rose-200 dark:border-rose-800',
-        }
-      : snapshot.source === 'api-headers'
-        ? {
-            label: 'Tempo real da API',
-            className:
-              'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
-          }
-        : {
-            label: 'Automático',
-            className:
-              'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700',
-          };
-
   const showTierBreakdown = snapshot.providerId === 'gemini';
 
   return (
@@ -231,19 +212,14 @@ export const AIQuotaIndicator: React.FC<AIQuotaIndicatorProps> = ({
                     {providerLabel} · {activeModeLabel}
                   </p>
                 </div>
-                <div className="flex flex-col items-end gap-1 shrink-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${sourceBadge.className}`}
-                  >
-                    {sourceBadge.label}
-                  </span>
-                  {isSynced && keyMode === 'native' && (
+                {isSynced && keyMode === 'native' && (
+                  <div className="flex flex-col items-end gap-1 shrink-0">
                     <span className="inline-flex items-center gap-1 text-[9px] font-medium text-zinc-400 dark:text-zinc-500">
                       <Cloud className="w-2.5 h-2.5" />
                       Sincronizado
                     </span>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
 
               {/* Hero Percentage & Renewal Row */}

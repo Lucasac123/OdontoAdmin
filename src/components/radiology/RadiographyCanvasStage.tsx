@@ -51,6 +51,7 @@ interface RadiographyCanvasStageProps {
   onQuickUpload?: () => void;
   onDropFile?: (file: File) => void;
   onRetryAnalysis?: (exam: RadiographicExam) => void;
+  onDismissError?: () => void;
   onUpdateFindingBox?: (findingId: string, newBox2d: [number, number, number, number]) => void;
   onAddMeasurement?: (measurement: RadiographicMeasurement) => void;
   onRemoveMeasurement?: (measurementId: string) => void;
@@ -86,6 +87,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   onQuickUpload,
   onDropFile,
   onRetryAnalysis,
+  onDismissError,
   onUpdateFindingBox,
   onAddMeasurement,
   onRemoveMeasurement,
@@ -823,20 +825,33 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           )}
 
           {!isUploading && exam.aiError && (
-            <div className="w-full max-w-xl bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2 rounded-xl shadow-md flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="flex-1 min-w-[180px] font-medium">
+            <div className="w-full max-w-xl bg-rose-50/95 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-500/50 backdrop-blur-md text-rose-800 dark:text-rose-100 px-4 py-2 rounded-xl shadow-md flex items-center justify-between gap-3 overflow-hidden text-xs">
+              <span className="flex-1 min-w-0 break-words overflow-hidden font-medium leading-snug">
                 Análise IA indisponível: {exam.aiError}
               </span>
-              {onRetryAnalysis && (
-                <button
-                  type="button"
-                  onClick={() => onRetryAnalysis(exam)}
-                  disabled={isUploading}
-                  className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-                >
-                  Reanalisar com IA
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onRetryAnalysis && (
+                  <button
+                    type="button"
+                    onClick={() => onRetryAnalysis(exam)}
+                    disabled={isUploading}
+                    className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  >
+                    Reanalisar com IA
+                  </button>
+                )}
+                {onDismissError && (
+                  <button
+                    type="button"
+                    onClick={onDismissError}
+                    aria-label="Fechar aviso"
+                    title="Fechar aviso"
+                    className="p-1 rounded-lg text-rose-600 dark:text-rose-300 hover:bg-rose-200/60 dark:hover:bg-rose-900/60 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
