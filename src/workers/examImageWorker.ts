@@ -1,4 +1,9 @@
-import { applyClaheToRgba, detectLetterboxBounds } from '../utils/imageProcessingCore';
+import {
+  applyClaheToRgba,
+  applyWallisBandNormalization,
+  convertToLuminanceGrayscale,
+  detectLetterboxBounds,
+} from '../utils/imageProcessingCore';
 
 export type WorkerEncodeMime = 'image/webp' | 'image/jpeg';
 
@@ -23,8 +28,18 @@ export interface WorkerClaheRequest {
 
 export type ExamImageWorkerRequest = WorkerLetterboxRequest | WorkerClaheRequest;
 
+export interface WorkerCropBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  origWidth: number;
+  origHeight: number;
+}
+
 export interface WorkerLetterboxResult {
   base64: string;
+  highResBase64?: string;
   segBase64: string;
   highResSegBase64: string;
   triageBase64: string;
@@ -32,6 +47,7 @@ export interface WorkerLetterboxResult {
   mimeType: WorkerEncodeMime;
   dataUrl: string;
   cropRect: { x: number; y: number; w: number; h: number };
+  cropBounds: WorkerCropBounds;
   wasCropped: boolean;
   width: number;
   height: number;
@@ -94,7 +110,8 @@ async function encodeOffscreen(
 async function encodeScaledOffscreen(
   source: OffscreenCanvas,
   maxDim: number,
-  quality: number
+  quality: number,
+  enhanceForAi = false
 ): Promise<{ base64: string; dataUrl: string; mimeType: WorkerEncodeMime }> {
   const sw = source.width;
   const sh = source.height;
@@ -113,6 +130,13 @@ async function encodeScaledOffscreen(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, tw, th);
+  if (enhanceForAi && tw >= 16 && th >= 16) {
+    const imgData = ctx.getImageData(0, 0, tw, th);
+    convertToLuminanceGrayscale(imgData.data, tw, th);
+    applyWallisBandNormalization(imgData.data, tw, th);
+    applyClaheToRgba(imgData.data, tw, th, 8, 1.8, 0.68, true);
+    ctx.putImageData(imgData, 0, 0);
+  }
   return encodeOffscreen(c, quality);
 }
 
@@ -139,6 +163,14 @@ async function handleLetterbox(req: WorkerLetterboxRequest): Promise<WorkerLette
 
   let activeCanvas = fullCanvas;
   let cropRect = { x: 0, y: 0, w: 1, h: 1 };
+  let cropBounds: WorkerCropBounds = {
+    left: 0,
+    top: 0,
+    right: Math.max(0, w - 1),
+    bottom: Math.max(0, h - 1),
+    origWidth: w,
+    origHeight: h,
+  };
 
   if (bounds.wasCropped) {
     const cw = Math.max(32, bounds.right - bounds.left + 1);
@@ -154,20 +186,41 @@ async function handleLetterbox(req: WorkerLetterboxRequest): Promise<WorkerLette
         w: cw / w,
         h: ch / h,
       };
+      cropBounds = {
+        left: bounds.left,
+        top: bounds.top,
+        right: bounds.right,
+        bottom: bounds.bottom,
+        origWidth: w,
+        origHeight: h,
+      };
     }
   }
 
-  const encoded = await encodeScaledOffscreen(activeCanvas, maxDim, quality);
+  const aiEncoded = await encodeScaledOffscreen(activeCanvas, maxDim, quality, true);
+  const needsHighRes = Math.max(activeCanvas.width, activeCanvas.height) > maxDim;
+  const [displayEncoded, highResEncoded] = await Promise.all([
+    bounds.wasCropped
+      ? encodeScaledOffscreen(activeCanvas, Math.max(maxDim, 1536), 0.9, false)
+      : Promise.resolve(null),
+    needsHighRes
+      ? encodeScaledOffscreen(activeCanvas, 1920, Math.min(0.9, quality + 0.03), true)
+      : Promise.resolve(aiEncoded),
+  ]);
+
+  const highResB64 = highResEncoded.base64 || aiEncoded.base64;
 
   return {
-    base64: encoded.base64,
-    segBase64: encoded.base64,
-    highResSegBase64: encoded.base64,
-    triageBase64: encoded.base64,
-    boxesBase64: encoded.base64,
-    mimeType: encoded.mimeType,
-    dataUrl: encoded.dataUrl,
+    base64: aiEncoded.base64,
+    highResBase64: highResB64,
+    segBase64: aiEncoded.base64,
+    highResSegBase64: highResB64,
+    triageBase64: aiEncoded.base64,
+    boxesBase64: aiEncoded.base64,
+    mimeType: aiEncoded.mimeType,
+    dataUrl: displayEncoded ? displayEncoded.dataUrl : '',
     cropRect,
+    cropBounds,
     wasCropped: bounds.wasCropped,
     width: activeCanvas.width,
     height: activeCanvas.height,
@@ -190,8 +243,9 @@ self.onmessage = async (event: MessageEvent<ExamImageWorkerRequest>) => {
         req.width,
         req.height,
         req.gridSize ?? 8,
-        req.clipLimit ?? 2.2,
-        req.blend ?? 0.72
+        req.clipLimit ?? 1.8,
+        req.blend ?? 0.68,
+        true
       );
       const outBuffer = view.buffer;
       self.postMessage(

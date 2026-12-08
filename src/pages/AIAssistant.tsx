@@ -95,7 +95,11 @@ import { AIAssistantSidebar } from '../components/AIAssistantSidebar';
 import { AIQuotaIndicator } from '../components/AIQuotaIndicator';
 import { ClinicalReportModal } from '../components/ClinicalReportModal';
 import { TreatmentToRecordModal, ProposedProcedureItem } from '../components/TreatmentToRecordModal';
-import { RadiologyAIViewer } from '../components/radiology/RadiologyAIViewer';
+import {
+  RadiologyAIViewer,
+  mergeBackgroundRefinedExam,
+} from '../components/radiology/RadiologyAIViewer';
+import { computeFileSha256 } from '../utils/examAnalysisCache';
 import { STLStageViewer } from '../components/radiology/STLStageViewer';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 
@@ -151,6 +155,10 @@ export const AIAssistant: React.FC = () => {
   // Shared Visual Exams State (lifted for Diagnóstico Visual + Chat Canvas Cards)
   const [visualExams, setVisualExams] = useState<RadiographicExam[]>([]);
   const [activeVisualExamId, setActiveVisualExamId] = useState<string | null>(null);
+  const visualExamsRef = useRef<RadiographicExam[]>([]);
+  useEffect(() => {
+    visualExamsRef.current = visualExams;
+  }, [visualExams]);
   const [visualMobileTab, setVisualMobileTab] = useState<'canvas' | 'inspector'>('canvas');
   const [isVisualInspectorOpen, setIsVisualInspectorOpen] = useState(true);
   const { isDesktop } = useBreakpoint();
@@ -1135,6 +1143,38 @@ export const AIAssistant: React.FC = () => {
         // FLOW A: Visual Exam attached in Chat -> Brief reply + Canvas-style Bubble
         // ──────────────────────────────────────────────────────────────────────────
         if (isVisualAttachment && userMsgObj.fileBase64) {
+          const uploadHash = await computeFileSha256(userMsgObj.fileBase64).catch(() => '');
+          const existingVisualDup = uploadHash
+            ? visualExamsRef.current.find((ex) => ex.fileHash && ex.fileHash === uploadHash)
+            : undefined;
+
+          if (existingVisualDup) {
+            setActiveVisualExamId(existingVisualDup.id);
+            const dupMsg: ChatMessage = {
+              role: 'model',
+              text: existingVisualDup.clinicalSummary
+                ? `Este exame já estava carregado no Diagnóstico Visual. ${existingVisualDup.clinicalSummary}`
+                : 'Este exame já está aberto no Diagnóstico Visual — selecionando a aba existente.',
+              visualExamCard: {
+                examId: existingVisualDup.id,
+                title: existingVisualDup.title,
+                modalityLabel: existingVisualDup.modalityLabel,
+                findingsCount: existingVisualDup.findingsCount,
+                criticalCount: existingVisualDup.criticalAlertsCount,
+                thumbnailUrl: existingVisualDup.isStl ? null : existingVisualDup.imageUrl,
+                isStl: existingVisualDup.isStl,
+              },
+            };
+            const finalizedDup = [...baseHistory, userMsgObj, dupMsg];
+            setChatMessages(finalizedDup);
+            setIsChatLoading(false);
+            setIsStreamingActive(false);
+            setVisualProgress(null);
+            abortControllerRef.current = null;
+            await persistSessions(finalizedDup, 'visual_card');
+            return;
+          }
+
           const { exam, briefChatReply, backgroundRefinement } = await analyzeVisualExamWithAI({
             fileType: userMsgObj.fileType as 'image' | 'dcm' | 'stl',
             dataUrl: userMsgObj.filePreview || '',
@@ -1154,20 +1194,35 @@ export const AIAssistant: React.FC = () => {
             },
           });
 
-          setVisualExams((prev) => [exam, ...prev]);
-          setActiveVisualExamId(exam.id);
+          const examWithHash: RadiographicExam = {
+            ...exam,
+            fileHash: exam.fileHash || uploadHash || undefined,
+          };
+
+          let resolvedExamId = examWithHash.id;
+          setVisualExams((prev) => {
+            const dup = examWithHash.fileHash
+              ? prev.find((e) => e.fileHash === examWithHash.fileHash)
+              : undefined;
+            if (dup) {
+              resolvedExamId = dup.id;
+              return prev;
+            }
+            return [examWithHash, ...prev];
+          });
+          setActiveVisualExamId(resolvedExamId);
 
           const modelMsg: ChatMessage = {
             role: 'model',
             text: briefChatReply,
             visualExamCard: {
-              examId: exam.id,
-              title: exam.title,
-              modalityLabel: exam.modalityLabel,
-              findingsCount: exam.findingsCount,
-              criticalCount: exam.criticalAlertsCount,
-              thumbnailUrl: exam.isStl ? null : exam.imageUrl,
-              isStl: exam.isStl,
+              examId: resolvedExamId,
+              title: examWithHash.title,
+              modalityLabel: examWithHash.modalityLabel,
+              findingsCount: examWithHash.findingsCount,
+              criticalCount: examWithHash.criticalAlertsCount,
+              thumbnailUrl: examWithHash.isStl ? null : examWithHash.imageUrl,
+              isStl: examWithHash.isStl,
             },
           };
 
@@ -1182,18 +1237,27 @@ export const AIAssistant: React.FC = () => {
           if (backgroundRefinement) {
             void backgroundRefinement.then((refinedExam) => {
               if (!refinedExam || !isMountedRef.current || signal.aborted) return;
+              let mergedFindingsCount = refinedExam.findingsCount;
+              let mergedCriticalCount = refinedExam.criticalAlertsCount;
               setVisualExams((prev) =>
-                prev.map((ex) => (ex.id === refinedExam.id ? refinedExam : ex))
+                prev.map((ex) => {
+                  if (ex.id !== resolvedExamId && ex.id !== refinedExam.id) return ex;
+                  const merged = mergeBackgroundRefinedExam(ex, refinedExam);
+                  mergedFindingsCount = merged.findingsCount;
+                  mergedCriticalCount = merged.criticalAlertsCount;
+                  return merged;
+                })
               );
               setChatMessages((prev) =>
                 prev.map((m) =>
+                  m.visualExamCard?.examId === resolvedExamId ||
                   m.visualExamCard?.examId === refinedExam.id
                     ? {
                         ...m,
                         visualExamCard: {
                           ...m.visualExamCard,
-                          findingsCount: refinedExam.findingsCount,
-                          criticalCount: refinedExam.criticalAlertsCount,
+                          findingsCount: mergedFindingsCount,
+                          criticalCount: mergedCriticalCount,
                         },
                       }
                     : m

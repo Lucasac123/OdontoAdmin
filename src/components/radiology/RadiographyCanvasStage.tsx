@@ -1,9 +1,22 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { RadiographicExam, RadiographicFinding } from '../../data/radiologyMockData';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import {
+  RadiographicExam,
+  RadiographicFinding,
+  RadiographicMeasurement,
+} from '../../data/radiologyMockData';
 import type { ExamAnalysisProgress } from '../../services/visualDiagnosticService';
 import { SVGSegmentationLayer } from './SVGSegmentationLayer';
 import { DentalArchBottomBar } from './DentalArchBottomBar';
 import { STLStageViewer } from './STLStageViewer';
+import {
+  WebGLRadiographCanvas,
+  RADIOLOGY_PRESETS,
+  type RadiologyPresetId,
+} from './WebGLRadiographCanvas';
+import {
+  ClinicalMeasurementLayer,
+  type MeasurementToolType,
+} from './ClinicalMeasurementLayer';
 import {
   ZoomIn,
   ZoomOut,
@@ -22,6 +35,10 @@ import {
   Hash,
   Crosshair,
   X,
+  Search,
+  Ruler,
+  Activity,
+  Compass,
 } from 'lucide-react';
 
 interface RadiographyCanvasStageProps {
@@ -36,11 +53,23 @@ interface RadiographyCanvasStageProps {
   onDropFile?: (file: File) => void;
   onRetryAnalysis?: (exam: RadiographicExam) => void;
   onUpdateFindingBox?: (findingId: string, newBox2d: [number, number, number, number]) => void;
+  onAddMeasurement?: (measurement: RadiographicMeasurement) => void;
+  onRemoveMeasurement?: (measurementId: string) => void;
+  onToggleRoodSign?: (signId: string) => void;
   isUploading?: boolean;
+  isStreamingFindings?: boolean;
   analysisProgress?: ExamAnalysisProgress | null;
   isBackgroundRefining?: boolean;
   onCancelAnalysis?: () => void;
+  showRejected?: boolean;
 }
+
+const QUADRANT_CENTERS: Record<'Q1' | 'Q2' | 'Q3' | 'Q4', { cx: number; cy: number }> = {
+  Q1: { cx: 280, cy: 290 },
+  Q2: { cx: 720, cy: 290 },
+  Q3: { cx: 720, cy: 710 },
+  Q4: { cx: 280, cy: 710 },
+};
 
 function getCentroid(points?: { x: number; y: number }[]): { x: number; y: number } | null {
   if (!points || points.length === 0) return null;
@@ -60,13 +89,18 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   onDropFile,
   onRetryAnalysis,
   onUpdateFindingBox,
+  onAddMeasurement,
+  onRemoveMeasurement,
+  onToggleRoodSign,
   isUploading = false,
+  isStreamingFindings = false,
   analysisProgress = null,
   isBackgroundRefining = false,
   onCancelAnalysis,
+  showRejected = false,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const imgRef = useRef<HTMLImageElement>(null);
+  const stageContentRef = useRef<HTMLDivElement>(null);
   const [imageSize, setImageSize] = useState<{ width: number; height: number }>({
     width: 1000,
     height: 500,
@@ -76,11 +110,27 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isFileDragging, setIsFileDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const pinchStartRef = useRef<{
+    distance: number;
+    zoom: number;
+    pan: { x: number; y: number };
+    midX: number;
+    midY: number;
+  } | null>(null);
 
-  // Negatoscope image filters
+  // WebGL Negatoscope image filters & workstation presets
+  const [preset, setPreset] = useState<RadiologyPresetId>('default');
   const [isInverted, setIsInverted] = useState(false);
   const [brightness, setBrightness] = useState(100);
-  const [contrast, setContrast] = useState(112);
+  const [contrast, setContrast] = useState(100);
+  const [gamma, setGamma] = useState(1.0);
+  const [sharpen, setSharpen] = useState(0);
+  const [loupeEnabled, setLoupeEnabled] = useState(false);
+  const [activeMeasurementTool, setActiveMeasurementTool] = useState<MeasurementToolType>('none');
+  const [calibrationPxPerMm, setCalibrationPxPerMm] = useState<number | undefined>(undefined);
+  const [localMeasurements, setLocalMeasurements] = useState<RadiographicMeasurement[]>([]);
+  const [localRoodChecks, setLocalRoodChecks] = useState<string[]>([]);
+
   const [overlayOpacity, setOverlayOpacity] = useState(0.9);
   const [showFilterControls, setShowFilterControls] = useState(false);
   const [showOdontogramBar, setShowOdontogramBar] = useState(false);
@@ -98,35 +148,160 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const prevToothExamIdRef = useRef<string | null>(null);
   const prevFindingExamIdRef = useRef<string | null>(null);
 
+  const applyPreset = useCallback((nextPreset: RadiologyPresetId) => {
+    const cfg = RADIOLOGY_PRESETS[nextPreset];
+    setPreset(nextPreset);
+    setBrightness(cfg.brightness);
+    setContrast(cfg.contrast);
+    setGamma(cfg.gamma);
+    setSharpen(cfg.sharpen);
+    setIsInverted(cfg.isInverted);
+  }, []);
+
+  // Reset ALL viewport/filter/tool state cleanly when switching exams
   useEffect(() => {
+    const defaultCfg = RADIOLOGY_PRESETS.default;
+    setPreset('default');
+    setBrightness(defaultCfg.brightness);
+    setContrast(defaultCfg.contrast);
+    setGamma(defaultCfg.gamma);
+    setSharpen(defaultCfg.sharpen);
+    setIsInverted(defaultCfg.isInverted);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setLoupeEnabled(false);
+    setActiveMeasurementTool('none');
+    setCalibrationPxPerMm(undefined);
+    setLocalMeasurements([]);
+    setLocalRoodChecks([]);
     setIsEditMode(false);
-    const imgEl = imgRef.current;
-    if (imgEl && imgEl.complete && imgEl.naturalWidth && imgEl.naturalHeight) {
-      setImageSize({ width: imgEl.naturalWidth, height: imgEl.naturalHeight });
-    }
-    const hasToothFindings = Boolean(exam?.findings?.some((f) => typeof f.toothNumber === 'number'));
+    setImageSize({ width: 1000, height: 500 });
+  }, [exam?.id]);
+
+  // Keep odontogram & tooth map visibility synced as findings/teeth stream or load
+  useEffect(() => {
+    const hasToothFindings = Boolean(
+      exam?.findings?.some(
+        (f) => typeof f.toothNumber === 'number' && f.verificationStatus !== 'rejected'
+      )
+    );
     const hasDetectedTeeth = Boolean(exam?.detectedTeeth && exam.detectedTeeth.length > 0);
     setShowOdontogramBar(Boolean(exam && !exam.isStl && (hasToothFindings || hasDetectedTeeth)));
-    setShowToothMap(hasDetectedTeeth);
-  }, [exam?.id, exam?.imageUrl]);
+    if (hasDetectedTeeth) {
+      setShowToothMap(true);
+    } else if (!exam?.detectedTeeth?.length) {
+      setShowToothMap(false);
+    }
+  }, [exam?.id, exam?.isStl, exam?.findings?.length, exam?.detectedTeeth?.length]);
 
-  const focusOnNormPoint = (cx: number, cy: number) => {
-    const targetZoom =
-      exam?.modality === 'radiodontica'
-        ? 2.2
-        : exam?.modality === 'periapical'
-          ? 1.3
-          : 1.6;
-    const imgW = imgRef.current?.clientWidth || 700;
-    const imgH = imgRef.current?.clientHeight || 360;
-    setZoom(targetZoom);
-    setPan({
-      x: (0.5 - cx / 1000) * imgW * targetZoom,
-      y: (0.5 - cy / 1000) * imgH * targetZoom,
-    });
-  };
+  const handleImageLoad = useCallback((size: { width: number; height: number }) => {
+    if (size.width > 0 && size.height > 0) {
+      setImageSize(size);
+    }
+  }, []);
+
+  const focusOnNormPoint = useCallback(
+    (cx: number, cy: number, overrideZoom?: number) => {
+      const targetZoom =
+        overrideZoom ??
+        (exam?.modality === 'radiodontica'
+          ? 2.2
+          : exam?.modality === 'periapical'
+            ? 1.3
+            : 1.6);
+      const stageW = stageContentRef.current?.clientWidth || 700;
+      const stageH = stageContentRef.current?.clientHeight || 360;
+      setZoom(targetZoom);
+      setPan({
+        x: (0.5 - cx / 1000) * stageW * targetZoom,
+        y: (0.5 - cy / 1000) * stageH * targetZoom,
+      });
+    },
+    [exam?.modality]
+  );
+
+  const zoomToQuadrant = useCallback(
+    (q: 'Q1' | 'Q2' | 'Q3' | 'Q4') => {
+      const target = QUADRANT_CENTERS[q];
+      focusOnNormPoint(target.cx, target.cy, 1.95);
+    },
+    [focusOnNormPoint]
+  );
+
+  // Non-passive wheel listener for smooth cursor-centered zoom
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !exam || exam.isStl) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      setZoom((prevZoom) => {
+        const nextZoom = Math.min(Math.max(Number((prevZoom * factor).toFixed(3)), 0.7), 4.0);
+        if (Math.abs(nextZoom - prevZoom) < 1e-4) return prevZoom;
+
+        const dx = e.clientX - (rect.left + rect.width / 2);
+        const dy = e.clientY - (rect.top + rect.height / 2);
+        setPan((prevPan) => ({
+          x: dx - ((dx - prevPan.x) / prevZoom) * nextZoom,
+          y: dy - ((dy - prevPan.y) / prevZoom) * nextZoom,
+        }));
+        return nextZoom;
+      });
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [exam?.id, exam?.isStl]);
+
+  // Keyboard shortcuts (ignored when typing inside inputs/textareas/selects)
+  useEffect(() => {
+    if (!exam || exam.isStl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'i') {
+        e.preventDefault();
+        setIsInverted((v) => !v);
+      } else if (k === 'l') {
+        e.preventDefault();
+        setLoupeEnabled((v) => !v);
+      } else if (k === '1') {
+        e.preventDefault();
+        zoomToQuadrant('Q1');
+      } else if (k === '2') {
+        e.preventDefault();
+        zoomToQuadrant('Q2');
+      } else if (k === '3') {
+        e.preventDefault();
+        zoomToQuadrant('Q3');
+      } else if (k === '4') {
+        e.preventDefault();
+        zoomToQuadrant('Q4');
+      } else if (k === '0') {
+        e.preventDefault();
+        setZoom(1);
+        setPan({ x: 0, y: 0 });
+      } else if (e.key === 'Escape') {
+        setActiveMeasurementTool('none');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exam?.id, exam?.isStl, zoomToQuadrant]);
 
   useEffect(() => {
     if (!exam) return;
@@ -217,15 +392,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
     );
   }
 
-  const handleWheel = (e: React.WheelEvent) => {
-    if (exam.isStl) return;
-    e.preventDefault();
-    const zoomDelta = e.deltaY < 0 ? 0.15 : -0.15;
-    setZoom((prev) => Math.min(Math.max(prev + zoomDelta, 0.7), 3.5));
-  };
-
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (exam.isStl) return;
+    if (exam.isStl || activeMeasurementTool !== 'none') return;
     if (e.button === 0) {
       setIsDragging(true);
       setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
@@ -242,27 +410,102 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (exam.isStl) return;
-    if (e.touches.length === 1) {
+    if (e.touches.length === 2) {
+      setIsDragging(false);
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      pinchStartRef.current = {
+        distance: Math.max(10, Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)),
+        zoom,
+        pan: { ...pan },
+        midX: (t1.clientX + t2.clientX) / 2,
+        midY: (t1.clientY + t2.clientY) / 2,
+      };
+      return;
+    }
+    if (e.touches.length === 1 && activeMeasurementTool === 'none') {
       setIsDragging(true);
       setDragStart({ x: e.touches[0].clientX - pan.x, y: e.touches[0].clientY - pan.y });
     }
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchStartRef.current) {
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const scale = dist / pinchStartRef.current.distance;
+      const nextZoom = Math.min(Math.max(Number((pinchStartRef.current.zoom * scale).toFixed(2)), 0.7), 4.0);
+      const midX = (t1.clientX + t2.clientX) / 2;
+      const midY = (t1.clientY + t2.clientY) / 2;
+      setZoom(nextZoom);
+      setPan({
+        x: pinchStartRef.current.pan.x + (midX - pinchStartRef.current.midX),
+        y: pinchStartRef.current.pan.y + (midY - pinchStartRef.current.midY),
+      });
+      return;
+    }
     if (isDragging && e.touches.length === 1) {
       setPan({ x: e.touches[0].clientX - dragStart.x, y: e.touches[0].clientY - dragStart.y });
     }
   };
 
-  const handleTouchEnd = () => setIsDragging(false);
+  const handleTouchEnd = () => {
+    setIsDragging(false);
+    pinchStartRef.current = null;
+  };
 
   const handleResetView = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    setBrightness(100);
-    setContrast(112);
-    setIsInverted(false);
+    applyPreset('default');
   };
+
+  const activeMeasurements = exam.measurements ?? localMeasurements;
+  const activeRoodChecks = useMemo(() => {
+    if (exam.roodShehabChecks) {
+      return Array.from(new Set(Object.values(exam.roodShehabChecks).flat()));
+    }
+    return localRoodChecks;
+  }, [exam.roodShehabChecks, localRoodChecks]);
+
+  const handleAddMeasurementInternal = (m: RadiographicMeasurement) => {
+    if (onAddMeasurement) {
+      onAddMeasurement(m);
+    } else {
+      setLocalMeasurements((prev) => [...prev, m]);
+    }
+  };
+
+  const handleRemoveMeasurementInternal = (id: string) => {
+    if (onRemoveMeasurement) {
+      onRemoveMeasurement(id);
+    } else {
+      setLocalMeasurements((prev) => prev.filter((m) => m.id !== id));
+    }
+  };
+
+  const handleToggleRoodSignInternal = (signId: string) => {
+    if (onToggleRoodSign) {
+      onToggleRoodSign(signId);
+    } else {
+      setLocalRoodChecks((prev) =>
+        prev.includes(signId) ? prev.filter((id) => id !== signId) : [...prev, signId]
+      );
+    }
+  };
+
+  const hasDeciduousBar =
+    exam.dentitionType === 'mixed' ||
+    exam.dentitionType === 'deciduous' ||
+    exam.findings.some((f) => typeof f.toothNumber === 'number' && f.toothNumber >= 51) ||
+    Boolean(exam.detectedTeeth?.some((t) => t.toothNumber >= 51));
+
+  const stageMaxHeightClass = showOdontogramBar
+    ? hasDeciduousBar
+      ? 'max-h-[calc(100vh-370px)]'
+      : 'max-h-[calc(100vh-295px)]'
+    : 'max-h-[calc(100vh-190px)]';
 
   return (
     <div
@@ -281,179 +524,310 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       )}
 
       {/* Top Floating Pill Toolbar */}
-      <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        {/* Left: Exam Title + Auto-detected Modality + Multi-exam switcher */}
-        <div className="flex flex-col gap-1.5 pointer-events-auto max-w-full">
-          <div className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 flex items-center gap-2 shadow-lg min-w-0">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                exam.aiError ? 'bg-rose-500 dark:bg-rose-400' : exam.isAiAnalyzed ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-amber-500 dark:bg-amber-400'
-              }`}
-            />
-            <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate max-w-[120px] sm:max-w-[200px]">
-              {exam.title}
-            </span>
-            <span className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0">
-              {exam.modalityLabel}
-            </span>
+      <div className="px-3 pt-2.5 pb-1 z-20 flex flex-col gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Left: Exam Title + Auto-detected Modality + Single-Row Switcher */}
+          <div className="flex items-center gap-2 min-w-0 max-w-full flex-1">
+            <div className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 flex items-center gap-2 shadow-sm min-w-0 shrink-0">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  exam.aiError
+                    ? 'bg-rose-500 dark:bg-rose-400'
+                    : exam.isAiAnalyzed
+                      ? 'bg-emerald-500 dark:bg-emerald-400'
+                      : 'bg-amber-500 dark:bg-amber-400'
+                }`}
+              />
+              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate max-w-[120px] sm:max-w-[180px]">
+                {exam.title}
+              </span>
+              <span className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0">
+                {exam.modalityLabel}
+              </span>
+            </div>
+
+            {exams.length > 1 && onSelectExam && (
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 min-w-0">
+                {exams.map((item) => {
+                  const isActive = item.id === exam.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelectExam(item)}
+                      className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-semibold transition-colors shrink-0 cursor-pointer backdrop-blur-md ${
+                        isActive
+                          ? 'bg-indigo-600/95 border-indigo-500 dark:border-indigo-400 text-white shadow-sm'
+                          : 'bg-white/85 dark:bg-zinc-900/80 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
+                      }`}
+                    >
+                      {item.isStl ? (
+                        <Cuboid className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <img
+                          src={item.imageUrl}
+                          alt=""
+                          className="w-3.5 h-3.5 rounded-full object-cover bg-black shrink-0"
+                        />
+                      )}
+                      <span className="truncate max-w-[82px]">{item.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* Compact Exam Switcher Strip when multiple exams exist */}
-          {exams.length > 1 && onSelectExam && (
-            <div className="flex items-center gap-1.5 overflow-x-auto max-w-[85vw] sm:max-w-[420px] hide-scrollbar py-0.5">
-              {exams.map((item) => {
-                const isActive = item.id === exam.id;
+          {/* Right: Core View Controls & Upload */}
+          <div className="flex items-center gap-1 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md p-1 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-sm shrink-0">
+            {!exam.isStl && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setZoom((prev) => Math.min(prev + 0.25, 4.0))}
+                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  title="Aproximar Zoom"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom((prev) => Math.max(prev - 0.25, 0.7))}
+                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  title="Afastar Zoom"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetView}
+                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  title="Redefinir visualização (0)"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+
+                <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
+
+                <button
+                  type="button"
+                  onClick={() => setIsInverted((v) => !v)}
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    isInverted
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Inverter negatoscópio (Tecla I)"
+                >
+                  <Contrast className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setLoupeEnabled((v) => !v)}
+                  className={`px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                    loupeEnabled
+                      ? 'bg-cyan-600 text-white shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Lupa HD 2.5× (Tecla L)"
+                >
+                  <Search className="w-3 h-3" />
+                  <span className="hidden sm:inline">2.5×</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowFilterControls(!showFilterControls)}
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    showFilterControls
+                      ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Brilho, contraste, gamma, nitidez e camadas IA"
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowOdontogramBar((v) => !v)}
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    showOdontogramBar
+                      ? 'bg-emerald-50 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Alternar régua dental FDI"
+                >
+                  <Stethoscope className="w-3.5 h-3.5" />
+                </button>
+
+                {exam.detectedTeeth && exam.detectedTeeth.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowToothMap((v) => !v)}
+                    className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                      showToothMap
+                        ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                    title="Alternar mapa de numeração FDI sobre os dentes"
+                  >
+                    <Hash className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {exam.findings.length > 0 && onUpdateFindingBox && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditMode((v) => !v)}
+                    className={`px-2 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                      isEditMode
+                        ? 'bg-amber-500 text-zinc-950 font-bold'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                    title="Ajustar manualmente a delimitação do achado selecionado"
+                  >
+                    <Crosshair className="w-3 h-3" />
+                    <span className="hidden md:inline">Ajustar</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {onQuickUpload && (
+              <button
+                type="button"
+                onClick={onQuickUpload}
+                disabled={isUploading}
+                className="px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ml-0.5"
+                title="Enviar outro exame ou imagem"
+              >
+                {isUploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">{isUploading ? 'Analisando...' : 'Novo Exame'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Clinical Workstation Secondary Strip: Presets + Quadrant Zoom + Measurements */}
+        {!exam.isStl && (
+          <div className="flex items-center justify-between gap-2 overflow-x-auto hide-scrollbar py-0.5">
+            {/* Presets */}
+            <div className="flex items-center gap-1 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md px-1.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-xs shrink-0">
+              {(Object.keys(RADIOLOGY_PRESETS) as RadiologyPresetId[]).map((pId) => {
+                const isActive = preset === pId;
                 return (
                   <button
-                    key={item.id}
+                    key={pId}
                     type="button"
-                    onClick={() => onSelectExam(item)}
-                    className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[10px] font-semibold transition-colors shrink-0 cursor-pointer backdrop-blur-md ${
+                    onClick={() => applyPreset(pId)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       isActive
-                        ? 'bg-indigo-600/95 border-indigo-500 dark:border-indigo-400 text-white shadow-md'
-                        : 'bg-white/85 dark:bg-zinc-900/80 border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-600'
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    {item.isStl ? (
-                      <Cuboid className="w-3 h-3 shrink-0" />
-                    ) : (
-                      <img
-                        src={item.imageUrl}
-                        alt=""
-                        className="w-4 h-4 rounded-full object-cover bg-black shrink-0"
-                      />
-                    )}
-                    <span className="truncate max-w-[88px]">{item.title}</span>
+                    {RADIOLOGY_PRESETS[pId].label}
                   </button>
                 );
               })}
             </div>
-          )}
-        </div>
 
-        {/* Right: Minimalist Floating Controls Pill */}
-        <div className="pointer-events-auto flex items-center gap-1 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md p-1 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-lg">
-          {!exam.isStl && (
-            <>
-              <button
-                type="button"
-                onClick={() => setZoom((prev) => Math.min(prev + 0.2, 3.5))}
-                className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                title="Aproximar Zoom"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-              <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center">
-                {Math.round(zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                onClick={() => setZoom((prev) => Math.max(prev - 0.2, 0.7))}
-                className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                title="Afastar Zoom"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleResetView}
-                className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                title="Redefinir visualização"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-
-              <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
-
-              <button
-                type="button"
-                onClick={() => setIsInverted(!isInverted)}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  isInverted
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-                title="Inverter negatoscópio"
-              >
-                <Contrast className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowFilterControls(!showFilterControls)}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  showFilterControls
-                    ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
-                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-                title="Brilho, contraste e camadas IA"
-              >
-                <Sliders className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowOdontogramBar((v) => !v)}
-                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                  showOdontogramBar
-                    ? 'bg-emerald-50 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400'
-                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-                title="Alternar régua dental FDI"
-              >
-                <Stethoscope className="w-4 h-4" />
-              </button>
-
-              {exam.detectedTeeth && exam.detectedTeeth.length > 0 && (
+            {/* Quadrant Quick Zoom + Measurement Tools */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-0.5 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md px-1.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-xs">
                 <button
                   type="button"
-                  onClick={() => setShowToothMap((v) => !v)}
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
-                    showToothMap
-                      ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
-                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  onClick={() => {
+                    setZoom(1);
+                    setPan({ x: 0, y: 0 });
+                  }}
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold cursor-pointer transition-colors ${
+                    zoom <= 1.05
+                      ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                   }`}
-                  title="Alternar mapa de numeração FDI sobre os dentes"
+                  title="Visão panorâmica 1× (Tecla 0)"
                 >
-                  <Hash className="w-4 h-4" />
+                  1×
                 </button>
-              )}
+                {(['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q, idx) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => zoomToQuadrant(q)}
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold text-zinc-600 dark:text-zinc-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-300 cursor-pointer transition-colors"
+                    title={`Focar ${q} (Tecla ${idx + 1})`}
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
 
-              {exam.findings.length > 0 && onUpdateFindingBox && (
+              <div className="flex items-center gap-0.5 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md px-1.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-xs">
                 <button
                   type="button"
-                  onClick={() => setIsEditMode((v) => !v)}
-                  className={`px-2 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
-                    isEditMode
-                      ? 'bg-amber-500 text-zinc-950 font-bold'
-                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  onClick={() =>
+                    setActiveMeasurementTool((t) => (t === 'ruler' ? 'none' : 'ruler'))
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    activeMeasurementTool === 'ruler'
+                      ? 'bg-cyan-600 text-white'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                   }`}
-                  title="Ajustar manualmente a delimitação do achado selecionado"
+                  title="Régua linear calibrada (MF 1.27×)"
                 >
-                  <Crosshair className="w-3.5 h-3.5" />
-                  <span className="hidden md:inline">Ajustar</span>
+                  <Ruler className="w-3 h-3" />
+                  <span>Régua 1.27×</span>
                 </button>
-              )}
-            </>
-          )}
 
-          {onQuickUpload && (
-            <button
-              type="button"
-              onClick={onQuickUpload}
-              disabled={isUploading}
-              className="px-2.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ml-0.5"
-              title="Enviar outro exame ou imagem"
-            >
-              {isUploading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Plus className="w-3.5 h-3.5" />
-              )}
-              <span className="hidden sm:inline">{isUploading ? 'Analisando...' : 'Novo Exame'}</span>
-            </button>
-          )}
-        </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveMeasurementTool((t) =>
+                      t === 'perio_ratio' ? 'none' : 'perio_ratio'
+                    )
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    activeMeasurementTool === 'perio_ratio'
+                      ? 'bg-amber-600 text-white'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Razão periodontal JCE / Crista / Ápice (%)"
+                >
+                  <Activity className="w-3 h-3" />
+                  <span>Perio %</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveMeasurementTool((t) =>
+                      t === 'winter_angle' ? 'none' : 'winter_angle'
+                    )
+                  }
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    activeMeasurementTool === 'winter_angle'
+                      ? 'bg-purple-600 text-white'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                  title="Angulação de Winter + Rood & Shehab (1990)"
+                >
+                  <Compass className="w-3 h-3" />
+                  <span>Winter + Rood &amp; Shehab</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Live Step Progress & Cancel Banner */}
@@ -569,6 +943,38 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
           <div className="space-y-1">
             <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+              <span>Gamma</span>
+              <span>{gamma.toFixed(2)}</span>
+            </div>
+            <input
+              type="range"
+              min="0.55"
+              max="1.65"
+              step="0.05"
+              value={gamma}
+              onChange={(e) => setGamma(Number(e.target.value))}
+              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+              <span>Nitidez (Unsharp)</span>
+              <span>{Math.round(sharpen * 100)}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="1.5"
+              step="0.05"
+              value={sharpen}
+              onChange={(e) => setSharpen(Number(e.target.value))}
+              className="w-full accent-indigo-500 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-lg"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
               <span className="flex items-center gap-1">
                 <Layers className="w-3 h-3" /> Opacidade das Máscaras IA
               </span>
@@ -648,13 +1054,12 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
       {/* Main Viewport: 3D STL Stage or 2D Radiograph / Clinical Photo Stage */}
       {exam.isStl && exam.stlBase64 ? (
-        <div className="flex-1 relative overflow-hidden">
+        <div className="flex-1 min-h-0 relative overflow-hidden">
           <STLStageViewer base64={exam.stlBase64} label={exam.modalityLabel} />
         </div>
       ) : (
         <div
           ref={containerRef}
-          onWheel={handleWheel}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
@@ -663,11 +1068,16 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
-          className={`flex-1 relative overflow-hidden flex items-center justify-center ${
-            isDragging ? 'cursor-grabbing' : 'cursor-grab'
+          className={`flex-1 min-h-0 relative overflow-hidden flex items-center justify-center ${
+            activeMeasurementTool !== 'none'
+              ? 'cursor-crosshair'
+              : isDragging
+                ? 'cursor-grabbing'
+                : 'cursor-grab'
           }`}
         >
           <div
+            ref={stageContentRef}
             style={{
               transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
               transformOrigin: 'center center',
@@ -675,23 +1085,17 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
             }}
             className="inline-block relative leading-none"
           >
-            <img
-              ref={imgRef}
+            <WebGLRadiographCanvas
               src={exam.imageUrl}
               alt={exam.title}
-              draggable={false}
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (img.naturalWidth && img.naturalHeight) {
-                  setImageSize({ width: img.naturalWidth, height: img.naturalHeight });
-                }
-              }}
-              style={{
-                filter: `brightness(${brightness}%) contrast(${contrast}%) ${
-                  isInverted ? 'invert(1)' : ''
-                }`,
-              }}
-              className="block w-auto h-auto max-h-[calc(100vh-220px)] max-w-[calc(100vw-460px)] lg:max-w-full rounded-lg shadow-xl dark:shadow-2xl ring-1 ring-black/10 dark:ring-white/5 pointer-events-none select-none"
+              brightness={brightness}
+              contrast={contrast}
+              gamma={gamma}
+              sharpen={sharpen}
+              isInverted={isInverted}
+              loupeEnabled={loupeEnabled}
+              onImageLoad={handleImageLoad}
+              className={`block w-auto h-auto ${stageMaxHeightClass} max-w-[calc(100vw-460px)] lg:max-w-full rounded-lg shadow-xl dark:shadow-2xl ring-1 ring-black/10 dark:ring-white/5 select-none`}
             />
 
             <SVGSegmentationLayer
@@ -707,12 +1111,33 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               modality={exam.modality}
               detectedTeeth={exam.detectedTeeth}
               showToothMap={showToothMap}
+              showRejected={showRejected}
               selectedTooth={selectedTooth}
               onSelectTooth={onSelectTooth}
               isEditMode={isEditMode}
               onUpdateFindingBox={onUpdateFindingBox}
             />
+
+            <ClinicalMeasurementLayer
+              activeTool={activeMeasurementTool}
+              measurements={activeMeasurements}
+              imageWidth={imageSize.width}
+              imageHeight={imageSize.height}
+              calibrationPxPerMm={calibrationPxPerMm}
+              roodShehabChecks={activeRoodChecks}
+              onAddMeasurement={handleAddMeasurementInternal}
+              onRemoveMeasurement={handleRemoveMeasurementInternal}
+              onToggleRoodSign={handleToggleRoodSignInternal}
+              onCalibrateMm={(pxPerMm) => setCalibrationPxPerMm(pxPerMm)}
+            />
           </div>
+
+          {isStreamingFindings && isUploading && (
+            <div className="absolute bottom-2 right-3 bg-indigo-950/90 text-indigo-100 border border-indigo-400/50 px-3 py-1 rounded-full text-[11px] font-semibold shadow-lg pointer-events-none flex items-center gap-1.5 backdrop-blur-md">
+              <Loader2 className="w-3 h-3 animate-spin text-indigo-300" />
+              <span>Detectando achados ao vivo...</span>
+            </div>
+          )}
 
           {isEditMode && (
             <div className="absolute bottom-2 right-3 bg-amber-500/95 text-zinc-950 px-3 py-1 rounded-full text-[11px] font-bold shadow-lg pointer-events-none">
@@ -727,9 +1152,9 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
             </div>
           )}
 
-          <div className="absolute bottom-2 left-3 text-[10px] font-mono tabular-nums text-zinc-500/80 pointer-events-none flex items-center gap-1.5">
+          <div className="hidden xl:flex absolute bottom-2 left-3 text-[10px] font-mono tabular-nums text-zinc-500/80 pointer-events-none items-center gap-1.5">
             <Move className="w-3 h-3" />
-            <span>Scroll: Zoom · Arraste: Mover</span>
+            <span>Scroll: Zoom · I: Inverter · L: Lupa · 1–4: Q1–Q4 · 0: Reset</span>
           </div>
         </div>
       )}

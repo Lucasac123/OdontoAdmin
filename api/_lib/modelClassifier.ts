@@ -69,6 +69,8 @@ const EXCLUDED_MODEL_PATTERNS: RegExp[] = [
   /\brarank|rerank/i,
   /\bvision-preview\b/i,
   /\bcodex-mini\b/i,
+  /\bgenie\b/i,
+  /\bgemini-4-(?:argon|carbon)\b/i,
 ];
 
 const LITE_PATTERNS: RegExp[] = [
@@ -145,6 +147,23 @@ const LEGACY_PENALTY_PATTERNS: RegExp[] = [
 
 export function stripModelPrefix(rawId: string): string {
   return (rawId || '').trim().replace(/^models\//i, '');
+}
+
+const NO_THINKING_BUDGET_PATTERNS: RegExp[] = [
+  /\bgemma\b/i,
+  /\bgemini-1\.5/i,
+  /\bgemini-2\.0/i,
+  /flash-lite-latest/i,
+];
+
+/**
+ * Returns true if the model supports `generationConfig.thinkingConfig`.
+ * Gemma, Gemini 1.5/2.0, and flash-lite-latest aliases reject thinkingConfig with HTTP 400.
+ */
+export function modelSupportsThinkingBudget(modelId: string): boolean {
+  const id = stripModelPrefix(modelId);
+  if (!id) return false;
+  return !NO_THINKING_BUDGET_PATTERNS.some((p) => p.test(id));
 }
 
 export function isTierModeId(value?: string | null): value is Exclude<ModelModeId, 'auto'> {

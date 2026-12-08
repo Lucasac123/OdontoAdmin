@@ -23,17 +23,43 @@ export interface ArchGeometry {
   occlusalPlaneY: number; // 0..1000
 }
 
+export interface RadiographicMeasurement {
+  id: string;
+  kind: 'ruler' | 'perio_ratio' | 'winter_angle';
+  toothNumber?: number;
+  points: { x: number; y: number }[];
+  valueLabel: string;
+  stageLabel?: string;
+  calibrationFactor?: number;
+  notes?: string;
+}
+
 export interface RadiographicFinding {
   id: string;
   toothNumber?: number; // 18 a 48 (FDI)
   structureName: string; // ex: 'Dente 38', 'N. alveolar inferior', 'Mandíbula'
-  type: 'caries' | 'endodontic' | 'periapical' | 'bone_loss' | 'impacted' | 'restoration' | 'healthy' | 'missing' | 'anatomical';
+  type:
+    | 'caries'
+    | 'endodontic'
+    | 'periapical'
+    | 'bone_loss'
+    | 'impacted'
+    | 'implant'
+    | 'pontic'
+    | 'tooth_germ'
+    | 'restoration'
+    | 'healthy'
+    | 'missing'
+    | 'anatomical';
   label: string; // ex: 'Sugestivo de lesão cariosa'
   probability: number; // ex: 99.88
   confidenceLabel?: string; // 'Alta Confiabilidade'
   severity: 'low' | 'moderate' | 'high' | 'critical';
   locationDesc: string; // 'Ocluso-distal profunda com aproximação pulpar'
   anatomicalProximityAlert?: string; // 'Aviso: Proximidade íntima ao canal do nervo alveolar inferior (1.2mm) e invasão da câmara pulpar'
+  verificationStatus?: 'pending' | 'confirmed' | 'rejected';
+  patientFriendlyExplanation?: string;
+  source?: 'gemini' | 'onnx' | 'hybrid' | 'quadrant_zoom' | 'dentist';
   suggestedTreatments: SuggestedTreatment[];
   box2d?: [number, number, number, number]; // [ymin, xmin, ymax, xmax] normalizado 0..1000
   maskDataUrl?: string;
@@ -83,6 +109,20 @@ export interface RadiographicExam {
   dentitionType?: 'permanent' | 'mixed' | 'deciduous';
   modelUsed?: string;
   wasRefined?: boolean;
+  cropBounds?: {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+    origWidth: number;
+    origHeight: number;
+  };
+  measurements?: RadiographicMeasurement[];
+  roodShehabChecks?: Record<number, string[]>;
+  fileHash?: string;
+  onnxDetectionsCount?: number;
+  quadrantScanDone?: boolean;
+  savedToFirestore?: boolean;
 }
 
 // Dentes no padrão FDI (Permanentes)

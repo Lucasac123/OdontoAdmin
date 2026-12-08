@@ -38,21 +38,71 @@ function fnv1aHex(input: string): string {
 }
 
 /**
- * Computes a deterministic SHA-256 cache key for an exam payload + model + question.
+ * Computes a deterministic SHA-256 hex digest for a base64 string, data URL, Blob, or byte buffer.
+ * Falls back to dual 32-bit FNV-1a when WebCrypto subtle digest is unavailable.
+ */
+export async function computeFileSha256(
+  base64OrBlob: string | Blob | ArrayBuffer | Uint8Array
+): Promise<string> {
+  let bytes: Uint8Array;
+  if (typeof base64OrBlob === 'string') {
+    const trimmed = base64OrBlob.trim();
+    const clean = trimmed.includes(',') ? trimmed.split(',')[1] || '' : trimmed;
+    if (typeof TextEncoder !== 'undefined') {
+      bytes = new TextEncoder().encode(clean);
+    } else {
+      bytes = Uint8Array.from(clean, (ch) => ch.charCodeAt(0) & 0xff);
+    }
+  } else if (base64OrBlob instanceof Uint8Array) {
+    bytes = base64OrBlob;
+  } else if (base64OrBlob instanceof ArrayBuffer) {
+    bytes = new Uint8Array(base64OrBlob);
+  } else {
+    const ab = await base64OrBlob.arrayBuffer();
+    bytes = new Uint8Array(ab);
+  }
+
+  try {
+    const subtle = typeof globalThis !== 'undefined' ? globalThis.crypto?.subtle : undefined;
+    if (subtle) {
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const digest = await subtle.digest('SHA-256', copy.buffer);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Fallback below
+  }
+
+  let str = '';
+  for (let i = 0; i < Math.min(bytes.length, 65536); i++) {
+    str += String.fromCharCode(bytes[i]);
+  }
+  return `fnv_${fnv1aHex(str)}_${bytes.length}`;
+}
+
+/**
+ * Computes a deterministic SHA-256 cache key for an exam payload + model + question + patient context.
  * Falls back to dual 32-bit FNV-1a when WebCrypto subtle digest is unavailable.
  */
 export async function computeExamCacheKey(params: {
   imageSignature: string;
   model: string;
   userQuestion?: string;
+  patientContext?: string;
   fileType: string;
 }): Promise<string> {
   const normalizedQuestion = (params.userQuestion || '').trim().toLowerCase();
+  const normalizedContext = (params.patientContext || '').trim().toLowerCase();
+  const patientContextHash = normalizedContext ? fnv1aHex(normalizedContext) : 'none';
   const raw = [
     CACHE_SCHEMA_VERSION,
     params.fileType,
     params.model || 'tier:balanced',
     normalizedQuestion,
+    patientContextHash,
     params.imageSignature || '',
   ].join('|');
 

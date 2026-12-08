@@ -126,8 +126,10 @@ test('stripGoogleSearchTool removes only googleSearch while keeping other tools'
 
 test('buildCandidateModels upgrades retired models and preserves fallback cascade', () => {
   const models = buildCandidateModels('gemini-1.5-flash');
-  assert.equal(models[0], 'gemini-2.5-flash');
-  assert.ok(models.includes('gemini-2.5-flash-lite'));
+  assert.equal(models[0], 'gemini-3.6-flash');
+  assert.ok(!models.includes('gemini-2.5-flash'));
+  assert.ok(!models.includes('gemini-2.5-flash-lite'));
+  assert.ok(models.includes('gemini-3.5-flash-lite'));
   assert.ok(models.includes('gemini-4-hydrogen'));
 });
 
@@ -477,5 +479,202 @@ test('handleGeminiPost reports rateLimitedModels and actualTier when primary Pro
   );
   assert.equal(chunks[1].text, 'Fallback Flash OK');
 });
+
+test('isChatCapableModel excludes genie-4 and gemini-4-argon/carbon while keeping healthy chat models', async () => {
+  const { isChatCapableModel, modelSupportsThinkingBudget } = await import('./modelClassifier');
+
+  assert.equal(isChatCapableModel({ id: 'genie-4' }), false);
+  assert.equal(isChatCapableModel({ id: 'models/genie-4-preview' }), false);
+  assert.equal(isChatCapableModel({ id: 'gemini-4-argon' }), false);
+  assert.equal(isChatCapableModel({ id: 'gemini-4-carbon' }), false);
+  assert.equal(isChatCapableModel({ id: 'gemini-3.6-flash' }), true);
+
+  assert.equal(modelSupportsThinkingBudget('gemma-4-31b-it'), false);
+  assert.equal(modelSupportsThinkingBudget('gemini-flash-lite-latest'), false);
+  assert.equal(modelSupportsThinkingBudget('gemini-1.5-flash'), false);
+  assert.equal(modelSupportsThinkingBudget('gemini-2.0-flash'), false);
+  assert.equal(modelSupportsThinkingBudget('gemini-3.6-flash'), true);
+});
+
+test('adaptRequestBodyForModel removes thinkingConfig for gemma-4-31b-it and gemini-flash-lite-latest', () => {
+  const base = {
+    contents: [{ role: 'user', parts: [{ text: 'Oi' }] }],
+    generationConfig: {
+      temperature: 0.2,
+      thinkingConfig: { thinkingBudget: 1024, thinkingLevel: 'LOW' },
+    },
+  };
+
+  const gemma = adaptRequestBodyForModel(base, 'gemma-4-31b-it');
+  assert.equal(gemma.generationConfig.thinkingConfig, undefined);
+  assert.equal(gemma.generationConfig.temperature, 0.2);
+
+  const flashLiteLatest = adaptRequestBodyForModel(
+    {
+      contents: base.contents,
+      generationConfig: { thinkingConfig: { thinkingBudget: 0 } },
+    },
+    'gemini-flash-lite-latest'
+  );
+  assert.equal(flashLiteLatest.generationConfig, undefined);
+});
+
+test('403 aiplatform.googleapis.com disabled marks vertex-express unhealthy, recovers on next key, and skips unhealthy backend thereafter', async () => {
+  const { clearGeminiCatalogCache, isGeminiBackendUnhealthy } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+
+  const attemptedCalls: string[] = [];
+  const mockFetch: typeof fetch = async (url, init) => {
+    const u = String(url);
+    const key = new Headers(init?.headers).get('x-goog-api-key') || '';
+    attemptedCalls.push(`${key}:${u.includes('aiplatform.googleapis.com') ? 'vertex-express' : 'gemini-developer'}`);
+
+    if (key === 'AIzaDisabledVertexKey1') {
+      if (u.includes('generativelanguage.googleapis.com')) {
+        return new Response(
+          JSON.stringify({ error: { message: 'Temporary rate limit' } }),
+          { status: 429, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 403,
+            status: 'PERMISSION_DENIED',
+            message: 'Vertex AI API has not been used in project 123 before or it is disabled.',
+            details: [
+              {
+                '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                reason: 'SERVICE_DISABLED',
+                metadata: { service: 'aiplatform.googleapis.com' },
+              },
+            ],
+          },
+        }),
+        { status: 403, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return makeSseResponse([
+      { candidates: [{ content: { parts: [{ text: 'Recuperado na segunda chave!' }] } }] },
+    ]);
+  };
+
+  const res = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', contents: 'Teste 403' }),
+    }),
+    {
+      fetchImpl: mockFetch,
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaDisabledVertexKey1', 'AIzaHealthyKey2'],
+    }
+  );
+
+  assert.equal(res.status, 200);
+  const chunks = await readNdjson(res);
+  assert.equal(chunks[1].text, 'Recuperado na segunda chave!');
+  assert.equal(isGeminiBackendUnhealthy('AIzaDisabledVertexKey1', 'vertex-express'), true);
+  assert.equal(isGeminiBackendUnhealthy('AIzaDisabledVertexKey1', 'gemini-developer'), false);
+
+  // Subsequent request using only key 1 should skip vertex-express completely
+  attemptedCalls.length = 0;
+  await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', contents: 'Segunda tentativa' }),
+    }),
+    {
+      fetchImpl: mockFetch,
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaDisabledVertexKey1'],
+    }
+  );
+  assert.ok(attemptedCalls.length > 0);
+  assert.equal(
+    attemptedCalls.some((c) => c.endsWith(':vertex-express')),
+    false
+  );
+  clearGeminiCatalogCache();
+});
+
+test('sortByModelHealth excludes 404 retired models while demoting 429/503 cooling models to tail', async () => {
+  const {
+    clearGeminiCatalogCache,
+    markGeminiModelUnhealthy,
+    sortByModelHealth,
+  } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+
+  const apiKey = 'AIzaCatalogSortKey123';
+  const backend = 'gemini-developer';
+  markGeminiModelUnhealthy(apiKey, backend, 'gemini-2.5-flash', 404);
+  markGeminiModelUnhealthy(apiKey, backend, 'gemini-3.5-flash', 429);
+
+  const sorted = sortByModelHealth(
+    ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.6-flash'],
+    apiKey,
+    backend
+  );
+
+  assert.deepEqual(sorted, ['gemini-3.6-flash', 'gemini-3.5-flash']);
+  clearGeminiCatalogCache();
+});
+
+test('handleGeminiPost fails fast on structural 400 and caps model-specific 400 fallbacks at 2', async () => {
+  const { clearGeminiCatalogCache } = await import('./geminiCatalog');
+  clearGeminiCatalogCache();
+
+  let structuralAttempts = 0;
+  const structuralRes = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', contents: 'Payload invalido' }),
+    }),
+    {
+      fetchImpl: async () => {
+        structuralAttempts++;
+        return new Response(
+          JSON.stringify({ error: { message: 'Invalid JSON payload at contents[0].parts' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaStruct400Key'],
+    }
+  );
+
+  assert.equal(structuralRes.status, 400);
+  assert.equal(structuralAttempts, 1);
+
+  let modelSpecificAttempts = 0;
+  const modelSpecificRes = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer valid' },
+      body: JSON.stringify({ model: 'gemini-3.6-flash', contents: 'Thinking nao suportado' }),
+    }),
+    {
+      fetchImpl: async () => {
+        modelSpecificAttempts++;
+        return new Response(
+          JSON.stringify({ error: { message: 'Thinking budget is not supported on this model' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      },
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+      getServerKeys: () => ['AIzaModel400Key'],
+    }
+  );
+
+  assert.equal(modelSpecificRes.status, 400);
+  // 1 initial attempt + 2 fallback attempts = 3 total attempts
+  assert.equal(modelSpecificAttempts, 3);
+});
+
 
 

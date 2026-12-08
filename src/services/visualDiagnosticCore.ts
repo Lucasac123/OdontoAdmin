@@ -57,6 +57,27 @@ const FINDING_STYLES: Record<FindingCategory, FindingVisualStyle> = {
     labelPt: 'Incluso',
     badgeClass: 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300',
   },
+  implant: {
+    strokeColor: '#6366f1',
+    fillColor: 'rgba(99, 102, 241, 0.22)',
+    shortTag: 'IMPL',
+    labelPt: 'Implante',
+    badgeClass: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+  },
+  pontic: {
+    strokeColor: '#0ea5e9',
+    fillColor: 'rgba(14, 165, 233, 0.20)',
+    shortTag: 'PONT',
+    labelPt: 'Pôntico',
+    badgeClass: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+  },
+  tooth_germ: {
+    strokeColor: '#14b8a6',
+    fillColor: 'rgba(20, 184, 166, 0.20)',
+    shortTag: 'GERM',
+    labelPt: 'Germe Dentário',
+    badgeClass: 'bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300',
+  },
   restoration: {
     strokeColor: '#3b82f6',
     fillColor: 'rgba(59, 130, 246, 0.20)',
@@ -100,10 +121,13 @@ export const TYPE_PRIORITY: Record<FindingCategory, number> = {
   bone_loss: 3,
   impacted: 4,
   endodontic: 5,
-  restoration: 6,
-  missing: 7,
-  anatomical: 8,
-  healthy: 9,
+  implant: 6,
+  pontic: 7,
+  restoration: 8,
+  tooth_germ: 9,
+  missing: 10,
+  anatomical: 11,
+  healthy: 12,
 };
 
 export const VALID_FDI_SET = new Set<number>(ALL_DENTAL_ELEMENTS);
@@ -154,6 +178,9 @@ export function normalizeFindingType(
     'periapical',
     'bone_loss',
     'impacted',
+    'implant',
+    'pontic',
+    'tooth_germ',
     'restoration',
     'missing',
     'anatomical',
@@ -166,11 +193,20 @@ export function normalizeFindingType(
     if (/(periapical|les[aã]o apical|rarefa[cç][aã]o|granuloma|cisto|abscesso)/.test(combined)) {
       return 'periapical';
     }
-    if (/(endod[oô]nt|tratamento de canal|canal radicular|obturad|guta|pino intrarradicular)/.test(combined)) {
+    if (/(endod[oô]nt|tratamento de canal|canal radicular|obturad|guta|pino intrarradicular|retentor)/.test(combined)) {
       return 'endodontic';
     }
-    if (/(inclus[oa]|impactad|semi-?inclus|retid[oa]|germe dent)/.test(combined)) {
+    if (/(germe dent|tooth_germ|cripta [oó]ssea|odontog[eê]nese|dente em forma[cç][aã]o|fol[ií]culo pericoron)/.test(combined)) {
+      return 'tooth_germ';
+    }
+    if (/(inclus[oa]|impactad|semi-?inclus|retid[oa])/.test(combined)) {
       return 'impacted';
+    }
+    if (/(implante|osseointegra|tit[aâ]nio|parafuso prot[eé]tico)/.test(combined)) {
+      return 'implant';
+    }
+    if (/(p[oô]ntico|pr[oó]tese fixa suspensa|coroa suspensa)/.test(combined)) {
+      return 'pontic';
     }
     if (/(perda [oó]ssea|reabsor[cç][aã]o [oó]ssea|periodont|defeito [oó]sseo)/.test(combined)) {
       return 'bone_loss';
@@ -178,7 +214,7 @@ export function normalizeFindingType(
     if (/(c[aá]rie|cariosa|radiolucidez coron[aá]ria|desmineraliza[cç][aã]o)/.test(combined)) {
       return 'caries';
     }
-    if (/(restaura[cç][aã]o|am[aá]lgama|resina|coroa prot[eé]tica|pr[oó]tese|implante|radiopac[oa] coron)/.test(combined)) {
+    if (/(restaura[cç][aã]o|am[aá]lgama|resina|coroa prot[eé]tica|pr[oó]tese|radiopac[oa] coron)/.test(combined)) {
       return 'restoration';
     }
     if (/(aus[eê]ncia|ausente|agenesia|extra[ií]do|ed[eê]ntulo)/.test(combined)) {
@@ -196,10 +232,66 @@ export function normalizeFindingType(
       const inferred = inferFromText();
       if (inferred) return inferred;
     }
+    if (typed === 'restoration') {
+      const inferred = inferFromText();
+      if (inferred === 'implant' || inferred === 'pontic') return inferred;
+    }
+    if (typed === 'impacted') {
+      const inferred = inferFromText();
+      if (inferred === 'tooth_germ') return 'tooth_germ';
+    }
     return typed;
   }
 
   return inferFromText() || 'restoration';
+}
+
+/**
+ * Generates a clear, reassuring Portuguese explanation of a radiographic finding for patients.
+ */
+export function buildPatientFriendlyExplanation(
+  finding: Pick<
+    RadiographicFinding,
+    'type' | 'toothNumber' | 'structureName' | 'label' | 'severity' | 'locationDesc'
+  >
+): string {
+  const target = finding.toothNumber
+    ? `no dente ${finding.toothNumber}`
+    : finding.structureName
+      ? `na região de ${finding.structureName}`
+      : 'nesta região';
+
+  switch (finding.type) {
+    case 'caries':
+      return `Foi identificada uma área compatível com cárie ${target}. A avaliação clínica confirma se é necessária uma restauração para evitar que a lesão avance até o nervo do dente.`;
+    case 'periapical':
+      return `Há um sinal de inflamação ou infecção na ponta da raiz ${target}. O dentista avaliará a necessidade de tratamento de canal ou retratamento para preservar o dente.`;
+    case 'endodontic':
+      return `O dente ${finding.toothNumber || ''} apresenta tratamento de canal já realizado${
+        finding.severity === 'high' || finding.severity === 'critical'
+          ? ', com ponto de atenção que merece acompanhamento radiográfico.'
+          : ', com aspecto compatível com acompanhamento de rotina.'
+      }`.trim();
+    case 'bone_loss':
+      return `Observa-se redução do osso de suporte ao redor ${target}. Cuidados periodontais e higiene direcionada ajudam a estabilizar a saúde da gengiva e do osso.`;
+    case 'impacted':
+      return `Este dente (${finding.toothNumber || finding.structureName}) está retido ou inclinado dentro do osso e não conseguiu erupcionar normalmente. O dentista avaliará se há indicação de acompanhamento ou remoção.`;
+    case 'implant':
+      return `Há um implante dentário de titânio posicionado no osso ${target}, substituindo a raiz de um dente perdido para suportar uma coroa protética.`;
+    case 'pontic':
+      return `Nota-se um dente protético suspenso (pôntico) apoiado nos dentes vizinhos ${target}, preenchendo o espaço de um dente ausente.`;
+    case 'tooth_germ':
+      return `Observa-se um dente permanente em formação dentro do osso (${finding.toothNumber || finding.structureName}), etapa natural do desenvolvimento infantil na troca dos dentes de leite.`;
+    case 'restoration':
+      return `O dente ${finding.toothNumber || ''} possui uma restauração ou coroa protética visível na radiografia, mantida em acompanhamento para checar vedação e integridade.`;
+    case 'missing':
+      return `O espaço ${target} encontra-se sem dente presente na arcada; o dentista pode orientar sobre opções de reabilitação caso haja indicação funcional ou estética.`;
+    case 'anatomical':
+      return `Estrutura anatômica normal visualizada na radiografia (${finding.structureName}), importante como referência de segurança nos planejamentos odontológicos.`;
+    case 'healthy':
+    default:
+      return `O dente ${finding.toothNumber || ''} apresenta aspecto radiográfico preservado, sem sinais evidentes de alterações agudas.`;
+  }
 }
 
 export function resolveVisualModel(
@@ -694,7 +786,8 @@ function buildLocalOcclusalPlaneFn(
   }
 
   if (bandAnchors.length === 0) {
-    return () => globalOccY;
+    // Parabolic occlusal curve fallback (Smile Curve / Curve of Spee)
+    return (x: number) => globalOccY - Math.round(32 * Math.pow((x - 500) / 450, 2));
   }
 
   return (x: number) => {
@@ -760,17 +853,22 @@ export function assignFdiWithMissingInfo(
 
   const midX = archGeom.midlineX;
   const occY = archGeom.occlusalPlaneY;
+  const localOccY = buildLocalOcclusalPlaneFn(deduped, occY);
 
   if (modality !== 'panoramica' || dentitionType === 'mixed' || dentitionType === 'deciduous') {
     const qBuckets: Record<1 | 2 | 3 | 4, RawSegmentationMask[]> = { 1: [], 2: [], 3: [], 4: [] };
     for (const s of deduped) {
       const { cx, cy } = boxCenter(s.box2d);
+      const localY = localOccY(cx);
       const labelLow = s.label.toLowerCase();
+      const fdiIsUpper = s.toothNumber ? isUpperFdi(s.toothNumber) : undefined;
       const isUpper = labelLow.includes('upper')
         ? true
         : labelLow.includes('lower')
           ? false
-          : cy <= occY;
+          : fdiIsUpper !== undefined
+            ? fdiIsUpper
+            : cy <= localY;
       const q: 1 | 2 | 3 | 4 = isUpper ? (cx <= midX ? 1 : 2) : cx <= midX ? 4 : 3;
       qBuckets[q].push(s);
     }
@@ -781,9 +879,42 @@ export function assignFdiWithMissingInfo(
       const sorted = qBuckets[q].sort(
         (a, b) => Math.abs(boxCenter(a.box2d).cx - midX) - Math.abs(boxCenter(b.box2d).cx - midX)
       );
-      const maxPerQ = dentitionType === 'deciduous' ? 5 : 8;
-      let nextSlot = 1;
-      for (const seg of sorted) {
+
+      // Compute median vertical distance from occlusal curve to distinguish erupted deciduous vs deep permanent germs
+      const occDists = sorted.map((s) => {
+        const { cx, cy } = boxCenter(s.box2d);
+        return Math.abs(cy - localOccY(cx));
+      });
+      const sortedDists = [...occDists].sort((a, b) => a - b);
+      const medianOccDist = sortedDists[Math.floor(sortedDists.length / 2)] || 90;
+
+      let nextPermSlot = 1;
+      let nextDecidSlot = 1;
+      const maxPerm = dentitionType === 'deciduous' ? 0 : 8;
+      const maxDecid = dentitionType === 'permanent' ? 0 : 5;
+
+      const allocSlot = (baseQ: number, maxSlot: number, startHint: number): number | undefined => {
+        for (let s = Math.max(1, startHint); s <= maxSlot; s++) {
+          const candidate = baseQ * 10 + s;
+          if (!usedNumbers.has(candidate)) return candidate;
+        }
+        for (let s = 1; s < Math.min(startHint, maxSlot + 1); s++) {
+          const candidate = baseQ * 10 + s;
+          if (!usedNumbers.has(candidate)) return candidate;
+        }
+        return undefined;
+      };
+
+      for (let i = 0; i < sorted.length; i++) {
+        const seg = sorted[i];
+        const labelLow = seg.label.toLowerCase();
+        const isGermOrDeep =
+          /(germe|germ|unerupted|inclus)/.test(labelLow) ||
+          (dentitionType === 'mixed' && occDists[i] > medianOccDist * 1.25);
+        const isDecidHint =
+          /(decidu|dec[ií]duo|primary|milk)/.test(labelLow) ||
+          (seg.toothNumber !== undefined && seg.toothNumber >= 51);
+
         let toothNumber: number | undefined;
         if (seg.toothNumber && VALID_FDI_SET.has(seg.toothNumber)) {
           const expectedQ = getExpectedQuadrant(seg.toothNumber);
@@ -793,25 +924,42 @@ export function assignFdiWithMissingInfo(
             toothNumber = seg.toothNumber;
           }
         }
+
         if (!toothNumber || usedNumbers.has(toothNumber)) {
-          const baseQ = dentitionType === 'deciduous' ? q + 4 : q;
-          while (nextSlot <= maxPerQ && usedNumbers.has(baseQ * 10 + nextSlot)) {
-            nextSlot++;
-          }
-          if (nextSlot <= maxPerQ) {
-            toothNumber = baseQ * 10 + nextSlot;
-            nextSlot++;
+          if (dentitionType === 'deciduous') {
+            toothNumber = allocSlot(q + 4, maxDecid, nextDecidSlot);
+            if (toothNumber) nextDecidSlot = (toothNumber % 10) + 1;
+          } else if (dentitionType === 'mixed') {
+            // Dual-tier mixed dentition: assign deciduous (51..85) or permanent (11..48) up to 13 per quadrant
+            if (isDecidHint || (!isGermOrDeep && nextDecidSlot <= maxDecid)) {
+              toothNumber = allocSlot(q + 4, maxDecid, nextDecidSlot);
+              if (toothNumber) nextDecidSlot = (toothNumber % 10) + 1;
+              if (!toothNumber) {
+                toothNumber = allocSlot(q, maxPerm, nextPermSlot);
+                if (toothNumber) nextPermSlot = (toothNumber % 10) + 1;
+              }
+            } else {
+              toothNumber = allocSlot(q, maxPerm, nextPermSlot);
+              if (toothNumber) nextPermSlot = (toothNumber % 10) + 1;
+              if (!toothNumber) {
+                toothNumber = allocSlot(q + 4, maxDecid, nextDecidSlot);
+                if (toothNumber) nextDecidSlot = (toothNumber % 10) + 1;
+              }
+            }
           } else {
-            continue;
+            toothNumber = allocSlot(q, maxPerm, nextPermSlot);
+            if (toothNumber) nextPermSlot = (toothNumber % 10) + 1;
           }
         }
+
+        if (!toothNumber || usedNumbers.has(toothNumber)) continue;
         usedNumbers.add(toothNumber);
         result.push({
           toothNumber,
           box2d: seg.box2d,
           polygon: box2dToPolygon(seg.box2d),
           maskDataUrl: seg.mask,
-          status: 'healthy',
+          status: isGermOrDeep && dentitionType === 'mixed' ? 'tooth_germ' : 'healthy',
         });
       }
     }
@@ -820,8 +968,6 @@ export function assignFdiWithMissingInfo(
       inferredMissingTeeth: [],
     };
   }
-
-  const localOccY = buildLocalOcclusalPlaneFn(deduped, occY);
   const upperRaw: RawSegmentationMask[] = [];
   const lowerRaw: RawSegmentationMask[] = [];
   for (const s of deduped) {

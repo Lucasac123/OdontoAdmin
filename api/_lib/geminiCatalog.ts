@@ -29,36 +29,30 @@ interface CatalogCacheEntry {
 
 const catalogCache = new Map<string, CatalogCacheEntry>();
 const unhealthyModelUntil = new Map<string, number>();
+const retiredModelUntil = new Map<string, number>();
+const unhealthyBackendUntil = new Map<string, number>();
 
 export const STATIC_GEMINI_TIER_FALLBACKS: Record<ModelTier, readonly string[]> = {
   lite: [
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
-    'gemini-3.1-flash-lite-preview',
     'gemini-3.6-flash',
     'gemini-3.5-flash',
-    'gemini-3-flash-preview',
-    'gemini-2.5-flash-lite',
-    'gemini-2.5-flash',
   ],
   balanced: [
-    'gemini-3.8-flash',
-    'gemini-3.7-flash',
     'gemini-3.6-flash',
     'gemini-3.5-flash',
+    'gemini-3.8-flash',
+    'gemini-3.7-flash',
     'gemini-3-flash-preview',
-    'gemini-2.5-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
   ],
   pro: [
     'gemini-3.1-pro-preview',
-    'gemini-4-hydrogen',
-    'gemini-3.8-flash',
     'gemini-3.6-flash',
     'gemini-3.5-flash',
-    'gemini-3-flash-preview',
-    'gemini-2.5-flash',
+    'gemini-3.8-flash',
   ],
 };
 
@@ -70,6 +64,29 @@ function fingerprintCacheKey(apiKey: string, backend: GeminiApiBackend): string 
 export function clearGeminiCatalogCache(): void {
   catalogCache.clear();
   unhealthyModelUntil.clear();
+  retiredModelUntil.clear();
+  unhealthyBackendUntil.clear();
+}
+
+export function markGeminiBackendUnhealthy(
+  apiKey: string,
+  backend: GeminiApiBackend,
+  ttlMs = 30 * 60 * 1000
+): void {
+  if (!apiKey) return;
+  unhealthyBackendUntil.set(fingerprintCacheKey(apiKey, backend), Date.now() + ttlMs);
+}
+
+export function isGeminiBackendUnhealthy(
+  apiKey: string,
+  backend: GeminiApiBackend
+): boolean {
+  if (!apiKey) return false;
+  const key = fingerprintCacheKey(apiKey, backend);
+  const until = unhealthyBackendUntil.get(key) || 0;
+  if (until > Date.now()) return true;
+  if (until > 0) unhealthyBackendUntil.delete(key);
+  return false;
 }
 
 export function markGeminiModelUnhealthy(
@@ -79,9 +96,13 @@ export function markGeminiModelUnhealthy(
   status: number
 ): void {
   if (!apiKey || !model) return;
-  const keyFp = fingerprintCacheKey(apiKey, backend);
-  const ttl = status === 404 ? COOLDOWN_404_MS : COOLDOWN_TRANSIENT_MS;
-  unhealthyModelUntil.set(`${keyFp}:${model}`, Date.now() + ttl);
+  const entryKey = `${fingerprintCacheKey(apiKey, backend)}:${model}`;
+  if (status === 404) {
+    retiredModelUntil.set(entryKey, Date.now() + COOLDOWN_404_MS);
+    unhealthyModelUntil.delete(entryKey);
+    return;
+  }
+  unhealthyModelUntil.set(entryKey, Date.now() + COOLDOWN_TRANSIENT_MS);
 }
 
 export function sortByModelHealth(
@@ -95,11 +116,20 @@ export function sortByModelHealth(
   const cooling: string[] = [];
 
   for (const model of candidates) {
-    const until = unhealthyModelUntil.get(`${keyFp}:${model}`) || 0;
+    const entryKey = `${keyFp}:${model}`;
+    const retiredUntil = retiredModelUntil.get(entryKey) || 0;
+    if (retiredUntil > now) {
+      continue;
+    }
+    if (retiredUntil > 0) {
+      retiredModelUntil.delete(entryKey);
+    }
+
+    const until = unhealthyModelUntil.get(entryKey) || 0;
     if (until > now) {
       cooling.push(model);
     } else {
-      if (until > 0) unhealthyModelUntil.delete(`${keyFp}:${model}`);
+      if (until > 0) unhealthyModelUntil.delete(entryKey);
       healthy.push(model);
     }
   }

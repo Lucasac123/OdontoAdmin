@@ -13,9 +13,12 @@ import {
 import {
   type ModelTier,
   inferModelTier,
+  modelSupportsThinkingBudget,
   parseTierFromModeId,
 } from './modelClassifier.js';
 import {
+  isGeminiBackendUnhealthy,
+  markGeminiBackendUnhealthy,
   markGeminiModelUnhealthy,
   resolveGeminiCandidatesForTier,
   sortByModelHealth,
@@ -41,8 +44,6 @@ const FALLBACK_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
   'gemini-4-hydrogen',
 ] as const;
 
@@ -234,7 +235,7 @@ export function resolveAutoModelForPayload(
 
 export function normalizeModelName(model: string): string {
   const clean = (model || '').trim().replace(/^models\//i, '');
-  if (!clean || clean.toLowerCase() === 'auto') return 'gemini-2.5-flash';
+  if (!clean || clean.toLowerCase() === 'auto') return 'gemini-3.6-flash';
   const tier = parseTierFromModeId(clean.toLowerCase());
   if (tier) return STATIC_GEMINI_TIER_FALLBACKS[tier][0];
   // Upgrade retired/deprecated models automatically
@@ -243,7 +244,7 @@ export function normalizeModelName(model: string): string {
     clean.startsWith('gemini-2.0-') ||
     clean === 'gemini-pro'
   ) {
-    return 'gemini-2.5-flash';
+    return 'gemini-3.6-flash';
   }
   if (clean === 'gemini-2.5-pro') return 'gemini-3.1-pro-preview';
   return clean;
@@ -297,7 +298,9 @@ export function adaptRequestBodyForModel(
     delete genConfig.candidateCount;
   }
 
-  if (genConfig.thinkingConfig && typeof genConfig.thinkingConfig === 'object') {
+  if (!modelSupportsThinkingBudget(modelName)) {
+    delete genConfig.thinkingConfig;
+  } else if (genConfig.thinkingConfig && typeof genConfig.thinkingConfig === 'object') {
     const thinking: Record<string, any> = { ...genConfig.thinkingConfig };
 
     if (isGemini3 || isGemini4) {
@@ -730,6 +733,7 @@ export async function handleGeminiPost(
   } | null = null;
   let serverAuthVerified = !customKey;
   const rateLimitedModels: RateLimitedModelEvent[] = [];
+  let model400Fallbacks = 0;
 
   keyLoop: for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
     const apiKey = candidateKeys[keyIdx];
@@ -748,7 +752,9 @@ export async function handleGeminiPost(
       serverAuthVerified = true;
     }
 
-    const backends = getGeminiBackendsForKey(apiKey);
+    const allBackends = getGeminiBackendsForKey(apiKey);
+    const healthyBackends = allBackends.filter((b) => !isGeminiBackendUnhealthy(apiKey, b));
+    const backends = healthyBackends.length > 0 ? healthyBackends : allBackends;
 
     for (let backendIdx = 0; backendIdx < backends.length; backendIdx++) {
       const backend = backends[backendIdx];
@@ -860,6 +866,25 @@ export async function handleGeminiPost(
               ...(quotaInfo ? { quotaInfo } : {}),
             };
 
+            const errReason = Array.isArray(errBody?.error?.details)
+              ? errBody.error.details
+                  .map((d: any) => `${d?.reason || ''} ${d?.message || ''}`)
+                  .join(' ')
+              : '';
+            const backendDisabledText = `${classified.message} ${errReason} ${errBody?.error?.status || ''}`;
+            if (
+              geminiResponse.status === 403 &&
+              /aiplatform\.googleapis\.com|has not been used|is disabled|SERVICE_DISABLED/i.test(
+                backendDisabledText
+              )
+            ) {
+              markGeminiBackendUnhealthy(apiKey, backend);
+              console.warn(
+                `[api/gemini] Backend ${backend} disabled for candidate key #${keyIdx + 1} (403), marking backend unhealthy.`
+              );
+              break modelLoop;
+            }
+
             if (classified.code === 'INVALID_API_KEY') {
               if (hasNextBackend) {
                 console.warn(
@@ -914,12 +939,22 @@ export async function handleGeminiPost(
               continue modelLoop;
             }
 
-            // On non-key 400 after stripping tools: if a custom key failed or another model/key exists, try next model before failing
+            // On non-key 400 after stripping tools: only retry model-specific errors (capped at 2); fail fast on structural 400s
             if (geminiResponse.status === 400) {
-              console.warn(
-                `[api/gemini] Model ${currentModel} on ${backend} returned 400 (${classified.message}), trying fallback model.`
+              const isModelSpecific400 = /thinking|Interactions API|not supported|deprecated|unknown model/i.test(
+                classified.message
               );
-              continue modelLoop;
+              if (isModelSpecific400 && model400Fallbacks < 2) {
+                model400Fallbacks++;
+                console.warn(
+                  `[api/gemini] Model ${currentModel} on ${backend} returned model-specific 400 (${classified.message}), trying fallback model (${model400Fallbacks}/2).`
+                );
+                continue modelLoop;
+              }
+              return jsonResponse(
+                { error: { code: classified.code, message: classified.message } },
+                400
+              );
             }
 
             return jsonResponse(

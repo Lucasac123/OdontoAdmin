@@ -1,9 +1,15 @@
 import * as THREE from 'three';
 import { STLLoader } from 'three-stdlib';
 import daikon from 'daikon';
-import { applyClaheToRgba, detectLetterboxBounds } from './imageProcessingCore';
+import {
+  applyClaheToRgba,
+  applyWallisBandNormalization,
+  convertToLuminanceGrayscale,
+  detectLetterboxBounds,
+} from './imageProcessingCore';
 import type {
   WorkerClaheResult,
+  WorkerCropBounds,
   WorkerLetterboxResult,
 } from '../workers/examImageWorker';
 
@@ -293,6 +299,7 @@ export interface CropRectNormalized {
 
 export interface LetterboxCropResult {
   base64: string;
+  highResBase64?: string;
   segBase64: string;
   highResSegBase64: string;
   triageBase64: string;
@@ -300,15 +307,25 @@ export interface LetterboxCropResult {
   mimeType: OptimizedImageMime;
   dataUrl: string;
   cropRect: CropRectNormalized;
+  cropBounds?: WorkerCropBounds;
   wasCropped: boolean;
   width: number;
   height: number;
 }
 
+export interface QuadrantCropTile {
+  id: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  label: string;
+  base64: string;
+  mimeType: OptimizedImageMime;
+  affine: { x0: number; y0: number; w: number; h: number };
+}
+
 function buildScaledOptimized(
   sourceCanvas: HTMLCanvasElement,
   maxDim: number,
-  quality: number
+  quality: number,
+  enhanceForAi = false
 ): { base64: string; dataUrl: string; mimeType: OptimizedImageMime } {
   const sw = sourceCanvas.width;
   const sh = sourceCanvas.height;
@@ -327,6 +344,13 @@ function buildScaledOptimized(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(sourceCanvas, 0, 0, tw, th);
+  if (enhanceForAi && tw >= 16 && th >= 16) {
+    const imgData = ctx.getImageData(0, 0, tw, th);
+    convertToLuminanceGrayscale(imgData.data, tw, th);
+    applyWallisBandNormalization(imgData.data, tw, th);
+    applyClaheToRgba(imgData.data, tw, th, 8, 1.8, 0.68, true);
+    ctx.putImageData(imgData, 0, 0);
+  }
   return encodeCanvasOptimized(c, quality);
 }
 
@@ -475,7 +499,10 @@ export async function detectAndCropLetterbox(
           quality,
         });
         if (workerRes && workerRes.base64) {
-          return workerRes;
+          return {
+            ...workerRes,
+            dataUrl: workerRes.dataUrl || dataUrl,
+          };
         }
       }
     } catch {
@@ -505,6 +532,14 @@ export async function detectAndCropLetterbox(
 
     let activeCanvas = canvas;
     let cropRect = defaultCrop;
+    let cropBounds: WorkerCropBounds = {
+      left: 0,
+      top: 0,
+      right: Math.max(0, w - 1),
+      bottom: Math.max(0, h - 1),
+      origWidth: w,
+      origHeight: h,
+    };
 
     if (bounds.wasCropped) {
       const cw = Math.max(32, bounds.right - bounds.left + 1);
@@ -522,21 +557,40 @@ export async function detectAndCropLetterbox(
           w: cw / w,
           h: ch / h,
         };
+        cropBounds = {
+          left: bounds.left,
+          top: bounds.top,
+          right: bounds.right,
+          bottom: bounds.bottom,
+          origWidth: w,
+          origHeight: h,
+        };
       }
     }
 
-    const encoded = buildScaledOptimized(activeCanvas, maxDim, quality);
+    const encoded = buildScaledOptimized(activeCanvas, maxDim, quality, true);
+    const needsHighRes = Math.max(activeCanvas.width, activeCanvas.height) > maxDim;
+    const highResEncoded = needsHighRes
+      ? buildScaledOptimized(activeCanvas, 1920, Math.min(0.9, quality + 0.03), true)
+      : encoded;
+    const displayEncoded = bounds.wasCropped
+      ? buildScaledOptimized(activeCanvas, Math.max(maxDim, 1536), 0.9, false)
+      : null;
+
     const finalBase64 = encoded.base64 || cleanFallback;
+    const highResB64 = highResEncoded.base64 || finalBase64;
 
     return {
       base64: finalBase64,
+      highResBase64: highResB64,
       segBase64: finalBase64,
-      highResSegBase64: finalBase64,
+      highResSegBase64: highResB64,
       triageBase64: finalBase64,
       boxesBase64: finalBase64,
       mimeType: encoded.mimeType,
-      dataUrl: encoded.dataUrl || dataUrl,
+      dataUrl: displayEncoded?.dataUrl || dataUrl,
       cropRect,
+      cropBounds,
       wasCropped: bounds.wasCropped,
       width: activeCanvas.width,
       height: activeCanvas.height,
@@ -672,7 +726,7 @@ export async function cropRegionForAI(
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
     if (options?.enhanceClahe) {
-      await applyClaheAsync(canvas, 8, 2.2, 0.7);
+      await applyClaheAsync(canvas, 8, 1.8, 0.68);
     }
     const encoded = encodeCanvasOptimized(canvas, quality);
     if (!encoded.base64) return null;
@@ -689,5 +743,118 @@ export async function cropRegionForAI(
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Generates 4 overlapping high-resolution quadrant crops (Q1–Q4, 1024px max edge each, 10% overlap)
+ * with affine mapping in full-image 0..1000 coordinate space for deep caries/periapical scanning.
+ */
+export async function generateQuadrantCrops(
+  imageDataUrl: string,
+  cropBounds?: WorkerCropBounds
+): Promise<QuadrantCropTile[]> {
+  if (typeof document === 'undefined' || !imageDataUrl || !imageDataUrl.startsWith('data:image/')) {
+    return [];
+  }
+
+  try {
+    const img = await loadImageElement(imageDataUrl);
+    const imgW = img.naturalWidth || img.width;
+    const imgH = img.naturalHeight || img.height;
+    if (imgW < 64 || imgH < 64) return [];
+
+    const validBounds =
+      cropBounds && cropBounds.origWidth > 0 && cropBounds.origHeight > 0
+        ? cropBounds
+        : { left: 0, top: 0, right: imgW - 1, bottom: imgH - 1, origWidth: imgW, origHeight: imgH };
+
+    const ax = Math.max(0, Math.min(1, validBounds.left / validBounds.origWidth));
+    const ay = Math.max(0, Math.min(1, validBounds.top / validBounds.origHeight));
+    const aw = Math.max(0.2, Math.min(1 - ax, (validBounds.right - validBounds.left + 1) / validBounds.origWidth));
+    const ah = Math.max(0.2, Math.min(1 - ay, (validBounds.bottom - validBounds.top + 1) / validBounds.origHeight));
+
+    const defs: {
+      id: QuadrantCropTile['id'];
+      label: string;
+      rect: CropRectNormalized;
+    }[] = [
+      {
+        id: 'Q1',
+        label: 'Q1 — Superior Direito (18–11)',
+        rect: { x: ax, y: ay, w: aw * 0.55, h: ah * 0.55 },
+      },
+      {
+        id: 'Q2',
+        label: 'Q2 — Superior Esquerdo (21–28)',
+        rect: { x: ax + aw * 0.45, y: ay, w: aw * 0.55, h: ah * 0.55 },
+      },
+      {
+        id: 'Q3',
+        label: 'Q3 — Inferior Esquerdo (31–38)',
+        rect: { x: ax + aw * 0.45, y: ay + ah * 0.45, w: aw * 0.55, h: ah * 0.55 },
+      },
+      {
+        id: 'Q4',
+        label: 'Q4 — Inferior Direito (48–41)',
+        rect: { x: ax, y: ay + ah * 0.45, w: aw * 0.55, h: ah * 0.55 },
+      },
+    ];
+
+    const out: QuadrantCropTile[] = [];
+    for (const def of defs) {
+      const rx = Math.max(0, Math.min(1, def.rect.x));
+      const ry = Math.max(0, Math.min(1, def.rect.y));
+      const rw = Math.max(0.05, Math.min(1 - rx, def.rect.w));
+      const rh = Math.max(0.05, Math.min(1 - ry, def.rect.h));
+
+      const sx = Math.max(0, Math.min(imgW - 32, Math.floor(rx * imgW)));
+      const sy = Math.max(0, Math.min(imgH - 32, Math.floor(ry * imgH)));
+      const sw = Math.max(32, Math.min(imgW - sx, Math.round(rw * imgW)));
+      const sh = Math.max(32, Math.min(imgH - sy, Math.round(rh * imgH)));
+
+      let tw = sw;
+      let th = sh;
+      const maxDim = 1024;
+      if (Math.max(tw, th) > maxDim) {
+        const scale = maxDim / Math.max(tw, th);
+        tw = Math.max(1, Math.round(tw * scale));
+        th = Math.max(1, Math.round(th * scale));
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = tw;
+      canvas.height = th;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+
+      const imgData = ctx.getImageData(0, 0, tw, th);
+      convertToLuminanceGrayscale(imgData.data, tw, th);
+      applyClaheToRgba(imgData.data, tw, th, 8, 1.8, 0.65, true);
+      ctx.putImageData(imgData, 0, 0);
+
+      const encoded = encodeCanvasOptimized(canvas, 0.9);
+      if (!encoded.base64) continue;
+
+      out.push({
+        id: def.id,
+        label: def.label,
+        base64: encoded.base64,
+        mimeType: encoded.mimeType,
+        affine: {
+          x0: (sx / imgW) * 1000,
+          y0: (sy / imgH) * 1000,
+          w: (sw / imgW) * 1000,
+          h: (sh / imgH) * 1000,
+        },
+      });
+    }
+    return out;
+  } catch {
+    return [];
   }
 }

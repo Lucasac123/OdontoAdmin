@@ -173,13 +173,26 @@ export async function generateContent(
   model: string,
   contents: any,
   config?: any,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onPartialText?: (accumulatedText: string) => void
 ): Promise<{ text: string }> {
   if (signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
   }
+  const configOnPartial =
+    config && typeof config.onPartialText === 'function'
+      ? (config.onPartialText as (accumulatedText: string) => void)
+      : undefined;
+  const partialCallback = onPartialText || configOnPartial;
+
+  let forwardConfig = config;
+  if (config && typeof config === 'object' && 'onPartialText' in config) {
+    const { onPartialText: _ignored, ...restConfig } = config;
+    forwardConfig = restConfig;
+  }
+
   let fullText = '';
-  const stream = generateContentStream(model, contents, config, signal);
+  const stream = generateContentStream(model, contents, forwardConfig, signal);
 
   for await (const chunk of stream) {
     if (signal?.aborted) {
@@ -187,6 +200,13 @@ export async function generateContent(
     }
     if (chunk.text) {
       fullText += chunk.text;
+      if (partialCallback) {
+        try {
+          partialCallback(fullText);
+        } catch {
+          // Non-fatal streaming UI callback error
+        }
+      }
     }
   }
 
@@ -220,6 +240,11 @@ export async function* generateContentStream(
   const normalizedModel = model;
   const customKey = getCustomApiKey();
   const normalizedContents = normalizeClientContents(contents);
+  let sanitizedConfig = config;
+  if (config && typeof config === 'object' && 'onPartialText' in config) {
+    const { onPartialText: _stripped, ...restConfig } = config;
+    sanitizedConfig = restConfig;
+  }
   const bucketParams: AIQuotaBucketParams = {
     keyMode: customKey ? 'custom' : 'native',
     providerId: 'gemini',
@@ -247,7 +272,7 @@ export async function* generateContentStream(
       body: JSON.stringify({
         model: normalizedModel,
         contents: normalizedContents,
-        config,
+        config: sanitizedConfig,
       }),
     });
   };

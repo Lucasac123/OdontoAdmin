@@ -38,7 +38,7 @@ export function alignQuadrantFdiDP(
     return { assignments: [], inferredMissing: [] };
   }
 
-  const ordered: OrderedCandidate[] = candidates
+  let ordered: OrderedCandidate[] = candidates
     .map((c, idx) => {
       const cx = (c.box2d[1] + c.box2d[3]) / 2;
       const w = Math.max(8, c.box2d[3] - c.box2d[1]);
@@ -52,17 +52,29 @@ export function alignQuadrantFdiDP(
     })
     .sort((a, b) => a.dist - b.dist);
 
-  const m = ordered.length;
-  if (m >= 8) {
-    return {
-      assignments: ordered.slice(0, 8).map((item, idx) => ({
-        candidateIndex: item.candidateIndex,
-        toothNumber: quadrant * 10 + (idx + 1),
-        slot: idx + 1,
-      })),
-      inferredMissing: [],
-    };
+  // If >8 boxes exist in one permanent quadrant, keep the 8 strongest candidates for DP alignment
+  if (ordered.length > 8) {
+    const scored = ordered
+      .map((item) => {
+        const hasValidHint =
+          item.aiToothNumber !== undefined &&
+          item.aiToothNumber >= 11 &&
+          item.aiToothNumber <= 48 &&
+          Math.floor(item.aiToothNumber / 10) === quadrant;
+        const h = Math.max(8, item.box2d[2] - item.box2d[0]);
+        return {
+          item,
+          score: (hasValidHint ? 1000 : 0) + item.w * h,
+        };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8)
+      .map((entry) => entry.item)
+      .sort((a, b) => a.dist - b.dist);
+    ordered = scored;
   }
+
+  const m = ordered.length;
 
   const isLeftSide = quadrant === 1 || quadrant === 4;
   const isUpper = quadrant === 1 || quadrant === 2;
@@ -80,7 +92,8 @@ export function alignQuadrantFdiDP(
   for (let i = 1; i < m; i++) {
     const prev = ordered[i - 1];
     const cur = ordered[i];
-    edgeGaps[i] = isLeftSide ? prev.box2d[1] - cur.box2d[3] : cur.box2d[1] - prev.box2d[3];
+    const rawGap = isLeftSide ? prev.box2d[1] - cur.box2d[3] : cur.box2d[1] - prev.box2d[3];
+    edgeGaps[i] = Math.max(0, rawGap);
   }
 
   const emitCost = (i: number, slot1Based: number): number => {

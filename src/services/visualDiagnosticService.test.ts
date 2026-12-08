@@ -8,13 +8,18 @@ import {
 import {
   clearExamAnalysisCache,
   computeExamCacheKey,
+  computeFileSha256,
   getCachedExamAnalysis,
   MAX_ENTRIES,
   setCachedExamAnalysis,
   updateCachedExam,
 } from '../utils/examAnalysisCache';
+import { alignQuadrantFdiDP } from '../utils/fdiAlignment';
 import {
   assignFdiWithMissingInfo,
+  buildPatientFriendlyExplanation,
+  getFindingVisualStyle,
+  normalizeFindingType,
   parseSegmentationResponse,
   resolveVisualModel,
   shouldRunBackgroundZoom,
@@ -253,4 +258,89 @@ test('parseSegmentationResponse, resolveVisualModel, and assignFdiWithMissingInf
     height: 587,
   };
   assert.ok(sampleCrop.width / sampleCrop.height >= 1.45);
+});
+
+test('implant, pontic, and tooth_germ types normalize cleanly with distinct styles and patient explanations', () => {
+  assert.equal(normalizeFindingType('implant', 'Implante osseointegrado'), 'implant');
+  assert.equal(normalizeFindingType('restoration', 'Implante de titânio região 42'), 'implant');
+  assert.equal(normalizeFindingType('restoration', 'Pôntico fixo 46'), 'pontic');
+  assert.equal(normalizeFindingType('impacted', 'Germe dentário permanente 35'), 'tooth_germ');
+  assert.equal(normalizeFindingType('endodontic', 'Pino intrarradicular e canal obturado'), 'endodontic');
+
+  assert.equal(getFindingVisualStyle('implant').shortTag, 'IMPL');
+  assert.equal(getFindingVisualStyle('pontic').shortTag, 'PONT');
+  assert.equal(getFindingVisualStyle('tooth_germ').shortTag, 'GERM');
+
+  const exp = buildPatientFriendlyExplanation({
+    type: 'tooth_germ',
+    toothNumber: 35,
+    structureName: 'Dente 35',
+    label: 'Germe dentário',
+    severity: 'low',
+    locationDesc: 'Intraósseo em formação',
+  });
+  assert.match(exp, /formação/i);
+});
+
+test('alignQuadrantFdiDP runs full 8-tooth quadrant DP and clamps negative edge gaps', () => {
+  const candidates = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({
+    box2d: [200, 490 - i * 52, 420, 520 - i * 52] as [number, number, number, number],
+    aiToothNumber: 11 + i,
+  }));
+  // Make slot 8 overlap slot 7 heavily (negative gap)
+  candidates[7].box2d = [220, 145, 430, 195];
+
+  const aligned = alignQuadrantFdiDP(candidates, 1, 500, 400, 40);
+  assert.equal(aligned.assignments.length, 8);
+  assert.deepEqual(
+    aligned.assignments.map((a) => a.toothNumber),
+    [11, 12, 13, 14, 15, 16, 17, 18]
+  );
+});
+
+test('assignFdiWithMissingInfo supports >8 mixed-dentition teeth per quadrant (deciduous 51-85 + germs)', () => {
+  // 10 boxes in Q1: 5 deciduous (51..55) + 5 permanent/germs (11..16)
+  const segments = [
+    { box2d: [310, 460, 430, 495] as [number, number, number, number], label: 'upper deciduous 51', toothNumber: 51 },
+    { box2d: [310, 420, 430, 455] as [number, number, number, number], label: 'upper deciduous 52', toothNumber: 52 },
+    { box2d: [310, 380, 430, 415] as [number, number, number, number], label: 'upper deciduous 53', toothNumber: 53 },
+    { box2d: [310, 330, 430, 375] as [number, number, number, number], label: 'upper deciduous 54', toothNumber: 54 },
+    { box2d: [310, 280, 430, 325] as [number, number, number, number], label: 'upper deciduous 55', toothNumber: 55 },
+    { box2d: [180, 455, 295, 495] as [number, number, number, number], label: 'upper tooth germ 11' },
+    { box2d: [180, 415, 295, 450] as [number, number, number, number], label: 'upper tooth germ 12' },
+    { box2d: [160, 375, 285, 410] as [number, number, number, number], label: 'upper tooth germ 13' },
+    { box2d: [180, 325, 295, 370] as [number, number, number, number], label: 'upper tooth germ 14' },
+    { box2d: [290, 220, 430, 275] as [number, number, number, number], label: 'upper tooth 16', toothNumber: 16 },
+  ];
+
+  const mixed = assignFdiWithMissingInfo(
+    segments,
+    { midlineX: 500, occlusalPlaneY: 460 },
+    'mixed',
+    'panoramica'
+  );
+  assert.equal(mixed.teeth.length, 10, 'All 10 mixed-dentition teeth in Q1 must be retained');
+  assert.ok(mixed.teeth.some((t) => t.toothNumber === 55));
+  assert.ok(mixed.teeth.some((t) => t.toothNumber === 16));
+});
+
+test('computeExamCacheKey separates different patientContext values and computeFileSha256 is deterministic', async () => {
+  const kA = await computeExamCacheKey({
+    imageSignature: 'SAME_IMG',
+    model: 'tier:balanced',
+    patientContext: 'Paciente pediátrico 6 anos',
+    fileType: 'image',
+  });
+  const kB = await computeExamCacheKey({
+    imageSignature: 'SAME_IMG',
+    model: 'tier:balanced',
+    patientContext: 'Adulto 45 anos implantes',
+    fileType: 'image',
+  });
+  assert.notEqual(kA, kB);
+
+  const h1 = await computeFileSha256('data:image/jpeg;base64,QUJDREVGRw==');
+  const h2 = await computeFileSha256('QUJDREVGRw==');
+  assert.equal(h1, h2);
+  assert.equal(h1.length, 64);
 });

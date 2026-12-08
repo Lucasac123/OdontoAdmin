@@ -26,6 +26,7 @@ export default defineConfig(({ mode }) => {
           clientsClaim: true,
           skipWaiting: true,
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+          globIgnores: ['models/**', '**/*.wasm'],
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           runtimeCaching: [
             {
@@ -50,6 +51,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     optimizeDeps: {
+      exclude: ['onnxruntime-web'],
       include: [
         'react',
         'react-dom',
