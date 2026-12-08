@@ -100,11 +100,28 @@ export async function renderSetOfMarkImage(
       const ph = Math.max(4, ((y2 - y1) / 1000) * h);
       const cx = px1 + pw / 2;
 
-      // Thin non-occluding outline without interior fill
+      // Subtle non-occluding corner brackets so apices and proximal contacts stay unobstructed
+      const bracketLen = Math.min(10, pw * 0.24, ph * 0.14);
       ctx.save();
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.80)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.58)';
       ctx.lineWidth = strokeW;
-      drawRoundedRectPath(ctx, px1, py1, pw, ph, Math.min(8, pw * 0.28));
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(px1, py1 + bracketLen);
+      ctx.lineTo(px1, py1);
+      ctx.lineTo(px1 + bracketLen, py1);
+      // Top-right
+      ctx.moveTo(px1 + pw - bracketLen, py1);
+      ctx.lineTo(px1 + pw, py1);
+      ctx.lineTo(px1 + pw, py1 + bracketLen);
+      // Bottom-left
+      ctx.moveTo(px1, py1 + ph - bracketLen);
+      ctx.lineTo(px1, py1 + ph);
+      ctx.lineTo(px1 + bracketLen, py1 + ph);
+      // Bottom-right
+      ctx.moveTo(px1 + pw - bracketLen, py1 + ph);
+      ctx.lineTo(px1 + pw, py1 + ph);
+      ctx.lineTo(px1 + pw, py1 + ph - bracketLen);
       ctx.stroke();
       ctx.restore();
 
@@ -175,14 +192,14 @@ export async function renderSetOfMarkImage(
 
 export interface ToothCropTarget {
   findingId: string;
-  toothNumber: number;
+  toothNumber?: number;
   box2d: [number, number, number, number]; // [ymin, xmin, ymax, xmax] in ORIGINAL full image space 0..1000
   hint?: string;
 }
 
 export interface ContactSheetTileMeta {
   findingId: string;
-  toothNumber: number;
+  toothNumber?: number;
   cropRectOrig: CropRectNormalized; // 0..1 in ORIGINAL full image
   sheetRect: CropRectNormalized; // 0..1 in Contact Sheet
 }
@@ -238,8 +255,8 @@ export function remapSheetBoxToOriginal(
 }
 
 /**
- * Generates a high-zoom contact sheet (up to 6 teeth) with generous periapical/interproximal
- * margins so the MLLM can inspect suspected caries, lesions, or bone loss at full detail.
+ * Generates a high-zoom contact sheet (up to 9 teeth) with generous periapical/interproximal
+ * margins so the MLLM can inspect suspected caries, lesions, implants, or endodontics at full detail.
  */
 export async function renderToothCropContactSheet(
   originalDataUrl: string,
@@ -254,7 +271,7 @@ export async function renderToothCropContactSheet(
     return null;
   }
 
-  const list = targets.slice(0, 6);
+  const list = targets.slice(0, 9);
   try {
     const img = await loadImage(originalDataUrl);
     const imgW = img.naturalWidth || img.width;
@@ -314,9 +331,10 @@ export async function renderToothCropContactSheet(
       ctx.font = 'bold 13px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
+      const titlePrefix = target.toothNumber ? `DENTE ${target.toothNumber}` : 'REGIÃO';
       const headerLabel = target.hint
-        ? `DENTE ${target.toothNumber} · ${target.hint.slice(0, 22)}`
-        : `DENTE ${target.toothNumber}`;
+        ? `${titlePrefix} · ${target.hint.slice(0, 22)}`
+        : titlePrefix;
       ctx.fillText(headerLabel, cellX + 10, cellY + headerH / 2);
 
       // Fit image region inside remaining cell area

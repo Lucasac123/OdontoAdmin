@@ -6,6 +6,7 @@ import {
   RadiographicFinding,
 } from '../data/radiologyMockData';
 import { alignQuadrantFdiDP, coupleInterArchMidlines } from '../utils/fdiAlignment';
+import type { ToothRadiopacitySignal } from '../utils/radiopacityAnalyzer';
 
 export const MODALITY_LABELS: Record<RadiographicExam['modality'], string> = {
   panoramica: 'Panorâmica Digital',
@@ -132,9 +133,18 @@ export const TYPE_PRIORITY: Record<FindingCategory, number> = {
 
 export const VALID_FDI_SET = new Set<number>(ALL_DENTAL_ELEMENTS);
 
+const HIGH_IMPACT_ZOOM_TYPES = new Set<FindingCategory>([
+  'implant',
+  'impacted',
+  'endodontic',
+  'periapical',
+  'caries',
+  'bone_loss',
+]);
+
 /**
- * Determines whether background high-zoom verification should run automatically
- * after initial findings are displayed to the clinician.
+ * Determines whether high-zoom verification should run for high-impact,
+ * confusion-prone, or lower-confidence findings on panoramic/FMX exams.
  */
 export function shouldRunBackgroundZoom(
   modality: RadiographicExam['modality'],
@@ -145,11 +155,14 @@ export function shouldRunBackgroundZoom(
   }
   return findings.some(
     (f) =>
-      typeof f.toothNumber === 'number' &&
       Array.isArray(f.box2d) &&
       f.type !== 'anatomical' &&
       f.type !== 'missing' &&
-      (f.severity === 'critical' || f.severity === 'high' || f.probability < 85)
+      f.type !== 'healthy' &&
+      (HIGH_IMPACT_ZOOM_TYPES.has(f.type) ||
+        f.severity === 'critical' ||
+        f.severity === 'high' ||
+        f.probability < 85)
   );
 }
 
@@ -552,12 +565,14 @@ export function deduplicateSegments(
         ? { minW: 8, maxW: 260, minH: 12, maxH: 390, iou: 0.5 }
         : mode === 'intraoral'
           ? { minW: 18, maxW: 420, minH: 22, maxH: 520, iou: 0.5 }
-          : { minW: 12, maxW: 220, minH: 18, maxH: 460, iou: 0.55 };
+          : { minW: 12, maxW: 220, minH: 35, maxH: 460, iou: 0.55 };
 
   const sizeValid = items.filter((it) => {
     const w = it.box2d[3] - it.box2d[1];
     const h = it.box2d[2] - it.box2d[0];
-    return w >= limits.minW && w <= limits.maxW && h >= limits.minH && h <= limits.maxH;
+    if (w < limits.minW || w > limits.maxW || h < limits.minH || h > limits.maxH) return false;
+    if (mode === 'panoramica' && w / Math.max(1, h) > 2.6) return false;
+    return true;
   });
 
   const nonContainers = sizeValid.filter((outer, outerIdx) => {
@@ -581,7 +596,21 @@ export function deduplicateSegments(
     const dupIdx = kept.findIndex((k) => {
       if (boxIoU(k.box2d, cand.box2d) > limits.iou) return true;
       const minArea = Math.min(boxArea(k.box2d), boxArea(cand.box2d));
-      return boxInterArea(k.box2d, cand.box2d) / minArea > 0.72;
+      if (boxInterArea(k.box2d, cand.box2d) / minArea > 0.72) return true;
+
+      if (mode === 'panoramica') {
+        const xOverlap = Math.max(
+          0,
+          Math.min(k.box2d[3], cand.box2d[3]) - Math.max(k.box2d[1], cand.box2d[1])
+        );
+        const minW = Math.max(1, Math.min(k.box2d[3] - k.box2d[1], cand.box2d[3] - cand.box2d[1]));
+        const cy1 = (k.box2d[0] + k.box2d[2]) / 2;
+        const cy2 = (cand.box2d[0] + cand.box2d[2]) / 2;
+        if (xOverlap / minW >= 0.72 && Math.abs(cy1 - cy2) <= 55) {
+          return true;
+        }
+      }
+      return false;
     });
     if (dupIdx === -1) {
       kept.push(cand);
@@ -1032,6 +1061,67 @@ function refineArchMidlineX(
   return fallbackMidX;
 }
 
+/**
+ * Estimates the panoramic dental midline X from anterior central incisor anchors
+ * (`11/21` and `41/31`) or central inter-incisal gap near x=500, avoiding posterior
+ * asymmetric edentulism bias caused by `(minX + maxX) / 2`.
+ */
+export function estimateAnteriorMidlineX(
+  segments: RawSegmentationMask[],
+  fallbackMidX = 500
+): number {
+  if (!segments || segments.length === 0) return fallbackMidX;
+
+  const findPairMid = (aNum: number, bNum: number): number | null => {
+    const a = segments.find((s) => s.toothNumber === aNum);
+    const b = segments.find((s) => s.toothNumber === bNum);
+    if (!a || !b) return null;
+    const mid = (boxCenter(a.box2d).cx + boxCenter(b.box2d).cx) / 2;
+    return mid >= 450 && mid <= 550 ? mid : null;
+  };
+
+  const upperPairMid = findPairMid(11, 21);
+  const lowerPairMid = findPairMid(41, 31);
+  if (upperPairMid !== null && lowerPairMid !== null) {
+    if (Math.abs(upperPairMid - lowerPairMid) <= 45) {
+      return clampCoord((upperPairMid + lowerPairMid) / 2);
+    }
+    return clampCoord(
+      Math.abs(upperPairMid - 500) <= Math.abs(lowerPairMid - 500) ? upperPairMid : lowerPairMid
+    );
+  }
+  if (upperPairMid !== null) return clampCoord(upperPairMid);
+  if (lowerPairMid !== null) return clampCoord(lowerPairMid);
+
+  // Fallback: look for adjacent central teeth straddling x in [445..555]
+  const widths = segments.map((s) => s.box2d[3] - s.box2d[1]).sort((a, b) => a - b);
+  const medW = widths[Math.floor(widths.length / 2)] || 42;
+  const centrals = segments
+    .filter((s) => {
+      const { cx } = boxCenter(s.box2d);
+      const w = s.box2d[3] - s.box2d[1];
+      return cx >= 415 && cx <= 585 && w <= medW * 1.18;
+    })
+    .sort((a, b) => boxCenter(a.box2d).cx - boxCenter(b.box2d).cx);
+
+  let bestGapMid: number | null = null;
+  let bestScore = Infinity;
+  for (let i = 0; i < centrals.length - 1; i++) {
+    const c1 = boxCenter(centrals[i].box2d);
+    const c2 = boxCenter(centrals[i + 1].box2d);
+    if (Math.abs(c1.cy - c2.cy) > 120) continue;
+    const mid = (c1.cx + c2.cx) / 2;
+    const distFromCenter = Math.abs(mid - 500);
+    if (mid >= 445 && mid <= 555 && distFromCenter < bestScore) {
+      bestScore = distFromCenter;
+      bestGapMid = mid;
+    }
+  }
+  if (bestGapMid !== null) return clampCoord(bestGapMid);
+
+  return clampCoord(fallbackMidX);
+}
+
 export function assignFdiWithMissingInfo(
   segments: RawSegmentationMask[],
   archGeom: ArchGeometry,
@@ -1060,7 +1150,10 @@ export function assignFdiWithMissingInfo(
   );
   if (deduped.length === 0) return { teeth: [], inferredMissingTeeth: [] };
 
-  const midX = archGeom.midlineX;
+  const midX =
+    modality === 'panoramica'
+      ? estimateAnteriorMidlineX(deduped, archGeom.midlineX)
+      : archGeom.midlineX;
   const occY = archGeom.occlusalPlaneY;
   const localOccY = buildLocalOcclusalPlaneFn(deduped, occY);
 
@@ -1290,4 +1383,223 @@ export function assignFdiToSegmentedTeeth(
   visibleTeeth: number[] = []
 ): DetectedTooth[] {
   return assignFdiWithMissingInfo(segments, archGeom, dentitionType, modality, visibleTeeth).teeth;
+}
+
+function findingRankScore(f: RadiographicFinding): number {
+  const isZoom = Boolean(f.confidenceLabel && /zoom/i.test(f.confidenceLabel));
+  const isHybrid = f.source === 'hybrid';
+  return (isZoom ? 1000 : 0) + (isHybrid ? 150 : 0) + (f.probability || 0);
+}
+
+function sameToothOrOverlap(a: RadiographicFinding, b: RadiographicFinding): boolean {
+  if (a.toothNumber && b.toothNumber && a.toothNumber === b.toothNumber) return true;
+  if (a.box2d && b.box2d && boxIoU(a.box2d, b.box2d) >= 0.35) return true;
+  return false;
+}
+
+/**
+ * Reconciles biological contradictions and duplicates after multi-stage / zoom fusion:
+ * - Never keeps both `implant` and `endodontic` on the same tooth (uses thin_canal vs wide_metallic profile).
+ * - Never keeps `implant` + `caries`/`tooth_germ` on the same tooth.
+ * - Never keeps `missing` on a tooth that has present-tooth findings.
+ * - Deduplicates overlapping same-type findings.
+ */
+export function reconcileBiologicalConflicts(
+  findings: RadiographicFinding[],
+  _detectedTeeth: DetectedTooth[] = [],
+  radiopacitySignals: ToothRadiopacitySignal[] = []
+): RadiographicFinding[] {
+  if (!findings || findings.length === 0) return [];
+  const radByTooth = new Map<number, ToothRadiopacitySignal>(
+    radiopacitySignals.map((s) => [s.toothNumber, s])
+  );
+
+  const dropped = new Set<number>();
+
+  for (let i = 0; i < findings.length; i++) {
+    if (dropped.has(i)) continue;
+    const a = findings[i];
+    if (a.type === 'anatomical') continue;
+
+    for (let j = i + 1; j < findings.length; j++) {
+      if (dropped.has(j)) continue;
+      const b = findings[j];
+      if (b.type === 'anatomical') continue;
+      if (!sameToothOrOverlap(a, b)) continue;
+
+      // 1. Same type duplicate
+      if (a.type === b.type) {
+        if (findingRankScore(a) >= findingRankScore(b)) dropped.add(j);
+        else dropped.add(i);
+        if (dropped.has(i)) break;
+        continue;
+      }
+
+      // 2. Missing vs present-tooth finding
+      if (a.type === 'missing' && b.type !== 'missing' && b.type !== 'healthy') {
+        dropped.add(i);
+        break;
+      }
+      if (b.type === 'missing' && a.type !== 'missing' && a.type !== 'healthy') {
+        dropped.add(j);
+        continue;
+      }
+
+      // 3. Implant vs Endodontic conflict
+      if (
+        (a.type === 'implant' && b.type === 'endodontic') ||
+        (a.type === 'endodontic' && b.type === 'implant')
+      ) {
+        const toothNum = a.toothNumber || b.toothNumber;
+        const rad = toothNum ? radByTooth.get(toothNum) : undefined;
+        const implIdx = a.type === 'implant' ? i : j;
+        const endoIdx = a.type === 'endodontic' ? i : j;
+
+        if (rad?.rootMaterialProfile === 'thin_canal') {
+          dropped.add(implIdx);
+        } else if (rad?.rootMaterialProfile === 'wide_metallic') {
+          dropped.add(endoIdx);
+        } else if (findingRankScore(findings[endoIdx]) >= findingRankScore(findings[implIdx])) {
+          dropped.add(implIdx);
+        } else {
+          dropped.add(endoIdx);
+        }
+        if (dropped.has(i)) break;
+        continue;
+      }
+
+      // 4. Implant vs Caries / Tooth germ conflict
+      if (
+        (a.type === 'implant' && (b.type === 'caries' || b.type === 'tooth_germ')) ||
+        (b.type === 'implant' && (a.type === 'caries' || a.type === 'tooth_germ'))
+      ) {
+        const implIdx = a.type === 'implant' ? i : j;
+        const otherIdx = implIdx === i ? j : i;
+        const toothNum = a.toothNumber || b.toothNumber;
+        const rad = toothNum ? radByTooth.get(toothNum) : undefined;
+        if (rad?.rootMaterialProfile === 'thin_canal') {
+          dropped.add(implIdx);
+        } else if (findingRankScore(findings[implIdx]) >= findingRankScore(findings[otherIdx])) {
+          dropped.add(otherIdx);
+        } else {
+          dropped.add(implIdx);
+        }
+        if (dropped.has(i)) break;
+      }
+    }
+  }
+
+  return findings.filter((_, idx) => !dropped.has(idx));
+}
+
+/**
+ * Verifies whether `originalSummary` still matches the final reconciled/zoom-verified
+ * findings. Whenever dropped or reclassified findings contradict the raw summary,
+ * deterministically rebuilds a grounded clinical summary in Portuguese.
+ */
+export function buildGroundedClinicalSummary(params: {
+  findings: RadiographicFinding[];
+  detectedTeeth: DetectedTooth[];
+  modalityLabel: string;
+  originalSummary: string;
+}): string {
+  const { findings, detectedTeeth, modalityLabel, originalSummary } = params;
+  const cleanOriginal = (originalSummary || '').trim();
+
+  const countOf = (t: FindingCategory) => findings.filter((f) => f.type === t).length;
+  const hasImplants = countOf('implant') > 0;
+  const hasImpacted = countOf('impacted') > 0;
+  const hasEndo = countOf('endodontic') > 0;
+  const hasPeriapical = countOf('periapical') > 0;
+  const hasCaries = countOf('caries') > 0;
+
+  const mentionsImplants =
+    /\bimplante/i.test(cleanOriginal) &&
+    !/n[aã]o\s+h[aá][^.]*implante|sem\s+(?:evid[eê]ncias?\s+de\s+|sinais?\s+de\s+)?implante|aus[eê]ncia\s+de\s+implante/i.test(
+      cleanOriginal
+    );
+  const mentionsImpacted =
+    /\b(inclus[oa]s?|impactad[oa]s?|semi-?inclus[oa]s?)\b/i.test(cleanOriginal) &&
+    !/sem\s+(?:dentes?\s+)?(?:inclus|impactad)/i.test(cleanOriginal);
+  const mentionsEndo =
+    /\b(endod[oô]ntic|tratamento(?:s)?\s+de\s+canal)\b/i.test(cleanOriginal) &&
+    !/sem\s+(?:tratamento(?:s)?\s+de\s+canal|endod)/i.test(cleanOriginal);
+  const mentionsPeriapical =
+    /\b(les[aã]o\s+periapical|rarefa[cç][aã]o\s+apical)\b/i.test(cleanOriginal) &&
+    !/sem\s+(?:les[aã]o|rarefa[cç][aã]o)/i.test(cleanOriginal);
+  const mentionsCaries =
+    /\bc[aá]rie/i.test(cleanOriginal) &&
+    !/sem\s+(?:sinais?\s+de\s+|evid[eê]ncias?\s+de\s+)?c[aá]rie/i.test(cleanOriginal);
+
+  const hasContradiction =
+    !cleanOriginal ||
+    cleanOriginal.length < 20 ||
+    (mentionsImplants && !hasImplants) ||
+    (mentionsImpacted && !hasImpacted) ||
+    (mentionsEndo && !hasEndo) ||
+    (mentionsPeriapical && !hasPeriapical) ||
+    (mentionsCaries && !hasCaries);
+
+  if (!hasContradiction) {
+    return cleanOriginal;
+  }
+
+  const formatTeethList = (type: FindingCategory): string => {
+    const nums = Array.from(
+      new Set(
+        findings
+          .filter((f) => f.type === type && typeof f.toothNumber === 'number')
+          .map((f) => f.toothNumber as number)
+      )
+    ).sort((a, b) => a - b);
+    return nums.join(', ');
+  };
+
+  const clauses: string[] = [];
+  if (countOf('periapical') > 0) {
+    const list = formatTeethList('periapical');
+    clauses.push(list ? `alteração periapical nos dentes ${list}` : 'alteração periapical localizada');
+  }
+  if (countOf('caries') > 0) {
+    const list = formatTeethList('caries');
+    clauses.push(list ? `imagem compatível com cárie nos dentes ${list}` : 'área sugestiva de cárie');
+  }
+  if (countOf('endodontic') > 0) {
+    const list = formatTeethList('endodontic');
+    clauses.push(
+      list ? `tratamento endodôntico prévio nos dentes ${list}` : 'tratamento endodôntico prévio'
+    );
+  }
+  if (countOf('implant') > 0) {
+    const list = formatTeethList('implant');
+    clauses.push(list ? `implante dentário na região de ${list}` : 'implante dentário osseointegrado');
+  }
+  if (countOf('impacted') > 0) {
+    const list = formatTeethList('impacted');
+    clauses.push(list ? `dente incluso/impactado (${list})` : 'dente incluso/impactado');
+  }
+  if (countOf('bone_loss') > 0) {
+    const list = formatTeethList('bone_loss');
+    clauses.push(list ? `perda óssea alveolar associada a ${list}` : 'perda óssea alveolar');
+  }
+  if (countOf('restoration') > 0) {
+    const list = formatTeethList('restoration');
+    clauses.push(list ? `restaurações coronárias nos dentes ${list}` : 'restaurações coronárias');
+  }
+  if (countOf('missing') > 0) {
+    const list = formatTeethList('missing');
+    if (list) clauses.push(`ausência dentária em ${list}`);
+  }
+
+  const teethCountNote =
+    detectedTeeth.length > 0 ? ` (${detectedTeeth.length} elementos dentários mapeados)` : '';
+  if (clauses.length === 0) {
+    return `${modalityLabel}${teethCountNote} sem achados patológicos confirmados após verificação em alta ampliação. Recomenda-se correlação clínica direta.`;
+  }
+
+  const joined =
+    clauses.length === 1
+      ? clauses[0]
+      : `${clauses.slice(0, -1).join('; ')} e ${clauses[clauses.length - 1]}`;
+  return `${modalityLabel}${teethCountNote} evidenciando ${joined}. Achados validados por inspeção radiográfica focal; recomenda-se correlação clínica e periodontal complementar.`;
 }

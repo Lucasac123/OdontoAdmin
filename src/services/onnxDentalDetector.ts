@@ -5,7 +5,15 @@ export const ONNX_DENTAL_CLASSES = [
   'Implant',
 ] as const;
 
-export type OnnxDentalClass = (typeof ONNX_DENTAL_CLASSES)[number];
+export const ONNX_DENTEX_CLASSES = [
+  'Cavity',
+  'Periapical Lesion',
+  'Impacted Tooth',
+] as const;
+
+export type OnnxDentalClass =
+  | (typeof ONNX_DENTAL_CLASSES)[number]
+  | (typeof ONNX_DENTEX_CLASSES)[number];
 
 /**
  * Canonical 32-class adult permanent FDI tooth sequence matching YOLOv8/YOLOv11 FDI training scripts.
@@ -57,11 +65,11 @@ export interface OnnxDetectionResult {
   elapsedMs: number;
 }
 
-const CACHE_NAME = 'odontoadmin-onnx-v1';
+const CACHE_NAME = 'odontoadmin-onnx-v2';
 const LOCAL_MODEL_URL = '/models/dental-pathology.onnx';
 const LOCAL_FDI_MODEL_URL = '/models/dental-teeth-fdi.onnx';
 const HF_FALLBACK_MODEL_URL =
-  'https://huggingface.co/kenantabak/yolo26s-dental-xray-pathology-detection-tr/resolve/main/best.onnx';
+  'https://huggingface.co/liodon-ai/dental-panoramic-detector/resolve/main/best.onnx';
 const LOCAL_ORT_WASM_PATHS = '/models/ort/';
 const CDN_ORT_WASM_PATHS =
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
@@ -176,19 +184,89 @@ function boxIoU1000(
 
 function greedyNms(
   dets: OnnxDentalDetection[],
-  iouThreshold = 0.45
+  iouThreshold = 0.35
 ): OnnxDentalDetection[] {
   const sorted = [...dets].sort((a, b) => b.confidence - a.confidence);
   const kept: OnnxDentalDetection[] = [];
   for (const cand of sorted) {
     const suppressed = kept.some(
-      (k) => k.classIndex === cand.classIndex && boxIoU1000(k.box2d, cand.box2d) > iouThreshold
+      (k) => k.className === cand.className && boxIoU1000(k.box2d, cand.box2d) > iouThreshold
     );
     if (!suppressed) {
       kept.push(cand);
     }
   }
   return kept;
+}
+
+export interface RgbaTileCrop {
+  rgba: Uint8ClampedArray;
+  width: number;
+  height: number;
+  cropRect: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * Extracts a sub-rectangle from an RGBA pixel buffer without DOM canvas overhead.
+ */
+export function cropRgbaTile(
+  rgba: Uint8ClampedArray,
+  origW: number,
+  origH: number,
+  rect: { x: number; y: number; w: number; h: number }
+): RgbaTileCrop {
+  const sx = Math.max(0, Math.min(origW - 1, Math.floor(rect.x * origW)));
+  const sy = Math.max(0, Math.min(origH - 1, Math.floor(rect.y * origH)));
+  const cw = Math.max(32, Math.min(origW - sx, Math.round(rect.w * origW)));
+  const ch = Math.max(32, Math.min(origH - sy, Math.round(rect.h * origH)));
+  const out = new Uint8ClampedArray(cw * ch * 4);
+
+  for (let y = 0; y < ch; y++) {
+    const srcStart = ((sy + y) * origW + sx) * 4;
+    const dstStart = y * cw * 4;
+    out.set(rgba.subarray(srcStart, srcStart + cw * 4), dstStart);
+  }
+
+  return {
+    rgba: out,
+    width: cw,
+    height: ch,
+    cropRect: {
+      x: sx / origW,
+      y: sy / origH,
+      w: cw / origW,
+      h: ch / origH,
+    },
+  };
+}
+
+/**
+ * Remaps SAHI tiled detections into full-image 0..1000 space and applies class-aware NMS.
+ */
+export function mergeTiledOnnxDetections(
+  groups: { detections: OnnxDentalDetection[]; cropRect: { x: number; y: number; w: number; h: number } }[],
+  iouThreshold = 0.35
+): OnnxDentalDetection[] {
+  const clamp1000 = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
+  const merged: OnnxDentalDetection[] = [];
+
+  for (const group of groups) {
+    const { detections, cropRect } = group;
+    for (const det of detections) {
+      const [y1, x1, y2, x2] = det.box2d;
+      const fy1 = clamp1000(cropRect.y * 1000 + (y1 / 1000) * cropRect.h * 1000);
+      const fx1 = clamp1000(cropRect.x * 1000 + (x1 / 1000) * cropRect.w * 1000);
+      const fy2 = clamp1000(cropRect.y * 1000 + (y2 / 1000) * cropRect.h * 1000);
+      const fx2 = clamp1000(cropRect.x * 1000 + (x2 / 1000) * cropRect.w * 1000);
+      if (fx2 - fx1 < 4 || fy2 - fy1 < 4) continue;
+      merged.push({
+        ...det,
+        box2d: [Math.min(fy1, fy2), Math.min(fx1, fx2), Math.max(fy1, fy2), Math.max(fx1, fx2)],
+      });
+    }
+  }
+
+  return greedyNms(merged, iouThreshold);
 }
 
 function toNormalizedBox(
@@ -216,6 +294,7 @@ function toNormalizedBox(
 /**
  * Parses both YOLO26 end-to-end `[1, N, 6]` (`[x1, y1, x2, y2, conf, cls]`) and
  * YOLOv8/v11 `[1, 4+C, N]` (`[cx, cy, w, h, clsScores...]`) outputs into normalized 0..1000 boxes.
+ * Automatically supports 3-class DENTEX/OralXrays-9 (`4+3=7`) and 4-class (`4+4=8`) checkpoints.
  */
 export function parseYoloOnnxOutput(
   data: Float32Array | number[],
@@ -223,7 +302,8 @@ export function parseYoloOnnxOutput(
   origW: number,
   origH: number,
   letterboxMeta: LetterboxYoloMeta,
-  confThreshold = 0.28
+  confThreshold = 0.42,
+  classes?: readonly OnnxDentalClass[]
 ): OnnxDentalDetection[] {
   if (!data || data.length === 0 || !dims || dims.length < 2) return [];
   const meta: LetterboxYoloMeta = {
@@ -231,7 +311,13 @@ export function parseYoloOnnxOutput(
     origW: origW || letterboxMeta.origW,
     origH: origH || letterboxMeta.origH,
   };
-  const numClasses = ONNX_DENTAL_CLASSES.length;
+
+  const activeClasses: readonly OnnxDentalClass[] = classes
+    ? classes
+    : dims.length === 3 && (dims[1] === 4 + ONNX_DENTEX_CLASSES.length || dims[2] === 4 + ONNX_DENTEX_CLASSES.length)
+      ? ONNX_DENTEX_CLASSES
+      : ONNX_DENTAL_CLASSES;
+  const numClasses = activeClasses.length;
 
   // Layout 1: End-to-end [1, N, 6] or [N, 6] -> [x1, y1, x2, y2, conf, classId]
   const isEndToEnd =
@@ -261,15 +347,15 @@ export function parseYoloOnnxOutput(
       if (!box2d) continue;
       out.push({
         classIndex: cls,
-        className: ONNX_DENTAL_CLASSES[cls],
+        className: activeClasses[cls],
         confidence: Number(Math.min(1, conf).toFixed(4)),
         box2d,
       });
     }
-    return greedyNms(out, 0.55);
+    return greedyNms(out, 0.35);
   }
 
-  // Layout 2: [1, 4+C, N] (e.g. [1, 8, 8400])
+  // Layout 2: [1, 4+C, N] (e.g. [1, 7, 8400] or [1, 8, 8400])
   if (dims.length === 3 && dims[1] === 4 + numClasses) {
     const nAnchors = dims[2];
     const candidates: OnnxDentalDetection[] = [];
@@ -300,12 +386,12 @@ export function parseYoloOnnxOutput(
       if (!box2d) continue;
       candidates.push({
         classIndex: bestCls,
-        className: ONNX_DENTAL_CLASSES[bestCls],
+        className: activeClasses[bestCls],
         confidence: Number(Math.min(1, bestConf).toFixed(4)),
         box2d,
       });
     }
-    return greedyNms(candidates, 0.45);
+    return greedyNms(candidates, 0.35);
   }
 
   // Layout 3: Transposed [1, N, 4+C]
@@ -341,12 +427,12 @@ export function parseYoloOnnxOutput(
       if (!box2d) continue;
       candidates.push({
         classIndex: bestCls,
-        className: ONNX_DENTAL_CLASSES[bestCls],
+        className: activeClasses[bestCls],
         confidence: Number(Math.min(1, bestConf).toFixed(4)),
         box2d,
       });
     }
-    return greedyNms(candidates, 0.45);
+    return greedyNms(candidates, 0.35);
   }
 
   return [];
@@ -542,6 +628,13 @@ async function fetchModelBytesWithCache(
 
 async function resolveWasmPaths(): Promise<string> {
   if (typeof fetch !== 'function') return CDN_ORT_WASM_PATHS;
+  // In Vite dev mode, dynamic import() of files in /public/ throws a Vite transform error;
+  // use CDN in dev and self-hosted /models/ort/ in production builds.
+  const isViteDev =
+    typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
+  if (isViteDev) {
+    return CDN_ORT_WASM_PATHS;
+  }
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2000);
@@ -569,7 +662,7 @@ async function createSessionFromBytes(
 
   if (hasWebGpu) {
     try {
-      const session = await ort.InferenceSession.create(modelBytes, {
+      const session = await ort.InferenceSession.create(modelBytes.slice(0), {
         executionProviders: ['webgpu'],
         graphOptimizationLevel: 'all',
       });
@@ -709,7 +802,7 @@ export async function runOnnxDentalDetection(
   options?: { confThreshold?: number; timeoutMs?: number }
 ): Promise<OnnxDetectionResult> {
   const startMs = Date.now();
-  const confThreshold = options?.confThreshold ?? 0.28;
+  const confThreshold = options?.confThreshold ?? 0.42;
   const timeoutMs = options?.timeoutMs ?? 12000;
 
   if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false && !('caches' in window))) {
@@ -746,32 +839,56 @@ export async function runOnnxDentalDetection(
       return { detections: [], backend: 'none', elapsedMs: Date.now() - startMs };
     }
 
-    const { tensorData, meta } = letterboxRgbForYolo(rgba, width, height, 640);
     const inputName = session.inputNames?.[0] || 'images';
-    const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
-    const outputs = await session.run({ [inputName]: inputTensor });
-    const outputName = session.outputNames?.[0] || Object.keys(outputs)[0];
-    const outTensor = outputs[outputName];
+    const outputName = session.outputNames?.[0];
 
-    if (!outTensor || !outTensor.data) {
-      return { detections: [], backend, elapsedMs: Date.now() - startMs };
+    const inferBuffer = async (
+      buf: Uint8ClampedArray,
+      bw: number,
+      bh: number
+    ): Promise<OnnxDentalDetection[]> => {
+      const { tensorData, meta } = letterboxRgbForYolo(buf, bw, bh, 640);
+      const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+      const outputs = await session.run({ [inputName]: inputTensor });
+      const resolvedOutName = outputName || Object.keys(outputs)[0];
+      const outTensor = outputs[resolvedOutName];
+      if (!outTensor || !outTensor.data) return [];
+      return parseYoloOnnxOutput(
+        outTensor.data as Float32Array,
+        outTensor.dims as readonly number[],
+        bw,
+        bh,
+        meta,
+        confThreshold
+      );
+    };
+
+    const fullDets = await inferBuffer(rgba, width, height);
+    let detections = fullDets;
+
+    // SAHI 2-tile overlapping inference (sequentially, as onnxruntime-web disallows concurrent session.run)
+    if (width / height >= 1.45 && width >= 800) {
+      const leftTile = cropRgbaTile(rgba, width, height, { x: 0, y: 0.08, w: 0.56, h: 0.84 });
+      const rightTile = cropRgbaTile(rgba, width, height, { x: 0.44, y: 0.08, w: 0.56, h: 0.84 });
+      const leftDets = await inferBuffer(leftTile.rgba, leftTile.width, leftTile.height);
+      const rightDets = await inferBuffer(rightTile.rgba, rightTile.width, rightTile.height);
+      detections = mergeTiledOnnxDetections(
+        [
+          { detections: fullDets, cropRect: { x: 0, y: 0, w: 1, h: 1 } },
+          { detections: leftDets, cropRect: leftTile.cropRect },
+          { detections: rightDets, cropRect: rightTile.cropRect },
+        ],
+        0.35
+      );
     }
-
-    const detections = parseYoloOnnxOutput(
-      outTensor.data as Float32Array,
-      outTensor.dims as readonly number[],
-      width,
-      height,
-      meta,
-      confThreshold
-    );
 
     return {
       detections,
       backend,
       elapsedMs: Date.now() - startMs,
     };
-  } catch {
+  } catch (err) {
+    console.warn('[onnxDentalDetector] Inference error:', err);
     return {
       detections: [],
       backend: 'none',

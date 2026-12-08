@@ -36,6 +36,7 @@ import {
   LOWER_TEETH
 } from '../../services/voicePeriogramParser';
 import { showToast } from '../../context/ToastContext';
+import { PeriogramChartSvg, PeriogramRulerSvg } from '../dental/PeriogramChartSvg';
 
 interface SiteData {
   mg: string;
@@ -681,328 +682,444 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
   };
 
   // --------------------------------------------------------------------------
-  // SVG Graphic Render
+  // Berna Periodontal Summary Metrics (Live)
   // --------------------------------------------------------------------------
-  const renderGraphic = (arch: number[], surface: 'v' | 'p', isUpper: boolean) => {
-    const toothWidth = 40;
-    const width = arch.length * toothWidth;
-    const height = 140;
-    const cejY = 70;
-    const mmToPixel = 3;
+  const summary = React.useMemo(() => {
+    let evaluatedTeeth = 0;
+    let totalSites = 0;
+    let ssCount = 0;
+    let plCount = 0;
+    let psSum = 0;
+    let psCount = 0;
+    let nicSum = 0;
+    let nicCount = 0;
+    let ps4Plus = 0;
 
-    const mgPoints: [number, number][] = [];
-    const psPoints: [number, number][] = [];
-
-    arch.forEach((toothId, tIdx) => {
-      const toothData = data[toothId]?.[surface];
-      if (!toothData) return;
-
-      [0, 1, 2].forEach(idx => {
-        const x = tIdx * toothWidth + (idx * (toothWidth / 3)) + (toothWidth / 6);
-        const mgVal = parseInt(toothData[idx]?.mg) || 0;
-        const psVal = parseInt(toothData[idx]?.ps) || 0;
-
-        let yMg = cejY;
-        let yPs = cejY;
-
-        if (isUpper) {
-          yMg = cejY - (mgVal * mmToPixel);
-          yPs = yMg - (psVal * mmToPixel);
-        } else {
-          yMg = cejY + (mgVal * mmToPixel);
-          yPs = yMg + (psVal * mmToPixel);
-        }
-
-        mgPoints.push([x, yMg]);
-        psPoints.push([x, yPs]);
+    [...upperTeeth, ...lowerTeeth].forEach((id) => {
+      if (missingTeeth.has(id)) return;
+      const t = data[id];
+      if (!t) return;
+      evaluatedTeeth++;
+      (['v', 'p'] as const).forEach((surface) => {
+        [0, 1, 2].forEach((idx) => {
+          const site = t[surface]?.[idx];
+          if (!site) return;
+          totalSites++;
+          if (site.ss) ssCount++;
+          if (site.pl) plCount++;
+          const psVal = parseFloat(String(site.ps ?? '').replace(',', '.'));
+          if (!Number.isNaN(psVal)) {
+            psSum += psVal;
+            psCount++;
+            if (psVal >= 4) ps4Plus++;
+            const mgVal = parseFloat(String(site.mg ?? '0').replace(',', '.'));
+            const validMg = Number.isNaN(mgVal) ? 0 : mgVal;
+            nicSum += psVal + validMg;
+            nicCount++;
+          }
+        });
       });
     });
 
-    const getPathData = (points: [number, number][]) => {
-      if (points.length === 0) return '';
-      return 'M ' + points.map(p => `${p[0]},${p[1]}`).join(' L ');
+    return {
+      evaluatedTeeth,
+      meanPs: psCount > 0 ? (psSum / psCount).toFixed(1) : '—',
+      meanNic: nicCount > 0 ? (nicSum / nicCount).toFixed(1) : '—',
+      plPct: totalSites > 0 ? Math.round((plCount / totalSites) * 100) : 0,
+      bopPct: totalSites > 0 ? Math.round((ssCount / totalSites) * 100) : 0,
+      ps4Plus,
     };
+  }, [data, missingTeeth, upperTeeth, lowerTeeth]);
 
-    const drawTooth = (x: number, y: number, toothId: number, isUpper: boolean) => {
-      const isMolar = [16, 17, 18, 26, 27, 28, 36, 37, 38, 46, 47, 48].includes(toothId);
-      const isPremolar = [14, 15, 24, 25, 34, 35, 44, 45].includes(toothId);
-      const isCanine = [13, 23, 33, 43].includes(toothId);
-      
-      let paths: string[] = [];
+  const handleSelectToothSurface = (id: number, surface: 'v' | 'p') => {
+    if (missingTeeth.has(id)) return;
+    lastToothRef.current = id;
+    lastSurfaceRef.current = surface;
+    setFocusedTooth(id);
+    setActiveSurface(surface);
+    setRecentVoiceFeedback(
+      `Dente ${id} (${surface === 'v' ? 'Vestibular' : 'Palatina/Lingual'}) selecionado`
+    );
+    triggerAudioFeedback(playVoiceNavChime, `Dente ${id}`);
+  };
 
-      if (isUpper) {
-        if (isMolar) {
-          paths.push(`M ${x+8},${y} C ${x+6},${y+3}, ${x+4},${y+20}, ${x+8},${y+27} C ${x+10},${y+30}, ${x+13},${y+33}, ${x+14},${y+33} C ${x+16},${y+33}, ${x+18},${y+28}, ${x+20},${y+28} C ${x+22},${y+28}, ${x+24},${y+33}, ${x+26},${y+33} C ${x+27},${y+33}, ${x+30},${y+30}, ${x+32},${y+27} C ${x+36},${y+20}, ${x+34},${y+3}, ${x+32},${y} Z`);
-          paths.push(`M ${x+8},${y} C ${x+5},${y-17}, ${x+2},${y-33}, ${x+10},${y-37} C ${x+12},${y-33}, ${x+15},${y-17}, ${x+17},${y-7} C ${x+17},${y-17}, ${x+18},${y-33}, ${x+20},${y-35} C ${x+22},${y-35}, ${x+23},${y-17}, ${x+24},${y-7} C ${x+25},${y-17}, ${x+28},${y-33}, ${x+30},${y-37} C ${x+38},${y-33}, ${x+35},${y-17}, ${x+32},${y} Z`);
-        } else if (isPremolar) {
-          paths.push(`M ${x+10},${y} C ${x+8},${y+3}, ${x+7},${y+18}, ${x+11},${y+22} C ${x+14},${y+26}, ${x+18},${y+30}, ${x+20},${y+30} C ${x+22},${y+30}, ${x+26},${y+26}, ${x+29},${y+22} C ${x+33},${y+18}, ${x+32},${y+3}, ${x+30},${y} Z`);
-          paths.push(`M ${x+10},${y} C ${x+8},${y-17}, ${x+5},${y-30}, ${x+14},${y-33} C ${x+16},${y-29}, ${x+18},${y-17}, ${x+20},${y-7} C ${x+22},${y-17}, ${x+24},${y-29}, ${x+26},${y-33} C ${x+35},${y-30}, ${x+32},${y-17}, ${x+30},${y} Z`);
-        } else if (isCanine) {
-          paths.push(`M ${x+12},${y} C ${x+10},${y+7}, ${x+9},${y+23}, ${x+20},${y+36} C ${x+31},${y+23}, ${x+30},${y+7}, ${x+28},${y} Z`);
-          paths.push(`M ${x+12},${y} C ${x+10},${y-13}, ${x+14},${y-39}, ${x+20},${y-42} C ${x+26},${y-39}, ${x+30},${y-13}, ${x+28},${y} Z`);
-        } else {
-          const isCentral = [11, 21].includes(toothId);
-          if (isCentral) {
-            paths.push(`M ${x+14},${y} C ${x+11},${y+5}, ${x+9},${y+30}, ${x+10},${y+34} Q ${x+20},${y+37} ${x+30},${y+34} C ${x+31},${y+30}, ${x+29},${y+5}, ${x+26},${y} Z`);
-            paths.push(`M ${x+14},${y} C ${x+12},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+28},${y-15}, ${x+26},${y} Z`);
-          } else {
-            paths.push(`M ${x+13},${y} C ${x+11},${y+5}, ${x+10},${y+30}, ${x+11},${y+34} Q ${x+20},${y+37} ${x+29},${y+34} C ${x+30},${y+30}, ${x+29},${y+5}, ${x+27},${y} Z`);
-            paths.push(`M ${x+13},${y} C ${x+11},${y-15}, ${x+15},${y-35}, ${x+20},${y-37} C ${x+25},${y-35}, ${x+29},${y-15}, ${x+27},${y} Z`);
-          }
-        }
-      } else {
-        if (isMolar) {
-          paths.push(`M ${x+8},${y-3} C ${x+6},${y-6}, ${x+4},${y-20}, ${x+8},${y-27} C ${x+10},${y-30}, ${x+13},${y-33}, ${x+14},${y-33} C ${x+16},${y-33}, ${x+18},${y-28}, ${x+20},${y-28} C ${x+22},${y-28}, ${x+24},${y-33}, ${x+26},${y-33} C ${x+27},${y-33}, ${x+30},${y-30}, ${x+32},${y-27} C ${x+36},${y-20}, ${x+34},${y-6}, ${x+32},${y-3} Z`);
-          paths.push(`M ${x+8},${y-3} C ${x+8},${y+9}, ${x+4},${y+31}, ${x+11},${y+39} C ${x+14},${y+39}, ${x+16},${y+23}, ${x+18},${y+10} C ${x+19},${y+10}, ${x+20},${y+23}, ${x+22},${y+39} C ${x+29},${y+39}, ${x+25},${y+9}, ${x+32},${y-3} Z`);
-        } else if (isPremolar) {
-          paths.push(`M ${x+10},${y-3} C ${x+8},${y-6}, ${x+7},${y-18}, ${x+11},${y-25} C ${x+14},${y-29}, ${x+18},${y-33}, ${x+20},${y-33} C ${x+22},${y-33}, ${x+26},${y-29}, ${x+29},${y-25} C ${x+33},${y-18}, ${x+32},${y-6}, ${x+30},${y-3} Z`);
-          paths.push(`M ${x+10},${y-3} C ${x+10},${y+11}, ${x+14},${y+33}, ${x+20},${y+37} C ${x+26},${y+33}, ${x+30},${y+11}, ${x+30},${y-3} Z`);
-        } else if (isCanine) {
-          paths.push(`M ${x+12},${y-3} C ${x+10},${y-10}, ${x+9},${y-26}, ${x+20},${y-38} C ${x+31},${y-26}, ${x+30},${y-10}, ${x+28},${y-3} Z`);
-          paths.push(`M ${x+12},${y-3} C ${x+10},${y+10}, ${x+14},${y+34}, ${x+20},${y+39} C ${x+26},${y+34}, ${x+30},${y+10}, ${x+28},${y-3} Z`);
-        } else {
-          const isCentral = [31, 41].includes(toothId);
-          if (isCentral) {
-            paths.push(`M ${x+14.5},${y-3} C ${x+13},${y-8}, ${x+10},${y-30}, ${x+12},${y-34} Q ${x+20},${y-36} ${x+28},${y-34} C ${x+30},${y-30}, ${x+27},${y-8}, ${x+25.5},${y-3} Z`);
-            paths.push(`M ${x+14.5},${y-3} C ${x+13.5},${y+9}, ${x+15.5},${y+30}, ${x+20},${y+35} C ${x+24.5},${y+30}, ${x+26.5},${y+9}, ${x+25.5},${y-3} Z`);
-          } else {
-            paths.push(`M ${x+13.5},${y-3} C ${x+12},${y-8}, ${x+11},${y-30}, ${x+12.5},${y-34} Q ${x+20},${y-36} ${x+27.5},${y-34} C ${x+29},${y-30}, ${x+28},${y-8}, ${x+26.5},${y-3} Z`);
-            paths.push(`M ${x+13.5},${y-3} C ${x+12.5},${y+9}, ${x+15},${y+30}, ${x+20},${y+35} C ${x+25},${y+30}, ${x+27.5},${y+9}, ${x+26.5},${y-3} Z`);
-          }
-        }
-      }
+  // --------------------------------------------------------------------------
+  // Berna Paired Arch Table & Graphic Renderer
+  // --------------------------------------------------------------------------
+  const renderTableRows = (
+    arch: number[],
+    surface: 'v' | 'p',
+    order: 'top' | 'bottom'
+  ) => {
+    const midlineIdx = 7; // índice do 11 e 41 (borda direita = linha média)
+    const midlineCls = (idx: number) =>
+      idx === midlineIdx ? 'border-r-2 border-r-zinc-500 dark:border-r-zinc-400' : '';
 
-      const isMissing = missingTeeth.has(toothId);
-      const isFocused = focusedTooth === toothId;
+    const toothHeaderRow = (
+      <tr key="tooth-header">
+        <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left bg-zinc-100 dark:bg-zinc-800 font-semibold text-[11px]">
+          Dente
+        </th>
+        {arch.map((id, tIdx) => {
+          const isFocused = focusedTooth === id && activeSurface === surface;
+          const isMissing = missingTeeth.has(id);
+          return (
+            <td
+              key={`d-${surface}-${id}`}
+              colSpan={3}
+              onClick={() => handleSelectToothSurface(id, surface)}
+              className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-colors duration-150 ${midlineCls(tIdx)} ${
+                isFocused
+                  ? 'bg-indigo-600 text-white ring-2 ring-indigo-500 z-10 shadow-xs'
+                  : isMissing
+                  ? 'bg-zinc-200 text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-600'
+                  : 'bg-zinc-50 dark:bg-zinc-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
+              }`}
+            >
+              <div className="flex items-center justify-center gap-0.5">
+                {isMissing && <span className="text-rose-500 text-[10px]">✕</span>}
+                {id}
+                {isFocused && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping absolute top-0.5 right-0.5" />
+                )}
+              </div>
+            </td>
+          );
+        })}
+        <td className="p-0 border-0 bg-transparent" />
+      </tr>
+    );
 
-      return (
-        <g key={`tooth-${toothId}`} className={isMissing ? 'opacity-20 grayscale' : ''}>
-          {isFocused && (
-            <rect 
-              x={x + 2} 
-              y={cejY - 45} 
-              width={toothWidth - 4} 
-              height={90} 
-              rx={6} 
-              fill="#6366F1" 
-              fillOpacity="0.12" 
-              stroke="#6366F1" 
-              strokeWidth="1.5" 
-              strokeDasharray="2 2"
-            />
-          )}
-          {paths.map((d, i) => (
-            <path key={i} d={d} fill={isMissing ? "#F4F4F5" : isFocused ? "#EEF2FF" : "#FFFFFF"} stroke={isFocused ? "#6366F1" : isMissing ? "#D4D4D8" : "#94A3B8"} strokeWidth="1" />
-          ))}
-          {isMissing && (
-            <g>
-              <path d={`M ${x+5},${y-25} L ${x+35},${y+25} M ${x+35},${y-25} L ${x+5},${y+25}`} stroke="#EF4444" strokeWidth="2.5" strokeOpacity="0.6" strokeLinecap="round" />
-            </g>
-          )}
-        </g>
-      );
-    };
+    const clinicalMetaRows =
+      surface === 'v'
+        ? [
+            <tr key="mob">
+              <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+                Mobilidade
+              </th>
+              {arch.map((id, tIdx) => (
+                <td
+                  key={`m-${id}`}
+                  colSpan={3}
+                  className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${midlineCls(tIdx)} ${
+                    focusedTooth === id
+                      ? 'bg-indigo-50/60 dark:bg-indigo-950/30'
+                      : missingTeeth.has(id)
+                      ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                      : ''
+                  }`}
+                >
+                  <input
+                    type="text"
+                    className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium text-[11px]"
+                    disabled={missingTeeth.has(id)}
+                    value={data[id]?.mob || ''}
+                    onChange={(e) => updateTooth(id, 'mob', e.target.value)}
+                  />
+                </td>
+              ))}
+              <td className="p-0 border-0 bg-transparent" />
+            </tr>,
+            <tr key="imp">
+              <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+                Implante
+              </th>
+              {arch.map((id, tIdx) => (
+                <td
+                  key={`i-${id}`}
+                  colSpan={3}
+                  className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${midlineCls(tIdx)} ${
+                    focusedTooth === id
+                      ? 'bg-indigo-50/60 dark:bg-indigo-950/30'
+                      : missingTeeth.has(id)
+                      ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                      : ''
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={missingTeeth.has(id)}
+                    checked={data[id]?.imp || false}
+                    onChange={(e) => updateTooth(id, 'imp', e.target.checked)}
+                  />
+                </td>
+              ))}
+              <td className="p-0 border-0 bg-transparent" />
+            </tr>,
+            <tr key="furc">
+              <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+                Furca
+              </th>
+              {arch.map((id, tIdx) => (
+                <td
+                  key={`f-${id}`}
+                  colSpan={3}
+                  className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${midlineCls(tIdx)} ${
+                    focusedTooth === id
+                      ? 'bg-indigo-50/60 dark:bg-indigo-950/30'
+                      : missingTeeth.has(id)
+                      ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                      : ''
+                  }`}
+                >
+                  <input
+                    type="text"
+                    className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium text-[11px]"
+                    disabled={missingTeeth.has(id)}
+                    value={data[id]?.furc || ''}
+                    onChange={(e) => updateTooth(id, 'furc', e.target.value)}
+                  />
+                </td>
+              ))}
+              <td className="p-0 border-0 bg-transparent" />
+            </tr>,
+          ]
+        : [];
+
+    const ssRow = (
+      <tr key="ss">
+        <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+          Sangr. (SS)
+        </th>
+        {arch.map((id, tIdx) =>
+          [0, 1, 2].map((idx) => (
+            <td
+              key={`ss-${id}-${surface}-${idx}`}
+              className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center h-5 transition-colors ${
+                idx === 2 ? midlineCls(tIdx) : ''
+              } ${focusedTooth === id && activeSurface === surface ? 'ring-1 ring-indigo-300' : ''} ${
+                missingTeeth.has(id)
+                  ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                  : data[id]?.[surface]?.[idx]?.ss
+                  ? 'bg-rose-500'
+                  : focusedTooth === id && activeSurface === surface
+                  ? 'bg-indigo-50/40 dark:bg-indigo-950/20'
+                  : ''
+              }`}
+            >
+              {!missingTeeth.has(id) && (
+                <div
+                  className="flex items-center justify-center w-full h-full cursor-pointer"
+                  onClick={() => updateSite(id, surface, idx, 'ss', !data[id][surface][idx].ss)}
+                >
+                  {data[id]?.[surface]?.[idx]?.ss && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-white block" />
+                  )}
+                </div>
+              )}
+            </td>
+          ))
+        )}
+        <td className="p-0 border-0 bg-transparent" />
+      </tr>
+    );
+
+    const plRow = (
+      <tr key="pl">
+        <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+          Placa (IP)
+        </th>
+        {arch.map((id, tIdx) =>
+          [0, 1, 2].map((idx) => (
+            <td
+              key={`pl-${id}-${surface}-${idx}`}
+              className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center h-5 transition-colors ${
+                idx === 2 ? midlineCls(tIdx) : ''
+              } ${focusedTooth === id && activeSurface === surface ? 'ring-1 ring-indigo-300' : ''} ${
+                missingTeeth.has(id)
+                  ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                  : data[id]?.[surface]?.[idx]?.pl
+                  ? 'bg-sky-500'
+                  : focusedTooth === id && activeSurface === surface
+                  ? 'bg-indigo-50/40 dark:bg-indigo-950/20'
+                  : ''
+              }`}
+            >
+              {!missingTeeth.has(id) && (
+                <div
+                  className="flex items-center justify-center w-full h-full cursor-pointer"
+                  onClick={() => updateSite(id, surface, idx, 'pl', !data[id][surface][idx].pl)}
+                >
+                  {data[id]?.[surface]?.[idx]?.pl && (
+                    <span className="w-1.5 h-1.5 rounded-xs bg-white block" />
+                  )}
+                </div>
+              )}
+            </td>
+          ))
+        )}
+        <td className="p-0 border-0 bg-transparent" />
+      </tr>
+    );
+
+    const mgRow = (
+      <tr key="mg">
+        <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+          MG (mm)
+        </th>
+        {arch.map((id, tIdx) =>
+          [0, 1, 2].map((idx) => (
+            <td
+              key={`mg-${id}-${surface}-${idx}`}
+              className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${
+                idx === 2 ? midlineCls(tIdx) : ''
+              } ${
+                focusedTooth === id && activeSurface === surface
+                  ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300'
+                  : missingTeeth.has(id)
+                  ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                  : ''
+              }`}
+            >
+              <input
+                type="text"
+                className="w-full text-center bg-transparent outline-none p-0! m-0 text-[11px] font-mono tabular-nums font-medium"
+                disabled={missingTeeth.has(id)}
+                value={data[id]?.[surface]?.[idx]?.mg || ''}
+                onChange={(e) => updateSite(id, surface, idx, 'mg', e.target.value)}
+              />
+            </td>
+          ))
+        )}
+        <td className="p-0 border-0 bg-transparent" />
+      </tr>
+    );
+
+    const psRow = (
+      <tr key="ps">
+        <th className="border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 text-left text-[11px] font-medium bg-zinc-50/70 dark:bg-zinc-800/40">
+          PS (mm)
+        </th>
+        {arch.map((id, tIdx) =>
+          [0, 1, 2].map((idx) => {
+            const rawVal = data[id]?.[surface]?.[idx]?.ps || '';
+            const numVal = parseFloat(String(rawVal).replace(',', '.'));
+            const isDeep = !Number.isNaN(numVal) && numVal >= 4;
+            return (
+              <td
+                key={`ps-${id}-${surface}-${idx}`}
+                className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${
+                  idx === 2 ? midlineCls(tIdx) : ''
+                } ${
+                  focusedTooth === id && activeSurface === surface
+                    ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300'
+                    : missingTeeth.has(id)
+                    ? 'bg-zinc-100 dark:bg-zinc-800/30'
+                    : ''
+                }`}
+              >
+                <input
+                  type="text"
+                  className={`w-full text-center bg-transparent outline-none p-0! m-0 text-[11px] font-mono tabular-nums font-semibold ${
+                    isDeep ? 'text-rose-600 dark:text-rose-400 font-bold' : ''
+                  }`}
+                  disabled={missingTeeth.has(id)}
+                  value={rawVal}
+                  onChange={(e) => updateSite(id, surface, idx, 'ps', e.target.value)}
+                />
+              </td>
+            );
+          })
+        )}
+        <td className="p-0 border-0 bg-transparent" />
+      </tr>
+    );
+
+    const orderedRows =
+      order === 'top'
+        ? [toothHeaderRow, ...clinicalMetaRows, ssRow, plRow, mgRow, psRow]
+        : [mgRow, psRow, plRow, ssRow, ...[...clinicalMetaRows].reverse(), toothHeaderRow];
 
     return (
-      <div className="w-full my-4 border border-zinc-200 dark:border-zinc-800 rounded-lg bg-zinc-50 dark:bg-zinc-900/50 p-4 relative">
-        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMinYMin meet" className="drop-shadow-xs">
-          {Array.from({ length: 21 }).map((_, i) => {
-            const y = cejY - 30 + (i * mmToPixel * 2);
-            return (
-              <line 
-                key={`grid-${i}`} 
-                x1="0" 
-                y1={y} 
-                x2={width} 
-                y2={y} 
-                stroke={y === cejY ? "#CBD5E1" : "#E2E8F0"} 
-                strokeWidth={y === cejY ? "2" : "0.5"} 
-                strokeDasharray={y === cejY ? "none" : "2 2"} 
-                className="dark:opacity-20"
-              />
-            );
-          })}
-          
-          <g>
-            {arch.map((id, tIdx) => drawTooth(tIdx * toothWidth, cejY, id, isUpper))}
-          </g>
-
-          {/* MG Line (Red) */}
-          <path d={getPathData(mgPoints)} fill="none" stroke="#EF4444" strokeWidth="2.5" strokeLinejoin="round" />
-          
-          {/* PS Line (Blue/Teal) */}
-          <path d={getPathData(psPoints)} fill="none" stroke="#0EA5E9" strokeWidth="2.5" strokeDasharray="3 3" strokeLinejoin="round" />
-
-          {/* Fill between MG and PS lines */}
-          {mgPoints.map((p, i) => (
-            <line key={`fill-${i}`} x1={p[0]} y1={p[1]} x2={psPoints[i][0]} y2={psPoints[i][1]} stroke="#0EA5E9" strokeWidth="1.5" opacity="0.4" />
+      <table className="w-full text-xs border-collapse table-fixed">
+        <colgroup>
+          <col className="w-24" />
+          {arch.map((id) => (
+            <React.Fragment key={`col-${id}`}>
+              <col />
+              <col />
+              <col />
+            </React.Fragment>
           ))}
+          <col className="w-6" />
+        </colgroup>
+        <tbody>{orderedRows}</tbody>
+      </table>
+    );
+  };
 
-          {/* Nodes */}
-          {psPoints.map((p, i) => (
-            <circle key={`node-ps-${i}`} cx={p[0]} cy={p[1]} r="2" fill="#0EA5E9" />
-          ))}
-          {mgPoints.map((p, i) => (
-            <circle key={`node-mg-${i}`} cx={p[0]} cy={p[1]} r="2" fill="#EF4444" />
-          ))}
-        </svg>
+  const renderBernaArchBlock = (arch: number[], isUpper: boolean) => {
+    const topLabel = isUpper ? 'Vestibular' : 'Lingual';
+    const bottomLabel = isUpper ? 'Palatina' : 'Vestibular';
+    const topSurface: 'v' | 'p' = isUpper ? 'v' : 'p';
+    const bottomSurface: 'v' | 'p' = isUpper ? 'p' : 'v';
 
-        <div className="absolute top-2 right-4 flex gap-4 text-xs font-medium bg-white/80 dark:bg-zinc-800/80 px-2 py-1 rounded backdrop-blur-sm border border-zinc-200 dark:border-zinc-700">
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-0.5 bg-red-500"></div>
-            <span className="text-zinc-600 dark:text-zinc-300">Margem Gengival</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <div className="w-3 h-0.5 bg-sky-500 border-t-2 border-dashed border-sky-500 box-border"></div>
-            <span className="text-zinc-600 dark:text-zinc-300">Profund. Sondagem</span>
+    return (
+      <div className="mb-6">
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="font-bold text-base text-zinc-800 dark:text-zinc-200 tracking-tight">
+            {isUpper ? 'Arcada Superior (18–28)' : 'Arcada Inferior (48–38)'}
+          </h3>
+          <span className="text-[11px] px-2.5 py-0.5 rounded-full font-medium bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+            Face ativa: {activeSurface === 'v' ? 'Vestibular' : isUpper ? 'Palatina' : 'Lingual'}
+          </span>
+        </div>
+
+        <div className="overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700">
+          <div className="min-w-[880px] space-y-1">
+            {/* Tabela Superior da Arcada */}
+            {renderTableRows(arch, topSurface, 'top')}
+
+            {/* Gráfico Pareado Padrão Berna (alinhado 1:1 às colunas da tabela) */}
+            <div className="flex items-stretch w-full border border-zinc-200 dark:border-zinc-800 rounded-lg bg-zinc-50/70 dark:bg-zinc-900/40 py-1">
+              <div className="w-24 shrink-0 flex flex-col justify-around px-2 border-r border-zinc-200 dark:border-zinc-800 select-none">
+                <div className="space-y-0.5">
+                  <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 block">
+                    {topLabel}
+                  </span>
+                  {activeSurface === topSurface && focusedTooth && arch.includes(focusedTooth) && (
+                    <span className="inline-block text-[9px] font-semibold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                      Foco Voz
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-xs font-bold text-zinc-800 dark:text-zinc-200 block">
+                    {bottomLabel}
+                  </span>
+                  {activeSurface === bottomSurface && focusedTooth && arch.includes(focusedTooth) && (
+                    <span className="inline-block text-[9px] font-semibold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                      Foco Voz
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <PeriogramChartSvg
+                  arch={arch}
+                  isUpper={isUpper}
+                  data={data}
+                  missingTeeth={missingTeeth}
+                  focusedTooth={focusedTooth}
+                  activeSurface={activeSurface}
+                  svgPrefix={`perio-tab-${isUpper ? 'upper' : 'lower'}`}
+                  onSelectToothSurface={handleSelectToothSurface}
+                />
+              </div>
+
+              <div className="w-6 shrink-0 border-l border-zinc-200/70 dark:border-zinc-800 flex items-center">
+                <PeriogramRulerSvg isUpper={isUpper} />
+              </div>
+            </div>
+
+            {/* Tabela Inferior da Arcada */}
+            {renderTableRows(arch, bottomSurface, 'bottom')}
           </div>
         </div>
       </div>
     );
   };
-
-  // --------------------------------------------------------------------------
-  // Table Section Render
-  // --------------------------------------------------------------------------
-  const renderSection = (arch: number[], surface: 'v' | 'p', title: string, isUpper: boolean) => (
-    <div className="mb-8 overflow-hidden">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="font-semibold text-lg text-zinc-800 dark:text-zinc-200">{title}</h3>
-        {activeSurface === surface && (
-          <span className="text-xs px-2.5 py-0.5 rounded-full font-medium bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-            Face Ativa na Voz
-          </span>
-        )}
-      </div>
-      <div className="overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700">
-        <div className="min-w-[850px]">
-          {renderGraphic(arch, surface, isUpper)}
-          <table className="min-w-full text-xs border-collapse">
-            <tbody>
-              {/* Tooth Header Row */}
-              <tr>
-                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left w-24 bg-zinc-100 dark:bg-zinc-800 font-semibold">Dente</th>
-                {arch.map(id => {
-                  const isFocused = focusedTooth === id;
-                  const isMissing = missingTeeth.has(id);
-                  return (
-                    <td 
-                      key={`d-${id}`} 
-                      colSpan={3} 
-                      onClick={() => {
-                        if (!isMissing) {
-                          lastToothRef.current = id;
-                          lastSurfaceRef.current = surface;
-                          setFocusedTooth(id);
-                          setActiveSurface(surface);
-                          setRecentVoiceFeedback(`Dente ${id} (${surface === 'v' ? 'Vestibular' : 'Palatina/Lingual'}) selecionado`);
-                          triggerAudioFeedback(playVoiceNavChime, `Dente ${id}`);
-                        }
-                      }}
-                      className={`border border-zinc-200 dark:border-zinc-700 p-1 text-center font-bold relative cursor-pointer select-none transition-colors duration-200 ${
-                        isFocused 
-                          ? 'bg-indigo-600 text-white ring-2 ring-indigo-500 scale-102 z-10 shadow-sm' 
-                          : isMissing 
-                          ? 'bg-zinc-200 text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-600' 
-                          : 'bg-zinc-50 dark:bg-zinc-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
-                      }`}
-                    >
-                      <div className="flex items-center justify-center gap-1">
-                        {isMissing && <span className="text-rose-500 text-[10px]">✕</span>}
-                        {id}
-                        {isFocused && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping absolute top-0.5 right-0.5" />
-                        )}
-                      </div>
-                    </td>
-                  );
-                })}
-              </tr>
-
-              {/* Mobility, Furcation & Implant (Rendered on Vestibular) */}
-              {surface === 'v' && (
-                <>
-                  <tr>
-                    <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Mobilidade</th>
-                    {arch.map(id => (
-                      <td key={`m-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium" disabled={missingTeeth.has(id)} value={data[id]?.mob || ''} onChange={e => updateTooth(id, 'mob', e.target.value)} />
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Implante</th>
-                    {arch.map(id => (
-                      <td key={`i-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="checkbox" disabled={missingTeeth.has(id)} checked={data[id]?.imp || false} onChange={e => updateTooth(id, 'imp', e.target.checked)} />
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Furca</th>
-                    {arch.map(id => (
-                      <td key={`f-${id}`} colSpan={3} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                        <input type="text" className="w-full text-center bg-transparent outline-none font-mono tabular-nums font-medium" disabled={missingTeeth.has(id)} value={data[id]?.furc || ''} onChange={e => updateTooth(id, 'furc', e.target.value)} />
-                      </td>
-                    ))}
-                  </tr>
-                </>
-              )}
-
-              {/* Bleeding (SS) */}
-              <tr>
-                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">SS</th>
-                {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`ss-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${focusedTooth === id ? 'ring-1 ring-indigo-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.ss ? 'bg-red-500' : focusedTooth === id ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : '')}`}>
-                    {!missingTeeth.has(id) && (
-                      <div className="flex items-center justify-center w-full h-full cursor-pointer" onClick={() => updateSite(id, surface, idx, 'ss', !data[id][surface][idx].ss)}>
-                        {data[id]?.[surface]?.[idx]?.ss && <span className="w-2 h-2 rounded-full bg-white block"></span>}
-                      </div>
-                    )}
-                  </td>
-                )))}
-              </tr>
-
-              {/* Plaque (PL) */}
-              <tr>
-                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">Placa</th>
-                {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`pl-${id}-${surface}-${idx}`} className={`relative border border-zinc-200 dark:border-zinc-700 p-0 text-center w-6 h-6 transition-colors ${focusedTooth === id ? 'ring-1 ring-indigo-300' : ''} ${missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : (data[id]?.[surface]?.[idx]?.pl ? 'bg-blue-500' : focusedTooth === id ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : '')}`}>
-                    {!missingTeeth.has(id) && (
-                      <div className="flex items-center justify-center w-full h-full cursor-pointer" onClick={() => updateSite(id, surface, idx, 'pl', !data[id][surface][idx].pl)}>
-                        {data[id]?.[surface]?.[idx]?.pl && <span className="w-2 h-2 rounded-full bg-white block"></span>}
-                      </div>
-                    )}
-                  </td>
-                )))}
-              </tr>
-
-              {/* Gingival Margin (MG) */}
-              <tr>
-                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">MG</th>
-                {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`mg-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono tabular-nums font-medium" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.mg || ''} onChange={e => updateSite(id, surface, idx, 'mg', e.target.value)} />
-                  </td>
-                )))}
-              </tr>
-
-              {/* Probing Depth (PS) */}
-              <tr>
-                <th className="border border-zinc-200 dark:border-zinc-700 p-1 text-left">PS</th>
-                {arch.map(id => [0, 1, 2].map(idx => (
-                  <td key={`ps-${id}-${surface}-${idx}`} className={`border border-zinc-200 dark:border-zinc-700 p-0 text-center transition-colors ${focusedTooth === id ? 'bg-indigo-50/60 dark:bg-indigo-950/30 ring-1 ring-indigo-300' : missingTeeth.has(id) ? 'bg-zinc-100 dark:bg-zinc-800/30' : ''}`}>
-                    <input type="text" className="w-full text-center bg-transparent outline-none p-0! m-0 text-xs font-mono tabular-nums font-semibold" disabled={missingTeeth.has(id)} value={data[id]?.[surface]?.[idx]?.ps || ''} onChange={e => updateSite(id, surface, idx, 'ps', e.target.value)} />
-                  </td>
-                )))}
-              </tr>
-
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div className="space-y-6">
@@ -1316,13 +1433,52 @@ export const PeriogramTab = ({ patient, onOpenPrintModal }: { patient: Patient, 
         </div>
       )}
 
-      {/* Main Odontological Periogram Content */}
+      {/* Main Odontological Periogram Content (Berna Standard) */}
       {Object.keys(data).length > 0 && (
-        <div className="bg-white dark:bg-zinc-900 rounded-xl p-6 shadow-xs border border-zinc-200 dark:border-zinc-800">
-          {renderSection(upperTeeth, 'v', 'Arcada Superior - Vestibular', true)}
-          {renderSection(upperTeeth, 'p', 'Arcada Superior - Palatina', true)}
-          {renderSection(lowerTeeth, 'p', 'Arcada Inferior - Lingual', false)}
-          {renderSection(lowerTeeth, 'v', 'Arcada Inferior - Vestibular', false)}
+        <div className="bg-white dark:bg-zinc-900 rounded-xl p-5 sm:p-6 shadow-xs border border-zinc-200 dark:border-zinc-800 space-y-6">
+          {renderBernaArchBlock(upperTeeth, true)}
+
+          {/* Barra Central de Resumo Periodontal (Padrão Berna) */}
+          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/40 px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400">Dentes avaliados: </span>
+                <strong className="font-mono text-zinc-900 dark:text-zinc-100">{summary.evaluatedTeeth}</strong>
+              </div>
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400">Média PS: </span>
+                <strong className="font-mono text-zinc-900 dark:text-zinc-100">{summary.meanPs} mm</strong>
+              </div>
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400">Média NIC: </span>
+                <strong className="font-mono text-zinc-900 dark:text-zinc-100">{summary.meanNic} mm</strong>
+              </div>
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400">Placa: </span>
+                <strong className="font-mono text-sky-700 dark:text-sky-400">{summary.plPct}%</strong>
+              </div>
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400">Sangramento (BOP): </span>
+                <strong className="font-mono text-rose-700 dark:text-rose-400">{summary.bopPct}%</strong>
+              </div>
+              <div>
+                <span className="text-zinc-500 dark:text-zinc-400">Sítios PS ≥ 4 mm: </span>
+                <strong className="font-mono text-amber-700 dark:text-amber-400">{summary.ps4Plus}</strong>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-red-600 inline-block" /> MG
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-blue-700 inline-block" /> PS
+              </span>
+              <span>Furca: ○ I · ◐ II · ● III</span>
+            </div>
+          </div>
+
+          {renderBernaArchBlock(lowerTeeth, false)}
         </div>
       )}
 

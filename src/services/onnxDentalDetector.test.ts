@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  cropRgbaTile,
   letterboxRgbForYolo,
+  mergeTiledOnnxDetections,
   ONNX_DENTAL_CLASSES,
+  ONNX_DENTEX_CLASSES,
   ONNX_FDI_TOOTH_CLASSES,
   parseYoloFdiTeethOutput,
   parseYoloOnnxOutput,
@@ -159,4 +162,65 @@ test('remapBoxToCropSpace converts full-image 0..1000 boxes into cropped 0..1000
   const fdiRes = await runOnnxFdiToothDetection({ rgba, width: 64, height: 64 });
   assert.deepEqual(fdiRes.teeth, []);
   assert.equal(fdiRes.backend, 'none');
+});
+
+test('parseYoloOnnxOutput auto-decodes 3-class DENTEX/OralXrays-9 [1, 7, N] layout', () => {
+  const meta = {
+    scale: 0.64,
+    padX: 0,
+    padY: 160,
+    inputSize: 640,
+    origW: 1000,
+    origH: 500,
+  };
+  const N = 3;
+  const data = new Float32Array(7 * N);
+  const setVal = (row: number, col: number, v: number) => {
+    data[row * N + col] = v;
+  };
+  // Anchor 0: Periapical Lesion (class 1)
+  setVal(0, 0, 200); setVal(1, 0, 260); setVal(2, 0, 40); setVal(3, 0, 50);
+  setVal(4 + 1, 0, 0.77);
+  // Anchor 1: Impacted Tooth (class 2)
+  setVal(0, 1, 520); setVal(1, 1, 360); setVal(2, 1, 70); setVal(3, 1, 80);
+  setVal(4 + 2, 1, 0.85);
+  // Anchor 2: Cavity below default 0.42 threshold (0.35) -> filtered out
+  setVal(0, 2, 340); setVal(1, 2, 270); setVal(2, 2, 30); setVal(3, 2, 30);
+  setVal(4 + 0, 2, 0.35);
+
+  const dets = parseYoloOnnxOutput(data, [1, 7, N], 1000, 500, meta);
+  assert.equal(dets.length, 2);
+  // Sorted descending by confidence: 0.85 Impacted Tooth first, 0.77 Periapical Lesion second
+  assert.equal(dets[0].className, ONNX_DENTEX_CLASSES[2]); // Impacted Tooth
+  assert.equal(dets[1].className, ONNX_DENTEX_CLASSES[1]); // Periapical Lesion
+});
+
+test('cropRgbaTile and mergeTiledOnnxDetections remap SAHI tiles and deduplicate overlaps', () => {
+  const w = 1000;
+  const h = 500;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  const tile = cropRgbaTile(rgba, w, h, { x: 0.44, y: 0.08, w: 0.56, h: 0.84 });
+  assert.equal(tile.width, 560);
+  assert.equal(tile.height, 420);
+
+  const merged = mergeTiledOnnxDetections(
+    [
+      {
+        detections: [
+          { classIndex: 2, className: 'Impacted Tooth', confidence: 0.72, box2d: [500, 800, 750, 920] },
+        ],
+        cropRect: { x: 0, y: 0, w: 1, h: 1 },
+      },
+      {
+        detections: [
+          // Same tooth inside right tile with higher confidence (0.86) -> wins NMS
+          { classIndex: 2, className: 'Impacted Tooth', confidence: 0.86, box2d: [500, 643, 798, 857] },
+        ],
+        cropRect: { x: 0.44, y: 0.08, w: 0.56, h: 0.84 },
+      },
+    ],
+    0.35
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].confidence, 0.86);
 });

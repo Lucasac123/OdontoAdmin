@@ -107,11 +107,25 @@ export function alignQuadrantFdiDP(
     const aiNum = item.aiToothNumber;
     if (aiNum !== undefined && aiNum >= 11 && aiNum <= 48 && Math.floor(aiNum / 10) === quadrant) {
       const aiSlot = aiNum % 10;
-      if (aiSlot === slot1Based) aiCost = -0.55;
-      else if (Math.abs(aiSlot - slot1Based) === 1) aiCost = 0.12;
-      else aiCost = 0.40;
+      const isLandmarkSlot = aiSlot === 1 || aiSlot === 3 || aiSlot === 6;
+      if (aiSlot === slot1Based) aiCost = isLandmarkSlot ? -0.78 : -0.68;
+      else if (Math.abs(aiSlot - slot1Based) === 1) aiCost = 0.14;
+      else aiCost = 0.45;
     }
-    return posCost + widthCost + aiCost;
+
+    // Penalize assigning slot 8 (wisdom tooth) when <=7 teeth exist in quadrant and no distal gap precedes the last tooth
+    let slot8Penalty = 0;
+    if (
+      slot1Based === 8 &&
+      m <= 7 &&
+      i === m - 1 &&
+      edgeGaps[m - 1] <= safeMedianW * 0.65 &&
+      aiNum !== quadrant * 10 + 8
+    ) {
+      slot8Penalty = 0.55;
+    }
+
+    return posCost + widthCost + aiCost + slot8Penalty;
   };
 
   // DP tables: dp[i][s] for i in 0..m-1, s in 1..8

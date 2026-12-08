@@ -1,3 +1,5 @@
+export type RootMaterialProfile = 'none' | 'thin_canal' | 'wide_metallic';
+
 export interface ToothRadiopacitySignal {
   toothNumber: number;
   box2d: [number, number, number, number];
@@ -8,6 +10,10 @@ export interface ToothRadiopacitySignal {
   hasBrightCrownRestoration: boolean;
   hasRadiopaqueRootMaterial: boolean;
   hasApicalDarkness: boolean;
+  rootBrightWidthRatio: number;
+  rootBrightVerticalCoverage: number;
+  rootMaterialProfile: RootMaterialProfile;
+  isEruptedVerticalMolar: boolean;
 }
 
 export interface RadiopaqueBlobHint {
@@ -123,8 +129,18 @@ export function analyzeDentalArchRadiopacity(
 
   const toothSignals: ToothRadiopacitySignal[] = [];
 
+  const toothHeightsNorm = teeth
+    .map((t) => Math.max(10, t.box2d[2] - t.box2d[0]))
+    .sort((a, b) => a - b);
+  const medianToothHeightNorm =
+    toothHeightsNorm.length > 0
+      ? toothHeightsNorm[Math.floor(toothHeightsNorm.length / 2)]
+      : 160;
+
   for (const tooth of teeth) {
     const [ny1, nx1, ny2, nx2] = tooth.box2d;
+    // Skip malformed/sliver boxes that do not span crown-to-apex
+    if (ny2 - ny1 < 95 || nx2 - nx1 < 18) continue;
     const px1 = clamp(Math.floor((nx1 / 1000) * w), 0, w - 2);
     const px2 = clamp(Math.ceil((nx2 / 1000) * w), px1 + 1, w - 1);
     const py1 = clamp(Math.floor((ny1 / 1000) * h), 0, h - 2);
@@ -135,6 +151,7 @@ export function analyzeDentalArchRadiopacity(
 
     const wholeStats = computeRegionStats(lums, w, px1, py1, px2, py2);
     const q = Math.floor(tooth.toothNumber / 10);
+    const pos = tooth.toothNumber % 10;
     const isUpper = q === 1 || q === 2 || q === 5 || q === 6;
 
     // Split coronal 55% vs radicular 45% + apical 22%
@@ -158,7 +175,8 @@ export function analyzeDentalArchRadiopacity(
     const rootStats = computeRegionStats(lums, w, rootX1, rootY1, rootX2, rootY2);
     const apexStats = computeRegionStats(lums, w, rootX1, apexY1, rootX2, apexY2);
 
-    const crownThresh = Math.min(254, Math.max(archP94, wholeStats.p50 + 40));
+    const localBaseLum = Math.min(wholeStats.p50, archP50 + 30);
+    const crownThresh = Math.min(254, Math.max(archP94, localBaseLum + 40));
     let crownBrightCount = 0;
     for (let y = crownY1; y <= crownY2; y++) {
       const rowOff = y * w;
@@ -169,7 +187,8 @@ export function analyzeDentalArchRadiopacity(
     const crownHighRadiopacityPct =
       crownStats.count > 0 ? Number((crownBrightCount / crownStats.count).toFixed(4)) : 0;
 
-    const rootThresh = Math.min(254, Math.max(archP93, wholeStats.p50 + 38));
+    const rootThresh = Math.min(254, Math.max(archP93, localBaseLum + 38));
+    const metallicThresh = Math.min(254, Math.max(archP96, localBaseLum + 62));
     let rootBrightCount = 0;
     for (let y = rootY1; y <= rootY2; y++) {
       const rowOff = y * w;
@@ -179,6 +198,41 @@ export function analyzeDentalArchRadiopacity(
     }
     const rootCanalRadiopacityPct =
       rootStats.count > 0 ? Number((rootBrightCount / rootStats.count).toFixed(4)) : 0;
+
+    // Measure bright horizontal span across FULL tooth width to separate thin endodontic canals from wide titanium implants
+    const rowWidthFracs: number[] = [];
+    const metallicRowWidthFracs: number[] = [];
+    const totalRootRows = Math.max(1, rootY2 - rootY1 + 1);
+    for (let y = rootY1; y <= rootY2; y++) {
+      const rowOff = y * w;
+      let rowBright = 0;
+      let rowMetallic = 0;
+      for (let x = px1; x <= px2; x++) {
+        const lv = lums[rowOff + x];
+        if (lv >= rootThresh) rowBright++;
+        if (lv >= metallicThresh) rowMetallic++;
+      }
+      if (rowBright > 0) {
+        rowWidthFracs.push(rowBright / bw);
+      }
+      if (rowMetallic > 0) {
+        metallicRowWidthFracs.push(rowMetallic / bw);
+      }
+    }
+    rowWidthFracs.sort((a, b) => a - b);
+    metallicRowWidthFracs.sort((a, b) => a - b);
+    const rootBrightWidthRatio =
+      rowWidthFracs.length > 0
+        ? Number(rowWidthFracs[Math.floor(rowWidthFracs.length / 2)].toFixed(3))
+        : 0;
+    const rootBrightVerticalCoverage = Number(
+      (rowWidthFracs.length / totalRootRows).toFixed(3)
+    );
+    const metallicWidthRatio =
+      metallicRowWidthFracs.length > 0
+        ? metallicRowWidthFracs[Math.floor(metallicRowWidthFracs.length / 2)]
+        : 0;
+    const metallicVerticalCoverage = metallicRowWidthFracs.length / totalRootRows;
 
     const refBoneLum = Math.max(40, wholeStats.p50, archP50);
     const apicalDarknessRatio = Number((apexStats.mean / refBoneLum).toFixed(3));
@@ -191,7 +245,28 @@ export function analyzeDentalArchRadiopacity(
       rootCanalRadiopacityPct >= 0.075 &&
       Math.max(crownStats.p98, rootStats.p98) >= archP50 + 35;
 
+    let rootMaterialProfile: RootMaterialProfile = 'none';
+    if (hasRadiopaqueRootMaterial) {
+      if (
+        metallicWidthRatio >= 0.48 &&
+        metallicVerticalCoverage >= 0.45 &&
+        rootStats.p98 >= Math.max(archP95, archP50 + 60)
+      ) {
+        rootMaterialProfile = 'wide_metallic';
+      } else if (rootBrightWidthRatio > 0 && rootBrightWidthRatio <= 0.44) {
+        rootMaterialProfile = 'thin_canal';
+      }
+    }
+
     const hasApicalDarkness = apexStats.count > 0 && apicalDarknessRatio <= 0.72;
+
+    const normW = Math.max(1, nx2 - nx1);
+    const normH = Math.max(1, ny2 - ny1);
+    const coronalEdgeDist = isUpper ? Math.abs(ny2 - occY) : Math.abs(ny1 - occY);
+    const isEruptedVerticalMolar =
+      pos >= 6 &&
+      normW / normH < 1.05 &&
+      coronalEdgeDist <= Math.max(85, medianToothHeightNorm * 0.65);
 
     toothSignals.push({
       toothNumber: tooth.toothNumber,
@@ -203,6 +278,10 @@ export function analyzeDentalArchRadiopacity(
       hasBrightCrownRestoration,
       hasRadiopaqueRootMaterial,
       hasApicalDarkness,
+      rootBrightWidthRatio,
+      rootBrightVerticalCoverage,
+      rootMaterialProfile,
+      isEruptedVerticalMolar,
     });
   }
 

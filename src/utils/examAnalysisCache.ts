@@ -1,6 +1,6 @@
 import type { RadiographicExam } from '../data/radiologyMockData';
 
-export const CACHE_SCHEMA_VERSION = 'v3';
+export const CACHE_SCHEMA_VERSION = 'v4';
 export const DB_NAME = 'odontoadmin_exam_cache';
 export const STORE_NAME = 'analyses';
 export const MAX_ENTRIES = 30;

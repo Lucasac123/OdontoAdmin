@@ -3,6 +3,7 @@ import { CommonPrintOptions } from './PersonalInfoPrint';
 import { PrintSheet } from '../PrintSheet';
 import { PrintHeader } from '../PrintHeader';
 import { PrintFooter } from '../PrintFooter';
+import { OdontogramArchSvg } from '../../dental/OdontogramArchSvg';
 
 const STATUS_META: Record<
   string,
@@ -143,38 +144,21 @@ export const OdontogramPrint: React.FC<CommonPrintOptions> = ({
     [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38],
   ];
 
-  const ToothIcon = ({ id, tooth }: { id: number; tooth: any }) => {
-    const statuses = getActiveStatuses(tooth);
-    const primary = statuses.find((s) => s !== 'healthy') || 'healthy';
-    const meta = STATUS_META[primary] || STATUS_META.healthy;
-    const isMulti = statuses.filter((s) => s !== 'healthy').length > 1;
+  const pediatricTeeth = [
+    [55, 54, 53, 52, 51, 61, 62, 63, 64, 65],
+    [85, 84, 83, 82, 81, 71, 72, 73, 74, 75],
+  ];
 
-    return (
-      <g>
-        <path
-          d="M5,10 C5,5 10,2 20,2 C30,2 35,5 35,10 L35,35 C35,42 30,48 20,48 C10,48 5,42 5,35 Z"
-          fill={meta.fill}
-          stroke="#18181b"
-          strokeWidth="1.2"
-          fillOpacity={primary === 'healthy' ? 0.15 : 0.9}
-        />
-        {isMulti && (
-          <circle cx="32" cy="8" r="4" fill="#f59e0b" stroke="#ffffff" strokeWidth="1" />
-        )}
-        <text
-          x="20"
-          y="29"
-          textAnchor="middle"
-          fontSize="10.5"
-          fontFamily="sans-serif"
-          fontWeight="bold"
-          fill={meta.textColor}
-        >
-          {id}
-        </text>
-      </g>
-    );
-  };
+  const hasAdultData = Object.entries(teethState).some(([k, t]) => {
+    const id = Number(k);
+    return id >= 11 && id <= 48 && (Boolean(t?.notes) || getActiveStatuses(t).some((s) => s !== 'healthy'));
+  });
+  const hasPediatricData = Object.entries(teethState).some(([k, t]) => {
+    const id = Number(k);
+    return id >= 51 && id <= 85 && (Boolean(t?.notes) || getActiveStatuses(t).some((s) => s !== 'healthy'));
+  });
+  const showAdult = hasAdultData || !hasPediatricData;
+  const showPediatric = hasPediatricData;
 
   const alteredTeeth = Object.entries(teethState)
     .filter(([_, t]: [string, any]) => {
@@ -207,47 +191,28 @@ export const OdontogramPrint: React.FC<CommonPrintOptions> = ({
             Representação Gráfica (Notação FDI)
           </h3>
 
-          <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-200 text-center">
-            <svg viewBox="0 0 780 215" className="w-full h-auto max-w-2xl mx-auto">
-              <g transform="translate(36, 12)">
-                {adultTeeth[0].map((id, index) => (
-                  <g key={id} transform={`translate(${index * 44}, 0)`}>
-                    <ToothIcon id={id} tooth={teethState[id]} />
-                  </g>
-                ))}
-                <text
-                  x="352"
-                  y="70"
-                  textAnchor="middle"
-                  fontSize="9"
-                  fill="#334155"
-                  fontFamily="sans-serif"
-                  fontWeight="800"
-                  letterSpacing="0.2em"
-                >
-                  ARCADA SUPERIOR
-                </text>
-              </g>
-              <g transform="translate(36, 118)">
-                {adultTeeth[1].map((id, index) => (
-                  <g key={id} transform={`translate(${index * 44}, 0)`}>
-                    <ToothIcon id={id} tooth={teethState[id]} />
-                  </g>
-                ))}
-                <text
-                  x="352"
-                  y="70"
-                  textAnchor="middle"
-                  fontSize="9"
-                  fill="#334155"
-                  fontFamily="sans-serif"
-                  fontWeight="800"
-                  letterSpacing="0.2em"
-                >
-                  ARCADA INFERIOR
-                </text>
-              </g>
-            </svg>
+          <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-center space-y-3">
+            {showAdult && (
+              <OdontogramArchSvg
+                teeth={adultTeeth}
+                teethState={teethState}
+                svgPrefix="odontogram-print-adult"
+                isPrint
+              />
+            )}
+            {showPediatric && (
+              <div className={showAdult ? 'pt-2 border-t border-slate-200' : ''}>
+                <p className="text-[8.5px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                  Dentição Decídua (51–85)
+                </p>
+                <OdontogramArchSvg
+                  teeth={pediatricTeeth}
+                  teethState={teethState}
+                  svgPrefix="odontogram-print-pediatric"
+                  isPrint
+                />
+              </div>
+            )}
 
             {/* Legenda de Cores */}
             <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-wrap justify-center gap-x-4 gap-y-1.5 text-[8.5px] text-slate-700">

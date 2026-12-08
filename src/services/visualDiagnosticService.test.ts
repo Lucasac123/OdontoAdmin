@@ -15,14 +15,19 @@ import {
   updateCachedExam,
 } from '../utils/examAnalysisCache';
 import { alignQuadrantFdiDP } from '../utils/fdiAlignment';
+import { analyzeDentalArchRadiopacity } from '../utils/radiopacityAnalyzer';
 import {
   assignFdiWithMissingInfo,
+  buildGroundedClinicalSummary,
   buildPatientFriendlyExplanation,
+  deduplicateSegments,
   enforceFindingAnatomicalGeometry,
+  estimateAnteriorMidlineX,
   filterAnatomicalOutliers,
   getFindingVisualStyle,
   normalizeFindingType,
   parseSegmentationResponse,
+  reconcileBiologicalConflicts,
   resolveVisualModel,
   shouldRunBackgroundZoom,
 } from './visualDiagnosticCore';
@@ -200,9 +205,21 @@ test('examAnalysisCache computes deterministic keys, strips heavy image fields, 
   await clearExamAnalysisCache();
 });
 
-test('shouldRunBackgroundZoom triggers only for panoramic/FMX with critical/high or <85% confidence', () => {
-  const highConfModerate = [makeFinding({ severity: 'moderate', probability: 92 })];
-  assert.equal(shouldRunBackgroundZoom('panoramica', highConfModerate), false);
+test('shouldRunBackgroundZoom triggers on high-impact or <85% findings on panoramic/FMX, skipping low-risk high-conf restorations', () => {
+  const highConfRestoration = [
+    makeFinding({ type: 'restoration', severity: 'low', probability: 94 }),
+  ];
+  assert.equal(shouldRunBackgroundZoom('panoramica', highConfRestoration), false);
+
+  const highConfImplant = [
+    makeFinding({ type: 'implant', severity: 'moderate', probability: 92 }),
+  ];
+  assert.equal(shouldRunBackgroundZoom('panoramica', highConfImplant), true);
+
+  const highConfEndo = [
+    makeFinding({ type: 'endodontic', severity: 'low', probability: 95 }),
+  ];
+  assert.equal(shouldRunBackgroundZoom('panoramica', highConfEndo), true);
 
   const periapicalCritical = [makeFinding({ severity: 'critical', probability: 95 })];
   assert.equal(shouldRunBackgroundZoom('periapical', periapicalCritical), false);
@@ -210,7 +227,7 @@ test('shouldRunBackgroundZoom triggers only for panoramic/FMX with critical/high
   const panoCritical = [makeFinding({ severity: 'critical', probability: 95 })];
   assert.equal(shouldRunBackgroundZoom('panoramica', panoCritical), true);
 
-  const fmxUncertain = [makeFinding({ severity: 'low', probability: 78 })];
+  const fmxUncertain = [makeFinding({ type: 'restoration', severity: 'low', probability: 78 })];
   assert.equal(shouldRunBackgroundZoom('radiodontica', fmxUncertain), true);
 
   const anatomicalOnly = [
@@ -441,4 +458,134 @@ test('enforceFindingAnatomicalGeometry re-anchors orbit-drifted 18 and snaps mes
 
   assert.deepEqual(corrected[0].box2d, [290, 120, 430, 175]);
   assert.deepEqual(corrected[1].box2d, [560, 100, 740, 175]);
+});
+
+test('deduplicateSegments rejects flat pancake strips and stacked horizontal slices in panoramic mode', () => {
+  const deduped = deduplicateSegments(
+    [
+      // Flat pancake strip (w=180, h=22 -> ratio > 8)
+      { box2d: [600, 760, 622, 940], label: 'lower tooth 31', toothNumber: 31 },
+      // Stacked overlapping slices on same X interval
+      { box2d: [520, 760, 610, 825], label: 'lower tooth 36', toothNumber: 36 },
+      { box2d: [545, 762, 635, 824], label: 'lower tooth 37', toothNumber: 37 },
+      // Distinct adjacent premolar
+      { box2d: [520, 680, 740, 735], label: 'lower tooth 35', toothNumber: 35 },
+    ],
+    'panoramica'
+  );
+  assert.equal(deduped.length, 2);
+});
+
+test('analyzeDentalArchRadiopacity distinguishes thin_canal from wide_metallic and detects erupted vertical molars', () => {
+  const w = 200;
+  const h = 100;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  // Fill bone background at lum 90
+  for (let i = 0; i < w * h; i++) {
+    rgba[i * 4] = 90;
+    rgba[i * 4 + 1] = 90;
+    rgba[i * 4 + 2] = 90;
+    rgba[i * 4 + 3] = 255;
+  }
+  const paintRect = (x1: number, y1: number, x2: number, y2: number, lum: number) => {
+    for (let y = y1; y <= y2; y++) {
+      for (let x = x1; x <= x2; x++) {
+        const idx = (y * w + x) * 4;
+        rgba[idx] = lum;
+        rgba[idx + 1] = lum;
+        rgba[idx + 2] = lum;
+      }
+    }
+  };
+  // Tooth 24 (x=120..140, y=20..48): thin bright canal (~20% width) in upper root band (y=20..33)
+  paintRect(128, 21, 131, 35, 240);
+  // Tooth 25 (x=150..170, y=20..48): wide solid titanium implant (~70% width) across root band
+  paintRect(153, 21, 166, 42, 245);
+
+  const analysis = analyzeDentalArchRadiopacity(
+    rgba,
+    w,
+    h,
+    [
+      { toothNumber: 24, box2d: [200, 600, 480, 700] },
+      { toothNumber: 25, box2d: [200, 750, 480, 850] },
+      { toothNumber: 47, box2d: [510, 120, 760, 200] },
+    ],
+    500
+  );
+  const sig24 = analysis.toothSignals.find((s) => s.toothNumber === 24)!;
+  const sig25 = analysis.toothSignals.find((s) => s.toothNumber === 25)!;
+  const sig47 = analysis.toothSignals.find((s) => s.toothNumber === 47)!;
+  assert.equal(sig24.rootMaterialProfile, 'thin_canal');
+  assert.equal(sig25.rootMaterialProfile, 'wide_metallic');
+  assert.equal(sig47.isEruptedVerticalMolar, true);
+});
+
+test('alignQuadrantFdiDP avoids shifting 7th tooth into slot 8 when no wisdom tooth exists', () => {
+  const candidates = [0, 1, 2, 3, 4, 5, 6].map((i) => ({
+    box2d: [530, 460 - i * 48, 760, 495 - i * 48] as [number, number, number, number],
+  }));
+  const aligned = alignQuadrantFdiDP(candidates, 4, 500, 420, 40);
+  assert.deepEqual(
+    aligned.assignments.map((a) => a.toothNumber),
+    [41, 42, 43, 44, 45, 46, 47]
+  );
+});
+
+test('estimateAnteriorMidlineX resists asymmetric missing posterior molars', () => {
+  const segments = [
+    // Full Q1 (11..18) + only anterior Q2 (21..23) -> bounding-box center would shift far left!
+    ...[11, 12, 13, 14, 15, 16, 17, 18].map((n, i) => ({
+      box2d: [220, 455 - i * 45, 440, 490 - i * 45] as [number, number, number, number],
+      label: `upper tooth ${n}`,
+      toothNumber: n,
+    })),
+    ...[21, 22, 23].map((n, i) => ({
+      box2d: [220, 510 + i * 45, 440, 545 + i * 45] as [number, number, number, number],
+      label: `upper tooth ${n}`,
+      toothNumber: n,
+    })),
+  ];
+  const mid = estimateAnteriorMidlineX(segments, 500);
+  assert.ok(mid >= 490 && mid <= 510, `Expected midline ~500, got ${mid}`);
+});
+
+test('reconcileBiologicalConflicts and buildGroundedClinicalSummary resolve contradictions cleanly', () => {
+  const findings = [
+    makeFinding({ id: 'f-imp', toothNumber: 24, type: 'implant', label: 'Implante 24', probability: 90, box2d: [250, 610, 430, 660] }),
+    makeFinding({ id: 'f-endo', toothNumber: 24, type: 'endodontic', label: 'Canal 24', probability: 88, box2d: [250, 610, 430, 660] }),
+    makeFinding({ id: 'f-miss', toothNumber: 16, type: 'missing', label: 'Ausente 16', probability: 80, box2d: undefined }),
+    makeFinding({ id: 'f-rest', toothNumber: 16, type: 'restoration', label: 'Restauração 16', probability: 92, box2d: [250, 220, 430, 280] }),
+  ];
+  const radSignals = [
+    {
+      toothNumber: 24,
+      box2d: [250, 610, 430, 660] as [number, number, number, number],
+      crownPeakLum: 220,
+      crownHighRadiopacityPct: 0.1,
+      rootCanalRadiopacityPct: 0.15,
+      apicalDarknessRatio: 1.0,
+      hasBrightCrownRestoration: true,
+      hasRadiopaqueRootMaterial: true,
+      hasApicalDarkness: false,
+      rootBrightWidthRatio: 0.22,
+      rootBrightVerticalCoverage: 0.65,
+      rootMaterialProfile: 'thin_canal' as const,
+      isEruptedVerticalMolar: false,
+    },
+  ];
+  const reconciled = reconcileBiologicalConflicts(findings, [], radSignals);
+  assert.equal(reconciled.some((f) => f.type === 'implant'), false);
+  assert.equal(reconciled.some((f) => f.type === 'endodontic' && f.toothNumber === 24), true);
+  assert.equal(reconciled.some((f) => f.type === 'missing' && f.toothNumber === 16), false);
+
+  const summary = buildGroundedClinicalSummary({
+    findings: reconciled,
+    detectedTeeth: [],
+    modalityLabel: 'Panorâmica Digital',
+    originalSummary: 'Exame evidenciando implante osseointegrado no dente 24 e dente 48 incluso.',
+  });
+  assert.doesNotMatch(summary, /implante/i);
+  assert.doesNotMatch(summary, /incluso/i);
+  assert.match(summary, /tratamento endodôntico/i);
 });

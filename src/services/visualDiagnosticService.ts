@@ -46,11 +46,13 @@ import {
   box2dToPolygon,
   boxCenter,
   boxIoU,
+  buildGroundedClinicalSummary,
   buildPatientFriendlyExplanation,
   clampCoord,
   correctToothQuadrant,
   deduplicateSegments,
   enforceFindingAnatomicalGeometry,
+  estimateAnteriorMidlineX,
   type FindingCategory,
   type FindingVisualStyle,
   getActualQuadrant,
@@ -63,6 +65,7 @@ import {
   parseBox2d,
   parseSegmentationResponse,
   type RawSegmentationMask,
+  reconcileBiologicalConflicts,
   resolveVisualModel,
   shouldRunBackgroundZoom,
   TYPE_PRIORITY,
@@ -72,6 +75,7 @@ import {
 export {
   assignFdiToSegmentedTeeth,
   assignFdiWithMissingInfo,
+  buildGroundedClinicalSummary,
   buildPatientFriendlyExplanation,
   deduplicateSegments,
   type FindingCategory,
@@ -80,6 +84,7 @@ export {
   normalizeFindingType,
   parseSegmentationResponse,
   type RawSegmentationMask,
+  reconcileBiologicalConflicts,
   resolveVisualModel,
   shouldRunBackgroundZoom,
   updateFindingOverlayFromBox2d,
@@ -198,7 +203,7 @@ async function runFastBoxDetection(
       mediaResolution: 'MEDIA_RESOLUTION_HIGH',
       responseMimeType: 'application/json',
       responseSchema: TOOTH_SEG_RESPONSE_SCHEMA,
-      thinkingConfig: { thinkingBudget: 256 },
+      thinkingConfig: { thinkingBudget: 512 },
     },
     signal
   );
@@ -259,7 +264,11 @@ const CLINICAL_EXAM_RESPONSE_SCHEMA = {
       items: {
         type: 'OBJECT',
         properties: {
-          toothNumber: { type: 'INTEGER' },
+          toothNumber: {
+            type: 'INTEGER',
+            description:
+              'Número FDI inteiro do dente envolvido (11..48 ou 51..85); use 0 apenas para estruturas anatômicas sem dente específico',
+          },
           structureName: { type: 'STRING' },
           type: {
             type: 'STRING',
@@ -314,6 +323,7 @@ const CLINICAL_EXAM_RESPONSE_SCHEMA = {
           },
         },
         required: [
+          'toothNumber',
           'structureName',
           'type',
           'label',
@@ -429,7 +439,24 @@ const CROP_VERIFICATION_SCHEMA = {
     properties: {
       findingId: { type: 'STRING' },
       toothNumber: { type: 'INTEGER' },
+      correctedToothNumber: { type: 'INTEGER' },
       confirmed: { type: 'BOOLEAN' },
+      refinedType: {
+        type: 'STRING',
+        enum: [
+          'caries',
+          'endodontic',
+          'periapical',
+          'bone_loss',
+          'impacted',
+          'implant',
+          'pontic',
+          'tooth_germ',
+          'restoration',
+          'missing',
+          'healthy',
+        ],
+      },
       refinedProbability: { type: 'NUMBER' },
       refinedSeverity: {
         type: 'STRING',
@@ -442,7 +469,7 @@ const CROP_VERIFICATION_SCHEMA = {
         items: { type: 'INTEGER' },
       },
     },
-    required: ['toothNumber', 'confirmed', 'refinedProbability', 'refinedSeverity'],
+    required: ['findingId', 'confirmed', 'refinedProbability', 'refinedSeverity'],
   },
 };
 
@@ -515,7 +542,7 @@ async function segmentTeethForExam(params: {
   };
 
   const fallbackBoxRules =
-    'Detect every individual tooth, dental implant, pontic, or developing tooth germ (complete crown and roots/threads, never merging two teeth and never splitting one tooth; ignore jawbone and soft tissue). Output ONLY a JSON array where each entry has "box_2d": [ymin, xmin, ymax, xmax] (0..1000), "toothNumber" (FDI integer), and "label" ("upper tooth <FDI>" or "lower tooth <FDI>").';
+    'Detect every individual tooth, dental implant, pontic, or developing tooth germ. Each box MUST span BOTH the full crown AND full root apex (typical tooth height in this strip is 350..680 out of 1000, never tiny partial crown-only slices; never merge two teeth and never split one tooth; ignore jawbone and soft tissue). Output ONLY a JSON array where each entry has "box_2d": [ymin, xmin, ymax, xmax] (0..1000), "toothNumber" (FDI integer), and "label" ("upper tooth <FDI>" or "lower tooth <FDI>").';
 
   if (modality === 'panoramica') {
     if (mode === 'fast_boxes' && croppedDataUrl) {
@@ -527,13 +554,17 @@ async function segmentTeethForExam(params: {
       const stripQuality = 0.88;
 
       const [upperTile, lowerTile] = await Promise.all([
-        cropRegionForAI(croppedDataUrl, upperStripRect, stripMaxDim, stripQuality),
-        cropRegionForAI(croppedDataUrl, lowerStripRect, stripMaxDim, stripQuality),
+        cropRegionForAI(croppedDataUrl, upperStripRect, stripMaxDim, stripQuality, {
+          enhanceClahe: true,
+        }),
+        cropRegionForAI(croppedDataUrl, lowerStripRect, stripMaxDim, stripQuality, {
+          enhanceClahe: true,
+        }),
       ]);
 
       if (upperTile && lowerTile) {
-        const upperBoxPrompt = `${fallbackBoxRules} Focus ONLY on the UPPER dental arch (maxilla: patient right Q1 18..11 / 55..51 on the left side of the image to patient left Q2 21..28 / 61..65 on the right side, including impacted upper wisdom teeth 18/28; ignore eye orbits and cranial bone). Format every label strictly as "upper tooth <FDI>".`;
-        const lowerBoxPrompt = `${fallbackBoxRules} Focus ONLY on the LOWER dental arch (mandible: patient right Q4 48..41 / 85..81 on the left side of the image to patient left Q3 31..38 / 71..75 on the right side, including horizontal/mesioangular impacted wisdom teeth 38/48; ignore lower mandible cortex border). Format every label strictly as "lower tooth <FDI>".`;
+        const upperBoxPrompt = `${fallbackBoxRules} Focus ONLY on the UPPER dental arch (maxilla: patient right Q1 18..11 / 55..51 on the left side of the image to patient left Q2 21..28 / 61..65 on the right side). Anchor the anatomical dental midline first (11 and 21), count mesial-to-distal skipping any edentulous gaps, and ONLY assign 18 or 28 if a genuine 3rd molar exists distal to the 2nd molar; ignore eye orbits and cranial bone. Format every label strictly as "upper tooth <FDI>".`;
+        const lowerBoxPrompt = `${fallbackBoxRules} Focus ONLY on the LOWER dental arch (mandible: patient right Q4 48..41 / 85..81 on the left side of the image to patient left Q3 31..38 / 71..75 on the right side). Anchor the anatomical dental midline first (41 and 31), count mesial-to-distal skipping any edentulous gaps, and ONLY assign 38 or 48 if a genuine 3rd molar exists distal to the 2nd molar; ignore lower mandible cortex border. Format every label strictly as "lower tooth <FDI>".`;
 
         // Run sequentially to stay gentle on free-tier RPM while maximizing per-tooth accuracy
         const upperSegs = await runRegion(
@@ -758,25 +789,42 @@ async function segmentTeethForExam(params: {
 async function verifyFindingsWithZoomCrops(
   originalDataUrl: string,
   findings: RadiographicFinding[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  radiopacitySignals: ToothRadiopacitySignal[] = []
 ): Promise<{ findings: RadiographicFinding[]; verified: boolean }> {
   throwIfAborted(signal);
   const priorityTypes = new Set<FindingCategory>([
+    'implant',
+    'impacted',
+    'endodontic',
     'periapical',
     'caries',
     'bone_loss',
-    'endodontic',
   ]);
+  const zoomPriorityOrder: Record<FindingCategory, number> = {
+    implant: 1,
+    impacted: 2,
+    periapical: 3,
+    endodontic: 4,
+    caries: 5,
+    bone_loss: 6,
+    pontic: 7,
+    restoration: 8,
+    tooth_germ: 9,
+    missing: 10,
+    anatomical: 11,
+    healthy: 12,
+  };
   const candidates = findings
     .filter(
       (f) =>
-        typeof f.toothNumber === 'number' &&
         Array.isArray(f.box2d) &&
         f.type !== 'anatomical' &&
         f.type !== 'missing' &&
+        f.type !== 'healthy' &&
         (priorityTypes.has(f.type) || f.probability < 88)
     )
-    .sort((a, b) => (TYPE_PRIORITY[a.type] ?? 99) - (TYPE_PRIORITY[b.type] ?? 99))
+    .sort((a, b) => (zoomPriorityOrder[a.type] ?? 99) - (zoomPriorityOrder[b.type] ?? 99))
     .slice(0, 6);
 
   if (candidates.length === 0) {
@@ -787,7 +835,7 @@ async function verifyFindingsWithZoomCrops(
     originalDataUrl,
     candidates.map((c) => ({
       findingId: c.id,
-      toothNumber: c.toothNumber!,
+      toothNumber: c.toothNumber,
       box2d: c.box2d!,
       hint: getFindingVisualStyle(c.type, c.severity).shortTag,
     }))
@@ -798,25 +846,45 @@ async function verifyFindingsWithZoomCrops(
 
   throwIfAborted(signal);
 
+  const radByTooth = new Map<number, ToothRadiopacitySignal>(
+    radiopacitySignals.map((s) => [s.toothNumber, s])
+  );
   const summaryLines = candidates
-    .map(
-      (c) =>
-        `- [findingId: ${c.id}] Dente ${c.toothNumber} (${getFindingVisualStyle(c.type, c.severity).labelPt}): ${c.label}`
-    )
+    .map((c) => {
+      const rad = c.toothNumber ? radByTooth.get(c.toothNumber) : undefined;
+      const radParts: string[] = [];
+      if (rad?.rootMaterialProfile === 'thin_canal') {
+        radParts.push('material radiopaco fino central — compatível com canal/pino');
+      } else if (rad?.rootMaterialProfile === 'wide_metallic') {
+        radParts.push('bloco metálico largo na região radicular');
+      }
+      if (c.type === 'impacted' && rad?.isEruptedVerticalMolar) {
+        radParts.push('molar erupcionado verticalizado no plano oclusal — só confirme impacted se estiver claramente retido/submerso no osso');
+      }
+      const radHint = radParts.length > 0 ? ` [Física local: ${radParts.join('; ')}]` : '';
+      const targetDesc = c.toothNumber ? `Dente ${c.toothNumber}` : `Região (${c.structureName})`;
+      return `- [findingId: ${c.id}] ${targetDesc} (${getFindingVisualStyle(c.type, c.severity).labelPt}, tipo=${c.type}): ${c.label}${radHint}`;
+    })
     .join('\n');
 
-  const zoomPrompt = `Você está revisando recortes em ALTA AMPLIAÇÃO (contact sheet) dos dentes suspeitos identificados anteriormente:
+  const zoomPrompt = `Você é um auditor sênior em Radiologia Odontológica revisando recortes em ALTA AMPLIAÇÃO (contact sheet) dos achados suspeitos abaixo:
 ${summaryLines}
 
-Para cada quadro identificado como "DENTE <FDI>" na imagem:
-1. Avalie cuidadosamente se há evidência radiográfica real (cárie em esmalte/dentina, rarefação/lesão periapical, tratamento endodôntico, perda óssea) ou se trata-se de falso positivo por sobreposição anatômica (ex: espaço aéreo palatoglosso, forame mentual, sombra cervical/burnout).
-2. Retorne JSON array com um item por achado analisado:
+SEJA RIGOROSO E ADVERSARIAL (elimine falsos positivos e corrija confusões):
+Para cada quadro identificado como "DENTE <FDI>" na folha:
+1. Se o achado prévio for IMPLANTE ("implant"): verifique se há roscas metálicas sólidas de titânio diretamente no osso SEM raiz dentária natural nem ligamento periodontal. Se na verdade houver raiz dentária natural com obturação endodôntica fina (guta-percha) e/ou pino metálico intrarradicular, defina "confirmed": true e "refinedType": "endodontic", reescrevendo "refinedLabel" e "refinedLocationDesc". Se for dente hígido/restaurado sem implante nem canal, defina "confirmed": false e "refinedType": "healthy" (ou "restoration").
+2. Se o achado prévio for INCLUSO/IMPACTADO ("impacted"): verifique se o dente está realmente retido dentro do osso/submerso ou severamente angulado contra o vizinho. Se for um molar normalmente erupcionado no plano oclusal e verticalizado, defina "confirmed": false e "refinedType": "healthy" (ou "restoration").
+3. Se o achado prévio for ENDODONTIA ("endodontic"): confirme se há material obturador branco radiopaco visível dentro do(s) conduto(s) radicular(es). Se a polpa/canal estiver radiolúcido normal (sem obturação), defina "confirmed": false e "refinedType": "healthy". Se em vez de raiz natural com canal houver um parafuso/cilindro metálico largo de titânio com roscas diretamente no osso (sem raiz natural nem ligamento periodontal), defina "confirmed": true e "refinedType": "implant".
+4. Se for CÁRIE ("caries") ou PERIAPICAL ("periapical") ou PERDA ÓSSEA ("bone_loss"): diferencie lesão real de artefatos/sobreposição anatômica (espaço aéreo palatoglosso, forame mentual, recesso do seio maxilar, burnout cervical).
+5. Retorne JSON array com um item por achado analisado:
    - "findingId": ID exato listado acima (ex: "${candidates[0]?.id || ''}").
    - "toothNumber": número FDI inteiro do quadro.
-   - "confirmed": true se o achado é real, false se for falso positivo ou artefato.
+   - "correctedToothNumber": opcional se o número FDI real do dente na arcada precisar de correção.
+   - "confirmed": true se existe achado real (mesmo se reclassificado via refinedType), false se o dente está normal/falso positivo.
+   - "refinedType": categoria final correta ("caries" | "endodontic" | "periapical" | "bone_loss" | "impacted" | "implant" | "pontic" | "tooth_germ" | "restoration" | "missing" | "healthy").
    - "refinedProbability": inteiro 0..100 após inspeção em zoom.
    - "refinedSeverity": "low" | "moderate" | "high" | "critical".
-   - "refinedLabel" / "refinedLocationDesc": opcional em português caso precise refinar o achado.
+   - "refinedLabel" / "refinedLocationDesc": descrição precisa em português do Brasil.
    - "lesion_box_2d": opcional [ymin, xmin, ymax, xmax] (0..1000 nas coordenadas DA PRÓPRIA FOLHA DE RECORTE) delimitando apenas a lesão focal confirmada dentro daquele quadro.`;
 
   const res = await generateContent(
@@ -885,10 +953,31 @@ Para cada quadro identificado como "DENTE <FDI>" na imagem:
     else if (refinedProb > 0 && refinedProb <= 1) refinedProb *= 100;
     refinedProb = Math.max(1, Math.min(100, Math.round(refinedProb)));
 
-    // Drop confirmed false positives (e.g. palatoglossal air space or cervical burnout)
-    if (!confirmed && refinedProb < 35) {
+    const nextLabel =
+      typeof item?.refinedLabel === 'string' && item.refinedLabel.trim()
+        ? item.refinedLabel.trim()
+        : f.label;
+    const nextLocationDesc =
+      typeof item?.refinedLocationDesc === 'string' && item.refinedLocationDesc.trim()
+        ? item.refinedLocationDesc.trim()
+        : f.locationDesc;
+
+    const rawRefinedType = typeof item?.refinedType === 'string' ? item.refinedType.trim().toLowerCase() : '';
+    const nextType: FindingCategory = rawRefinedType
+      ? normalizeFindingType(rawRefinedType, nextLabel, nextLocationDesc)
+      : f.type;
+
+    // Drop confirmed false positives or teeth reclassified as healthy
+    if (nextType === 'healthy' || !confirmed || refinedProb < 40) {
       continue;
     }
+
+    const correctedTooth = normalizeToothNumber(item?.correctedToothNumber);
+    const nextToothNumber = correctedTooth ?? f.toothNumber;
+    const nextStructureName =
+      nextToothNumber && nextType !== 'anatomical'
+        ? `Dente ${nextToothNumber}`
+        : f.structureName;
 
     const nextSeverity =
       item?.refinedSeverity === 'low' ||
@@ -898,7 +987,7 @@ Para cada quadro identificado como "DENTE <FDI>" na imagem:
         ? item.refinedSeverity
         : f.severity;
 
-    const style = getFindingVisualStyle(f.type, nextSeverity);
+    const style = getFindingVisualStyle(nextType, nextSeverity);
     let nextLesionOverlay = f.lesionOverlay;
     const parsedSheetBox = parseBox2d(item?.lesion_box_2d);
     if (confirmed && parsedSheetBox) {
@@ -913,31 +1002,35 @@ Para cada quadro identificado como "DENTE <FDI>" na imagem:
       }
     }
 
-    const nextLabel =
-      typeof item?.refinedLabel === 'string' && item.refinedLabel.trim()
-        ? item.refinedLabel.trim()
-        : f.label;
-    const nextLocationDesc =
-      typeof item?.refinedLocationDesc === 'string' && item.refinedLocationDesc.trim()
-        ? item.refinedLocationDesc.trim()
-        : f.locationDesc;
+    const finalLabel =
+      nextType !== f.type && nextLabel === f.label
+        ? style.labelPt
+        : nextLabel;
 
     updated.push({
       ...f,
+      toothNumber: nextToothNumber,
+      structureName: nextStructureName,
+      type: nextType,
       probability: refinedProb,
       severity: nextSeverity,
-      label: nextLabel,
+      label: finalLabel,
       locationDesc: nextLocationDesc,
       confidenceLabel: 'Set-of-Mark + Zoom Clínico',
       patientFriendlyExplanation: buildPatientFriendlyExplanation({
-        type: f.type,
-        toothNumber: f.toothNumber,
-        structureName: f.structureName,
-        label: nextLabel,
+        type: nextType,
+        toothNumber: nextToothNumber,
+        structureName: nextStructureName,
+        label: finalLabel,
         severity: nextSeverity,
         locationDesc: nextLocationDesc,
       }),
       lesionOverlay: nextLesionOverlay,
+      overlay: {
+        ...f.overlay,
+        strokeColor: style.strokeColor,
+        fillColor: style.fillColor,
+      },
     });
   }
 
@@ -1198,8 +1291,16 @@ function normalizeRawFindingRecord(params: {
         const mC = boxCenter(mapped.box2d);
         const mappedIou = boxIoU(chosenBox, mapped.box2d);
         const mappedDist = Math.hypot(cx - mC.cx, cy - mC.cy);
+        const sameColumnWrongArch =
+          expectedQ != null &&
+          Math.abs(cx - mC.cx) <= 55 &&
+          getActualQuadrant(cx, cy, midX, occY) !== expectedQ;
+        const rootFindingShortBox =
+          (findingType === 'endodontic' || findingType === 'implant') &&
+          Math.abs(cx - mC.cx) <= 45 &&
+          chosenBox[2] - chosenBox[0] < (mapped.box2d[2] - mapped.box2d[0]) * 0.65;
 
-        if (mappedIou >= 0.28 || mappedDist < 28) {
+        if (mappedIou >= 0.28 || mappedDist < 28 || sameColumnWrongArch || rootFindingShortBox) {
           chosenBox = mapped.box2d;
           chosenMask = mapped.maskDataUrl;
         } else if (
@@ -1223,6 +1324,13 @@ function normalizeRawFindingRecord(params: {
     } else if (bestToothMatch && bestIou >= 0.38 && bestDist < 28) {
       chosenBox = bestToothMatch.box2d;
       chosenMask = bestToothMatch.maskDataUrl;
+      if (!toothNumber) {
+        toothNumber = bestToothMatch.toothNumber;
+        refinedByMatch = true;
+      }
+    } else if (!toothNumber && bestToothMatch && bestIou >= 0.25) {
+      toothNumber = bestToothMatch.toothNumber;
+      refinedByMatch = true;
     }
   }
 
@@ -1342,6 +1450,8 @@ function mapOnnxClassToFindingType(cls: OnnxDentalDetection['className']): Findi
   switch (cls) {
     case 'Cavity':
       return 'caries';
+    case 'Periapical Lesion':
+      return 'periapical';
     case 'Fillings':
       return 'restoration';
     case 'Impacted Tooth':
@@ -1365,23 +1475,14 @@ function fuseOnnxDetectionsWithFindings(params: {
     findings,
     detectedTeeth,
     onnxDetections,
-    radiopacityByTooth,
     modality,
     dentitionType,
-    clinicalSummary = '',
     nowTs,
   } = params;
   if (modality !== 'panoramica' || dentitionType === 'mixed' || onnxDetections.length === 0) {
     return findings;
   }
 
-  const summaryRulesOutImplants =
-    /n[aã]o\s+h[aá][^.]*implante|sem\s+(?:evid[eê]ncias?\s+de\s+|sinais?\s+de\s+)?implante|aus[eê]ncia\s+de\s+implante/i.test(
-      clinicalSummary
-    );
-  const endoTeethSet = new Set(
-    findings.filter((f) => f.type === 'endodontic' && f.toothNumber).map((f) => f.toothNumber as number)
-  );
   const findingsTeethSet = new Set(
     findings.filter((f) => f.type !== 'healthy' && f.toothNumber).map((f) => f.toothNumber as number)
   );
@@ -1399,11 +1500,7 @@ function fuseOnnxDetectionsWithFindings(params: {
       const iou = boxIoU(det.box2d, f.box2d);
       const fCenter = boxCenter(f.box2d);
       const dist = Math.hypot(detCenter.cx - fCenter.cx, detCenter.cy - fCenter.cy);
-      const compatible =
-        f.type === mappedType ||
-        // 4-class YOLO model confuses radiopaque endodontic gutta-percha with titanium implants
-        (mappedType === 'implant' && (f.type === 'restoration' || f.type === 'endodontic'));
-      if (compatible && (iou >= 0.15 || dist < 45)) {
+      if (f.type === mappedType && (iou >= 0.15 || dist < 45)) {
         matchedFinding = f;
         break;
       }
@@ -1414,7 +1511,8 @@ function fuseOnnxDetectionsWithFindings(params: {
       continue;
     }
 
-    if (mappedType === 'implant' && summaryRulesOutImplants) {
+    // Never force-inject standalone unverified ONNX Implant, Impacted, or Fillings boxes
+    if (mappedType === 'implant' || mappedType === 'impacted' || mappedType === 'restoration') {
       continue;
     }
 
@@ -1428,21 +1526,8 @@ function fuseOnnxDetectionsWithFindings(params: {
       }
     }
     const toothNumber = bestToothIou >= 0.25 ? matchedTooth?.toothNumber : undefined;
-    const toothRad = toothNumber ? radiopacityByTooth?.get(toothNumber) : undefined;
 
-    const highConfThreshold =
-      det.className === 'Implant'
-        ? 0.72
-        : det.className === 'Impacted Tooth'
-          ? 0.68
-          : det.className === 'Cavity'
-            ? 0.70
-            : toothRad?.hasBrightCrownRestoration
-              ? 0.58
-              : toothRad && !toothRad.hasBrightCrownRestoration
-                ? 0.85
-                : 0.78;
-
+    const highConfThreshold = mappedType === 'periapical' ? 0.62 : 0.65;
     if (det.confidence < highConfThreshold) continue;
 
     // Skip if any existing finding already covers the exact same box
@@ -1450,23 +1535,20 @@ function fuseOnnxDetectionsWithFindings(params: {
       (f) => f.box2d && (boxIoU(det.box2d, f.box2d) >= 0.28 || Math.hypot(detCenter.cx - boxCenter(f.box2d).cx, detCenter.cy - boxCenter(f.box2d).cy) < 35)
     );
     if (alreadyCovered) continue;
-    if (toothNumber && (findingsTeethSet.has(toothNumber) || (mappedType === 'implant' && endoTeethSet.has(toothNumber)))) {
+    if (toothNumber && findingsTeethSet.has(toothNumber)) {
       continue;
     }
     if (toothNumber) findingsTeethSet.add(toothNumber);
-    const style = getFindingVisualStyle(mappedType, det.className === 'Cavity' ? 'moderate' : 'low');
+    const style = getFindingVisualStyle(mappedType, 'moderate');
     const prob = Math.round(Math.min(99, det.confidence * 100));
-    const labelMap: Record<OnnxDentalDetection['className'], string> = {
-      Cavity: 'Lesão cariosa detectada por ONNX',
-      Fillings: 'Restauração detectada por ONNX',
-      'Impacted Tooth': 'Dente incluso/impactado detectado por ONNX',
-      Implant: 'Implante dentário detectado por ONNX',
+    const labelMap: Partial<Record<OnnxDentalDetection['className'], string>> = {
+      Cavity: 'Suspeita de lesão cariosa (triagem ONNX)',
+      'Periapical Lesion': 'Suspeita de lesão periapical (triagem ONNX)',
     };
-    const label = labelMap[det.className];
+    const label = labelMap[det.className] || 'Achado de triagem ONNX';
     const structureName = toothNumber ? `Dente ${toothNumber}` : label;
-    const severity: RadiographicFinding['severity'] =
-      det.className === 'Cavity' || det.className === 'Impacted Tooth' ? 'moderate' : 'low';
-    const locationDesc = `Detecção geométrica local ONNX (${prob}% de confiança) aguardando validação clínica.`;
+    const severity: RadiographicFinding['severity'] = 'moderate';
+    const locationDesc = `Detecção geométrica local ONNX (${prob}% de confiança) para validação clínica.`;
 
     out.push({
       id: `onnx-find-${nowTs}-${addedIdx++}`,
@@ -1542,12 +1624,10 @@ function buildReconciledExamData(params: {
 
   if (!isStl && modality === 'panoramica' && rawToothSegments.length > 0) {
     const validForMid = deduplicateSegments(rawToothSegments, 'panoramica');
-    if (validForMid.length >= 10) {
-      const minSegX = Math.min(...validForMid.map((s) => s.box2d[1]));
-      const maxSegX = Math.max(...validForMid.map((s) => s.box2d[3]));
-      const archCenterX = clampCoord((minSegX + maxSegX) / 2);
-      if (archCenterX >= 360 && archCenterX <= 640) {
-        midX = clampCoord(midX * 0.35 + archCenterX * 0.65);
+    if (validForMid.length >= 6) {
+      const anteriorMid = estimateAnteriorMidlineX(validForMid, midX);
+      if (anteriorMid >= 360 && anteriorMid <= 640) {
+        midX = anteriorMid;
       }
 
       const upperSegs = validForMid.filter((s) => s.label.toLowerCase().includes('upper'));
@@ -1705,6 +1785,8 @@ function buildReconciledExamData(params: {
       occY: remappedArch?.occlusalPlaneY ?? occY,
     });
   }
+
+  findings = reconcileBiologicalConflicts(findings, detectedTeeth, radiopacitySignals);
 
   detectedTeeth = syncDetectedTeethWithFindings(
     segmentedTeethCropped,
@@ -1925,11 +2007,9 @@ export async function analyzeVisualExamWithAI(
 
     if (stage1Segments.length > 0) {
       const validMid = deduplicateSegments(stage1Segments, 'panoramica');
-      if (guessedModality === 'panoramica' && validMid.length >= 8) {
-        const minSegX = Math.min(...validMid.map((s) => s.box2d[1]));
-        const maxSegX = Math.max(...validMid.map((s) => s.box2d[3]));
-        const archCenterX = clampCoord((minSegX + maxSegX) / 2);
-        if (archCenterX >= 360 && archCenterX <= 640) stage1MidX = archCenterX;
+      if (guessedModality === 'panoramica' && validMid.length >= 6) {
+        const anteriorMid = estimateAnteriorMidlineX(validMid, stage1MidX);
+        if (anteriorMid >= 360 && anteriorMid <= 640) stage1MidX = anteriorMid;
         const uppers = validMid.filter((s) => s.label.toLowerCase().includes('upper'));
         const lowers = validMid.filter((s) => s.label.toLowerCase().includes('lower'));
         if (uppers.length >= 3 && lowers.length >= 3) {
@@ -1963,7 +2043,8 @@ export async function analyzeVisualExamWithAI(
     }
   }
 
-  // Wait briefly (max 450ms) for cached/WebGPU pathology ONNX hints & remap into cropRect space
+  // Wait briefly (max 450ms) for cached/WebGPU pathology ONNX hints & map to anatomical teeth/quadrants
+  // (never pass raw [ymin,xmin,ymax,xmax] coordinates so VLMs do not parrot box coordinates blindly)
   let onnxHintsText = '';
   if (shouldRunOnnx) {
     if (!onnxSettled) {
@@ -1971,28 +2052,64 @@ export async function analyzeVisualExamWithAI(
     }
     if (onnxSettled) {
       const earlyOnnx = await onnxPromise;
-      const croppedHints = earlyOnnx.detections
-        .slice(0, 18)
+      const seenHintKeys = new Set<string>();
+      const anatomicalHints = earlyOnnx.detections
+        .filter((d) => {
+          if (d.className === 'Periapical Lesion') return d.confidence >= 0.48;
+          if (d.className === 'Cavity') return d.confidence >= 0.55;
+          if (d.className === 'Impacted Tooth') return d.confidence >= 0.60;
+          return false;
+        })
+        .slice(0, 12)
         .map((d) => {
           const remapped = remapBoxToCropSpace(d.box2d, cropRect);
-          return remapped
-            ? `${d.className} (${Math.round(d.confidence * 100)}%) em [${remapped.join(',')}]`
-            : null;
+          if (!remapped) return null;
+          let matchedTooth: DetectedTooth | undefined;
+          let bestIou = 0;
+          for (const dt of stage1Teeth) {
+            const iou = boxIoU(remapped, dt.box2d);
+            if (iou > bestIou) {
+              bestIou = iou;
+              matchedTooth = dt;
+            }
+          }
+          const { cx, cy } = boxCenter(remapped);
+          const q = getActualQuadrant(cx, cy, stage1MidX, stage1OccY);
+          const loc =
+            matchedTooth && bestIou >= 0.2
+              ? `Dente ${matchedTooth.toothNumber}`
+              : `Quadrante Q${q}`;
+          const key = `${d.className}:${loc}`;
+          if (seenHintKeys.has(key)) return null;
+          seenHintKeys.add(key);
+          return `${loc} (triagem: ${d.className} ${Math.round(d.confidence * 100)}%)`;
         })
         .filter((item): item is string => Boolean(item));
-      if (croppedHints.length > 0) {
-        onnxHintsText = `\nSinais geométricos pré-detectados (ONNX local em coordenadas 0..1000 da imagem atual — confirme visualmente): ${croppedHints.join('; ')}\n`;
+      if (anatomicalHints.length > 0) {
+        onnxHintsText = `\nSinais anatômicos de triagem local (podem ser estruturas normais — confirme ou descarte estritamente pelos pixels da Imagem 1): ${anatomicalHints.join('; ')}\n`;
       }
     }
   }
 
   let radiopacityHintsText = '';
-  if (radiopacityAnalysis) {
+  const stage1MedH =
+    stage1Teeth.length > 0
+      ? stage1Teeth
+          .map((t) => t.box2d[2] - t.box2d[0])
+          .sort((a, b) => a - b)[Math.floor(stage1Teeth.length / 2)]
+      : 0;
+  if (radiopacityAnalysis && stage1MedH >= 110) {
     const brightCrownTeeth = radiopacityAnalysis.toothSignals
       .filter((s) => s.hasBrightCrownRestoration)
       .map((s) => s.toothNumber);
-    const brightRootTeeth = radiopacityAnalysis.toothSignals
-      .filter((s) => s.hasRadiopaqueRootMaterial)
+    const thinCanalTeeth = radiopacityAnalysis.toothSignals
+      .filter((s) => s.rootMaterialProfile === 'thin_canal')
+      .map((s) => s.toothNumber);
+    const wideMetallicTeeth = radiopacityAnalysis.toothSignals
+      .filter((s) => s.rootMaterialProfile === 'wide_metallic')
+      .map((s) => s.toothNumber);
+    const otherRootTeeth = radiopacityAnalysis.toothSignals
+      .filter((s) => s.hasRadiopaqueRootMaterial && s.rootMaterialProfile === 'none')
       .map((s) => s.toothNumber);
     const apicalDarkTeeth = radiopacityAnalysis.toothSignals
       .filter((s) => s.hasApicalDarkness)
@@ -2000,27 +2117,37 @@ export async function analyzeVisualExamWithAI(
     const lines: string[] = [];
     if (brightCrownTeeth.length > 0) {
       lines.push(
-        `- Dentes com alta radiopacidade coronária física (verifique e reporte todas as restaurações/coroas reais): ${brightCrownTeeth.join(', ')}`
+        `- Dentes com alta radiopacidade coronária física (verifique e reporte restaurações/coroas reais): ${brightCrownTeeth.join(', ')}`
       );
     }
-    if (brightRootTeeth.length > 0) {
+    if (thinCanalTeeth.length > 0) {
       lines.push(
-        `- Dentes com material radiopaco intrarradicular físico (verifique canal/pino/implante): ${brightRootTeeth.join(', ')}`
+        `- Dentes com material radiopaco fino e linear no conduto radicular (avalie tratamento endodôntico/pino em raiz natural): ${thinCanalTeeth.join(', ')}`
+      );
+    }
+    if (wideMetallicTeeth.length > 0) {
+      lines.push(
+        `- Regiões com radiopacidade intensa e larga na área radicular (verifique visualmente se corresponde a pino/coroa extensa ou parafuso implantar sem raiz natural): ${wideMetallicTeeth.join(', ')}`
+      );
+    }
+    if (otherRootTeeth.length > 0) {
+      lines.push(
+        `- Dentes com radiopacidade intrarradicular moderada (verifique canal/pino): ${otherRootTeeth.join(', ')}`
       );
     }
     if (apicalDarkTeeth.length > 0) {
       lines.push(
-        `- Dentes com hipotransparência/área radiolúcida periapical relativa (verifique lesão apical ou espaço anatômico): ${apicalDarkTeeth.join(', ')}`
+        `- Dentes com hipotransparência/área radiolúcida periapical relativa (verifique lesão apical ou espaço anatômico normal): ${apicalDarkTeeth.join(', ')}`
       );
     }
     if (lines.length > 0) {
-      radiopacityHintsText = `\nMedições físicas de radiopacidade na imagem:\n${lines.join('\n')}\n`;
+      radiopacityHintsText = `\nMedições físicas de radiopacidade e morfologia na imagem:\n${lines.join('\n')}\n`;
     }
   }
 
   const somAnchorText =
     somBase64 && stage1Teeth.length > 0
-      ? `\nANCORAGEM VISUAL SET-OF-MARK (OBRIGATÓRIO):\n- A imagem enviada contém etiquetas FDI numeradas ([${stage1Teeth.map((t) => t.toothNumber).join(', ')}]) desenhadas diretamente sobre cada dente.\n- Ao reportar achados em qualquer dente marcado, use EXATAMENTE o número FDI visível na etiqueta do dente e sua localização real.\n- Para terceiros molares inclusos/impactados (18, 28, 38, 48), avalie o ângulo REAL do longo eixo em relação ao 2º molar adjacente (vertical, mesioangulado, distoangulado ou horizontal — só descreva "horizontal" se estiver deitado a ~90°).\n`
+      ? `\nIMAGENS ENVIADAS E ANCORAGEM VISUAL SET-OF-MARK:\n- Foram enviadas DUAS imagens: a Imagem 1 é a radiografia LIMPA com realce CLAHE (use-a para examinar detalhes reais de raízes, canais, ligamento periodontal, roscas de implante, cáries e osso sem obstrução); a Imagem 2 é a mesma radiografia com etiquetas FDI de referência ([${stage1Teeth.map((t) => t.toothNumber).join(', ')}]).\n- Use os números FDI da Imagem 2 como guia de localização, MAS corrija se alguma etiqueta estiver claramente deslocada em relação à linha média real (11/21 e 41/31) ou se um 2º molar tiver sido marcado como 3º molar sem siso distal.\n- Para terceiros molares inclusos/impactados (18, 28, 38, 48), só classifique como "impacted" se o dente estiver realmente retido/intraósseo ou angulado; molares erupcionados verticalizados no plano oclusal NÃO são inclusos.\n`
       : '';
 
   // Stage 2/2: Clinical Diagnosis grounded by Set-of-Mark + Radiopacity Physics
@@ -2077,13 +2204,21 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
   );
 
   const clinicalParts: any[] = [];
-  if (!isStl && (somBase64 || aiBase64)) {
+  if (!isStl && aiBase64) {
     clinicalParts.push({
       inlineData: {
-        mimeType: somBase64 ? 'image/jpeg' : aiMimeType,
-        data: somBase64 || aiBase64,
+        mimeType: aiMimeType,
+        data: aiBase64,
       },
     });
+    if (somBase64) {
+      clinicalParts.push({
+        inlineData: {
+          mimeType: 'image/jpeg',
+          data: somBase64,
+        },
+      });
+    }
   }
   clinicalParts.push({ text: clinicalPrompt });
 
@@ -2244,6 +2379,129 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
     effectiveModel,
   });
 
+  let finalFindings = reconciled.findings;
+  let finalDetectedTeeth = reconciled.detectedTeeth;
+  let finalWasRefined = reconciled.wasRefined;
+  let finalSummary = summary;
+  let inlineZoomDone = false;
+
+  const provisionalImplantCandidates: RadiographicFinding[] = [];
+  if (
+    !isStl &&
+    modality === 'panoramica' &&
+    stage1MedH >= 110 &&
+    radiopacityAnalysis?.toothSignals?.length
+  ) {
+    const wideCandidates = radiopacityAnalysis.toothSignals
+      .filter(
+        (s) =>
+          s.rootMaterialProfile === 'wide_metallic' &&
+          s.rootBrightWidthRatio >= 0.55 &&
+          s.rootBrightVerticalCoverage >= 0.40 &&
+          s.rootBrightVerticalCoverage <= 0.92
+      )
+      .sort((a, b) => b.rootBrightWidthRatio - a.rootBrightWidthRatio)
+      .slice(0, 2);
+
+    for (const s of wideCandidates) {
+      const alreadyHasRootFinding = finalFindings.some(
+        (f) => f.toothNumber === s.toothNumber && (f.type === 'implant' || f.type === 'endodontic')
+      );
+      if (alreadyHasRootFinding) continue;
+      const dt = finalDetectedTeeth.find((t) => t.toothNumber === s.toothNumber);
+      if (!dt) continue;
+      const style = getFindingVisualStyle('implant', 'low');
+      const structureName = `Dente ${s.toothNumber}`;
+      const label = 'Suspeita de implante dentário (radiopacidade metálica)';
+      const locationDesc = 'Bloco metálico largo detectado na região radicular para verificação em zoom.';
+      provisionalImplantCandidates.push({
+        id: `rad-implant-${s.toothNumber}`,
+        toothNumber: s.toothNumber,
+        structureName,
+        type: 'implant',
+        label,
+        probability: 65,
+        confidenceLabel: 'Triagem Radiopacidade',
+        severity: 'low',
+        locationDesc,
+        verificationStatus: 'pending',
+        source: 'gemini',
+        patientFriendlyExplanation: buildPatientFriendlyExplanation({
+          type: 'implant',
+          toothNumber: s.toothNumber,
+          structureName,
+          label,
+          severity: 'low',
+          locationDesc,
+        }),
+        box2d: dt.box2d,
+        suggestedTreatments: [],
+        overlay: {
+          type: 'polygon',
+          points: box2dToPolygon(dt.box2d),
+          strokeColor: style.strokeColor,
+          fillColor: style.fillColor,
+          strokeWidth: 2.5,
+        },
+      });
+    }
+  }
+
+  // Run inline adversarial Zoom Crop verification for panoramic/FMX exams before returning
+  if (
+    !isStl &&
+    dataUrl &&
+    (modality === 'panoramica' || modality === 'radiodontica') &&
+    (shouldRunBackgroundZoom(modality, finalFindings) || provisionalImplantCandidates.length > 0) &&
+    !signal?.aborted
+  ) {
+    try {
+      onProgress?.({
+        stage: 'analyzing',
+        label: 'Validando achados em alta ampliação (Zoom IA)...',
+        stepIndex: 3,
+        totalSteps: 3,
+      });
+      const zoomRes = await verifyFindingsWithZoomCrops(
+        dataUrl,
+        [...finalFindings, ...provisionalImplantCandidates],
+        signal,
+        radiopacityAnalysis?.toothSignals || []
+      );
+      if (zoomRes.verified && !signal?.aborted) {
+        const verifiedFindings = zoomRes.findings.filter(
+          (f) => !f.id.startsWith('rad-implant-') || f.confidenceLabel === 'Set-of-Mark + Zoom Clínico'
+        );
+        finalFindings = reconcileBiologicalConflicts(
+          verifiedFindings,
+          finalDetectedTeeth,
+          radiopacityAnalysis?.toothSignals || []
+        );
+        finalDetectedTeeth = syncDetectedTeethWithFindings(
+          finalDetectedTeeth,
+          finalFindings,
+          modality
+        );
+        finalWasRefined = true;
+        inlineZoomDone = true;
+      }
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) throw err;
+      console.warn('Inline zoom verification skipped:', err);
+    }
+  }
+
+  finalSummary = buildGroundedClinicalSummary({
+    findings: finalFindings,
+    detectedTeeth: finalDetectedTeeth,
+    modalityLabel,
+    originalSummary: summary,
+  });
+  const finalBriefChatReply =
+    finalSummary !== summary
+      ? `Identifiquei este arquivo como **${modalityLabel}**. ${finalSummary}`
+      : briefChatReply;
+
   const exam: RadiographicExam = {
     id: `exam-${Date.now()}`,
     patientId,
@@ -2260,23 +2518,23 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
     isAiAnalyzed: true,
     aiError: null,
     analyzedAt: new Date().toLocaleString('pt-BR'),
-    findingsCount: reconciled.findings.length,
-    criticalAlertsCount: reconciled.findings.filter((f) => f.severity === 'critical').length,
-    findings: reconciled.findings,
-    clinicalSummary: summary,
+    findingsCount: finalFindings.length,
+    criticalAlertsCount: finalFindings.filter((f) => f.severity === 'critical').length,
+    findings: finalFindings,
+    clinicalSummary: finalSummary,
     qaHistory: [],
     archGeometry: reconciled.remappedArch,
-    detectedTeeth: reconciled.detectedTeeth,
+    detectedTeeth: finalDetectedTeeth,
     dentitionType,
     modelUsed: effectiveModel,
-    wasRefined: reconciled.wasRefined,
+    wasRefined: finalWasRefined,
     cropBounds,
     fileHash: fileHash || undefined,
     onnxDetectionsCount: onnxDetections.length,
   };
 
   if (cacheKey) {
-    void setCachedExamAnalysis(cacheKey, { exam, briefChatReply });
+    void setCachedExamAnalysis(cacheKey, { exam, briefChatReply: finalBriefChatReply });
   }
 
   onProgress?.({
@@ -2286,14 +2544,18 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
     totalSteps: 3,
   });
 
-  // Non-blocking background refinement: fallback box pass only if Stage 1 yielded nothing, plus CBCT nerve or critical zoom
+  // Non-blocking background refinement: fallback box pass only if Stage 1 yielded nothing, plus CBCT nerve or remaining zoom
   const needsLateBoxes =
     !isStl &&
     SEGMENTABLE_MODALITIES.has(modality) &&
     initialRawSegments.length === 0 &&
     Boolean(aiBase64);
   const needsLateNerve = !isStl && fileType !== 'dcm' && modality === 'tomografia' && Boolean(aiBase64);
-  const needsZoom = !isStl && Boolean(dataUrl) && shouldRunBackgroundZoom(modality, reconciled.findings);
+  const needsZoom =
+    !inlineZoomDone &&
+    !isStl &&
+    Boolean(dataUrl) &&
+    shouldRunBackgroundZoom(modality, finalFindings);
 
   let backgroundRefinement: Promise<RadiographicExam | null> | undefined;
   if ((needsLateBoxes || needsLateNerve || needsZoom) && !signal?.aborted) {
@@ -2356,7 +2618,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
           }
         }
 
-        if (!signal?.aborted && dataUrl && shouldRunBackgroundZoom(modality, workingExam.findings)) {
+        if (!signal?.aborted && dataUrl && (needsLateBoxes || !inlineZoomDone) && shouldRunBackgroundZoom(modality, workingExam.findings)) {
           // Serialize/throttle background zoom to protect free-tier RPM limits
           await sleepWithAbort(350, signal);
           if (!signal?.aborted) {
@@ -2366,19 +2628,36 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
               stepIndex: 3,
               totalSteps: 3,
             });
-            const zoomRes = await verifyFindingsWithZoomCrops(dataUrl, workingExam.findings, signal);
+            const zoomRes = await verifyFindingsWithZoomCrops(
+              dataUrl,
+              workingExam.findings,
+              signal,
+              radiopacityAnalysis?.toothSignals || []
+            );
             if (zoomRes.verified && !signal?.aborted) {
+              const reconciledZoomFindings = reconcileBiologicalConflicts(
+                zoomRes.findings,
+                workingExam.detectedTeeth || [],
+                radiopacityAnalysis?.toothSignals || []
+              );
               const refinedTeeth = syncDetectedTeethWithFindings(
                 workingExam.detectedTeeth || [],
-                zoomRes.findings,
+                reconciledZoomFindings,
                 workingExam.modality
               );
+              const groundedSummary = buildGroundedClinicalSummary({
+                findings: reconciledZoomFindings,
+                detectedTeeth: refinedTeeth,
+                modalityLabel: workingExam.modalityLabel,
+                originalSummary: workingExam.clinicalSummary,
+              });
               workingExam = {
                 ...workingExam,
-                findings: zoomRes.findings,
-                findingsCount: zoomRes.findings.length,
-                criticalAlertsCount: zoomRes.findings.filter((f) => f.severity === 'critical').length,
+                findings: reconciledZoomFindings,
+                findingsCount: reconciledZoomFindings.length,
+                criticalAlertsCount: reconciledZoomFindings.filter((f) => f.severity === 'critical').length,
                 detectedTeeth: refinedTeeth,
+                clinicalSummary: groundedSummary,
                 wasRefined: true,
               };
               changed = true;
@@ -2388,7 +2667,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
 
         if (!changed || signal?.aborted) return null;
         if (cacheKey) {
-          void updateCachedExam(cacheKey, workingExam, briefChatReply);
+          void updateCachedExam(cacheKey, workingExam, finalBriefChatReply);
         }
         return workingExam;
       } catch (err) {
@@ -2402,7 +2681,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
 
   return {
     exam,
-    briefChatReply,
+    briefChatReply: finalBriefChatReply,
     fromCache: false,
     cacheKey: cacheKey || undefined,
     backgroundRefinement,
@@ -2834,7 +3113,11 @@ const QUADRANT_DEEP_SCAN_SCHEMA = {
       items: {
         type: 'OBJECT',
         properties: {
-          toothNumber: { type: 'INTEGER' },
+          toothNumber: {
+            type: 'INTEGER',
+            description:
+              'Número FDI inteiro do dente envolvido (11..48 ou 51..85); use 0 apenas para estruturas anatômicas sem dente específico',
+          },
           structureName: { type: 'STRING' },
           type: {
             type: 'STRING',
