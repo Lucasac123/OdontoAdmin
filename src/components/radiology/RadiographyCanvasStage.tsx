@@ -134,6 +134,10 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const [showOdontogramBar, setShowOdontogramBar] = useState(false);
   const [showToothMap, setShowToothMap] = useState(true);
   const [isEditMode, setIsEditMode] = useState(false);
+  // While adjusting (visual-filters panel open or edit/adjust mode on), photo
+  // pan/zoom gestures are locked so moving sliders or box handles never drags
+  // or zooms the image along with them.
+  const photoGesturesLocked = showFilterControls || isEditMode;
 
   const [visibleLayers, setVisibleLayers] = useState({
     caries: true,
@@ -240,7 +244,10 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
     if (!el || !exam || exam.isStl) return;
 
     const onWheel = (e: WheelEvent) => {
+      // Wheel over the filters panel scrolls the panel, never zooms the photo.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-photo-gesture-lock]')) return;
       e.preventDefault();
+      if (photoGesturesLocked) return;
       const rect = el.getBoundingClientRect();
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
       setZoom((prevZoom) => {
@@ -259,7 +266,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [exam?.id, exam?.isStl]);
+  }, [exam?.id, exam?.isStl, photoGesturesLocked]);
 
   // Block the browser's own pinch-zoom over the image: a two-finger gesture must
   // drive the radiograph zoom (see handleTouchMove), never zoom the app/page.
@@ -422,7 +429,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   }
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (exam.isStl || activeMeasurementTool !== 'none') return;
+    if (exam.isStl || activeMeasurementTool !== 'none' || photoGesturesLocked) return;
     if (e.button === 0) {
       setIsDragging(true);
       setDragStart({ x: e.clientX - pan.x, y: e.clientY - pan.y });
@@ -430,6 +437,10 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (photoGesturesLocked) {
+      if (isDragging) setIsDragging(false);
+      return;
+    }
     if (isDragging) {
       setPan({ x: e.clientX - dragStart.x, y: e.clientY - dragStart.y });
     }
@@ -438,7 +449,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const handleMouseUp = () => setIsDragging(false);
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (exam.isStl) return;
+    if (exam.isStl || photoGesturesLocked) return;
     if (e.touches.length === 2) {
       // Pinch here zooms the radiograph, never the page/browser.
       e.preventDefault();
@@ -461,6 +472,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (photoGesturesLocked) return;
     if (e.touches.length === 2) e.preventDefault();
     if (e.touches.length === 2 && pinchStartRef.current) {
       const t1 = e.touches[0];
@@ -911,17 +923,25 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           className={`flex-1 min-h-0 relative overflow-hidden flex items-center justify-center touch-none ${
             activeMeasurementTool !== 'none'
               ? 'cursor-crosshair'
-              : isDragging
-                ? 'cursor-grabbing'
-                : 'cursor-grab'
+              : photoGesturesLocked
+                ? 'cursor-auto'
+                : isDragging
+                  ? 'cursor-grabbing'
+                  : 'cursor-grab'
           }`}
         >
           {/* Filter & Layer Customizer Popover anchored cleanly inside canvas stage */}
           {showFilterControls && (
             <div
+              data-photo-gesture-lock
               onMouseDown={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-2 right-3 z-30 w-72 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200 dark:border-zinc-800 p-4 rounded-2xl shadow-2xl space-y-3.5 text-xs text-zinc-700 dark:text-zinc-200 max-h-[calc(100%-1rem)] overflow-y-auto"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+              onTouchCancel={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+              className="absolute top-2 right-3 z-30 w-72 touch-pan-y bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border border-zinc-200 dark:border-zinc-800 p-4 rounded-2xl shadow-2xl space-y-3.5 text-xs text-zinc-700 dark:text-zinc-200 max-h-[calc(100%-1rem)] overflow-y-auto"
             >
               <div className="flex items-center justify-between pb-2 border-b border-zinc-200 dark:border-zinc-800">
                 <span className="font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
