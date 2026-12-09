@@ -36,6 +36,7 @@ import {
   renderAgendaReminderMessage,
   resolveUnifiedReminderTemplate,
 } from '../utils/agendaRemindersUtils';
+import { findAppointmentConflict } from '../utils/appointmentEngine';
 import {
   AgendaDayPostsSection,
   AgendaPostMonitorCard,
@@ -501,12 +502,11 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
     const apptDate = new Date(selectedDate);
     apptDate.setHours(parseInt(hours), parseInt(minutes), 0, 0);
 
-    // Conflict check
-    const hasConflict = appointments.some(app =>
-      app.status !== 'cancelled' &&
-      app.responsibleDentistId === newAppt.responsibleDentistId &&
-      isSameDay(parseISO(app.date), apptDate) &&
-      format(parseISO(app.date), 'HH:mm') === newAppt.time
+    // Conflict check (motor único de agenda: sobreposição de horário)
+    const hasConflict = Boolean(
+      findAppointmentConflict(appointments, apptDate.toISOString(), newAppt.duration || 30, {
+        dentistId: newAppt.responsibleDentistId || auth.currentUser?.uid,
+      })
     );
 
     if (hasConflict) {
@@ -621,13 +621,12 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
     const apptDate = new Date(editApptState.date);
     apptDate.setHours(parseInt(hours), parseInt(minutes), 0, 0);
 
-    // Conflict check (exclude the current appointment)
-    const hasConflict = appointments.some(app =>
-      app.id !== appointmentToEdit.id &&
-      app.status !== 'cancelled' &&
-      app.responsibleDentistId === editApptState.responsibleDentistId &&
-      isSameDay(parseISO(app.date), apptDate) &&
-      format(parseISO(app.date), 'HH:mm') === editApptState.time
+    // Conflict check (motor único, excluindo a própria consulta)
+    const hasConflict = Boolean(
+      findAppointmentConflict(appointments, apptDate.toISOString(), editApptState.duration || 30, {
+        dentistId: editApptState.responsibleDentistId || auth.currentUser?.uid,
+        excludeAppointmentId: appointmentToEdit.id,
+      })
     );
 
     if (hasConflict) {

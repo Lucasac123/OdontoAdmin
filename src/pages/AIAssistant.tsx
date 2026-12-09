@@ -35,7 +35,8 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { collection, addDoc, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, getDocs, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { findAppointmentConflict, findNextFutureAppointment } from '../utils/appointmentEngine';
 
 import { useAuth } from '../context/AuthContext';
 import { useStorage } from '../context/StorageContext';
@@ -48,7 +49,7 @@ import {
   type ExamAnalysisProgress,
 } from '../services/visualDiagnosticService';
 import { startAIQuotaFirestoreSync } from '../services/aiQuotaSyncService';
-import { Patient } from '../types';
+import { Appointment, Patient } from '../types';
 import { RadiographicExam } from '../data/radiologyMockData';
 import {
   MODELS,
@@ -204,7 +205,7 @@ export const AIAssistant: React.FC = () => {
     let active = true;
     checkServerAIHealth().then((health) => {
       if (active) {
-        setServerGeminiConfigured(health.ok ? health.geminiConfigured : null);
+        setServerGeminiConfigured(health.ok ? health.nativeConfigured || health.geminiConfigured : null);
       }
     });
     return () => {
@@ -630,6 +631,9 @@ export const AIAssistant: React.FC = () => {
             ...(m.links && m.links.length > 0 ? { links: m.links } : {}),
             ...(m.proposedTreatments && m.proposedTreatments.length > 0
               ? { proposedTreatments: m.proposedTreatments }
+              : {}),
+            ...(m.proposedAppointmentActions && m.proposedAppointmentActions.length > 0
+              ? { proposedAppointmentActions: m.proposedAppointmentActions }
               : {}),
           };
           return cleanMsg;
@@ -1433,8 +1437,16 @@ export const AIAssistant: React.FC = () => {
           (activeCustomKey || (effectiveCustomProvider === 'custom' && activeCustomUrl))
         ) {
           providersPriority.push(effectiveCustomProvider);
+          providersPriority.push('gemini');
+        } else if (requiresGemini) {
+          providersPriority.push('gemini');
+        } else {
+          // NATIVO GRÁTIS (servidor): cascata somente gratuita — Gemini (cota free),
+          // OpenCode Zen free, Mistral (cota free) e OpenRouter (modelos :free).
+          // O nível Econômico/Equilibrado/Avançado vem do modo Auto ou da escolha manual
+          // (routeDecision.tier); cada provedor resolve seu modelo gratuito desse nível.
+          providersPriority.push('gemini', 'opencode', 'mistral', 'openrouter');
         }
-        providersPriority.push('gemini');
 
         // Apply orchestrator token-efficiency settings universally across all providers
         const extraConfig: any = {
@@ -1555,6 +1567,39 @@ export const AIAssistant: React.FC = () => {
           finalBotMessage = finalBotMessage.replace(treatmentRegex, '').trim();
         }
 
+        // Ações de agenda do registro único: viram cartão para o dentista confirmar
+        // (nunca executam direto, exceto cadastro de paciente legado acima).
+        const proposedAppointmentActions: import('../data/aiPresets').ProposedAppointmentAction[] = [];
+        const parseApptTag = (tag: string) => {
+          const re = new RegExp(`\\[${tag}:\\s*({[\\s\\S]*?})\\]`);
+          const m = finalBotMessage.match(re);
+          if (m) {
+            try { return JSON.parse(m[1]); } catch { return null; }
+          }
+          return null;
+        };
+        const sched = parseApptTag('SCHEDULE_APPT');
+        if (sched?.patientName && sched?.date && sched?.time) {
+          proposedAppointmentActions.push({ kind: 'schedule', patientName: String(sched.patientName), date: String(sched.date), time: String(sched.time), duration: Number(sched.duration) || 45, notes: sched.notes ? String(sched.notes) : undefined });
+          finalBotMessage = finalBotMessage.replace(/\[SCHEDULE_APPT:\s*{[\s\S]*?}\]/, '').trim();
+        }
+        const conf = parseApptTag('CONFIRM_APPT');
+        if (conf?.patientName) {
+          proposedAppointmentActions.push({ kind: 'confirm', patientName: String(conf.patientName) });
+          finalBotMessage = finalBotMessage.replace(/\[CONFIRM_APPT:\s*{[\s\S]*?}\]/, '').trim();
+        }
+        const cancelResched = parseApptTag('CANCEL_OR_RESCHEDULE_APPT');
+        if (cancelResched?.patientName) {
+          const isResched = String(cancelResched.action || '').toLowerCase() === 'reagendar' || Boolean(cancelResched.novaData);
+          proposedAppointmentActions.push({
+            kind: isResched ? 'reschedule' : 'cancel',
+            patientName: String(cancelResched.patientName),
+            novaData: cancelResched.novaData ? String(cancelResched.novaData) : undefined,
+            novoHorario: cancelResched.novoHorario ? String(cancelResched.novoHorario) : undefined,
+          });
+          finalBotMessage = finalBotMessage.replace(/\[CANCEL_OR_RESCHEDULE_APPT:\s*{[\s\S]*?}\]/, '').trim();
+        }
+
         const completedModelMsg: ChatMessage = {
           role: 'model',
           text: finalBotMessage + actionExecutedText,
@@ -1562,6 +1607,7 @@ export const AIAssistant: React.FC = () => {
           ...(currentSteps ? { researchSteps: currentSteps } : {}),
           ...(searchLinks.length > 0 ? { links: searchLinks } : {}),
           ...(proposedTreatments.length > 0 ? { proposedTreatments } : {}),
+          ...(proposedAppointmentActions.length > 0 ? { proposedAppointmentActions } : {}),
         };
 
         const finalizedHistory = [...baseHistory, userMsgObj, completedModelMsg];
@@ -1665,13 +1711,89 @@ export const AIAssistant: React.FC = () => {
   const handleCopyMessage = (text: string, idx: number) => {
     const clean = text
       .replace(/\[ADD_PATIENT:\s*({[\s\S]*?})\]/g, '')
-      .replace(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/g, '')
+      .replace(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/g, '').replace(/\[SCHEDULE_APPT:\s*{[\s\S]*?}\]/g, '').replace(/\[CONFIRM_APPT:\s*{[\s\S]*?}\]/g, '').replace(/\[CANCEL_OR_RESCHEDULE_APPT:\s*{[\s\S]*?}\]/g, '')
       .trim();
     navigator.clipboard.writeText(clean);
     setCopiedMsgIdx(idx);
     setTimeout(() => {
       setCopiedMsgIdx((prev) => (prev === idx ? null : prev));
     }, 2000);
+  };
+
+  const handleProposedAppointmentAction = async (msgIdx: number, actionIdx: number, accept: boolean) => {
+    const msg = chatMessages[msgIdx];
+    const action = msg?.proposedAppointmentActions?.[actionIdx];
+    if (!msg || !action) return;
+    const withoutAction = (doneText?: string) => {
+      const remaining = (msg.proposedAppointmentActions || []).filter((_, i) => i !== actionIdx);
+      const updated = chatMessages.map((m, i) =>
+        i === msgIdx
+          ? {
+              ...m,
+              text: doneText ? `${m.text}\n\n*(${doneText})*` : m.text,
+              ...(remaining.length > 0 ? { proposedAppointmentActions: remaining } : { proposedAppointmentActions: undefined }),
+            }
+          : m
+      );
+      setChatMessages(updated);
+      void persistSessions(updated, 'unified');
+    };
+    if (!accept) { withoutAction(`Ação de agenda dispensada: ${action.kind}`); return; }
+    const uid = auth.currentUser?.uid || user?.uid;
+    if (!uid) { showToast('Faça login para executar a ação de agenda.', 'error'); return; }
+    try {
+      const normalize = (v: string) => v.trim().toLowerCase();
+      let patient = patientsList.find((p) => normalize(p.name) === normalize(action.patientName));
+      const apptSnap = await getDocs(query(collection(db, 'appointments'), where('dentistId', '==', uid)));
+      const appointments = apptSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Appointment);
+      const toIso = (date: string, time: string) => new Date(`${date}T${time}:00`).toISOString();
+      if (action.kind === 'schedule') {
+        if (!patient) {
+          const ref = await addDoc(collection(db, 'patients'), {
+            dentistId: uid, responsibleDentistId: uid, name: action.patientName,
+            phone: null, observations: 'Cadastrado via Odonto IA (agendamento).',
+            status: 'Em Tratamento', source: 'Odonto IA', createdAt: new Date().toISOString(),
+          });
+          patient = { id: ref.id, name: action.patientName } as Patient;
+        }
+        const iso = toIso(action.date!, action.time!);
+        const conflict = findAppointmentConflict(appointments, iso, action.duration || 45, { dentistId: uid });
+        if (conflict) { showToast('Conflito: já existe consulta nesse horário. Dispense e tente outro.', 'error'); return; }
+        await addDoc(collection(db, 'appointments'), {
+          dentistId: uid, responsibleDentistId: uid, patientId: patient.id, patientName: patient.name,
+          date: iso, duration: action.duration || 45,
+          notes: action.notes ? `[Agendado via Odonto IA] ${action.notes}` : '[Agendado via Odonto IA]',
+          status: 'scheduled', createdAt: new Date().toISOString(),
+        });
+        showToast(`Consulta de ${patient.name} agendada para ${action.date} às ${action.time}.`, 'success');
+        withoutAction(`Consulta agendada: ${action.patientName} em ${action.date} às ${action.time}`);
+        return;
+      }
+      const target = findNextFutureAppointment(appointments, (a) =>
+        patient ? a.patientId === patient.id : normalize(a.patientName || '') === normalize(action.patientName)
+      );
+      if (!target) { showToast('Nenhuma consulta futura encontrada para esse paciente.', 'error'); return; }
+      if (action.kind === 'confirm') {
+        await updateDoc(doc(db, 'appointments', target.id), { confirmationStatus: 'confirmed', confirmedAt: new Date().toISOString() });
+        showToast('Presença confirmada na consulta.', 'success');
+        withoutAction('Presença confirmada');
+      } else if (action.kind === 'cancel') {
+        await updateDoc(doc(db, 'appointments', target.id), { status: 'cancelled' });
+        showToast('Consulta cancelada.', 'success');
+        withoutAction('Consulta cancelada');
+      } else if (action.kind === 'reschedule') {
+        if (!action.novaData || !action.novoHorario) { showToast('Informe a nova data e horário para remarcar.', 'error'); return; }
+        const iso = toIso(action.novaData, action.novoHorario);
+        const conflict = findAppointmentConflict(appointments, iso, target.duration || 45, { dentistId: uid, excludeAppointmentId: target.id });
+        if (conflict) { showToast('Conflito no novo horário. Dispense e tente outro.', 'error'); return; }
+        await updateDoc(doc(db, 'appointments', target.id), { date: iso, confirmationStatus: 'pending', reminderSentAt: '' });
+        showToast(`Consulta remarcada para ${action.novaData} às ${action.novoHorario}.`, 'success');
+        withoutAction(`Consulta remarcada para ${action.novaData} às ${action.novoHorario}`);
+      }
+    } catch (err) {
+      console.error('Erro ao executar ação de agenda da IA:', err);
+      showToast('Não foi possível executar a ação de agenda.', 'error');
+    }
   };
 
   const activeModelObj = MODELS.find((m) => m.id === selectedModel) || MODELS[0];
@@ -2777,6 +2899,27 @@ export const AIAssistant: React.FC = () => {
                                 </div>
                               )}
 
+                            {/* Ações de agenda propostas pela IA: dentista confirma antes de valer */}
+                            {!msg.isError && msg.proposedAppointmentActions && msg.proposedAppointmentActions.length > 0 && (
+                              <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/25 border border-emerald-200/70 dark:border-emerald-800/50 space-y-2">
+                                <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200">Ação de agenda sugerida pela IA</span>
+                                {msg.proposedAppointmentActions.map((act, aIdx) => (
+                                  <div key={aIdx} className="flex flex-wrap items-center justify-between gap-2 text-xs py-1.5 px-3 rounded-xl bg-white/90 dark:bg-zinc-900/80 border border-emerald-100 dark:border-emerald-900/40">
+                                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                                      {act.kind === 'schedule' && `Agendar ${act.patientName} em ${act.date} às ${act.time}`}
+                                      {act.kind === 'confirm' && `Confirmar presença de ${act.patientName}`}
+                                      {act.kind === 'cancel' && `Cancelar próxima consulta de ${act.patientName}`}
+                                      {act.kind === 'reschedule' && `Remarcar ${act.patientName} para ${act.novaData} às ${act.novoHorario}`}
+                                    </span>
+                                    <span className="flex gap-1.5">
+                                      <button type="button" onClick={() => void handleProposedAppointmentAction(idx, aIdx, true)} className="px-2.5 py-1 text-[11px] font-semibold rounded-full bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">Confirmar</button>
+                                      <button type="button" onClick={() => void handleProposedAppointmentAction(idx, aIdx, false)} className="px-2.5 py-1 text-[11px] font-semibold rounded-full bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 cursor-pointer">Dispensar</button>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
                             {/* Minimalist Gemini Action Footer */}
                             {!msg.isError &&
                               msg.text.trim() !== '' &&
@@ -2807,7 +2950,7 @@ export const AIAssistant: React.FC = () => {
                                     onClick={() => {
                                       const cleanText = msg.text
                                         .replace(/\[ADD_PATIENT:\s*({[\s\S]*?})\]/g, '')
-                                        .replace(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/g, '')
+                                        .replace(/\[PROPOSE_TREATMENT:\s*(\[[\s\S]*?\])\]/g, '').replace(/\[SCHEDULE_APPT:\s*{[\s\S]*?}\]/g, '').replace(/\[CONFIRM_APPT:\s*{[\s\S]*?}\]/g, '').replace(/\[CANCEL_OR_RESCHEDULE_APPT:\s*{[\s\S]*?}\]/g, '')
                                         .trim();
                                       setSelectedReportContent(cleanText);
                                       setReportModeLabel(

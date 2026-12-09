@@ -86,11 +86,13 @@ export function getApiUrl(path: string): string {
 export async function checkServerAIHealth(): Promise<{
   ok: boolean;
   geminiConfigured: boolean;
+  nativeConfigured: boolean;
+  nativeFreeProviders: string[];
   geminiKeySource?: string | null;
   geminiBackend?: string | null;
 }> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { ok: false, geminiConfigured: false };
+    return { ok: false, geminiConfigured: false, nativeConfigured: false, nativeFreeProviders: [] };
   }
   try {
     const controller = new AbortController();
@@ -101,16 +103,22 @@ export async function checkServerAIHealth(): Promise<{
       signal: controller.signal,
     });
     clearTimeout(timer);
-    if (!res.ok) return { ok: false, geminiConfigured: false };
+    if (!res.ok)
+      return { ok: false, geminiConfigured: false, nativeConfigured: false, nativeFreeProviders: [] };
     const data = await res.json();
+    const nativeFreeProviders: string[] = Array.isArray(data?.nativeFreeProviders)
+      ? data.nativeFreeProviders
+      : [];
     return {
       ok: data?.status === 'ok',
       geminiConfigured: Boolean(data?.geminiConfigured),
+      nativeConfigured: Boolean(data?.nativeConfigured) || nativeFreeProviders.length > 0,
+      nativeFreeProviders,
       geminiKeySource: data?.geminiKeySource ?? null,
       geminiBackend: data?.geminiBackend ?? null,
     };
   } catch {
-    return { ok: false, geminiConfigured: false };
+    return { ok: false, geminiConfigured: false, nativeConfigured: false, nativeFreeProviders: [] };
   }
 }
 

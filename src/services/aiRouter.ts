@@ -4,6 +4,7 @@ import {
 } from '../../api/_lib/modelClassifier';
 import {
   BUILTIN_PROVIDER_ENDPOINTS,
+  isFreeNativeProvider,
   normalizeCustomApiBaseUrl,
   resolveExternalProviderCandidates,
 } from '../utils/universalModelCatalog';
@@ -407,6 +408,51 @@ export async function* generateContentRouterStream(
     if (!config) continue;
 
     const apiKey = (apiKeys[providerId] || '').trim();
+
+    // Modo NATIVO GRÁTIS do servidor: sem chave no navegador, o proxy
+    // /api/native-ai usa a chave do servidor e SOMENTE modelos gratuitos
+    // classificados no nível (lite=Econômico, balanced=Equilibrado, pro=Avançado).
+    // O tier já vem resolvido pelo modo Auto (aiModelOrchestrator) ou pela escolha manual.
+    if (!apiKey && providerId !== 'gemini' && isFreeNativeProvider(providerId)) {
+      try {
+        const { getApiUrl } = await import('./gemini');
+        const res = await fetch(getApiUrl('/api/native-ai'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: providerId,
+            tier: activeTier,
+            messages: optimizedMessages,
+            systemInstruction,
+            ...(extraConfig?.temperature !== undefined ? { temperature: extraConfig.temperature } : {}),
+          }),
+          signal,
+        });
+        const data: any = await res.json().catch(() => null);
+        if (!res.ok || typeof data?.text !== 'string' || !data.text.trim()) {
+          throw new ProviderRequestError(
+            data?.error?.message || `Provedor nativo ${providerId} indisponível (HTTP ${res.status}).`,
+            res.status
+          );
+        }
+        yield {
+          text: '',
+          meta: {
+            provider: providerId,
+            modelUsed: data.modelUsed || '',
+            tierUsed: data.tierUsed || activeTier,
+            isFallback: isFallbackProvider,
+          },
+        };
+        yield { text: data.text };
+        return;
+      } catch (nativeError: any) {
+        if (signal?.aborted) throw nativeError;
+        lastError = nativeError;
+        console.warn(`Native free provider ${providerId} error:`, nativeError);
+        continue;
+      }
+    }
     const customBaseUrl = (apiKeys['customBaseUrl'] || '').trim();
     const customModelOverride = (apiKeys['customModel'] || '').trim();
 

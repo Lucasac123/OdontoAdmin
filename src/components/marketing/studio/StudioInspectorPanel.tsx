@@ -158,6 +158,50 @@ function studioSceneBlockEditor(
       </div>
     );
   }
+  if (scene.layout === 'before-after') {
+    return (
+      <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">
+        <p className="text-[11px] font-medium text-text-primary">Antes / Depois</p>
+        <p className="text-[10px] leading-snug text-text-muted">
+          Cole URLs públicas das duas imagens. Sem as duas URLs, a cena cai para foto em tela cheia.
+        </p>
+        <input
+          type="text"
+          maxLength={600}
+          value={bd.beforeImageUrl || ''}
+          onChange={(e) => patchBlock({ beforeImageUrl: e.target.value })}
+          placeholder="URL da imagem ANTES"
+          className={inputClass}
+        />
+        <input
+          type="text"
+          maxLength={600}
+          value={bd.afterImageUrl || ''}
+          onChange={(e) => patchBlock({ afterImageUrl: e.target.value })}
+          placeholder="URL da imagem DEPOIS"
+          className={inputClass}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <input
+            type="text"
+            maxLength={24}
+            value={bd.beforeLabel || ''}
+            onChange={(e) => patchBlock({ beforeLabel: e.target.value })}
+            placeholder="Antes"
+            className={inputClass}
+          />
+          <input
+            type="text"
+            maxLength={24}
+            value={bd.afterLabel || ''}
+            onChange={(e) => patchBlock({ afterLabel: e.target.value })}
+            placeholder="Depois"
+            className={inputClass}
+          />
+        </div>
+      </div>
+    );
+  }
   if (scene.layout === 'review-quote') {
     return (
       <div className="p-3 rounded-lg bg-bg border border-border-subtle space-y-2">

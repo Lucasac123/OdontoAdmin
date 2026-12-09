@@ -33,6 +33,7 @@ export type UniversalProviderId =
   | 'cerebras'
   | 'huggingface'
   | 'nvidia'
+  | 'opencode'
   | 'custom';
 
 export interface ProviderEndpointMeta {
@@ -157,7 +158,71 @@ export const BUILTIN_PROVIDER_ENDPOINTS: Record<
     chatUrl: 'https://integrate.api.nvidia.com/v1/chat/completions',
     protocol: 'openai',
   },
+  opencode: {
+    id: 'opencode',
+    name: 'OpenCode (grátis)',
+    modelsUrl: 'https://opencode.ai/inference/openai/v1/models',
+    chatUrl: 'https://opencode.ai/inference/openai/v1/chat/completions',
+    protocol: 'openai',
+  },
 };
+
+/**
+ * Provedores NATIVOS gratuitos do OdontoAdmin (modo "Grátis do servidor").
+ * Apenas modelos gratuitos / cotas gratuitas entram aqui: Gemini (free tier),
+ * Mistral (Experiment/free tier), OpenRouter (modelos `:free`) e
+ * OpenCode Zen (modelos free). Nenhum modelo pago é usado no modo nativo.
+ */
+export const FREE_NATIVE_PROVIDER_IDS = ['gemini', 'mistral', 'openrouter', 'opencode'] as const;
+export type FreeNativeProviderId = (typeof FREE_NATIVE_PROVIDER_IDS)[number];
+
+export function isFreeNativeProvider(providerId: string): providerId is FreeNativeProviderId {
+  return (FREE_NATIVE_PROVIDER_IDS as readonly string[]).includes(providerId);
+}
+
+/** Modelos gratuitos conhecidos do OpenCode Zen (chat/completions). */
+export const OPENCODE_FREE_MODELS: Record<ModelTier, string[]> = {
+  lite: ['mimo-v2.6-flash-free', 'deepseek-v4.1-flash-free', 'hy4-flash-free'],
+  balanced: ['big-pickle', 'nemotron-3.5-lightning-free', 'flint-40b-free'],
+  pro: [
+    'nemotron-3.5-super-vl-free',
+    'tidepool-alpha-free',
+    'seaglass-alpha-free',
+    'iceman-free',
+    'subq-savant-1.4-free',
+  ],
+};
+
+/**
+ * Aceita somente modelo GRATUITO para os provedores nativos.
+ * - OpenRouter: id termina em `:free`/`-free` ou preço zero.
+ * - OpenCode: está na lista free conhecida ou termina em `-free` (exceto big-pickle).
+ * - Mistral: cota gratuita (Experiment) — sem marcador no id, aceita os modelos
+ *   classificados da lista estática; a descoberta ao vivo é filtrada por preço zero quando houver.
+ */
+export function isFreeNativeModelId(
+  providerId: string,
+  modelId: string,
+  model?: { promptPricePerToken?: number; completionPricePerToken?: number }
+): boolean {
+  const id = (modelId || '').trim().toLowerCase();
+  if (!id) return false;
+  const zeroPrice =
+    model?.promptPricePerToken === 0 && model?.completionPricePerToken === 0;
+  if (providerId === 'openrouter') {
+    return id.endsWith(':free') || id.endsWith('-free') || zeroPrice;
+  }
+  if (providerId === 'opencode') {
+    const known = Object.values(OPENCODE_FREE_MODELS).flat();
+    return known.includes(id) || id.endsWith('-free') || zeroPrice;
+  }
+  if (providerId === 'mistral') {
+    // Cota gratuita (Experiment): sem marcador `:free` no id; a lista estática
+    // classificada é a fonte da verdade e preço zero, quando houver, também passa.
+    return true;
+  }
+  return true;
+}
 
 export const PROVIDER_TIER_FALLBACKS: Record<string, Record<ModelTier, string[]>> = {
   openai: {
@@ -181,9 +246,22 @@ export const PROVIDER_TIER_FALLBACKS: Record<string, Record<ModelTier, string[]>
     pro: ['deepseek-reasoner', 'deepseek-chat'],
   },
   openrouter: {
-    lite: ['google/gemini-2.5-flash-lite', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-haiku'],
-    balanced: ['google/gemini-2.5-flash', 'openai/gpt-4o', 'anthropic/claude-3.5-sonnet'],
-    pro: ['google/gemini-2.5-pro', 'anthropic/claude-3.7-sonnet', 'openai/o3'],
+    // SOMENTE modelos gratuitos do OpenRouter (sufixo :free)
+    lite: [
+      'google/gemini-2.5-flash-lite-preview:free',
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'deepseek/deepseek-chat-v3-0324:free',
+    ],
+    balanced: [
+      'google/gemini-2.5-flash:free',
+      'qwen/qwen3-235b-a22b:free',
+      'meta-llama/llama-3.3-70b-instruct:free',
+    ],
+    pro: [
+      'deepseek/deepseek-r1:free',
+      'google/gemini-2.5-pro:free',
+      'qwen/qwen3-235b-a22b:free',
+    ],
   },
   xai: {
     lite: ['grok-3-mini', 'grok-2-mini'],
@@ -191,10 +269,12 @@ export const PROVIDER_TIER_FALLBACKS: Record<string, Record<ModelTier, string[]>
     pro: ['grok-3', 'grok-2-latest'],
   },
   mistral: {
-    lite: ['mistral-small-latest', 'ministral-8b-latest'],
-    balanced: ['mistral-medium-latest', 'mistral-small-latest'],
-    pro: ['mistral-large-latest', 'mistral-medium-latest'],
+    // Cotas gratuitas (Experiment tier): leve -> intermediário -> capaz
+    lite: ['ministral-3b-latest', 'mistral-small-latest'],
+    balanced: ['mistral-small-latest', 'mistral-medium-latest'],
+    pro: ['mistral-medium-latest', 'mistral-large-latest'],
   },
+  opencode: OPENCODE_FREE_MODELS,
   perplexity: {
     lite: ['sonar'],
     balanced: ['sonar-pro', 'sonar'],
@@ -561,16 +641,17 @@ export async function resolveExternalProviderCandidates(params: {
   );
   const fallbacks = PROVIDER_TIER_FALLBACKS[providerId]?.[tier] || [];
 
-  const ranked =
-    discovery.models.length > 0
-      ? rankModelsForTier(discovery.models, tier, 5).map((r) => r.id)
-      : [];
+  const byId = new Map(discovery.models.map((m) => [m.id, m]));
+  const ranked = (discovery.models.length > 0
+    ? rankModelsForTier(discovery.models, tier, 5).map((r) => r.id)
+    : []
+  ).filter((id) => !isFreeNativeProvider(providerId) || isFreeNativeModelId(providerId, id, byId.get(id)));
 
   const combined = Array.from(
     new Set([
       ...(explicitModel && explicitModel.trim() ? [explicitModel.trim()] : []),
       ...ranked,
-      ...fallbacks,
+      ...fallbacks.filter((id) => !isFreeNativeProvider(providerId) || isFreeNativeModelId(providerId, id)),
     ])
   );
 

@@ -20,6 +20,7 @@ import {
   computeContrastTextColor,
   createProjectFromPreset,
   createStudioId,
+  extractMeasuredPaletteFromDataUrl,
   getFormatConfig,
   parseExtractedStyleFromAI,
   parseStudioJsonPayload,
@@ -619,6 +620,7 @@ export async function extractVisualStyleFromLinkWithAI({
   urls,
   extraNotes,
   manualScreenshotDataUrl,
+  manualScreenshotDataUrls,
   clinicProfile,
   signal,
 }: {
@@ -626,9 +628,16 @@ export async function extractVisualStyleFromLinkWithAI({
   urls?: string[];
   extraNotes?: string;
   manualScreenshotDataUrl?: string;
+  manualScreenshotDataUrls?: string[];
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'specialty'>;
   signal?: AbortSignal;
 }): Promise<{ style: StudioExtractedStyle; metadata: ReferenceLinkMetadata; allMetadata: ReferenceLinkMetadata[] }> {
+  const manualFrames = Array.from(
+    new Set([
+      ...(manualScreenshotDataUrls || []),
+      ...(manualScreenshotDataUrl ? [manualScreenshotDataUrl] : []),
+    ])
+  ).filter(Boolean);
   const targetUrls = Array.from(
     new Set(
       [...(urls || []), ...(url ? [url] : [])]
@@ -637,7 +646,7 @@ export async function extractVisualStyleFromLinkWithAI({
     )
   ).slice(0, 3);
 
-  if (targetUrls.length === 0) {
+  if (targetUrls.length === 0 && manualFrames.length === 0) {
     throw new Error('Cole pelo menos um link de vídeo ou post do Instagram para analisar.');
   }
 
@@ -659,11 +668,30 @@ export async function extractVisualStyleFromLinkWithAI({
     }
   }
 
+  if (allMetadata.length === 0 && manualFrames.length > 0) {
+    allMetadata.push({
+      url: 'video-enviado://referencia',
+      platform: 'Vídeo enviado',
+      formatHint: 'reels',
+      title: 'Vídeo de referência enviado',
+      description: '',
+      thumbnailDataUrl: manualFrames[0],
+      metadataRestricted: false,
+    });
+  }
+
   if (allMetadata.length === 0) {
     throw new Error(
       firstErrorMessage || 'Não foi possível analisar os links informados.'
     );
   }
+
+  // Paleta medida dos pixels do primeiro frame (prioridade sobre a leitura da IA)
+  const firstVisualForPalette =
+    manualFrames[0] || allMetadata.find((m) => m.thumbnailDataUrl)?.thumbnailDataUrl;
+  const measuredPalette = firstVisualForPalette
+    ? await extractMeasuredPaletteFromDataUrl(firstVisualForPalette).catch(() => null)
+    : null;
 
   const primaryMeta = allMetadata[0];
   const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
@@ -674,6 +702,9 @@ Analise as imagens de capa/frames (quando disponíveis) e os metadados dos links
 2. Tipografia: escolha "fontStyle" ("modern-sans", "editorial-serif" ou "bold-condensed") e descreva em "typographyNotes" o peso, hierarquia, uso de caixa e espaçamento ideais.
 3. Tipo de imagem: descreva em "imageStyle" o estilo visual predominante (ex: fotografia clínica natural com luz difusa, close-up humanizado, vídeo dinâmico com sobreposição escura ou composição tipográfica minimalista).
 4. Ritmo e layout: layout principal ("hook", "media-focus", "split", "educational", "quote", "cta"), duração recomendada (2.0 a 6.0s), animação e transição.
+5. Movimento: compare os frames em ordem cronológica e descreva em "motionNotes" zoom/pan contínuo, cortes secos, texto sobre vídeo, parallax ou tela cheia tipográfica, e como a abertura (primeiros frames) prende atenção. As imagens são amostras por cena (meio de cada cena detectada) seguidas da capa; se houver métricas medidas de cortes/min e movimento no prompt, use-as como verdade para ritmo e transição.
+6. Legenda: descreva em "captionNotes" o estilo de legenda observado (palavra destacada, barra inferior, texto gigante, sem legenda).
+Quando uma paleta medida dos pixels for fornecida, use-a como base das cores.
 
 RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
 {
@@ -681,6 +712,8 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
   "styleNotes": "Resumo prático em 1-2 frases da estética, ritmo e composição captados",
   "typographyNotes": "Descrição objetiva da tipografia predominante (peso, estilo, leitura e hierarquia)",
   "imageStyle": "Descrição objetiva do tipo de imagem, iluminação, enquadramento e tratamento visual",
+  "motionNotes": "Movimento, cortes, zoom e abertura observados entre os frames",
+  "captionNotes": "Estilo de legenda predominante",
   "recommendedFormat": "reels" | "post" | "carousel" | "story",
   "recommendedLayout": "hook" | "media-focus" | "split" | "educational" | "quote" | "cta",
   "recommendedAnimation": "fade-up" | "kinetic-pop" | "slide-left" | "none",
@@ -707,6 +740,9 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
         meta.authorName ? `- Autor/Perfil: ${meta.authorName}` : '',
         meta.description ? `- Descrição/Legenda: ${meta.description}` : '',
         meta.themeColor ? `- Cor de tema detectada: ${meta.themeColor}` : '',
+        meta.frameDataUrls?.length
+          ? `- Frames amostrados do vídeo: ${meta.frameDataUrls.length} (capa + sequência cronológica anexada)`
+          : '',
         meta.metadataRestricted
           ? '- Observação: a plataforma restringiu parte dos metadados públicos; considere o formato, o print anexado (se houver) e as notas do dentista.'
           : '',
@@ -717,8 +753,11 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
     .join('\n\n');
 
   const promptText = [
-    `Analise ${allMetadata.length === 1 ? 'a referência abaixo' : `as ${allMetadata.length} referências abaixo em conjunto`} para extrair cores predominantes, tipografia e tipo de imagem:`,
+    `Analise ${allMetadata.length === 1 ? 'a referência abaixo' : `as ${allMetadata.length} referências abaixo em conjunto`} para extrair cores predominantes, tipografia, tipo de imagem, movimento entre os frames e estilo de legenda:`,
     referencesBlock,
+    measuredPalette
+      ? `Paleta MEDIDA dos pixels do frame principal (use como base, não invente outra): fundo ${measuredPalette.bgPrimary}, secundário ${measuredPalette.bgSecondary}, texto ${measuredPalette.textPrimary}, texto secundário ${measuredPalette.textSecondary}, destaque ${measuredPalette.accent} (tema ${measuredPalette.isDark ? 'escuro' : 'claro'}).`
+      : '',
     extraNotes?.trim() ? `O que o dentista quer replicar no estilo: ${extraNotes.trim()}` : '',
     `Adapte as diretrizes visuais com elegância e credibilidade para a clínica "${clinicProfile.clinicName}" (${clinicProfile.specialty}).`,
   ]
@@ -726,10 +765,15 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
     .join('\n\n');
 
   const parts: any[] = [{ text: promptText }];
-  const visualSources = [
-    ...(manualScreenshotDataUrl ? [manualScreenshotDataUrl] : []),
-    ...allMetadata.map((m) => m.thumbnailDataUrl).filter((t): t is string => Boolean(t)),
-  ].slice(0, 3);
+  const visualSources = Array.from(
+    new Set([
+      ...manualFrames,
+      ...allMetadata.flatMap((m) => [
+        ...(m.frameDataUrls || []),
+        ...(m.thumbnailDataUrl ? [m.thumbnailDataUrl] : []),
+      ]),
+    ])
+  ).slice(0, 10);
 
   for (const visualSource of visualSources) {
     const match = visualSource.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -753,16 +797,24 @@ RETORNE ESTRITAMENTE UM JSON VÁLIDO no formato:
     signal,
   });
 
-  const primaryThumb = manualScreenshotDataUrl || allMetadata.find((m) => m.thumbnailDataUrl)?.thumbnailDataUrl;
+  const primaryThumb = manualFrames[0] || allMetadata.find((m) => m.thumbnailDataUrl)?.thumbnailDataUrl;
   const effectiveMeta: ReferenceLinkMetadata = {
     ...primaryMeta,
     thumbnailDataUrl: primaryThumb,
   };
-  const style = parseExtractedStyleFromAI(
+  const parsedStyle = parseExtractedStyleFromAI(
     fullText,
     effectiveMeta,
     allMetadata.map((m) => m.url)
   );
+  const style: StudioExtractedStyle = {
+    ...parsedStyle,
+    // A paleta medida dos pixels vence a impressão visual da IA quando existe.
+    ...(measuredPalette
+      ? { palette: measuredPalette, paletteSource: 'measured' as const }
+      : { paletteSource: 'ai' as const }),
+    sampledFrameCount: visualSources.length,
+  };
   return { style, metadata: effectiveMeta, allMetadata };
 }
 

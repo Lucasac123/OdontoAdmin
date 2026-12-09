@@ -18,24 +18,27 @@ export const MODELS: AIModelOption[] = [
   },
   {
     id: 'tier:lite',
-    name: 'Ultra-econômico',
+    name: 'Econômico',
     shortName: 'Econômico',
-    badge: 'Menor custo',
-    description: 'Escolhe automaticamente na API o modelo mais leve e econômico em tokens.',
+    badge: 'Grátis · leve',
+    description:
+      'Modelos gratuitos leves: Gemini Flash-Lite, Mistral Ministral 3B, OpenRouter :free leves e OpenCode Flash gratuitos.',
   },
   {
     id: 'tier:balanced',
     name: 'Equilibrado',
     shortName: 'Equilibrado',
-    badge: 'Versátil',
-    description: 'Escolhe automaticamente na API o melhor modelo intermediário em custo-benefício.',
+    badge: 'Grátis · versátil',
+    description:
+      'Modelos gratuitos intermediários: Gemini Flash, Mistral Small/Medium, OpenRouter :free e OpenCode Big Pickle.',
   },
   {
     id: 'tier:pro',
     name: 'Avançado',
     shortName: 'Avançado',
-    badge: 'Raciocínio',
-    description: 'Escolhe automaticamente na API o modelo mais capaz para análises complexas.',
+    badge: 'Grátis · raciocínio',
+    description:
+      'Modelos gratuitos mais capazes: Gemini Pro (cota free), Mistral Medium/Large, OpenRouter :free de raciocínio e OpenCode VL.',
   },
 ];
 
@@ -53,7 +56,12 @@ Diretrizes autônomas:
    - Quando a pergunta envolver legislações atuais, valores vigentes, diretrizes recentes ou fatos externos, utilize a ferramenta de busca integrada naturalmente e responda com clareza.
 4. **Ações Estruturadas Opcionais**:
    - Para cadastrar paciente quando explicitamente solicitado, inclua ao final: [ADD_PATIENT: {"name": "...", "phone": "...", "observations": "..."}]
-   - Quando propor um plano de tratamento concreto com procedimentos clínicos, inclua ao final: [PROPOSE_TREATMENT: [{"procedure": "Nome do Procedimento", "tooth": "16", "estimatedCost": 250, "description": "Breve justificativa"}]]`;
+   - Quando propor um plano de tratamento concreto com procedimentos clínicos, inclua ao final: [PROPOSE_TREATMENT: [{"procedure": "Nome do Procedimento", "tooth": "16", "estimatedCost": 250, "description": "Breve justificativa"}]]
+   - Ações de agenda (o dentista confirma no cartão antes de valer):
+     - Agendar: [SCHEDULE_APPT: {"patientName": "Nome", "date": "AAAA-MM-DD", "time": "HH:mm", "duration": 45, "notes": "motivo"}]
+     - Confirmar presença: [CONFIRM_APPT: {"patientName": "Nome"}]
+     - Cancelar/remarcar: [CANCEL_OR_RESCHEDULE_APPT: {"patientName": "Nome", "action": "cancelar"}] ou {"patientName": "Nome", "action": "reagendar", "novaData": "AAAA-MM-DD", "novoHorario": "HH:mm"}
+   - Nunca invente horário livre: proponha a ação e deixe a confirmação mostrar conflito real.`;
 
 export const DEEP_RESEARCH_SYSTEM_PROMPT = `Você é o modo **Pesquisa Profunda (Deep Research)** do Odonto IA.
 Seu objetivo é entregar um relatório investigativo completo, bem estruturado e baseado em evidências científicas e fontes regulatórias brasileiras (CFO, CRO, ANVISA, literatura odontológica).
@@ -109,6 +117,18 @@ export interface ResearchStepItem {
   detail?: string;
 }
 
+export interface ProposedAppointmentAction {
+  kind: 'schedule' | 'confirm' | 'cancel' | 'reschedule';
+  patientName: string;
+  patientId?: string;
+  date?: string;
+  time?: string;
+  duration?: number;
+  notes?: string;
+  novaData?: string;
+  novoHorario?: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'model';
   text: string;
@@ -126,6 +146,7 @@ export interface ChatMessage {
   visualExamCard?: VisualExamCardData;
   links?: { title: string; url: string }[];
   proposedTreatments?: ProposedProcedureItem[];
+  proposedAppointmentActions?: ProposedAppointmentAction[];
 }
 
 export interface ChatSession {

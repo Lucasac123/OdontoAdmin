@@ -6,6 +6,7 @@ import fs from "fs";
 import dns from "dns";
 import { getTextResponse, getAudioResponse, analyzeImage } from "./src/services/ai.js";
 import { POST as geminiPost } from "./api/gemini.js";
+import { POST as nativeAiPost } from "./api/native-ai.js";
 import { GET as healthGet } from "./api/health.js";
 import { GET as searchGet } from "./api/search.js";
 import { GET as whatsappWebhookGet, POST as whatsappWebhookPost } from "./api/whatsapp-webhook.js";
@@ -67,6 +68,24 @@ process.on('unhandledRejection', (reason, promise) => {
     } catch (error) {
       console.error("Error in GET /api/health:", error);
       res.status(500).json({ status: "error" });
+    }
+  });
+
+  app.post("/api/native-ai", async (req, res) => {
+    try {
+      const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
+      const webReq = new Request(fullUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await nativeAiPost(webReq);
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(await webRes.text());
+    } catch (error) {
+      console.error("Error in POST /api/native-ai:", error);
+      res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Erro interno no provedor nativo gratuito." } });
     }
   });
 

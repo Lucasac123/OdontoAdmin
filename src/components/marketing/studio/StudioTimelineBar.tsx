@@ -83,7 +83,7 @@ export const StudioTimelineBar: React.FC<StudioTimelineBarProps> = ({
         )}
       </div>
 
-      <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
+      <div className="flex items-stretch gap-3 overflow-x-auto pb-1 snap-x">
         {project.scenes.map((scene, index) => {
           const isSelected = index === selectedSceneIndex;
           const linkedAsset = scene.assetId
@@ -108,7 +108,7 @@ export const StudioTimelineBar: React.FC<StudioTimelineBarProps> = ({
                 setDragIdx(null);
               }}
               onDragEnd={() => setDragIdx(null)}
-              className={`min-w-[205px] max-w-[245px] flex-1 rounded-lg border p-3 flex flex-col justify-between gap-2 transition-colors ${
+              className={`min-w-[min(78vw,205px)] sm:min-w-[205px] max-w-[245px] flex-1 snap-start rounded-lg border p-3 flex flex-col justify-between gap-2 transition-colors ${
                 isSelected
                   ? 'border-accent bg-accent/5'
                   : 'border-border-subtle bg-bg hover:border-text-muted/40'

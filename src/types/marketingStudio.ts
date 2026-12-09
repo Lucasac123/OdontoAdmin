@@ -18,6 +18,7 @@ export type StudioSceneLayout =
   | 'checklist'
   | 'ig-question'
   | 'metric-stat'
+  | 'before-after'
   | 'review-quote'
   | 'cta-profile';
 
@@ -57,6 +58,11 @@ export interface StudioSceneBlock {
   reviewQuote?: string;
   reviewAuthor?: string;
   ctaLabel?: string;
+  /** URLs (ou assets resolvidos) do comparativo antes/depois. */
+  beforeImageUrl?: string;
+  afterImageUrl?: string;
+  beforeLabel?: string;
+  afterLabel?: string;
 }
 
 export type StudioAmbientMusicTrack =
@@ -132,6 +138,14 @@ export interface StudioExtractedStyle {
   bodyFont?: StudioBodyFont;
   fontPairing?: StudioFontPairingId;
   surfaceStyle?: StudioBrandSurfaceStyle;
+  /** Movimento observado nos frames (zoom, cortes, texto sobre vídeo). */
+  motionNotes?: string;
+  /** Estilo de legenda observado (cinética, palavra destacada, barra). */
+  captionNotes?: string;
+  /** Quantos frames do vídeo foram realmente analisados. */
+  sampledFrameCount?: number;
+  /** 'measured' quando a paleta veio dos pixels da imagem, não da impressão da IA. */
+  paletteSource?: 'measured' | 'ai';
 }
 
 export interface ReferenceLinkMetadata {
@@ -143,6 +157,10 @@ export interface ReferenceLinkMetadata {
   authorName?: string;
   themeColor?: string;
   thumbnailDataUrl?: string;
+  /** Página web genérica aberta (fora das plataformas sociais suportadas). */
+  isGenericWebPage?: boolean;
+  /** Frames extras do vídeo (ex.: hq1/hq2/hq3 do YouTube), em ordem cronológica. */
+  frameDataUrls?: string[];
   metadataRestricted: boolean;
 }
 

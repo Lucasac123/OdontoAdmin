@@ -48,7 +48,7 @@ import {
   publishStudioProjectToInstagram,
   uploadFileToStudioBlob,
 } from '../../../../services/studioAiMediaService';
-import { buildHyperframesDocument } from './hyperframesBuilder';
+import { buildHyperframesDocument, lintHyperframesHtml } from './hyperframesBuilder';
 
 interface StudioHyperframesStageProps {
   project: StudioProject;
@@ -367,6 +367,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
         voiceoverUrl: project.voiceoverUrl,
         voiceoverVolume: project.voiceoverVolume,
         skipDownload,
+        fps: 60,
         onProgress: (pct) => setExportProgress(pct),
       });
       return [{ blob: res.blob, fileName: res.fileName, isVideo: true }];
@@ -382,7 +383,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
         mediaMap,
         logoImage,
         (pct) => setExportProgress(pct),
-        { skipDownload, voiceoverUrl: project.voiceoverUrl }
+        { skipDownload, voiceoverUrl: project.voiceoverUrl, fps: 60 }
       );
       return [{ blob: res.blob, fileName: res.fileName, isVideo: true }];
     }
@@ -484,6 +485,11 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
     setExportProgress(0);
     try {
       if (isCustomCodeMode && !isCustomSlidesMode) {
+        const lintIssues = lintHyperframesHtml(compiled.html);
+        const lintError = lintIssues.find((i) => i.level === 'error');
+        if (lintError) {
+          throw new Error(`Validação da composição falhou: ${lintError.message}`);
+        }
         const res = await exportCustomHyperframesAsWebm({
           html: compiled.html,
           width: compiled.width,
@@ -492,6 +498,8 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
           title: project.title,
           voiceoverUrl: project.voiceoverUrl,
           voiceoverVolume: project.voiceoverVolume,
+          fps: 60,
+          format: 'mp4',
           onProgress: (pct) => setExportProgress(pct),
         });
         onExportFeedback({
@@ -524,7 +532,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
           mediaMap,
           logoImage,
           (pct) => setExportProgress(pct),
-          { voiceoverUrl: project.voiceoverUrl }
+          { voiceoverUrl: project.voiceoverUrl, fps: 60 }
         );
         onExportFeedback({
           type: 'success',
@@ -566,9 +574,15 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+    const lintIssues = lintHyperframesHtml(cleanHtml);
+    const lintErrors = lintIssues.filter((i) => i.level === 'error').length;
+    const lintWarnings = lintIssues.length - lintErrors;
     onExportFeedback({
-      type: 'info',
-      text: 'Pacote HyperFrames HTML baixado (pronto para npx hyperframes render).',
+      type: lintErrors > 0 ? 'error' : 'info',
+      text:
+        lintErrors > 0
+          ? `Pacote baixado, mas a validação achou ${lintErrors} erro(s): ${lintIssues.find((i) => i.level === 'error')?.message}`
+          : `Pacote HyperFrames HTML baixado (pronto para npx hyperframes render).${lintWarnings ? ` Validação: ${lintWarnings} aviso(s).` : ' Validação OK.'}`,
     });
   };
 

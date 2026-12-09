@@ -5,6 +5,7 @@ import {
   isAllowedReferenceHostname,
   isBlockedIpAddress,
   validateExternalReferenceUrl,
+  validateGenericWebReferenceUrl,
 } from './urlSafety.js';
 
 const MAX_HTML_BYTES = 512 * 1024;
@@ -21,8 +22,8 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-async function assertPublicHost(hostname: string): Promise<void> {
-  if (!isAllowedReferenceHostname(hostname)) {
+async function assertPublicHost(hostname: string, allowGeneric = false): Promise<void> {
+  if (!isAllowedReferenceHostname(hostname) && !allowGeneric) {
     throw new Error('Domínio não permitido para análise de referência.');
   }
   const records = await dns.lookup(hostname, { all: true });
@@ -38,12 +39,13 @@ async function assertPublicHost(hostname: string): Promise<void> {
 
 async function safeFetchPublic(
   initialUrl: URL,
-  maxRedirects = 2
+  maxRedirects = 2,
+  allowGeneric = false
 ): Promise<Response> {
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    await assertPublicHost(currentUrl.hostname);
+    await assertPublicHost(currentUrl.hostname, allowGeneric);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -210,13 +212,16 @@ async function tryFetchOembed(url: URL): Promise<{
   }
 }
 
-async function tryFetchThumbnailAsDataUrl(rawThumbUrl: string): Promise<string | undefined> {
+export async function tryFetchThumbnailAsDataUrl(
+  rawThumbUrl: string,
+  allowGeneric = false
+): Promise<string | undefined> {
   try {
     const thumbUrl = new URL(rawThumbUrl);
     if (thumbUrl.protocol !== 'https:' && thumbUrl.protocol !== 'http:') return undefined;
-    if (!isAllowedReferenceHostname(thumbUrl.hostname)) return undefined;
+    if (!isAllowedReferenceHostname(thumbUrl.hostname) && !allowGeneric) return undefined;
 
-    const res = await safeFetchPublic(thumbUrl, 2);
+    const res = await safeFetchPublic(thumbUrl, 2, allowGeneric);
     if (!res.ok) return undefined;
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (!contentType.startsWith('image/')) return undefined;
@@ -233,6 +238,35 @@ async function tryFetchThumbnailAsDataUrl(rawThumbUrl: string): Promise<string |
   }
 }
 
+function extractYouTubeVideoId(url: URL): string | null {
+  const host = url.hostname.toLowerCase();
+  if (host.includes('youtu.be')) {
+    const id = url.pathname.split('/').filter(Boolean)[0];
+    return id && /^[\w-]{6,20}$/.test(id) ? id : null;
+  }
+  if (host.includes('youtube.com')) {
+    const fromQuery = url.searchParams.get('v');
+    if (fromQuery && /^[\w-]{6,20}$/.test(fromQuery)) return fromQuery;
+    const parts = url.pathname.split('/').filter(Boolean);
+    const idx = parts.findIndex((p) => p === 'shorts' || p === 'embed' || p === 'live');
+    if (idx >= 0 && parts[idx + 1] && /^[\w-]{6,20}$/.test(parts[idx + 1])) return parts[idx + 1];
+  }
+  return null;
+}
+
+/**
+ * Frames automáticos do YouTube (hq1/hq2/hq3): amostras reais ao longo do vídeo,
+ * para a IA enxergar ritmo, cortes e movimento — não só a capa.
+ */
+async function fetchYouTubeExtraFrames(videoId: string): Promise<string[]> {
+  const frames = await Promise.all(
+    [1, 2, 3].map((n) =>
+      tryFetchThumbnailAsDataUrl(`https://img.youtube.com/vi/${videoId}/hq${n}.jpg`)
+    )
+  );
+  return frames.filter((f): f is string => Boolean(f));
+}
+
 export async function handleStudioReferencePost(req: Request): Promise<Response> {
   try {
     const authCheck = await verifyFirebaseIdToken(req.headers.get('authorization') || undefined);
@@ -242,7 +276,16 @@ export async function handleStudioReferencePost(req: Request): Promise<Response>
 
     const body = await req.json().catch(() => ({}));
     const rawUrl = typeof body?.url === 'string' ? body.url : '';
-    const validation = validateExternalReferenceUrl(rawUrl);
+    const socialValidation = validateExternalReferenceUrl(rawUrl);
+    let isGenericWebPage = false;
+    let validation = socialValidation;
+    if ('error' in socialValidation) {
+      const genericValidation = validateGenericWebReferenceUrl(rawUrl);
+      if ('ok' in genericValidation && genericValidation.ok) {
+        validation = genericValidation;
+        isGenericWebPage = true;
+      }
+    }
 
     if ('error' in validation) {
       return jsonResponse({ error: validation.error }, 400);
@@ -266,7 +309,7 @@ export async function handleStudioReferencePost(req: Request): Promise<Response>
 
     // 2. Try OpenGraph / meta tags from the page
     try {
-      const pageRes = await safeFetchPublic(parsedUrl, 2);
+      const pageRes = await safeFetchPublic(parsedUrl, 2, isGenericWebPage);
       if (pageRes.ok) {
         const html = await readLimitedText(pageRes, MAX_HTML_BYTES);
         const ogTitle = extractMetaContent(html, ['og:title', 'twitter:title']);
@@ -297,7 +340,24 @@ export async function handleStudioReferencePost(req: Request): Promise<Response>
     // 3. Fetch validated thumbnail as compact base64 for multimodal Gemini style inspection
     let thumbnailDataUrl: string | undefined;
     if (thumbnailUrl) {
-      thumbnailDataUrl = await tryFetchThumbnailAsDataUrl(thumbnailUrl);
+      try {
+        thumbnailUrl = new URL(thumbnailUrl, parsedUrl).toString();
+      } catch {
+        // URL de imagem inválida e ignorada abaixo
+      }
+      thumbnailDataUrl = await tryFetchThumbnailAsDataUrl(thumbnailUrl, isGenericWebPage);
+    }
+
+    // 3b. YouTube: frames automáticos ao longo do vídeo (hq1-3), em ordem cronológica
+    let frameDataUrls: string[] | undefined;
+    const youtubeId = extractYouTubeVideoId(parsedUrl);
+    if (youtubeId) {
+      const extras = await fetchYouTubeExtraFrames(youtubeId);
+      const all = [thumbnailDataUrl, ...extras].filter(
+        (f): f is string => Boolean(f)
+      );
+      frameDataUrls = Array.from(new Set(all)).slice(0, 4);
+      if (!thumbnailDataUrl && frameDataUrls[0]) thumbnailDataUrl = frameDataUrls[0];
     }
 
     if (!title && !description && !thumbnailDataUrl) {
@@ -313,6 +373,8 @@ export async function handleStudioReferencePost(req: Request): Promise<Response>
       authorName,
       themeColor,
       thumbnailDataUrl,
+      frameDataUrls,
+      isGenericWebPage: isGenericWebPage || undefined,
       metadataRestricted,
     });
   } catch (error: any) {

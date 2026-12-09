@@ -60,6 +60,7 @@ interface StudioPromptPanelProps {
     urls: string[];
     extraNotes?: string;
     manualScreenshotDataUrl?: string;
+    manualScreenshotDataUrls?: string[];
   }) => Promise<void>;
   onToggleApplyStyleToNewTemplates: (enabled: boolean) => void;
   onApplyExtractedStyle: (style: StudioExtractedStyle) => void;

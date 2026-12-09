@@ -18,6 +18,8 @@ import {
   parseLocalDateTimeISO,
   phonesMatch,
 } from '../utils/whatsappScheduling';
+import { findNextFutureAppointment } from '../utils/appointmentEngine';
+import { applyCentralAiConfigToWhatsApp, buildCentralAiConfig } from '../utils/centralAiConfig';
 import { generateContentRouterStream } from './aiRouter';
 import { buildInventoryAiRouterConfig } from './inventoryAiService';
 
@@ -64,6 +66,7 @@ interface ParsedAiActionResponse {
     time?: string;
     patientName?: string;
     reason?: string;
+    confirmado?: boolean;
   };
 }
 
@@ -92,6 +95,7 @@ function extractJsonObject(raw: string): ParsedAiActionResponse | null {
 export async function runWhatsAppBotSimulationTurn(
   params: SimulatorTurnParams
 ): Promise<SimulatorTurnResult> {
+  params.config = applyCentralAiConfigToWhatsApp(params.config, buildCentralAiConfig({ clinicProfile: params.clinicProfile, whatsAppConfig: params.config }));
   const now = new Date();
   const spNow = getSaoPauloNowParts(now);
 
@@ -229,7 +233,8 @@ FORMATO OBRIGATÓRIO DE RESPOSTA (APENAS JSON VÁLIDO):
       break;
     }
 
-    toolsUsed.push(actionType);
+    const canonicalTool = ({ check_slots: 'consultar_horarios_disponiveis', book: 'agendar_consulta', confirm: 'confirmar_consulta', list_appointments: 'listar_consultas_paciente', cancel: 'cancelar_ou_reagendar_consulta', reschedule: 'cancelar_ou_reagendar_consulta', handoff: 'transferir_para_humano' } as Record<string, string>)[actionType] || actionType;
+    toolsUsed.push(canonicalTool);
     let toolFeedback = '';
 
     if (actionType === 'check_slots') {
@@ -385,21 +390,7 @@ FORMATO OBRIGATÓRIO DE RESPOSTA (APENAS JSON VÁLIDO):
         });
       toolFeedback = JSON.stringify({ consultas: list });
     } else if (actionType === 'confirm') {
-      const nowMs = now.getTime();
-      const target = localAppointments
-        .filter((a) => {
-          if (a.status !== 'scheduled') return false;
-          const ms = new Date(a.date).getTime();
-          return (
-            Number.isFinite(ms) &&
-            ms >= nowMs &&
-            matchedPatient &&
-            a.patientId === matchedPatient.id
-          );
-        })
-        .sort(
-          (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-        )[0];
+      const target = matchedPatient ? findNextFutureAppointment(localAppointments, (a) => a.patientId === matchedPatient!.id, now) : null;
 
       if (!target) {
         toolFeedback = JSON.stringify({
@@ -450,6 +441,8 @@ FORMATO OBRIGATÓRIO DE RESPOSTA (APENAS JSON VÁLIDO):
           sucesso: false,
           erro: 'Nenhuma consulta futura encontrada para este paciente.',
         });
+      } else if (actionType === 'cancel' && parsed.action?.confirmado !== true) {
+        toolFeedback = JSON.stringify({ sucesso: false, erro: 'Cancelar exige confirmação explícita do paciente (confirmado=true após o sim).' });
       } else if (actionType === 'cancel') {
         if (params.persistToFirestore) {
           await updateDoc(doc(db, 'appointments', target.id), {

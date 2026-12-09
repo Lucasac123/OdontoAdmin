@@ -4,12 +4,14 @@ import {
   Check,
   ImagePlus,
   Loader2,
+  Clapperboard,
   Palette,
   Plus,
   X,
 } from 'lucide-react';
 import { StudioExtractedStyle } from '../../../types/marketingStudio';
 import { parseReferenceLinkList } from '../../../utils/marketingStudioUtils';
+import { extractFramesFromVideoFile } from '../../../utils/studioReferenceFrames';
 import { extractMediaAssetFromFile } from '../../../services/marketingStudioAiService';
 
 interface StudioLinkStyleSectionProps {
@@ -23,6 +25,7 @@ interface StudioLinkStyleSectionProps {
     urls: string[];
     extraNotes?: string;
     manualScreenshotDataUrl?: string;
+    manualScreenshotDataUrls?: string[];
   }) => Promise<void>;
   onApplyStyle: (style: StudioExtractedStyle) => void;
   onClearStyle: () => void;
@@ -64,8 +67,12 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
   const [extraNotes, setExtraNotes] = useState('');
   const [screenshotDataUrl, setScreenshotDataUrl] = useState<string | undefined>(undefined);
   const [screenshotName, setScreenshotName] = useState<string | null>(null);
+  const [referenceVideoFrames, setReferenceVideoFrames] = useState<string[]>([]);
+  const [referenceVideoInfo, setReferenceVideoInfo] = useState<string | null>(null);
+  const [extractingFrames, setExtractingFrames] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const screenshotInputRef = useRef<HTMLInputElement | null>(null);
+  const referenceVideoInputRef = useRef<HTMLInputElement | null>(null);
 
   const displayStyle = activeProjectStyle || extractedStyle;
   const isAppliedToProject = Boolean(
@@ -117,6 +124,35 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
     }
   };
 
+  const handleReferenceVideoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLocalError(null);
+    setExtractingFrames(true);
+    try {
+      if (!file.type.startsWith('video/')) {
+        setLocalError('Envie um arquivo de vídeo (MP4, WebM ou MOV) como referência.');
+        return;
+      }
+      const extracted = await extractFramesFromVideoFile(file, 12);
+      setReferenceVideoFrames(extracted.frames.map((f) => f.dataUrl));
+      const motionLabel =
+        extracted.motionScore < 0.02 ? 'parado' : extracted.motionScore < 0.08 ? 'suave' : 'intenso';
+      const cutsPerMin =
+        extracted.durationSec > 0
+          ? (extracted.estimatedCuts / extracted.durationSec) * 60
+          : 0;
+      setReferenceVideoInfo(
+        `${file.name} · ${extracted.frames.length} frames (${extracted.sceneCount} cena(s), ~${extracted.estimatedCuts} cortes ≈ ${cutsPerMin.toFixed(0)}/min, movimento ${motionLabel}) em ${extracted.durationSec.toFixed(0)}s`
+      );
+    } catch (err: any) {
+      setLocalError(err?.message || 'Erro ao extrair frames do vídeo de referência.');
+    } finally {
+      setExtractingFrames(false);
+      e.target.value = '';
+    }
+  };
+
   const handleExtractSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = linkInput.trim();
@@ -132,8 +168,8 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
       MAX_REFERENCE_LINKS
     );
 
-    if (finalUrls.length === 0) {
-      setLocalError('Cole pelo menos um link público (YouTube, Instagram, TikTok ou Vimeo).');
+    if (finalUrls.length === 0 && referenceVideoFrames.length === 0 && !screenshotDataUrl) {
+      setLocalError('Cole pelo menos um link (YouTube, Instagram, TikTok, Vimeo ou qualquer página HTTPS) ou envie um vídeo de referência.');
       return;
     }
 
@@ -141,21 +177,33 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
     setQueuedLinks(finalUrls);
     setLinkInput('');
 
+    const metricsNote = referenceVideoInfo
+      ? `Métricas medidas do vídeo de referência enviado: ${referenceVideoInfo}. Use cortes/min e o nível de movimento para calibrar ritmo, transição e animação recomendados.`
+      : '';
+    const combinedNotes = [extraNotes.trim(), metricsNote].filter(Boolean).join(' ');
     await onExtractStyle({
       urls: finalUrls,
-      extraNotes: extraNotes.trim() || undefined,
+      extraNotes: combinedNotes || undefined,
       manualScreenshotDataUrl: screenshotDataUrl,
+      manualScreenshotDataUrls: [
+        ...referenceVideoFrames,
+        ...(screenshotDataUrl ? [screenshotDataUrl] : []),
+      ],
     });
   };
 
   const combinedError = localError || error;
-  const hasAnyLink = queuedLinks.length > 0 || linkInput.trim().length > 0;
+  const hasAnyLink =
+    queuedLinks.length > 0 ||
+    linkInput.trim().length > 0 ||
+    referenceVideoFrames.length > 0 ||
+    Boolean(screenshotDataUrl);
   const refCount = displayStyle?.sourceUrls?.length || 1;
 
   return (
     <div className="space-y-3 pt-2">
       <p className="text-xs text-text-secondary leading-relaxed">
-        Cole até 3 links públicos (YouTube, Instagram, TikTok, Vimeo) para extrair paleta, tipografia e direção visual
+        Cole até 3 links (YouTube puxa frames; qualquer página HTTPS vira referência) ou envie um vídeo para extrair paleta medida, tipografia, movimento e legenda
       </p>
 
       <form onSubmit={handleExtractSubmit} className="space-y-2.5">
@@ -242,7 +290,46 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
             className="hidden"
             aria-label="Anexar print de referência visual"
           />
+          <button
+            type="button"
+            onClick={() => referenceVideoInputRef.current?.click()}
+            disabled={extractingFrames}
+            title="Envie um vídeo (MP4/WebM) e extraímos 5 frames para analisar movimento e cortes"
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          >
+            {extractingFrames ? (
+              <Loader2 className="w-4 h-4 animate-spin text-accent" strokeWidth={1.5} />
+            ) : (
+              <Clapperboard className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
+            )}
+            Vídeo
+          </button>
+          <input
+            ref={referenceVideoInputRef}
+            type="file"
+            accept="video/*"
+            onChange={handleReferenceVideoChange}
+            className="hidden"
+            aria-label="Enviar vídeo de referência para extrair frames"
+          />
         </div>
+
+        {referenceVideoInfo && (
+          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg border border-border-subtle text-xs text-text-secondary">
+            <span className="truncate">Frames extraídos: {referenceVideoInfo}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setReferenceVideoFrames([]);
+                setReferenceVideoInfo(null);
+              }}
+              aria-label="Remover frames do vídeo de referência"
+              className="text-text-muted hover:text-text-primary cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" strokeWidth={1.5} />
+            </button>
+          </div>
+        )}
 
         {screenshotName && (
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-bg border border-border-subtle text-xs text-text-secondary">
@@ -319,6 +406,10 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
               <p className="text-[11px] text-text-muted tabular-nums mt-0.5">
                 {displayStyle.platform}
                 {refCount > 1 ? ` (+${refCount - 1})` : ''} · {displayStyle.recommendedPaceSec}s/cena
+                {displayStyle.sampledFrameCount
+                  ? ` · ${displayStyle.sampledFrameCount} frame(s) analisado(s)`
+                  : ''}
+                {displayStyle.paletteSource === 'measured' ? ' · paleta medida' : ''}
               </p>
             </div>
           </div>
@@ -360,6 +451,16 @@ export const StudioLinkStyleSection: React.FC<StudioLinkStyleSectionProps> = ({
               <span className="font-medium text-text-primary">Imagem:</span>{' '}
               {displayStyle.imageStyle}
             </p>
+            {displayStyle.motionNotes && (
+              <p className="text-[11px] leading-snug text-text-muted">
+                <span className="font-medium text-text-secondary">Movimento:</span> {displayStyle.motionNotes}
+              </p>
+            )}
+            {displayStyle.captionNotes && (
+              <p className="text-[11px] leading-snug text-text-muted">
+                <span className="font-medium text-text-secondary">Legenda:</span> {displayStyle.captionNotes}
+              </p>
+            )}
           </div>
 
           <div className="pt-2 border-t border-border-subtle space-y-2">

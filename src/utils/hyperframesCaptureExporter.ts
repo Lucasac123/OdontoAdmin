@@ -7,6 +7,12 @@ export interface CustomHyperframesWebmOptions {
   voiceoverUrl?: string | null;
   voiceoverVolume?: number;
   skipDownload?: boolean;
+  /** Taxa de quadros pedida na captura (30 ou 60). Padrão 60 para animações HTML. */
+  fps?: number;
+  /** 'mp4' prefere H.264 quando o navegador suporta gravar MP4; padrão 'webm'. */
+  format?: 'mp4' | 'webm';
+  /** Bitrate do vídeo em bps. Padrão derivado do fps (60fps = 12 Mbps). */
+  videoBitsPerSecond?: number;
   onProgress?: (pct: number) => void;
 }
 
@@ -29,6 +35,57 @@ function slugifyFileName(title: string, fallback: string): string {
   return clean || fallback;
 }
 
+async function waitForCompositionReady(
+  iframe: HTMLIFrameElement,
+  timeoutMs = 3000
+): Promise<void> {
+  await new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        resolve();
+      }
+    };
+    iframe.onload = () => setTimeout(finish, 120);
+    setTimeout(finish, 1800);
+  });
+  const doc = iframe.contentDocument;
+  if (!doc) return;
+  const ready = (async () => {
+    try {
+      if ((doc as Document & { fonts?: FontFaceSet }).fonts?.ready) {
+        await (doc as Document & { fonts: FontFaceSet }).fonts.ready;
+      }
+    } catch {
+      // Avaliar a composição com a fonte de fallback é melhor que travar a exportação.
+    }
+    const videos = Array.from(doc.querySelectorAll('video'));
+    await Promise.all(
+      videos.map(
+        (video) =>
+          new Promise<void>((resolve) => {
+            if (video.readyState >= 2) return resolve();
+            const done = () => resolve();
+            video.addEventListener('loadeddata', done, { once: true });
+            video.addEventListener('error', done, { once: true });
+            setTimeout(done, 1200);
+          })
+      )
+    );
+  })();
+  await Promise.race([
+    ready,
+    new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
+function hideSafeZones(doc: Document): void {
+  doc.querySelectorAll('.hf-safezone, .hf-safezone-top, .hf-safezone-bottom').forEach((el) => {
+    (el as HTMLElement).style.display = 'none';
+  });
+}
+
 function triggerBlobDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -40,19 +97,20 @@ function triggerBlobDownload(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
-function pickSupportedWebmMime(): string {
-  const candidates = [
+function pickSupportedCaptureMime(format?: 'mp4' | 'webm'): string {
+  const mp4Candidates = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4'];
+  const webmCandidates = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
-    'video/webm;codecs=vp9',
     'video/webm',
   ];
-  for (const mime of candidates) {
+  const ordered = format === 'mp4' ? [...mp4Candidates, ...webmCandidates] : [...webmCandidates, ...mp4Candidates];
+  for (const mime of ordered) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
       return mime;
     }
   }
-  return 'video/webm';
+  return format === 'mp4' ? 'video/mp4' : 'video/webm';
 }
 
 /**
@@ -76,6 +134,13 @@ export async function exportCustomHyperframesAsWebm(
   const width = Math.max(320, Math.round(options.width || 1080));
   const height = Math.max(320, Math.round(options.height || 1920));
   const durationSec = Math.max(1, Math.min(180, Number(options.durationSec) || 15));
+  const exportFps = Math.min(60, Math.max(24, Math.round(options.fps || 60)));
+  const exportBitsPerSecond =
+    options.videoBitsPerSecond && options.videoBitsPerSecond > 0
+      ? options.videoBitsPerSecond
+      : exportFps >= 60
+        ? 12_000_000
+        : 8_000_000;
 
   // Mount a centered, crisp capture overlay so Region Capture crops exactly the HyperFrames frame
   const overlay = document.createElement('div');
@@ -111,26 +176,25 @@ export async function exportCustomHyperframesAsWebm(
   let audioCtx: AudioContext | null = null;
 
   try {
-    await new Promise<void>((resolve) => {
-      let done = false;
-      const finish = () => {
-        if (!done) {
-          done = true;
-          resolve();
-        }
-      };
-      iframe.onload = () => setTimeout(finish, 350);
-      setTimeout(finish, 1800);
-    });
+    statusPill.textContent = 'Carregando fontes e mídia da composição...';
+    await waitForCompositionReady(iframe);
+    if (iframe.contentDocument) hideSafeZones(iframe.contentDocument);
 
-    displayStream = await navigator.mediaDevices.getDisplayMedia({
-      video: {
-        frameRate: 30,
-        displaySurface: 'browser',
-      } as MediaTrackConstraints,
-      audio: false,
-      preferCurrentTab: true,
-    } as DisplayMediaStreamOptions);
+    const displayConstraints = (withAudio: boolean) =>
+      ({
+        video: {
+          frameRate: { ideal: exportFps },
+          displaySurface: 'browser',
+        } as MediaTrackConstraints,
+        // Áudio da aba captura o bed ambiente gerado na composição (osciladores/HTML5)
+        audio: withAudio,
+        preferCurrentTab: true,
+      }) as DisplayMediaStreamOptions;
+    try {
+      displayStream = await navigator.mediaDevices.getDisplayMedia(displayConstraints(true));
+    } catch {
+      displayStream = await navigator.mediaDevices.getDisplayMedia(displayConstraints(false));
+    }
 
     const videoTrack = displayStream.getVideoTracks()[0];
     const CropTargetCtor = (window as any).CropTarget;
@@ -143,7 +207,10 @@ export async function exportCustomHyperframesAsWebm(
       }
     }
 
-    const tracks: MediaStreamTrack[] = [...displayStream.getVideoTracks()];
+    const tracks: MediaStreamTrack[] = [
+      ...displayStream.getVideoTracks(),
+      ...displayStream.getAudioTracks(),
+    ];
 
     // Mix TTS voiceover cleanly via Web Audio so audio is always captured
     let voiceSource: AudioBufferSourceNode | null = null;
@@ -171,10 +238,10 @@ export async function exportCustomHyperframesAsWebm(
     }
 
     const combinedStream = new MediaStream(tracks);
-    const mimeType = pickSupportedWebmMime();
+    const mimeType = pickSupportedCaptureMime(options.format);
     const recorder = new MediaRecorder(combinedStream, {
       mimeType,
-      videoBitsPerSecond: 6_000_000,
+      videoBitsPerSecond: exportBitsPerSecond,
     });
     const chunks: BlobPart[] = [];
     recorder.ondataavailable = (ev) => {
@@ -223,7 +290,7 @@ export async function exportCustomHyperframesAsWebm(
     const blob = await stoppedPromise;
     options.onProgress?.(100);
 
-    const fileName = `${slugifyFileName(options.title, 'hyperframes-video')}.webm`;
+    const fileName = `${slugifyFileName(options.title, 'hyperframes-video')}.${mimeType.includes('mp4') ? 'mp4' : 'webm'}`;
     if (!options.skipDownload) {
       triggerBlobDownload(blob, fileName);
     }
@@ -307,6 +374,7 @@ export async function exportCustomHyperframesSlideAsPng(
     }
 
     const cloneBody = doc.body.cloneNode(true) as HTMLElement;
+    cloneBody.querySelectorAll('.hf-safezone, .hf-safezone-top, .hf-safezone-bottom').forEach((el) => el.remove());
     await inlineExternalImagesInNode(cloneBody);
 
     // Collect inline <style> rules so foreignObject renders identically

@@ -7,6 +7,7 @@ import {
   brandKitToCustomStyle,
   computeContrastTextColor,
   createProjectFromPreset,
+  estimateSceneCutsFromSignatures,
   formatTimecode,
   getSceneAtTime,
   getSceneStartTime,
@@ -16,6 +17,7 @@ import {
   parseExtractedStyleFromAI,
   parseReferenceLinkList,
   parseStudioProjectFromAI,
+  quantizePixelsToPalette,
   resolveEffectivePalette,
   sanitizeStudioBrandKit,
   serializeStudioProjectsForStorage,
@@ -155,6 +157,8 @@ test('parseExtractedStyleFromAI sanitizes colors, typography, image style, and a
       styleNotes: 'Ritmo ágil com serifa editorial elegante.',
       typographyNotes: 'Serifa editorial de alto contraste nos títulos e sans limpa nas legendas.',
       imageStyle: 'Fotografia clínica natural com luz difusa, tons quentes e foco no sorriso.',
+      motionNotes: 'Zoom lento contínuo com corte seco entre cenas.',
+      captionNotes: 'Legenda cinética com palavra destacada em laranja.',
       recommendedFormat: 'reels',
       recommendedLayout: 'quote',
       recommendedAnimation: 'kinetic-pop',
@@ -184,18 +188,52 @@ test('parseExtractedStyleFromAI sanitizes colors, typography, image style, and a
   assert.equal(style.recommendedPaceSec, 2.5);
   assert.match(style.typographyNotes, /Serifa editorial/);
   assert.match(style.imageStyle, /Fotografia clínica/);
+  assert.match(style.motionNotes || '', /Zoom lento/);
+  assert.match(style.captionNotes || '', /cinética/);
   assert.equal(style.sourceUrls?.length, 2);
 
   const base = createProjectFromPreset(STUDIO_PRESET_TEMPLATES[0]);
   const styled = applyExtractedStyleToProject(base, style);
   assert.equal(styled.customStyle?.styleName, 'Editorial Areia & Grafite');
-  assert.equal(styled.scenes[0].durationSec, 2.5);
+  // Ritmo aplicado com variação: hook mais curto, miolo no ritmo, encerramento mais longo
+  assert.equal(styled.scenes[0].durationSec, 2);
+  if (styled.scenes.length >= 3) {
+    assert.equal(styled.scenes[1].durationSec, 2.5);
+    assert.equal(styled.scenes[styled.scenes.length - 1].durationSec, 3.1);
+  }
   assert.equal(styled.scenes[0].animation, 'kinetic-pop');
   assert.match(styled.layoutSuggestionReason || '', /2 links de referência/);
 
   const resolvedPalette = resolveEffectivePalette(styled);
   assert.equal(resolvedPalette.bgPrimary, '#F4EFE6');
   assert.equal(resolvedPalette.accent, '#A44C1C');
+});
+
+test('quantizePixelsToPalette measures dominant dark palette and saturated accent from pixels', () => {
+  const samples: Array<{ r: number; g: number; b: number }> = [];
+  const push = (r: number, g: number, b: number, n: number) => {
+    for (let i = 0; i < n; i++) samples.push({ r, g, b });
+  };
+  push(18, 20, 26, 600); // fundo escuro dominante
+  push(240, 242, 245, 260); // texto claro
+  push(212, 120, 40, 140); // destaque saturado
+  push(90, 95, 110, 80); // secundário
+  const palette = quantizePixelsToPalette(samples);
+  assert.ok(palette);
+  assert.equal(palette.isDark, true);
+  assert.match(palette.bgPrimary, /^#[0-9A-F]{6}$/);
+  assert.ok(palette.accentText === '#FFFFFF' || palette.accentText === '#141210');
+  // Amostra insignificante nao gera paleta
+  assert.equal(quantizePixelsToPalette([{ r: 1, g: 2, b: 3 }]), null);
+});
+
+test('estimateSceneCutsFromSignatures counts only large frame changes as cuts', () => {
+  const dark = [0.1, 0.1, 0.1, 0.1];
+  const dark2 = [0.12, 0.11, 0.1, 0.12];
+  const bright = [0.9, 0.9, 0.85, 0.9];
+  const bright2 = [0.88, 0.9, 0.9, 0.87];
+  assert.equal(estimateSceneCutsFromSignatures([dark, dark2, bright, bright2]), 1);
+  assert.equal(estimateSceneCutsFromSignatures([dark, dark2]), 0);
 });
 
 test('urlSafety blocks private/loopback/metadata IPs and non-allowlisted hosts while accepting social links', () => {

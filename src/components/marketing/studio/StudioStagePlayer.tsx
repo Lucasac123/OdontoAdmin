@@ -333,7 +333,7 @@ export const StudioStagePlayer: React.FC<StudioStagePlayerProps> = ({
       <div className="relative flex items-center justify-center rounded-xl bg-zinc-950/95 dark:bg-black/60 p-4 min-h-[470px] overflow-hidden">
         <div
           className={`relative rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/10 ${
-            isVertical ? 'w-[276px] aspect-[9/16]' : 'w-[336px] aspect-[4/5]'
+            isVertical ? 'w-full max-w-[276px] aspect-[9/16]' : 'w-full max-w-[336px] aspect-[4/5]'
           }`}
         >
           <canvas

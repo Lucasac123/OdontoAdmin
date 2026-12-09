@@ -490,7 +490,7 @@ export function renderStudioFrame(
   // Compute vertical anchor by layout
   let blockY = isVertical ? 520 : 310;
   if (scene.layout === 'hook') blockY = isVertical ? 580 : 340;
-  if (scene.layout === 'media-focus') blockY = isVertical ? 1040 : 760;
+  if (scene.layout === 'media-focus' || scene.layout === 'before-after') blockY = isVertical ? 1040 : 760;
   if (scene.layout === 'split') blockY = isVertical ? 1020 : 710;
   if (scene.layout === 'educational') blockY = isVertical ? 480 : 280;
   if (scene.layout === 'quote' || scene.layout === 'review-quote') blockY = isVertical ? 540 : 320;
@@ -790,7 +790,7 @@ export async function exportProjectAsVideo(
   mediaMap: Map<string, LoadedStudioMedia>,
   logoImage: HTMLImageElement | null,
   onProgress?: (pct: number) => void,
-  options?: { skipDownload?: boolean; voiceoverUrl?: string | null }
+  options?: { skipDownload?: boolean; voiceoverUrl?: string | null; fps?: number }
 ): Promise<{ blob: Blob; fileName: string; mimeType: string }> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error(
@@ -815,7 +815,8 @@ export async function exportProjectAsVideo(
   const selectedMime = mimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
   const ext = selectedMime.includes('mp4') ? 'mp4' : 'webm';
 
-  const canvasStream = canvas.captureStream(STUDIO_FPS);
+  const exportFps = Math.min(60, Math.max(24, Math.round(options?.fps || STUDIO_FPS)));
+  const canvasStream = canvas.captureStream(exportFps);
   const combinedStream = new MediaStream(canvasStream.getVideoTracks());
 
   let audioCtx: AudioContext | null = null;
@@ -850,7 +851,7 @@ export async function exportProjectAsVideo(
 
   const recorder = new MediaRecorder(combinedStream, {
     mimeType: selectedMime,
-    videoBitsPerSecond: 6_000_000,
+    videoBitsPerSecond: exportFps >= 60 ? 12_000_000 : 8_000_000,
   });
 
   const chunks: BlobPart[] = [];
@@ -864,8 +865,8 @@ export async function exportProjectAsVideo(
   });
 
   const totalSec = Math.max(1, getTotalDurationSeconds(project.scenes));
-  const totalFrames = Math.max(1, Math.round(totalSec * STUDIO_FPS));
-  const frameIntervalMs = 1000 / STUDIO_FPS;
+  const totalFrames = Math.max(1, Math.round(totalSec * exportFps));
+  const frameIntervalMs = 1000 / exportFps;
 
   recorder.start(250);
   if (voiceoverSource && audioCtx) {
@@ -874,7 +875,7 @@ export async function exportProjectAsVideo(
   const exportStartPerf = performance.now();
 
   for (let frame = 0; frame < totalFrames; frame++) {
-    const t = frame / STUDIO_FPS;
+    const t = frame / exportFps;
     const active = getSceneAtTime(project.scenes, t);
     const mediaKey = active?.scene.assetId || active?.scene.id;
     if (active && mediaKey) {

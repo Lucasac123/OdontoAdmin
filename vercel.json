@@ -43,6 +43,9 @@
       "supportsCancellation": true,
       "includeFiles": "firebase-applet-config.json"
     },
+    "api/native-ai.ts": {
+      "maxDuration": 60
+    },
     "api/health.ts": {
       "maxDuration": 15,
       "includeFiles": "firebase-applet-config.json"

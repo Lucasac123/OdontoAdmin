@@ -206,12 +206,21 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           : exam?.modality === 'periapical'
             ? 1.3
             : 1.6);
-      const stageW = stageContentRef.current?.clientWidth || 700;
-      const stageH = stageContentRef.current?.clientHeight || 360;
-      setZoom(targetZoom);
+      const stageW =
+        stageContentRef.current?.parentElement?.clientWidth ||
+        stageContentRef.current?.clientWidth ||
+        700;
+      const stageH =
+        stageContentRef.current?.parentElement?.clientHeight ||
+        stageContentRef.current?.clientHeight ||
+        360;
+      // On narrow screens the desktop focus zoom crops the image badly;
+      // cap it so the finding stays framed instead of pushed off-screen.
+      const effectiveZoom = stageW < 640 ? Math.min(targetZoom, 1.3) : targetZoom;
+      setZoom(effectiveZoom);
       setPan({
-        x: (0.5 - cx / 1000) * stageW * targetZoom,
-        y: (0.5 - cy / 1000) * stageH * targetZoom,
+        x: (0.5 - cx / 1000) * stageW * effectiveZoom,
+        y: (0.5 - cy / 1000) * stageH * effectiveZoom,
       });
     },
     [exam?.modality]
@@ -484,9 +493,9 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
   const stageMaxHeightClass = showOdontogramBar
     ? hasDeciduousBar
-      ? 'max-h-[calc(100vh-370px)]'
-      : 'max-h-[calc(100vh-295px)]'
-    : 'max-h-[calc(100vh-190px)]';
+      ? 'max-h-[max(190px,calc(100vh-370px))]'
+      : 'max-h-[max(170px,calc(100vh-295px))]'
+    : 'max-h-[max(170px,calc(100vh-190px))]';
 
   return (
     <div
@@ -519,10 +528,10 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                       : 'bg-amber-500 dark:bg-amber-400'
                 }`}
               />
-              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate max-w-[120px] sm:max-w-[180px]">
+              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate max-w-[34vw] sm:max-w-[180px]">
                 {exam.title}
               </span>
-              <span className="text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0">
+              <span className="hidden min-[430px]:inline-block text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0">
                 {exam.modalityLabel}
               </span>
             </div>
@@ -687,7 +696,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
         {/* Clinical Workstation Secondary Strip: Presets + Quadrant Zoom + Measurements */}
         {!exam.isStl && (
-          <div className="flex items-center justify-between gap-2 overflow-x-auto hide-scrollbar py-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 py-0.5">
             {/* Presets */}
             <div className="flex items-center gap-1 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md px-1.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-xs shrink-0">
               {(Object.keys(RADIOLOGY_PRESETS) as RadiologyPresetId[]).map((pId) => {
@@ -1065,7 +1074,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
               isInverted={isInverted}
               loupeEnabled={loupeEnabled}
               onImageLoad={handleImageLoad}
-              className={`block w-auto h-auto ${stageMaxHeightClass} max-w-[calc(100vw-460px)] lg:max-w-full rounded-lg shadow-xl dark:shadow-2xl ring-1 ring-black/10 dark:ring-white/5 select-none`}
+              className={`block w-auto h-auto ${stageMaxHeightClass} max-w-[calc(100vw-24px)] lg:max-w-full rounded-lg shadow-xl dark:shadow-2xl ring-1 ring-black/10 dark:ring-white/5 select-none`}
             />
 
             <SVGSegmentationLayer

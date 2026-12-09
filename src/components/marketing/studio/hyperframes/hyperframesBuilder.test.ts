@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildHyperframesDocument,
   escapeHtml,
+  lintHyperframesHtml,
   sanitizeCustomHyperframesHtml,
   sanitizeHyperframesMediaUrl,
 } from './hyperframesBuilder';
@@ -123,9 +124,22 @@ test('structured mode keeps t=0 paused frame visible and stacks myth-truth on 9:
     assets: [],
   });
 
-  assert.ok(result.html.includes('(!isPlaying && local <= 0.05) ? 1'));
+  assert.ok(result.html.includes('var settled = (!isPlaying && local <= 0.05);'));
   assert.ok(result.html.includes('grid-template-columns: 1fr;'));
   assert.ok(result.html.includes('FGM Whiteness, Opalescence e Philips Zoom'));
+  // Rodapé da marca fora da zona protegida inferior do Reels (250px) em vídeo vertical
+  assert.ok(result.html.includes('bottom: 264px; top: auto;'));
+  // Entrada por elemento com stagger + easeOutCubic (determinístico no seek)
+  assert.ok(result.html.includes('1 - Math.pow(1 - childRaw, 3)'));
+  assert.ok(result.html.includes('var delay = ci * 0.09;'));
+  // Ken Burns contínuo na mídia da cena
+  assert.ok(result.html.includes('m.photoHero ? 0.12 : 0.07'));
+  // Timeline registrada para o player/render oficial do HyperFrames
+  assert.ok(result.html.includes('window.__timelines'));
+  // Sem backdrop blur pesado sobre vídeo/cards
+  assert.ok(!result.html.includes('backdrop-filter'));
+  // Safe zone única: inferior de vídeo vertical em 260px em todos os builders
+  assert.ok(result.html.includes('260px solid rgba(245,158,11,0.16)'));
 });
 
 test('buildHyperframesDocument compiles hyperframes_code GSAP/SVG 16:9 and strips unsafe scripts', () => {
@@ -219,4 +233,55 @@ test('serializeStudioProjectsForStorage preserves customHyperframes and strips h
     'https://blob.vercel-storage.com/comp.html'
   );
   assert.equal(stored[0].customHyperframes?.durationSec, 65);
+});
+
+test('cinema preset builds photo-hero, animated counter, and before-after scenes', () => {
+  const preset = STUDIO_PRESET_TEMPLATES.find((t) => t.id === 'reels-hyperframes-cinema');
+  assert.ok(preset, 'preset cinema deve existir');
+  const project = createProjectFromPreset(preset);
+  const photo = 'https://images.unsplash.com/photo-clinic.jpg';
+  project.scenes[0].generatedImageUrl = photo;
+  project.scenes[3].blockData = {
+    ...(project.scenes[3].blockData || {}),
+    beforeImageUrl: 'https://images.unsplash.com/photo-before.jpg',
+    afterImageUrl: 'https://images.unsplash.com/photo-after.jpg',
+  };
+
+  const result = buildHyperframesDocument({
+    project,
+    clinicProfile: TEST_CLINIC,
+    assets: [],
+    showSafeZones: false,
+  });
+
+  // Foto em tela cheia com degradê próprio e Ken Burns maior no media-focus
+  assert.ok(result.html.includes('hf-photo-scrim'));
+  assert.ok(result.html.includes('"photoHero":true'));
+  assert.ok(result.html.includes('0.12'));
+
+  // Número gigante com contador animado (6 meses)
+  assert.ok(result.html.includes('data-count-target="6"'));
+  assert.ok(result.html.includes('data-count-suffix="meses"'));
+  assert.ok(result.html.includes('font-size:176px'));
+
+  // Antes/depois com dois painéis e rótulos
+  assert.ok(result.html.includes('hf-ba'));
+  assert.ok(result.html.includes('photo-before.jpg'));
+  assert.ok(result.html.includes('photo-after.jpg'));
+  assert.ok(result.html.includes('Antes'));
+  // Timeline GSAP real registrada: o renderizador oficial dirige o seek por ela
+  assert.ok(result.html.includes('gsap.timeline({ paused: true })'));
+  assert.ok(result.html.includes('cdnjs.cloudflare.com/ajax/libs/gsap/'));
+
+  // A composição nova passa no lint sem erros
+  const issues = lintHyperframesHtml(result.html);
+  assert.equal(issues.filter((i) => i.level === 'error').length, 0);
+});
+
+test('lintHyperframesHtml flags missing timeline registration and composition id', () => {
+  const bad = lintHyperframesHtml('<html><body><div>sem contrato</div></body></html>');
+  assert.ok(bad.some((i) => i.level === 'error' && i.message.includes('__timelines')));
+  assert.ok(bad.some((i) => i.level === 'error' && i.message.includes('data-composition-id')));
+  assert.ok(bad.some((i) => i.level === 'warning' && i.message.includes('viewport')));
+  assert.equal(lintHyperframesHtml('').length, 1);
 });

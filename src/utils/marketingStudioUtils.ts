@@ -7,6 +7,7 @@ import {
   StudioBrandOverlay,
   StudioBrandSurfaceStyle,
   StudioComplianceIssue,
+  StudioCustomPalette,
   StudioExtractedStyle,
   StudioFontPairingId,
   StudioFontStyle,
@@ -182,6 +183,7 @@ export const STUDIO_LAYOUT_OPTIONS: { id: StudioSceneLayout; label: string }[] =
   { id: 'checklist', label: 'Bloco Checklist / Passo a Passo' },
   { id: 'ig-question', label: 'Bloco Caixinha de Pergunta' },
   { id: 'metric-stat', label: 'Bloco Número / Dado Clínico' },
+  { id: 'before-after', label: 'Antes / Depois (comparativo)' },
   { id: 'review-quote', label: 'Bloco Depoimento Ético' },
   { id: 'cta-profile', label: 'Bloco Rodapé / Agendar' },
 ];
@@ -219,6 +221,7 @@ const VALID_LAYOUTS = new Set<StudioSceneLayout>([
   'checklist',
   'ig-question',
   'metric-stat',
+  'before-after',
   'review-quote',
   'cta-profile',
 ]);
@@ -359,6 +362,145 @@ export function computeContrastTextColor(hexColor: string): '#FFFFFF' | '#141210
   const b = parseInt(safe.slice(5, 7), 16) / 255;
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
   return luminance > 0.56 ? '#141210' : '#FFFFFF';
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const part = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${part(r)}${part(g)}${part(b)}`.toUpperCase();
+}
+
+/**
+ * Mede uma paleta dos pixels de uma imagem (quantização por baldes 5-bit),
+ * em vez de deixar a IA "chutar" as cores olhando a capa.
+ * Pura e testável: recebe amostras RGB e devolve bg/texto/destaque com contraste.
+ */
+export function quantizePixelsToPalette(
+  samples: Array<{ r: number; g: number; b: number }>
+): StudioCustomPalette | null {
+  const valid = samples.filter(
+    (s) => Number.isFinite(s.r) && Number.isFinite(s.g) && Number.isFinite(s.b)
+  );
+  if (valid.length < 24) return null;
+
+  const buckets = new Map<string, { r: number; g: number; b: number; n: number }>();
+  for (const s of valid) {
+    const key = `${s.r >> 5},${s.g >> 5},${s.b >> 5}`;
+    const bucket = buckets.get(key) || { r: 0, g: 0, b: 0, n: 0 };
+    bucket.r += s.r;
+    bucket.g += s.g;
+    bucket.b += s.b;
+    bucket.n += 1;
+    buckets.set(key, bucket);
+  }
+
+  const clusters = Array.from(buckets.values())
+    .map((b) => {
+      const r = b.r / b.n;
+      const g = b.g / b.n;
+      const bl = b.b / b.n;
+      const max = Math.max(r, g, bl);
+      const min = Math.min(r, g, bl);
+      return {
+        hex: rgbToHex(r, g, bl),
+        n: b.n,
+        luminance: (0.2126 * r + 0.7152 * g + 0.0722 * bl) / 255,
+        saturation: max === 0 ? 0 : (max - min) / max,
+      };
+    })
+    .sort((a, b) => b.n - a.n);
+
+  if (clusters.length === 0) return null;
+
+  // Fundo: cluster dominante; só troca se ele for saturado demais para ser fundo
+  const dominant = clusters[0];
+  const neutralDominant =
+    clusters.find((c) => c.saturation < 0.45 && c.n >= dominant.n * 0.5) || dominant;
+  const bg = neutralDominant;
+  const isDark = bg.luminance < 0.42;
+
+  // Texto: extremo oposto mais frequente (claro em fundo escuro e vice-versa).
+  const lightest = clusters.reduce((acc, c) => (c.luminance > acc.luminance ? c : acc), clusters[0]);
+  const darkest = clusters.reduce((acc, c) => (c.luminance < acc.luminance ? c : acc), clusters[0]);
+  const textPrimary = isDark ? lightest : darkest;
+  const textSecondary = [...clusters]
+    .filter((c) => c.hex !== textPrimary.hex && c.hex !== bg.hex)
+    .sort((a, b) => b.n - a.n)[0] || textPrimary;
+
+  // Destaque: cluster mais saturado com presença mínima (cor de marca, não ruído).
+  const accent =
+    [...clusters]
+      .filter((c) => c.saturation >= 0.32 && c.n >= valid.length * 0.02 && c.hex !== bg.hex)
+      .sort((a, b) => b.saturation * Math.log(1 + b.n) - a.saturation * Math.log(1 + a.n))[0] ||
+    clusters.find((c) => c.hex !== bg.hex) ||
+    dominant;
+
+  const secondary =
+    clusters.find((c) => c.hex !== bg.hex && c.hex !== accent.hex && c.saturation < 0.3) || textSecondary;
+
+  return {
+    bgPrimary: bg.hex,
+    bgSecondary: secondary.hex,
+    textPrimary: textPrimary.hex,
+    textSecondary: textSecondary.hex,
+    accent: accent.hex,
+    accentText: computeContrastTextColor(accent.hex),
+    isDark,
+  };
+}
+
+/**
+ * Versão browser: desenha a imagem em canvas pequeno e mede a paleta dos pixels.
+ * Retorna null fora do navegador ou se a imagem não carregar.
+ */
+export async function extractMeasuredPaletteFromDataUrl(
+  dataUrl: string
+): Promise<StudioCustomPalette | null> {
+  if (typeof document === 'undefined' || !dataUrl) return null;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('image load failed'));
+      image.src = dataUrl;
+    });
+    const size = 96;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, size, size);
+    const data = ctx.getImageData(0, 0, size, size).data;
+    const samples: Array<{ r: number; g: number; b: number }> = [];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 200) continue;
+      samples.push({ r: data[i], g: data[i + 1], b: data[i + 2] });
+    }
+    return quantizePixelsToPalette(samples);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Estima cortes de cena comparando assinaturas de frames (grade 4x4 de luminância).
+ * Diferença média acima do limiar entre frames consecutivos conta como corte.
+ */
+export function estimateSceneCutsFromSignatures(
+  signatures: number[][],
+  threshold = 0.18
+): number {
+  let cuts = 0;
+  for (let i = 1; i < signatures.length; i++) {
+    const prev = signatures[i - 1];
+    const curr = signatures[i];
+    const len = Math.min(prev.length, curr.length);
+    if (len === 0) continue;
+    let sum = 0;
+    for (let j = 0; j < len; j++) sum += Math.abs(curr[j] - prev[j]);
+    if (sum / len > threshold) cuts += 1;
+  }
+  return cuts;
 }
 
 export const DEFAULT_STUDIO_BRAND_KIT: StudioBrandKit = {
@@ -808,6 +950,12 @@ export function parseExtractedStyleFromAI(
     recommendedTransition,
     recommendedPaceSec: Number(clampNumber(parsed?.recommendedPaceSec, 2, 7, 3.5).toFixed(1)),
     fontStyle,
+    ...(typeof parsed?.motionNotes === 'string' && parsed.motionNotes.trim()
+      ? { motionNotes: parsed.motionNotes.trim().slice(0, 220) }
+      : {}),
+    ...(typeof parsed?.captionNotes === 'string' && parsed.captionNotes.trim()
+      ? { captionNotes: parsed.captionNotes.trim().slice(0, 220) }
+      : {}),
   };
 }
 
@@ -815,16 +963,29 @@ export function applyExtractedStyleToProject(
   project: StudioProject,
   style: StudioExtractedStyle
 ): StudioProject {
-  const nextScenes = project.scenes.map((scene, idx) => ({
-    ...scene,
-    durationSec:
-      project.format === 'reels' || project.format === 'story'
-        ? style.recommendedPaceSec
-        : scene.durationSec,
-    animation: style.recommendedAnimation,
-    transition: style.recommendedTransition,
-    layout: idx === 0 && scene.layout !== 'cta' ? style.recommendedLayout : scene.layout,
-  }));
+  const isVideoFormat = project.format === 'reels' || project.format === 'story';
+  const nextScenes = project.scenes.map((scene, idx) => {
+    // Ritmo da referência aplicado com variação: hook mais curto, miolo no ritmo,
+    // encerramento mais longo. Antes todas as cenas ficavam com a mesma duração.
+    let durationSec = scene.durationSec;
+    if (isVideoFormat) {
+      const pace = style.recommendedPaceSec;
+      if (project.scenes.length >= 3 && idx === 0) {
+        durationSec = Number(Math.max(2, pace * 0.75).toFixed(1));
+      } else if (project.scenes.length >= 3 && idx === project.scenes.length - 1) {
+        durationSec = Number(Math.min(7, pace * 1.25).toFixed(1));
+      } else {
+        durationSec = pace;
+      }
+    }
+    return {
+      ...scene,
+      durationSec,
+      animation: style.recommendedAnimation,
+      transition: style.recommendedTransition,
+      layout: idx === 0 && scene.layout !== 'cta' ? style.recommendedLayout : scene.layout,
+    };
+  });
 
   const linkCount = style.sourceUrls?.length || 1;
   const sourceLabel =
@@ -924,6 +1085,98 @@ export const STUDIO_PRESET_TEMPLATES: StudioPresetTemplate[] = [
     instagramCaption:
       'Manter o acompanhamento preventivo a cada 6 meses ajuda a identificar alterações iniciais na gengiva e nos dentes antes que causem desconforto. Agende sua avaliação clínica e cuide do seu sorriso com tranquilidade.',
     hashtags: ['#odontologiapreventiva', '#saudebucal', '#checkupodontologico', '#sorrisosaudavel'],
+  },
+  {
+    id: 'reels-hyperframes-cinema',
+    name: 'Reels Cinema: Foto + Número + Antes/Depois',
+    summary:
+      '5 cenas no padrão dos vídeos Hyperframes: foto do consultório em tela cheia, número gigante animado, checklist, comparativo antes/depois e CTA. Atribua fotos da clínica nas cenas 1, 2 e 4.',
+    format: 'reels',
+    theme: 'clinical-dark',
+    scenes: [
+      {
+        title: 'Seu sorriso merece esse cuidado',
+        subtitle: 'Bastidores reais da nossa clínica, sem filtros.',
+        caption: 'Cuidado real, todos os dias.',
+        durationSec: 3,
+        layout: 'media-focus',
+        animation: 'kinetic-pop',
+        transition: 'zoom',
+        overlayOpacity: 0.5,
+        badgeText: 'Bastidores',
+        dynamicSubtitles: true,
+      },
+      {
+        title: 'De quanto em quanto tempo?',
+        subtitle: '',
+        caption: 'Prevenção é o melhor tratamento.',
+        durationSec: 3.5,
+        layout: 'metric-stat',
+        animation: 'fade-up',
+        transition: 'fade',
+        overlayOpacity: 0.45,
+        badgeText: 'Prevenção',
+        dynamicSubtitles: true,
+        blockData: {
+          statValue: '6 meses',
+          statLabel: 'Intervalo médio recomendado para a revisão preventiva.',
+        },
+      },
+      {
+        title: 'No check-up, avaliamos tudo',
+        subtitle: 'Passo a passo da avaliação completa.',
+        caption: 'Cada detalhe importa.',
+        durationSec: 4,
+        layout: 'checklist',
+        animation: 'fade-up',
+        transition: 'slide-up',
+        overlayOpacity: 0.45,
+        badgeText: 'Check-up',
+        dynamicSubtitles: true,
+        blockData: {
+          checklistItems: [
+            'Saúde da gengiva e dos tecidos',
+            'Desgaste e mordida',
+            'Restaurações e próteses',
+            'Sinais iniciais de cárie',
+          ],
+        },
+      },
+      {
+        title: 'Evolução acompanhada de perto',
+        subtitle: 'Planejamento individualizado, resultado natural.',
+        caption: 'Antes e depois do seu planejamento.',
+        durationSec: 4,
+        layout: 'before-after',
+        animation: 'fade-up',
+        transition: 'zoom',
+        overlayOpacity: 0.45,
+        badgeText: 'Evolução',
+        dynamicSubtitles: true,
+        blockData: {
+          beforeLabel: 'Antes',
+          afterLabel: 'Depois',
+        },
+      },
+      {
+        title: 'Agende sua avaliação',
+        subtitle: 'Escolha o melhor horário com nossa equipe.',
+        caption: 'Link e WhatsApp na bio.',
+        durationSec: 3,
+        layout: 'cta-profile',
+        animation: 'kinetic-pop',
+        transition: 'fade',
+        overlayOpacity: 0.5,
+        badgeText: 'Agendamento',
+        dynamicSubtitles: true,
+        blockData: {
+          ctaLabel: 'Agendar avaliação pelo WhatsApp',
+        },
+      },
+    ],
+    instagramCaption:
+      'Conheça nossa rotina de cuidado: avaliação completa, prevenção a cada 6 meses e planejamento individualizado. Agende sua avaliação e cuide do seu sorriso com tranquilidade.',
+    hashtags: ['#odontologia', '#saudebucal', '#checkupodontologico', '#sorrisosaudavel'],
   },
   {
     id: 'carousel-clareamento',
@@ -1291,6 +1544,20 @@ export function sanitizeSceneBlock(raw: unknown): StudioSceneBlock | undefined {
   }
   if (typeof r.ctaLabel === 'string' && r.ctaLabel.trim()) {
     block.ctaLabel = r.ctaLabel.trim().slice(0, 50);
+  }
+  if (typeof r.beforeImageUrl === 'string' && r.beforeImageUrl.trim()) {
+    const safe = sanitizeSafeMediaUrl(r.beforeImageUrl.trim());
+    if (safe) block.beforeImageUrl = safe;
+  }
+  if (typeof r.afterImageUrl === 'string' && r.afterImageUrl.trim()) {
+    const safe = sanitizeSafeMediaUrl(r.afterImageUrl.trim());
+    if (safe) block.afterImageUrl = safe;
+  }
+  if (typeof r.beforeLabel === 'string' && r.beforeLabel.trim()) {
+    block.beforeLabel = r.beforeLabel.trim().slice(0, 24);
+  }
+  if (typeof r.afterLabel === 'string' && r.afterLabel.trim()) {
+    block.afterLabel = r.afterLabel.trim().slice(0, 24);
   }
 
   return Object.keys(block).length > 0 ? block : undefined;

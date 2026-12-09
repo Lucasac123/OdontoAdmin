@@ -6,6 +6,7 @@ import {
   readFirebaseAppletConfigFile,
   sanitizeEnvValue,
 } from './_lib/envKeys.js';
+import { getConfiguredNativeProviders } from './_lib/freeNativeCatalog.js';
 
 export async function HEAD() {
   return new Response(null, {
@@ -19,6 +20,11 @@ export async function HEAD() {
 export async function GET() {
   const keyEntries = getServerGeminiKeyEntries();
   const geminiConfigured = keyEntries.length > 0;
+  const nativeFreeProviders = [
+    ...(geminiConfigured ? ['gemini'] : []),
+    ...getConfiguredNativeProviders(),
+  ];
+  const nativeConfigured = nativeFreeProviders.length > 0;
   const primaryEntry = keyEntries[0] || null;
   const appletConfig = readFirebaseAppletConfigFile();
   const firebaseConfigured = Boolean(
@@ -32,6 +38,8 @@ export async function GET() {
       status: 'ok',
       service: 'OdontoAdmin API',
       geminiConfigured,
+      nativeConfigured,
+      nativeFreeProviders,
       geminiKeyCount: keyEntries.length,
       geminiKeySource: primaryEntry ? primaryEntry.envName : null,
       geminiBackend: primaryEntry

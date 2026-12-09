@@ -1070,6 +1070,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                         Apenas responder e transferir
                       </option>
                     </select>
+                    <p className="text-[11px] text-text-muted mt-1.5 leading-relaxed">
+                      Config central da IA: horário de funcionamento, duração e textos da clínica vêm do perfil da clínica e valem igual no app e no WhatsApp. Cancelar só acontece após confirmação explícita do paciente na conversa. As ações possíveis são as mesmas do Atendente IA: agendar, confirmar presença, remarcar e cancelar.
+                    </p>
                   </div>
 
                   <div>

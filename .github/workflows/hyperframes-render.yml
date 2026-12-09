@@ -1,0 +1,66 @@
+name: Render Hyperframes (MP4 final)
+
+# Render deterministico frame a frame fora do navegador, para o MP4 final
+# de publicacao. Disparo manual: informe a URL publica da composicao
+# (pacote HTML baixado do Estudio e publicado) ou um caminho no repositorio.
+on:
+  workflow_dispatch:
+    inputs:
+      composition_url:
+        description: 'URL pública do index.html da composição (deixe vazio se usar composition_path)'
+        required: false
+        type: string
+      composition_path:
+        description: 'Caminho de um HTML no repositório (ex.: hf-exemplo/index.html)'
+        required: false
+        type: string
+      output_name:
+        description: 'Nome do arquivo MP4 gerado'
+        required: false
+        default: 'odonto-video.mp4'
+        type: string
+      quality:
+        description: 'Qualidade do encode'
+        required: true
+        default: 'delivery'
+        type: choice
+        options:
+          - delivery
+          - looks
+          - standard
+          - draft
+      fps:
+        description: 'Quadros por segundo'
+        required: true
+        default: '60'
+        type: choice
+        options:
+          - '60'
+          - '30'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version | head -n 1
+      - name: Renderizar composição
+        run: |
+          SOURCE="${{ inputs.composition_path }}"
+          if [ -z "$SOURCE" ]; then SOURCE="${{ inputs.composition_url }}"; fi
+          if [ -z "$SOURCE" ]; then echo "Informe composition_url ou composition_path."; exit 1; fi
+          node scripts/render-hyperframes.mjs --html "$SOURCE" --out "${{ inputs.output_name }}" --quality "${{ inputs.quality }}" --fps "${{ inputs.fps }}"
+      - name: Publicar MP4 como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: hyperframes-mp4
+          path: ${{ inputs.output_name }}
+          retention-days: 14

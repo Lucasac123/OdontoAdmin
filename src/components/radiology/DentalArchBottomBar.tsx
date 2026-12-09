@@ -217,7 +217,7 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
   };
 
   const cardHeightClass = hasDeciduous ? 'h-[45px] sm:h-[49px]' : 'h-[52px] sm:h-[58px]';
-  const cardWidthClass = 'flex-1 min-w-[29px] max-w-[44px]';
+  const cardWidthClass = 'flex-1 min-w-[16px] sm:min-w-[29px] max-w-[44px]';
 
   const renderToothCard = (toothNumber: number) => {
     const { status, shortTag, tooltip, extraCount, color, iconColor, tagColor } =
@@ -348,8 +348,8 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
       <div className="flex flex-col gap-1 overflow-x-auto pb-0.5 scrollbar-thin scrollbar-thumb-zinc-300 dark:scrollbar-thumb-zinc-700 scrollbar-track-transparent">
         {/* Permanent Upper: 18..11 | 21..28 */}
-        <div className="flex items-center gap-1 w-full min-w-[560px]">
-          <span className="text-[9px] font-mono tabular-nums uppercase text-zinc-400 dark:text-zinc-500 w-12 shrink-0 text-right pr-1">
+        <div className="flex items-center gap-1 w-full min-w-0 sm:min-w-[560px]">
+          <span className="text-[9px] font-mono tabular-nums uppercase text-zinc-400 dark:text-zinc-500 w-7 sm:w-12 shrink-0 text-right pr-1">
             Sup:
           </span>
           {upperRightTeeth.map(renderToothCard)}
@@ -359,8 +359,8 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
         {/* Deciduous Upper (aligned under 15..11 | 21..25): 55..51 | 61..65 */}
         {hasDeciduous && (
-          <div className="flex items-center gap-1 w-full min-w-[560px]">
-            <span className="text-[8.5px] font-mono tabular-nums uppercase text-teal-600 dark:text-teal-400/90 w-12 shrink-0 text-right pr-1">
+          <div className="flex items-center gap-1 w-full min-w-0 sm:min-w-[560px]">
+            <span className="text-[8.5px] font-mono tabular-nums uppercase text-teal-600 dark:text-teal-400/90 w-7 sm:w-12 shrink-0 text-right pr-1">
               Dec Sup:
             </span>
             {renderSpacer('ds-l1')}
@@ -377,8 +377,8 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
 
         {/* Deciduous Lower (aligned under 45..41 | 31..35): 85..81 | 71..75 */}
         {hasDeciduous && (
-          <div className="flex items-center gap-1 w-full min-w-[560px]">
-            <span className="text-[8.5px] font-mono tabular-nums uppercase text-teal-600 dark:text-teal-400/90 w-12 shrink-0 text-right pr-1">
+          <div className="flex items-center gap-1 w-full min-w-0 sm:min-w-[560px]">
+            <span className="text-[8.5px] font-mono tabular-nums uppercase text-teal-600 dark:text-teal-400/90 w-7 sm:w-12 shrink-0 text-right pr-1">
               Dec Inf:
             </span>
             {renderSpacer('di-l1')}
@@ -394,8 +394,8 @@ export const DentalArchBottomBar: React.FC<DentalArchBottomBarProps> = ({
         )}
 
         {/* Permanent Lower: 48..41 | 31..38 */}
-        <div className="flex items-center gap-1 w-full min-w-[560px]">
-          <span className="text-[9px] font-mono tabular-nums uppercase text-zinc-400 dark:text-zinc-500 w-12 shrink-0 text-right pr-1">
+        <div className="flex items-center gap-1 w-full min-w-0 sm:min-w-[560px]">
+          <span className="text-[9px] font-mono tabular-nums uppercase text-zinc-400 dark:text-zinc-500 w-7 sm:w-12 shrink-0 text-right pr-1">
             Inf:
           </span>
           {lowerRightTeeth.map(renderToothCard)}

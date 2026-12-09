@@ -120,6 +120,45 @@ export function validateExternalReferenceUrl(rawUrl: string):
   return { ok: true, url: parsed };
 }
 
+/**
+ * Qualquer pagina web publica HTTPS pode virar referencia de estilo.
+ * A seguranca aqui e estrutural: so HTTPS, sem credenciais, sem localhost/.local
+ * e sem IP literal bloqueado; a resolucao DNS e revalidada a cada fetch/redirect
+ * no servidor (assertPublicHost), entao dominios que apontam para rede privada
+ * sao barrados mesmo passando nesta etapa.
+ */
+export function validateGenericWebReferenceUrl(rawUrl: string):
+  | { ok: true; url: URL }
+  | { ok: false; error: string } {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return { ok: false, error: 'Informe um link de referência válido.' };
+  if (trimmed.length > 1000) return { ok: false, error: 'O link informado é muito longo.' };
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    return { ok: false, error: 'Formato de link inválido. Cole a URL completa da página.' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { ok: false, error: 'Páginas web genéricas precisam ser HTTPS.' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: 'Links com credenciais embutidas não são permitidos.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    return { ok: false, error: 'Domínio não permitido para referência.' };
+  }
+  // IP literal: so passa se nao for endereco bloqueado (privado/loopback/link-local)
+  if (/^[0-9.]+$/.test(host) || host.includes(':')) {
+    if (isBlockedIpAddress(host)) {
+      return { ok: false, error: 'Endereço IP não permitido para referência.' };
+    }
+  }
+  return { ok: true, url: parsed };
+}
+
 export function detectPlatformFromUrl(url: URL): {
   platform: string;
   formatHint: 'reels' | 'post' | 'carousel' | 'story';
@@ -172,5 +211,5 @@ export function detectPlatformFromUrl(url: URL): {
     return { platform: 'Threads', formatHint: 'post' };
   }
 
-  return { platform: 'Referência Social', formatHint: 'post' };
+  return { platform: 'Página Web', formatHint: 'post' };
 }

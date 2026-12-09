@@ -12,6 +12,10 @@ import {
   phonesMatch,
 } from '../src/utils/whatsappScheduling.js';
 import {
+  applyCentralAiConfigToWhatsApp,
+  buildCentralAiConfig,
+} from '../src/utils/centralAiConfig.js';
+import {
   fsGetDoc,
   fsQueryByField,
   fsSetDoc,
@@ -138,8 +142,14 @@ export async function POST(request: Request) {
     }
 
     const userDoc = await fsGetDoc<Record<string, any>>('users', dentistId);
-    const botConfig: WhatsAppBotConfig = mergeWhatsAppBotConfig(
+    const mergedBotConfig: WhatsAppBotConfig = mergeWhatsAppBotConfig(
       userDoc?.whatsappBotConfig
+    );
+    // Config central: horário/textos da clínica vêm do perfil (users/{uid}), fonte única
+    // também usada pelo Atendente IA e pelo simulador. Nada redigitado na tela do bot.
+    const botConfig: WhatsAppBotConfig = applyCentralAiConfigToWhatsApp(
+      mergedBotConfig,
+      buildCentralAiConfig({ clinicProfile: userDoc as any, whatsAppConfig: mergedBotConfig })
     );
     const resolvedCreds = await resolveWhatsAppCredentials(
       dentistId,

@@ -129,7 +129,7 @@ function getSubtitleStyleCss(style: StudioSubtitleStyle, accent: string): string
   if (style === 'bold-outline') {
     return `background: transparent; color: #ffffff; text-shadow: 0 3px 14px rgba(0,0,0,0.95), 0 0 4px rgba(0,0,0,0.9); font-weight: 800;`;
   }
-  return `background: rgba(15, 17, 21, 0.72); backdrop-filter: blur(8px); color: #ffffff; padding: 16px 28px; border-radius: 18px; border-left: 5px solid ${accent};`;
+  return `background: rgba(15, 17, 21, 0.88); color: #ffffff; padding: 16px 28px; border-radius: 18px; border-left: 5px solid ${accent};`;
 }
 
 function resolvePalette(project: StudioProject, brandKit?: StudioBrandKit | null) {
@@ -195,7 +195,8 @@ function buildFooterHtml(
   clinicProfile: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'phone'>,
   logoUrl: string,
   textColor: string,
-  accentColor: string
+  accentColor: string,
+  bottomOffsetPx = 44
 ): string {
   const { brandOverlay } = project;
   const parts: string[] = [];
@@ -216,7 +217,7 @@ function buildFooterHtml(
   const positionStyle =
     brandOverlay.position === 'top'
       ? 'top: 44px; bottom: auto;'
-      : 'bottom: 44px; top: auto;';
+      : `bottom: ${bottomOffsetPx}px; top: auto;`;
 
   return `<div class="hf-brand-bar" style="${positionStyle} color: ${textColor};">
     ${
@@ -307,7 +308,7 @@ function buildVideoEditHtml(
       ? 'top: 260px; bottom: auto;'
       : videoEdit.captionPosition === 'center'
         ? 'top: 50%; transform: translateY(-50%); bottom: auto;'
-        : 'bottom: 290px; top: auto;';
+        : 'bottom: 320px; top: auto;';
 
   const footerHtml = videoEdit.showBrandFooter
     ? buildFooterHtml(
@@ -315,7 +316,8 @@ function buildVideoEditHtml(
         options.clinicProfile,
         logoUrl,
         '#FFFFFF',
-        palette.accent
+        palette.accent,
+        dims.height > dims.width ? 262 : 64
       )
     : '';
 
@@ -340,7 +342,7 @@ function buildVideoEditHtml(
   .hf-brand-bar { position: absolute; left: 56px; right: 56px; display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 26px; font-weight: 600; text-shadow: 0 2px 10px rgba(0,0,0,0.65); }
   .hf-logo { height: 52px; width: auto; max-width: 160px; object-fit: contain; border-radius: 10px; }
   .hf-brand-dot { width: 12px; height: 12px; border-radius: 999px; display: inline-block; }
-  .hf-safezone { position: absolute; inset: 0; pointer-events: none; border-top: 180px solid rgba(245,158,11,0.16); border-bottom: 260px solid rgba(245,158,11,0.16); border-right: 120px solid rgba(245,158,11,0.1); }
+  .hf-safezone { position: absolute; inset: 0; pointer-events: none; border-top: ${getSafeZoneInsets(true, dims.width, dims.height).top}px solid rgba(245,158,11,0.16); border-bottom: ${getSafeZoneInsets(true, dims.width, dims.height).bottom}px solid rgba(245,158,11,0.16); border-right: 120px solid rgba(245,158,11,0.1); }
   .hf-safezone-top, .hf-safezone-bottom { position: fixed; left: 24px; color: #fbbf24; font-size: 22px; font-weight: 700; background: rgba(0,0,0,0.65); padding: 6px 14px; border-radius: 8px; }
   .hf-safezone-top { top: 24px; }
   .hf-safezone-bottom { bottom: 24px; }
@@ -389,6 +391,7 @@ function buildVideoEditHtml(
 
   window.__hfSeek = function(timeSec) {
     var t = Math.max(0, Number(timeSec) || 0);
+    window.__hfCurrentTime = t;
     var active = findClipAt(t);
     if (active) {
       var local = Math.max(0, t - active.start);
@@ -448,6 +451,15 @@ function buildVideoEditHtml(
     }
   });
 
+  try {
+    window.__timelines = window.__timelines || {};
+    window.__timelines[${JSON.stringify(options.project.id)}] = {
+      time: function(t) { window.__hfSeek(t); },
+      duration: function() { return ${durationSec.toFixed(3)}; },
+      pause: function() { window.__hfSetPlaying(false, window.__hfCurrentTime || 0); },
+      play: function() { window.__hfSetPlaying(true, window.__hfCurrentTime || 0); }
+    };
+  } catch (e) {}
   window.__hfSeek(0);
 })();
 </script>
@@ -471,6 +483,18 @@ const ALLOWED_GSAP_SCRIPT_PREFIXES = [
 
 const GSAP_CDN_URL =
   'https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js';
+
+/** Única definição de safe zone (Instagram/Reels) usada por todos os builders. */
+export const HF_SAFE_ZONES = {
+  videoPortrait: { top: 180, bottom: 260 },
+  videoLandscape: { top: 72, bottom: 96 },
+  post: { top: 64, bottom: 180 },
+} as const;
+
+export function getSafeZoneInsets(isVideo: boolean, width: number, height: number) {
+  if (!isVideo) return HF_SAFE_ZONES.post;
+  return width > height ? HF_SAFE_ZONES.videoLandscape : HF_SAFE_ZONES.videoPortrait;
+}
 
 export function sanitizeCustomHyperframesHtml(rawHtml: string): string {
   if (typeof rawHtml !== 'string') return '';
@@ -561,7 +585,7 @@ ${!isSlides && !hasGsapScript ? `<script src="${GSAP_CDN_URL}"></script>` : ''}
   .hf-slide.hf-slide-hidden, [data-slide-index].hf-slide-hidden { display: none !important; }`
       : ''
   }
-  .hf-safezone { position: absolute; z-index: 9999; inset: 0; pointer-events: none; border-top: ${fmt.isVideo ? (width > height ? '72px' : '180px') : '64px'} solid rgba(245,158,11,0.16); border-bottom: ${fmt.isVideo ? (width > height ? '96px' : '250px') : '64px'} solid rgba(245,158,11,0.16); }
+  .hf-safezone { position: absolute; z-index: 9999; inset: 0; pointer-events: none; border-top: ${getSafeZoneInsets(fmt.isVideo, width, height).top}px solid rgba(245,158,11,0.16); border-bottom: ${getSafeZoneInsets(fmt.isVideo, width, height).bottom}px solid rgba(245,158,11,0.16); }
   .hf-safezone-top, .hf-safezone-bottom { position: fixed; left: 24px; color: #fbbf24; font-size: 20px; font-weight: 700; font-family: Inter, sans-serif; background: rgba(0,0,0,0.68); padding: 6px 14px; border-radius: 8px; }
   .hf-safezone-top { top: 20px; }
   .hf-safezone-bottom { bottom: 20px; }
@@ -632,6 +656,7 @@ ${!isSlides && !hasGsapScript ? `<script src="${GSAP_CDN_URL}"></script>` : ''}
 
   window.__hfSeek = function(timeSec) {
     var t = Math.max(0, Math.min(totalDur, Number(timeSec) || 0));
+    window.__hfCurrentTime = t;
     if (isSlides) {
       var targetSlide = pinnedSlide !== null ? pinnedSlide : Math.floor(t);
       showSlide(targetSlide);
@@ -674,6 +699,19 @@ ${!isSlides && !hasGsapScript ? `<script src="${GSAP_CDN_URL}"></script>` : ''}
   });
 
   function initBridge() {
+    try {
+      window.__timelines = window.__timelines || {};
+      if (window.__hfTimeline) {
+        window.__timelines[${JSON.stringify(project.id)}] = window.__hfTimeline;
+      } else {
+        window.__timelines[${JSON.stringify(project.id)}] = {
+          time: function(t) { seekGsap(Math.max(0, Math.min(totalDur, Number(t) || 0))); },
+          duration: function() { return totalDur; },
+          pause: function() { seekGsap(window.__hfCurrentTime || 0); },
+          play: function() { window.__hfSetPlaying(true, window.__hfCurrentTime || 0); }
+        };
+      }
+    } catch (e) {}
     if (isSlides) {
       showSlide(pinnedSlide !== null ? pinnedSlide : 0);
     } else {
@@ -706,6 +744,46 @@ ${!isSlides && !hasGsapScript ? `<script src="${GSAP_CDN_URL}"></script>` : ''}
     height,
     layoutWarnings: [],
   };
+}
+
+export interface HyperframesLintIssue {
+  level: 'error' | 'warning';
+  message: string;
+}
+
+/**
+ * QA leve de composição antes do render final: garante contrato com o
+ * renderizador oficial (timeline registrada) e sinaliza riscos de layout.
+ */
+export function lintHyperframesHtml(html: string): HyperframesLintIssue[] {
+  const issues: HyperframesLintIssue[] = [];
+  if (!html || !html.trim()) {
+    return [{ level: 'error', message: 'Composição vazia.' }];
+  }
+  if (!html.includes('window.__timelines')) {
+    issues.push({
+      level: 'error',
+      message: 'Timeline oficial não registrada (window.__timelines). O render frame a frame pode ignorar a animação.',
+    });
+  }
+  if (!html.includes('data-composition-id')) {
+    issues.push({ level: 'error', message: 'Falta data-composition-id na raiz da composição.' });
+  }
+  if (!/name=["']viewport["']/.test(html)) {
+    issues.push({ level: 'warning', message: 'Falta meta viewport; o tamanho de saída pode divergir do palco.' });
+  }
+  const titleSize = html.match(/hf-title[^>]*font-size:\s*(\d+)px/);
+  if (titleSize && Number(titleSize[1]) > 110) {
+    issues.push({ level: 'warning', message: `Título muito grande (${titleSize[1]}px); risco de estourar a área segura.` });
+  }
+  if (html.includes('backdrop-filter')) {
+    issues.push({ level: 'warning', message: 'backdrop-filter detectado: caro e inconsistente na captura/renderização.' });
+  }
+  const externalRefs = (html.match(/(?:src|href)=["']https?:\/\//g) || []).length;
+  if (externalRefs > 8) {
+    issues.push({ level: 'warning', message: `${externalRefs} recursos externos; considere embutir mídia/fontes para render determinístico.` });
+  }
+  return issues;
 }
 
 export function buildHyperframesDocument(
@@ -761,7 +839,9 @@ export function buildHyperframesDocument(
       hasVideo: Boolean(vidUrl),
       vidUrl,
       imgUrl,
+      photoHero: scene.layout === 'media-focus' && Boolean(vidUrl || imgUrl),
       trimStart: scene.mediaTrimStartSec || 0,
+      mediaZoom: scene.mediaZoom || 1,
       animation: scene.animation,
       scene,
     };
@@ -772,8 +852,17 @@ export function buildHyperframesDocument(
       const { scene } = m;
       const hasMedia = Boolean(m.vidUrl || m.imgUrl);
       const isSplit = scene.layout === 'split' && hasMedia;
-      const textCol = hasMedia && !isSplit ? '#FFFFFF' : palette.textPrimary;
-      const subCol = hasMedia && !isSplit ? 'rgba(255,255,255,0.9)' : palette.textSecondary;
+      const isPhotoHero = scene.layout === 'media-focus' && hasMedia;
+      const bdEarly = scene.blockData || {};
+      const beforeImg = sanitizeHyperframesMediaUrl(bdEarly.beforeImageUrl);
+      const afterImg = sanitizeHyperframesMediaUrl(bdEarly.afterImageUrl) || m.imgUrl;
+      const hasBeforeAfter =
+        scene.layout === 'before-after' && Boolean(beforeImg && afterImg);
+      const textCol = hasBeforeAfter || (hasMedia && !isSplit) ? '#FFFFFF' : palette.textPrimary;
+      const subCol =
+        hasBeforeAfter || (hasMedia && !isSplit)
+          ? 'rgba(255,255,255,0.92)'
+          : palette.textSecondary;
 
       const mediaFocusX = typeof scene.mediaFocusX === 'number' ? scene.mediaFocusX : 50;
       const mediaFocusY = typeof scene.mediaFocusY === 'number' ? scene.mediaFocusY : 50;
@@ -786,17 +875,26 @@ export function buildHyperframesDocument(
           ? `<img class="hf-scene-media" style="${mediaStyle}" src="${escapeHtml(m.imgUrl)}" alt="${escapeHtml(scene.title)}" />`
           : '';
 
-      const bgVisual = isSplit
+      const baDirection = fmt.height > fmt.width ? 'column' : 'row';
+      const bgVisual = hasBeforeAfter
+        ? `<div class="hf-ba" style="flex-direction:${baDirection};">
+            <figure class="hf-ba-pane"><img src="${escapeHtml(beforeImg)}" alt="Antes" /><figcaption style="background:${palette.accent}; color:${palette.accentText};">${escapeHtml(bdEarly.beforeLabel || 'Antes')}</figcaption></figure>
+            <figure class="hf-ba-pane"><img src="${escapeHtml(afterImg)}" alt="Depois" /><figcaption style="background:${palette.accent}; color:${palette.accentText};">${escapeHtml(bdEarly.afterLabel || 'Depois')}</figcaption></figure>
+            <div class="hf-ba-divider" style="background:${palette.accent}; ${baDirection === 'row' ? 'left:50%; right:auto; top:0; bottom:0; width:6px; height:auto; transform:translateX(-50%);' : ''}"></div>
+          </div><div class="hf-media-scrim" style="background: linear-gradient(to top, rgba(10,12,16,0.82) 0%, rgba(10,12,16,0.25) 34%, rgba(10,12,16,0) 55%);"></div>`
+        : isSplit
         ? `<div class="hf-split-top">${mediaTag}</div><div class="hf-split-bottom" style="background:${palette.bgSecondary};"></div>`
         : hasMedia
-          ? `${mediaTag}<div class="hf-media-scrim" style="background: rgba(12, 14, 18, ${Math.min(
+          ? `${mediaTag}<div class="${isPhotoHero ? 'hf-media-scrim hf-photo-scrim' : 'hf-media-scrim'}" style="${isPhotoHero ? '' : `background: rgba(12, 14, 18, ${Math.min(
               0.82,
               Math.max(0.25, scene.overlayOpacity || 0.45)
-            )});"></div>`
+            )});`} "></div>`
           : `<div class="hf-editorial-bg" style="background: radial-gradient(circle at 85% 15%, ${palette.accent}24 0%, transparent 55%), linear-gradient(155deg, ${palette.bgPrimary}, ${palette.bgSecondary});"></div>`;
 
       const fontScale = typeof scene.fontScale === 'number' ? scene.fontScale : 1;
-      const titleSize = Math.round((fmt.isVideo ? 68 : 60) * fontScale);
+      const titleSize = Math.round(
+        (isPhotoHero ? 88 : hasBeforeAfter ? 60 : fmt.isVideo ? 68 : 60) * fontScale
+      );
       const subSize = Math.round((fmt.isVideo ? 34 : 31) * fontScale);
 
       const isCentered =
@@ -807,23 +905,27 @@ export function buildHyperframesDocument(
         scene.layout === 'ig-question' ||
         scene.layout === 'cta-profile';
 
-      const textAlignStyle = isCentered
+      const textAlignStyle = isPhotoHero
+        ? `justify-content:flex-end; text-align:left; padding-bottom: ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).bottom + 36}px;`
+        : hasBeforeAfter
+          ? `text-align:center; align-items:center; justify-content:flex-end; padding-bottom: ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).bottom + 28}px;`
+          : isCentered
         ? isSplit
-          ? 'text-align:center; align-items:center; justify-content:flex-end; padding-bottom: 145px;'
+          ? `text-align:center; align-items:center; justify-content:flex-end; padding-bottom: ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).bottom}px;`
           : 'text-align:center; align-items:center; justify-content:center;'
         : isSplit
-          ? 'justify-content:flex-end; padding-bottom: 145px;'
+          ? `justify-content:flex-end; padding-bottom: ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).bottom}px;`
           : 'justify-content:center;';
 
       const cardSurfaceBg = hasMedia && !isSplit
-        ? 'rgba(17, 19, 24, 0.72)'
+        ? 'rgba(17, 19, 24, 0.82)'
         : palette.isDark
           ? 'rgba(255, 255, 255, 0.06)'
           : 'rgba(255, 255, 255, 0.85)';
       const cardBorder = palette.surfaceStyle === 'framed'
         ? `2px solid ${palette.accent}55`
         : `1px solid ${hasMedia && !isSplit ? 'rgba(255,255,255,0.18)' : `${palette.textPrimary}18`}`;
-      const cardStyle = `background:${cardSurfaceBg}; border:${cardBorder}; border-radius:${palette.surfaceRadiusPx}px; backdrop-filter: blur(8px);`;
+      const cardStyle = `background:${cardSurfaceBg}; border:${cardBorder}; border-radius:${palette.surfaceRadiusPx}px;`;
 
       let richBlockHtml = '';
       const bd = scene.blockData || {};
@@ -867,8 +969,15 @@ export function buildHyperframesDocument(
       } else if (scene.layout === 'metric-stat') {
         const statVal = bd.statValue || '6 meses';
         const statLbl = bd.statLabel || scene.subtitle || 'Intervalo médio recomendado para revisão preventiva.';
+        const numMatch = statVal.trim().match(/^([\d][\d.,]*)\s*(.*)$/);
+        const statTarget = numMatch ? Number(numMatch[1].replace(/\.(?=\d{3}\b)/g, '').replace(',', '.')) : NaN;
+        const statSuffix = numMatch ? numMatch[2] : '';
+        const statDecimals = numMatch && numMatch[1].includes(',') ? (numMatch[1].split(',')[1]?.length || 0) : 0;
+        const countAttrs = Number.isFinite(statTarget)
+          ? ` data-count-target="${statTarget}" data-count-suffix="${escapeHtml(statSuffix)}" data-count-decimals="${statDecimals}"`
+          : '';
         richBlockHtml = `<div class="hf-stat-card" style="${cardStyle}">
-          <div class="hf-stat-num" style="color:${palette.accent}; font-family:${getFontStack(palette.headingFont, palette.fontPairing)};">${escapeHtml(statVal)}</div>
+          <div class="hf-stat-num"${countAttrs} style="color:${palette.accent}; font-family:${getFontStack(palette.headingFont, palette.fontPairing)}; font-size:${fmt.isVideo ? 176 : 128}px;">${escapeHtml(statVal)}</div>
           <div class="hf-stat-lbl" style="color:${textCol};">${escapeHtml(statLbl)}</div>
         </div>`;
       } else if (scene.layout === 'review-quote') {
@@ -931,10 +1040,11 @@ export function buildHyperframesDocument(
         clinicProfile,
         logoUrl,
         hasMedia && !isSplit ? '#FFFFFF' : palette.textPrimary,
-        palette.accent
+        palette.accent,
+        fmt.isVideo ? (fmt.height > fmt.width ? 264 : 112) : 44
       );
 
-      return `<section class="hf-scene" data-track-index="0" data-scene-index="${m.index}" data-start="${m.start}" data-duration="${m.duration}" data-animation="${scene.animation}">
+      return `<section id="scene-${m.index + 1}" class="hf-scene clip" data-track-index="0" data-scene-index="${m.index}" data-start="${m.start}" data-duration="${m.duration}" data-animation="${scene.animation}">
         ${bgVisual}
         ${bodyHtml}
         ${footer}
@@ -971,12 +1081,12 @@ export function buildHyperframesDocument(
   .hf-scene-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .hf-split-top { position: absolute; top: 0; left: 0; right: 0; height: 50%; overflow: hidden; }
   .hf-split-bottom { position: absolute; bottom: 0; left: 0; right: 0; height: 50%; }
-  .hf-content { position: relative; z-index: 2; width: 100%; height: 100%; padding: 130px 76px 170px 76px; display: flex; flex-direction: column; gap: 26px; }
+  .hf-content { position: relative; z-index: 2; width: 100%; height: 100%; padding: 130px 76px ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).bottom}px 76px; display: flex; flex-direction: column; gap: 26px; }
   .hf-badge { align-self: flex-start; padding: 10px 22px; font-size: 24px; font-weight: 700; letter-spacing: 0.02em; }
   .hf-title { font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
   .hf-subtitle { line-height: 1.42; font-weight: 500; }
   .hf-caption-pill { margin-top: 12px; align-self: flex-start; background: rgba(15,17,21,0.78); color: #FFFFFF; padding: 14px 24px; border-radius: ${palette.surfaceRadiusPx}px; font-size: 27px; font-weight: 600; border-left: 4px solid ${palette.accent}; }
-  .hf-sub-word { transition: color 0.12s ease, opacity 0.12s ease; opacity: 0.68; }
+  .hf-sub-word { opacity: 0.68; }
   .hf-sub-word.is-spoken { opacity: 1; color: #FFFFFF; }
   .hf-sub-word.is-current { opacity: 1; color: ${palette.accent}; text-decoration: underline; text-underline-offset: 6px; }
   .hf-myth-grid { display: grid; grid-template-columns: ${fmt.height > fmt.width ? '1fr' : '1fr 1fr'}; gap: 20px; width: 100%; margin-top: 8px; }
@@ -990,7 +1100,14 @@ export function buildHyperframesDocument(
   .hf-ig-box-head { padding: 24px 30px; font-size: 28px; font-weight: 700; line-height: 1.3; }
   .hf-ig-box-body { padding: 30px; font-size: 24px; font-weight: 500; }
   .hf-stat-card { width: 88%; max-width: 760px; padding: 38px 32px; text-align: center; display: flex; flex-direction: column; gap: 12px; }
-  .hf-stat-num { font-size: 92px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .hf-stat-num { font-weight: 800; line-height: 1.02; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; text-shadow: 0 10px 40px rgba(0,0,0,0.35); }
+  .hf-photo-scrim { background: linear-gradient(to top, rgba(9,11,15,0.9) 0%, rgba(9,11,15,0.45) 38%, rgba(9,11,15,0.05) 62%, rgba(9,11,15,0.25) 100%); }
+  .hf-ba { position: absolute; inset: 0; display: flex; }
+  .hf-ba-pane { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+  .hf-ba-pane img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .hf-ba-pane figcaption { position: absolute; top: 34px; left: 34px; padding: 10px 22px; border-radius: 999px; font-size: 26px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+  .hf-ba-divider { position: absolute; left: 0; right: 0; top: 50%; height: 6px; transform: translateY(-50%); }
+  .hf-ba { --ba-row: 0; }
   .hf-stat-lbl { font-size: 30px; line-height: 1.38; font-weight: 500; }
   .hf-review-card { width: 100%; padding: 34px; display: flex; flex-direction: column; gap: 18px; text-align: left; }
   .hf-review-text { font-size: 32px; line-height: 1.38; font-weight: 600; }
@@ -1001,7 +1118,7 @@ export function buildHyperframesDocument(
   .hf-brand-bar { position: absolute; z-index: 3; left: 68px; right: 68px; display: flex; align-items: center; gap: 16px; font-size: 24px; font-weight: 600; }
   .hf-logo { height: 52px; width: auto; max-width: 170px; object-fit: contain; border-radius: 10px; }
   .hf-brand-dot { width: 12px; height: 12px; border-radius: 999px; display: inline-block; }
-  .hf-safezone { position: absolute; z-index: 10; inset: 0; pointer-events: none; border-top: ${fmt.isVideo ? '180px' : '64px'} solid rgba(245,158,11,0.16); border-bottom: ${fmt.isVideo ? '250px' : '64px'} solid rgba(245,158,11,0.16); }
+  .hf-safezone { position: absolute; z-index: 10; inset: 0; pointer-events: none; border-top: ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).top}px solid rgba(245,158,11,0.16); border-bottom: ${getSafeZoneInsets(fmt.isVideo, fmt.width, fmt.height).bottom}px solid rgba(245,158,11,0.16); }
   .hf-safezone-top, .hf-safezone-bottom { position: fixed; left: 24px; color: #fbbf24; font-size: 22px; font-weight: 700; background: rgba(0,0,0,0.65); padding: 6px 14px; border-radius: 8px; }
   .hf-safezone-top { top: 20px; }
   .hf-safezone-bottom { bottom: 20px; }
@@ -1013,6 +1130,7 @@ export function buildHyperframesDocument(
   ${safeZoneOverlay}
   ${safeVoUrl ? `<audio id="hf-voiceover" src="${escapeHtml(safeVoUrl)}" preload="auto"></audio>` : ''}
 </div>
+<script src="${GSAP_CDN_URL}"></script>
 <script>
 (function(){
   var scenes = Array.prototype.slice.call(document.querySelectorAll('.hf-scene'));
@@ -1022,6 +1140,8 @@ export function buildHyperframesDocument(
       start: m.start,
       duration: m.duration,
       trimStart: m.trimStart,
+      mediaZoom: m.mediaZoom || 1,
+      photoHero: Boolean(m.photoHero),
       animation: m.animation,
     }))
   )};
@@ -1069,6 +1189,7 @@ export function buildHyperframesDocument(
 
   window.__hfSeek = function(timeSec) {
     var t = Math.max(0, Number(timeSec) || 0);
+    window.__hfCurrentTime = t;
     var activeIdx = pinned !== null ? pinned : 0;
     if (pinned === null) {
       for (var i = 0; i < meta.length; i++) {
@@ -1093,22 +1214,46 @@ export function buildHyperframesDocument(
           words[w].classList.toggle('is-spoken', sceneRatio >= wr);
           words[w].classList.toggle('is-current', sceneRatio >= wr && sceneRatio < nextWr);
         }
-        var progress = (!isPlaying && local <= 0.05) ? 1 : Math.min(1, local / 0.45);
+        var settled = (!isPlaying && local <= 0.05);
         var content = el.querySelector('.hf-content');
         if (content) {
-          if (m.animation === 'fade-up') {
-            content.style.opacity = String(progress);
-            content.style.transform = 'translateY(' + ((1 - progress) * 28).toFixed(1) + 'px)';
-          } else if (m.animation === 'kinetic-pop') {
-            content.style.opacity = String(progress);
-            content.style.transform = 'scale(' + (0.94 + progress * 0.06).toFixed(3) + ')';
-          } else if (m.animation === 'slide-left') {
-            content.style.opacity = String(progress);
-            content.style.transform = 'translateX(' + ((1 - progress) * 40).toFixed(1) + 'px)';
-          } else {
-            content.style.opacity = '1';
-            content.style.transform = 'none';
+          var kids = content.children;
+          for (var ci = 0; ci < kids.length; ci++) {
+            var child = kids[ci];
+            var delay = ci * 0.09;
+            var childRaw = settled ? 1 : Math.min(1, Math.max(0, (local - delay) / 0.55));
+            var ce = m.animation === 'kinetic-pop'
+              ? (function(t){ var c1 = 1.70158; var c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); })(childRaw)
+              : 1 - Math.pow(1 - childRaw, 3);
+            child.style.opacity = String(Math.max(0, Math.min(1, ce)));
+            if (m.animation === 'kinetic-pop') {
+              child.style.transform = 'scale(' + (0.92 + ce * 0.08).toFixed(3) + ') translateY(' + ((1 - ce) * 10).toFixed(1) + 'px)';
+            } else if (m.animation === 'slide-left') {
+              child.style.transform = 'translateX(' + ((1 - ce) * 44).toFixed(1) + 'px)';
+            } else if (m.animation === 'fade-up') {
+              child.style.transform = 'translateY(' + ((1 - ce) * 30).toFixed(1) + 'px)';
+            } else {
+              child.style.opacity = '1';
+              child.style.transform = 'none';
+            }
           }
+        }
+        var mediaEl = el.querySelector('.hf-scene-media');
+        if (mediaEl) {
+          var baseZoom = (typeof m.mediaZoom === 'number' && m.mediaZoom > 0) ? m.mediaZoom : 1;
+          var kbRange = m.photoHero ? 0.12 : 0.07;
+          mediaEl.style.transform = 'scale(' + (baseZoom * (1 + sceneRatio * kbRange)).toFixed(3) + ')';
+        }
+        var statEl = el.querySelector('.hf-stat-num[data-count-target]');
+        if (statEl) {
+          var sTarget = parseFloat(statEl.getAttribute('data-count-target') || '0');
+          var sDec = parseInt(statEl.getAttribute('data-count-decimals') || '0', 10);
+          var sSuffix = statEl.getAttribute('data-count-suffix') || '';
+          var sProg = Math.min(1, local / 0.9);
+          var sEased = 1 - Math.pow(1 - sProg, 3);
+          var sVal = sTarget * sEased;
+          var sTxt = sDec > 0 ? sVal.toFixed(sDec).replace('.', ',') : String(Math.round(sVal));
+          statEl.textContent = sTxt + (sTxt && sSuffix ? (' ' + sSuffix) : sSuffix);
         }
         if (vid) {
           var targetVidTime = m.trimStart + local;
@@ -1158,6 +1303,72 @@ export function buildHyperframesDocument(
     }
   });
 
+  try {
+    window.__timelines = window.__timelines || {};
+    var __metaDur = meta.length ? meta[meta.length - 1].start + meta[meta.length - 1].duration : 0;
+    var __registered = null;
+    if (window.gsap) {
+      window.__timelines[${JSON.stringify(project.id)}] = gsap.timeline({ paused: true });
+      var master = window.__timelines[${JSON.stringify(project.id)}];
+      scenes.forEach(function(el, idx) {
+        var m = meta[idx];
+        if (!m) return;
+        master.set(el, { display: 'block' }, m.start);
+        master.set(el, { display: 'none' }, m.start + m.duration);
+        var kids = el.querySelectorAll('.hf-content > *');
+        if (kids.length) {
+          master.fromTo(kids, {
+            opacity: 0,
+            y: m.animation === 'slide-left' ? 0 : 28,
+            x: m.animation === 'slide-left' ? 44 : 0,
+            scale: m.animation === 'kinetic-pop' ? 0.92 : 1
+          }, {
+            opacity: 1, y: 0, x: 0, scale: 1, duration: 0.55, ease: 'power3.out', stagger: 0.09
+          }, m.start);
+        }
+        var mediaEl2 = el.querySelector('.hf-scene-media');
+        if (mediaEl2) {
+          var bz2 = (typeof m.mediaZoom === 'number' && m.mediaZoom > 0) ? m.mediaZoom : 1;
+          master.fromTo(mediaEl2, { scale: bz2 }, {
+            scale: bz2 * (1 + (m.photoHero ? 0.12 : 0.07)), duration: m.duration, ease: 'none'
+          }, m.start);
+        }
+        var words2 = el.querySelectorAll('.hf-sub-word');
+        if (words2.length) {
+          master.to(words2, {
+            opacity: 1, duration: 0.05, ease: 'none',
+            stagger: Math.max(0.05, (m.duration * 0.85) / words2.length)
+          }, m.start + 0.05);
+        }
+        var statEl2 = el.querySelector('.hf-stat-num[data-count-target]');
+        if (statEl2) {
+          var sObj = { v: 0 };
+          var sTarget2 = parseFloat(statEl2.getAttribute('data-count-target') || '0');
+          var sDec2 = parseInt(statEl2.getAttribute('data-count-decimals') || '0', 10);
+          var sSuffix2 = statEl2.getAttribute('data-count-suffix') || '';
+          master.to(sObj, {
+            v: sTarget2, duration: 0.9, ease: 'power2.out',
+            onUpdate: function() {
+              var txt = sDec2 > 0 ? sObj.v.toFixed(sDec2).replace('.', ',') : String(Math.round(sObj.v));
+              statEl2.textContent = txt + (txt && sSuffix2 ? (' ' + sSuffix2) : sSuffix2);
+            }
+          }, m.start);
+        }
+      });
+      master.set({}, {}, __metaDur);
+      __registered = master;
+    }
+    if (!__registered) {
+      window.__timelines[${JSON.stringify(project.id)}] = {
+        time: function(t) { window.__hfSeek(t); },
+        seek: function(t) { window.__hfSeek(t); },
+        duration: function() { return __metaDur; },
+        totalDuration: function() { return __metaDur; },
+        pause: function() { window.__hfSetPlaying(false, window.__hfCurrentTime || 0); },
+        play: function() { window.__hfSetPlaying(true, window.__hfCurrentTime || 0); }
+      };
+    }
+  } catch (e) {}
   window.__hfSeek(pinned !== null ? meta[pinned]?.start || 0 : 0);
 })();
 </script>

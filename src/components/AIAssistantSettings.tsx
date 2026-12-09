@@ -251,12 +251,12 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
         setTestStatus({
           state: 'error',
           message:
-            'Chave personalizada inválida (o servidor respondeu no fallback). Verifique a chave ou volte para Nativo.',
+            'Chave personalizada inválida (o servidor respondeu no fallback). Verifique a chave ou volte para Grátis do servidor.',
         });
       } else if (received.trim()) {
         const providerLabel =
           keyMode === 'native'
-            ? 'Nativo'
+            ? 'Grátis do servidor'
             : getProviderDisplayName(targetProvider, trimmedBaseUrl);
         setTestStatus({
           state: 'success',
@@ -354,7 +354,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                   <div className="p-3 rounded-xl border bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-800/60 flex items-start gap-2 text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
                     <AlertCircle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                     <span>
-                      Nenhuma chave nativa configurada no servidor. Selecione <strong>Personalizado</strong> e insira sua chave de API para ativar o assistente.
+                      Nenhum provedor gratuito configurado no servidor. Selecione <strong>Minha chave</strong> e insira sua chave de API para ativar o assistente.
                     </span>
                   </div>
                 )}
@@ -376,8 +376,8 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
                       }`}
                     >
-                      <span className="text-xs block leading-tight">Nativo</span>
-                      <span className="text-[10px] opacity-75 block mt-0.5">Chave do sistema</span>
+                      <span className="text-xs block leading-tight">Grátis do servidor</span>
+                      <span className="text-[10px] opacity-75 block mt-0.5">Gemini · Mistral · OpenRouter · OpenCode</span>
                     </button>
 
                     <button
@@ -389,8 +389,8 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                           : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 font-medium'
                       }`}
                     >
-                      <span className="text-xs block leading-tight">Personalizado</span>
-                      <span className="text-[10px] opacity-75 block mt-0.5">Qualquer chave de API</span>
+                      <span className="text-xs block leading-tight">Minha chave</span>
+                      <span className="text-[10px] opacity-75 block mt-0.5">Sua própria chave de API</span>
                     </button>
                   </div>
 
@@ -398,7 +398,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                     <div className="bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200/80 dark:border-zinc-800 rounded-xl p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
-                          Usa a chave configurada no servidor automaticamente.
+                          100% gratuito: usa as cotas grátis do servidor (Gemini, Mistral, OpenRouter :free e OpenCode), sem chave sua.
                         </span>
                         {serverGeminiConfigured && (
                           <button
@@ -567,7 +567,7 @@ export const AIAssistantSettings: React.FC<AIAssistantSettingsProps> = ({
                 <div className="space-y-2">
                   <span className="text-[10px] uppercase font-bold tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
                     <Cpu className="w-3.5 h-3.5 text-indigo-500" />
-                    Modo de Consumo de Tokens
+                    Nível de pensamento (somente modelos gratuitos)
                   </span>
 
                   <select

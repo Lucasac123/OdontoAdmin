@@ -1033,10 +1033,12 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     urls,
     extraNotes,
     manualScreenshotDataUrl,
+    manualScreenshotDataUrls,
   }: {
     urls: string[];
     extraNotes?: string;
     manualScreenshotDataUrl?: string;
+    manualScreenshotDataUrls?: string[];
   }) => {
     setStyleLoading(true);
     setStyleError(null);
@@ -1047,6 +1049,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         urls,
         extraNotes,
         manualScreenshotDataUrl,
+        manualScreenshotDataUrls,
         clinicProfile,
       });
 
@@ -1057,7 +1060,11 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       const styledProject = applyExtractedStyleToProject(project, style);
       setProject(styledProject);
       const countLabel =
-        urls.length > 1 ? `${urls.length} links (${style.platform})` : style.platform;
+        urls.length > 1
+          ? `${urls.length} links (${style.platform})`
+          : urls.length === 1
+            ? style.platform
+            : 'vídeo enviado';
       setBanner({
         type: 'success',
         text: `Diretrizes "${style.styleName}" extraídas de ${countLabel} e ativadas para os novos conteúdos.`,
