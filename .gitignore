@@ -12,10 +12,13 @@ external/
 
 # Pesos de modelos
 models/
-public/models/
+public/models/*
+!public/models/
 
-# Modelo de visão necessário em produção
+# Modelos de visão necessários em produção
 !public/models/dental-teeth-fdi.onnx
+!public/models/dental-pathology.onnx
+!public/models/README.md
 
 # Vercel CLI local link metadata
 .vercel

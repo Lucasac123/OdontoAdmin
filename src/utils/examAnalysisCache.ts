@@ -1,6 +1,8 @@
 import type { RadiographicExam } from '../data/radiologyMockData';
 
-export const CACHE_SCHEMA_VERSION = 'v4';
+// v5: bundled local pathology ONNX (/models/dental-pathology.onnx) now ships with the deploy,
+// so cached Gemini-only analyses must not mask the new local detections for the same file.
+export const CACHE_SCHEMA_VERSION = 'v5';
 export const DB_NAME = 'odontoadmin_exam_cache';
 export const STORE_NAME = 'analyses';
 export const MAX_ENTRIES = 30;

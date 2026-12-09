@@ -39,14 +39,18 @@ export const STATIC_GEMINI_TIER_FALLBACKS: Record<ModelTier, readonly string[]> 
     'gemini-3.6-flash',
     'gemini-3.5-flash',
   ],
+  // Balanced order pinned to models verified live with the current AI Studio key
+  // (2026-12-09, real panoramic image + JSON schema): gemini-3.5-flash and
+  // gemini-3.5-flash-lite respond correctly; gemini-3.6/3.7/3.8-flash and
+  // gemini-flash-latest timed out / returned empty candidates from this account.
   balanced: [
-    'gemini-3.6-flash',
     'gemini-3.5-flash',
-    'gemini-3.8-flash',
-    'gemini-3.7-flash',
-    'gemini-3-flash-preview',
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-3.7-flash',
+    'gemini-3.8-flash',
+    'gemini-3-flash-preview',
   ],
   pro: [
     'gemini-3.1-pro-preview',
@@ -197,7 +201,13 @@ export async function resolveGeminiCandidatesForTier(
   if (discovered.length > 0) {
     const ranked = rankModelsForTier(discovered, tier, 10).map((r) => r.id);
     if (ranked.length > 0) {
-      const merged = Array.from(new Set([...ranked, ...staticFallbacks]));
+      // Balanced (Diagnostico Visual): proven static models first (the version ranker
+      // would otherwise promote unproven newest flashes that time out for this key).
+      // Lite/pro: live-catalog ranker first, as before.
+      const merged =
+        tier === 'balanced'
+          ? Array.from(new Set([...staticFallbacks, ...ranked]))
+          : Array.from(new Set([...ranked, ...staticFallbacks]));
       return {
         candidates: sortByModelHealth(merged, apiKey, backend),
         discoveredFromApi: true,

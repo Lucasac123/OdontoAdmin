@@ -22,9 +22,11 @@ export const TIER_MODE_IDS = {
   pro: 'tier:pro',
 } as const;
 
+// Verified live 2026-12-09: gemini-2.5-flash returns 404 "no longer available to new users"
+// for current AI Studio keys; gemini-3.5-flash(-lite) answer image+JSON-schema calls.
 export const GEMINI_TIER_MODELS = {
-  lite: 'gemini-3.1-flash-lite-preview',
-  balanced: 'gemini-2.5-flash',
+  lite: 'gemini-3.5-flash-lite',
+  balanced: 'gemini-3.5-flash',
   pro: 'gemini-3.1-pro-preview',
 } as const;
 
