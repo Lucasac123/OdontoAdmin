@@ -116,6 +116,9 @@ html {
   font-size: 14px;
   scroll-behavior: smooth;
   scrollbar-gutter: stable;
+  /* App-like PWA: pinch and double-tap never zoom the page. Zoom gestures
+     inside specific components (e.g. the radiograph) are handled by them. */
+  touch-action: manipulation;
 }
 
 main {

@@ -11,6 +11,13 @@ import {
   shouldCheckForSwUpdate,
 } from './utils/pwaUpdater';
 
+// No page zoom anywhere in the app: pinch gestures either zoom the content a
+// component handles itself (radiograph, 3D) or do nothing. iOS Safari ignores
+// user-scalable=no in the viewport meta, so also block its proprietary
+// gesturestart (page pinch-zoom); component touch handlers still receive touches.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(window.document as any).addEventListener('gesturestart', (e: Event) => e.preventDefault());
+
 // Recover cleanly when a PWA session tries to load a lazy chunk from a superseded deploy
 window.addEventListener('vite:preloadError', (event) => {
   const reloadKey = 'odonto_chunk_reload_at';

@@ -261,6 +261,29 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
     return () => el.removeEventListener('wheel', onWheel);
   }, [exam?.id, exam?.isStl]);
 
+  // Block the browser's own pinch-zoom over the image: a two-finger gesture must
+  // drive the radiograph zoom (see handleTouchMove), never zoom the app/page.
+  // React attaches touch listeners passively, so preventDefault there cannot stop
+  // the browser zoom; register a non-passive native listener (mainly for iOS Safari,
+  // which also fires the proprietary gesturestart). The stage container also carries
+  // touch-none (touch-action: none) so Chrome/Android never hijack the gesture.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !exam || exam.isStl) return;
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) e.preventDefault();
+    };
+    const onGestureStart = (e: Event) => e.preventDefault();
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (el as any).addEventListener('gesturestart', onGestureStart);
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (el as any).removeEventListener('gesturestart', onGestureStart);
+    };
+  }, [exam?.id, exam?.isStl]);
+
   // Keyboard shortcuts (ignored when typing inside inputs/textareas/selects)
   useEffect(() => {
     if (!exam || exam.isStl) return;
@@ -417,6 +440,8 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   const handleTouchStart = (e: React.TouchEvent) => {
     if (exam.isStl) return;
     if (e.touches.length === 2) {
+      // Pinch here zooms the radiograph, never the page/browser.
+      e.preventDefault();
       setIsDragging(false);
       const t1 = e.touches[0];
       const t2 = e.touches[1];
@@ -436,6 +461,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) e.preventDefault();
     if (e.touches.length === 2 && pinchStartRef.current) {
       const t1 = e.touches[0];
       const t2 = e.touches[1];
@@ -882,7 +908,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
-          className={`flex-1 min-h-0 relative overflow-hidden flex items-center justify-center ${
+          className={`flex-1 min-h-0 relative overflow-hidden flex items-center justify-center touch-none ${
             activeMeasurementTool !== 'none'
               ? 'cursor-crosshair'
               : isDragging
