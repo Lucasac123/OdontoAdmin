@@ -15,5 +15,4 @@ README.md
 *.log
 external/
 models/
-public/models/
 **/*.test.ts

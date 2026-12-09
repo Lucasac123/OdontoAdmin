@@ -14,6 +14,9 @@ external/
 models/
 public/models/
 
+# Modelo de visão necessário em produção
+!public/models/dental-teeth-fdi.onnx
+
 # Vercel CLI local link metadata
 .vercel
 
