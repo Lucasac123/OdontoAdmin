@@ -1603,3 +1603,288 @@ export function buildGroundedClinicalSummary(params: {
       : `${clauses.slice(0, -1).join('; ')} e ${clauses[clauses.length - 1]}`;
   return `${modalityLabel}${teethCountNote} evidenciando ${joined}. Achados validados por inspeção radiográfica focal; recomenda-se correlação clínica e periodontal complementar.`;
 }
+
+export interface SpecialistConditionInput {
+  className: string;
+  confidence: number;
+  box2d: [number, number, number, number];
+  toothNumber?: number;
+}
+
+export function computeBoxIoMin(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): number {
+  const iy1 = Math.max(a[0], b[0]);
+  const ix1 = Math.max(a[1], b[1]);
+  const iy2 = Math.min(a[2], b[2]);
+  const ix2 = Math.min(a[3], b[3]);
+  const iw = Math.max(0, ix2 - ix1);
+  const ih = Math.max(0, iy2 - iy1);
+  const inter = iw * ih;
+  if (inter <= 0) return 0;
+  const areaA = Math.max(1, (a[2] - a[0]) * (a[3] - a[1]));
+  const areaB = Math.max(1, (b[2] - b[0]) * (b[3] - b[1]));
+  return inter / Math.min(areaA, areaB);
+}
+
+export interface MappedSpecialistClass {
+  type: RadiographicFinding['type'];
+  label: string;
+  severity: RadiographicFinding['severity'];
+  minInjectConf: number;
+}
+
+export function mapSpecialistConditionClass(className: string): MappedSpecialistClass | null {
+  const key = className.trim().toLowerCase();
+  switch (key) {
+    case 'implant':
+      return {
+        type: 'implant',
+        label: 'Implante dentário (triagem especialista)',
+        severity: 'low',
+        minInjectConf: 0.45,
+      };
+    case 'rc-treated':
+    case 'root canal treatment':
+    case 'post - core':
+    case 'endodontic':
+      return {
+        type: 'endodontic',
+        label:
+          key === 'post - core'
+            ? 'Núcleo metálico / tratamento endodôntico'
+            : 'Tratamento endodôntico',
+        severity: 'low',
+        minInjectConf: 0.4,
+      };
+    case 'impacted':
+    case 'impacted tooth':
+      return {
+        type: 'impacted',
+        label: 'Dente incluso / impactado',
+        severity: 'moderate',
+        minInjectConf: 0.45,
+      };
+    case 'crown':
+    case 'filling':
+    case 'restoration':
+      return {
+        type: 'restoration',
+        label: key === 'crown' ? 'Coroa protética' : 'Restauração coronária',
+        severity: 'low',
+        minInjectConf: 0.55,
+      };
+    case 'bridge':
+      return {
+        type: 'pontic',
+        label: 'Pôntico de prótese fixa',
+        severity: 'low',
+        minInjectConf: 0.55,
+      };
+    case 'retained root':
+    case 'root piece':
+    case 'root-stump':
+      return {
+        type: 'periapical',
+        label: 'Raiz residual / fragmento radicular',
+        severity: 'high',
+        minInjectConf: 0.45,
+      };
+    case 'periapical lesion':
+    case 'periapical-radiolucency':
+    case 'cyst':
+      return {
+        type: 'periapical',
+        label: key === 'cyst' ? 'Lesão cística / periapical' : 'Lesão periapical',
+        severity: 'high',
+        minInjectConf: 0.45,
+      };
+    case 'caries':
+      return {
+        type: 'caries',
+        label: 'Suspeita de lesão cariosa',
+        severity: 'moderate',
+        minInjectConf: 0.48,
+      };
+    case 'bone loss':
+    case 'bone_loss':
+      return {
+        type: 'bone_loss',
+        label: 'Perda óssea alveolar',
+        severity: 'moderate',
+        minInjectConf: 0.45,
+      };
+    case 'root resorption':
+      return {
+        type: 'periapical',
+        label: 'Reabsorção radicular',
+        severity: 'moderate',
+        minInjectConf: 0.5,
+      };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Fuses multi-class specialist detections (local YOLO/D-FINE `/models/dental-conditions.onnx`
+ * or remote HF Space `VITE_DENTAL_SEG_ENDPOINT`) with Stage-2 findings via symmetric IoMin overlap,
+ * suppressing pediatric `tooth-bud` on adult OPGs and surfacing missed implants/endodontics for Zoom.
+ */
+export function fuseSpecialistConditionsWithFindings(params: {
+  findings: RadiographicFinding[];
+  detectedTeeth: DetectedTooth[];
+  conditions: SpecialistConditionInput[];
+  modality: RadiographicExam['modality'];
+  dentitionType: 'permanent' | 'mixed' | 'deciduous';
+  nowTs: number;
+}): RadiographicFinding[] {
+  const { findings, detectedTeeth, conditions, modality, dentitionType, nowTs } = params;
+  if (
+    (modality !== 'panoramica' && modality !== 'periapical' && modality !== 'radiodontica') ||
+    !conditions ||
+    conditions.length === 0
+  ) {
+    return findings;
+  }
+
+  const isAdultOpg = dentitionType === 'permanent' && detectedTeeth.length >= 20;
+  const out = findings.map((f) => ({ ...f }));
+  let addedIdx = 0;
+
+  for (const rawCond of conditions) {
+    const lowerCls = rawCond.className.trim().toLowerCase();
+    if (isAdultOpg && (lowerCls === 'tooth-bud' || lowerCls === 'primary teeth')) {
+      continue;
+    }
+
+    const mapped = mapSpecialistConditionClass(rawCond.className);
+    if (!mapped) continue;
+
+    let matchedToothNumber: number | undefined =
+      typeof rawCond.toothNumber === 'number'
+        ? normalizeToothNumber(rawCond.toothNumber)
+        : undefined;
+    if (!matchedToothNumber && detectedTeeth.length > 0) {
+      let bestIoMin = 0;
+      const minOverlap = mapped.type === 'implant' ? 0.35 : 0.48;
+      for (const dt of detectedTeeth) {
+        const iomin = computeBoxIoMin(rawCond.box2d, dt.box2d);
+        if (iomin >= minOverlap && iomin > bestIoMin) {
+          bestIoMin = iomin;
+          matchedToothNumber = dt.toothNumber;
+        }
+      }
+    }
+
+    const condCenter = boxCenter(rawCond.box2d);
+    const sameTypeExisting = out.find((f) => {
+      if (f.type !== mapped.type) return false;
+      if (matchedToothNumber && f.toothNumber === matchedToothNumber) return true;
+      if (!f.box2d) return false;
+      const fCenter = boxCenter(f.box2d);
+      return (
+        boxIoU(rawCond.box2d, f.box2d) >= 0.15 ||
+        computeBoxIoMin(rawCond.box2d, f.box2d) >= 0.5 ||
+        Math.hypot(condCenter.cx - fCenter.cx, condCenter.cy - fCenter.cy) < 42
+      );
+    });
+
+    if (sameTypeExisting) {
+      sameTypeExisting.source = 'hybrid';
+      if (
+        mapped.type === 'implant' &&
+        rawCond.confidence >= 0.65 &&
+        sameTypeExisting.probability < 85
+      ) {
+        sameTypeExisting.probability = Math.round(Math.min(98, rawCond.confidence * 100));
+      }
+      continue;
+    }
+
+    if (mapped.type === 'implant' && rawCond.confidence >= 0.55) {
+      const conflictingEndo = out.find(
+        (f) =>
+          f.type === 'endodontic' &&
+          ((matchedToothNumber && f.toothNumber === matchedToothNumber) ||
+            (f.box2d && computeBoxIoMin(rawCond.box2d, f.box2d) >= 0.45))
+      );
+      if (conflictingEndo) {
+        conflictingEndo.type = 'implant';
+        conflictingEndo.label = mapped.label;
+        conflictingEndo.source = 'hybrid';
+        conflictingEndo.confidenceLabel = 'Especialista ONNX (validar em Zoom)';
+        conflictingEndo.probability = Math.round(Math.min(96, rawCond.confidence * 100));
+        const st = getFindingVisualStyle('implant', conflictingEndo.severity);
+        conflictingEndo.overlay = {
+          ...conflictingEndo.overlay,
+          type: 'polygon',
+          points: box2dToPolygon(conflictingEndo.box2d || rawCond.box2d),
+          strokeColor: st.strokeColor,
+          fillColor: st.fillColor,
+        };
+        continue;
+      }
+    }
+
+    if (rawCond.confidence < mapped.minInjectConf) continue;
+
+    const alreadyCovered = out.some((f) => {
+      if (matchedToothNumber && f.toothNumber === matchedToothNumber) {
+        if (f.type === mapped.type) return true;
+        if (
+          (mapped.type === 'implant' && f.type === 'endodontic') ||
+          (mapped.type === 'endodontic' && f.type === 'implant')
+        ) {
+          return true;
+        }
+      }
+      if (!f.box2d) return false;
+      const dist = Math.hypot(
+        condCenter.cx - boxCenter(f.box2d).cx,
+        condCenter.cy - boxCenter(f.box2d).cy
+      );
+      return boxIoU(rawCond.box2d, f.box2d) >= 0.42 || dist < 24;
+    });
+    if (alreadyCovered) continue;
+
+    const prob = Math.round(Math.min(98, Math.max(50, rawCond.confidence * 100)));
+    const style = getFindingVisualStyle(mapped.type, mapped.severity);
+    const structureName = matchedToothNumber ? `Dente ${matchedToothNumber}` : mapped.label;
+    const locationDesc = `Detecção especialista local/remota (${prob}% de confiança) para verificação clínica.`;
+
+    out.push({
+      id: `spec-find-${nowTs}-${addedIdx++}`,
+      toothNumber: matchedToothNumber,
+      structureName,
+      type: mapped.type,
+      label: mapped.label,
+      probability: prob,
+      confidenceLabel: 'Detector Especialista',
+      severity: mapped.severity,
+      locationDesc,
+      verificationStatus: 'pending',
+      source: 'onnx',
+      patientFriendlyExplanation: buildPatientFriendlyExplanation({
+        type: mapped.type,
+        toothNumber: matchedToothNumber,
+        structureName,
+        label: mapped.label,
+        severity: mapped.severity,
+        locationDesc,
+      }),
+      box2d: rawCond.box2d,
+      suggestedTreatments: [],
+      overlay: {
+        type: 'polygon',
+        points: box2dToPolygon(rawCond.box2d),
+        strokeColor: style.strokeColor,
+        fillColor: style.fillColor,
+        strokeWidth: 2.5,
+      },
+    });
+  }
+
+  return out;
+}

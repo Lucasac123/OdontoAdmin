@@ -1,17 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ARGOS_CONDITION_CLASSES,
   cropRgbaTile,
   letterboxRgbForYolo,
   mergeTiledOnnxDetections,
   ONNX_DENTAL_CLASSES,
   ONNX_DENTEX_CLASSES,
   ONNX_FDI_TOOTH_CLASSES,
+  parseDfineConditionsOutput,
+  parseDfineFdiTeethOutput,
   parseYoloFdiTeethOutput,
+  parseYoloMultiConditionsOutput,
   parseYoloOnnxOutput,
   remapBoxToCropSpace,
+  resizeRgbForRtdetr,
   runOnnxDentalDetection,
   runOnnxFdiToothDetection,
+  runOnnxSpecialistConditionsDetection,
 } from './onnxDentalDetector';
 
 test('letterboxRgbForYolo preserves aspect ratio with 114/255 gray padding in NCHW layout', () => {
@@ -223,4 +229,71 @@ test('cropRgbaTile and mergeTiledOnnxDetections remap SAHI tiles and deduplicate
   );
   assert.equal(merged.length, 1);
   assert.equal(merged[0].confidence, 0.86);
+});
+
+test('resizeRgbForRtdetr and D-FINE decoders parse 32-FDI and 13-condition outputs', () => {
+  const rgba = new Uint8ClampedArray(100 * 50 * 4);
+  rgba.fill(255);
+  const rtdetrTensor = resizeRgbForRtdetr(rgba, 100, 50, 640);
+  assert.equal(rtdetrTensor.length, 3 * 640 * 640);
+  assert.ok(Math.abs(rtdetrTensor[0] - 1) < 1e-5);
+
+  // 2 queries x 32 classes (query 0: FDI 11 logit=+2.0; query 1: FDI 36 logit=+1.5)
+  const logitsFdi = new Float32Array(2 * 32).fill(-6);
+  logitsFdi[0 * 32 + 0] = 2.0; // class 0 => 11
+  logitsFdi[1 * 32 + 21] = 1.5; // class 21 => 36
+  const boxesFdi = new Float32Array([
+    0.47, 0.35, 0.04, 0.22,
+    0.72, 0.65, 0.07, 0.24,
+  ]);
+  const teeth = parseDfineFdiTeethOutput(logitsFdi, [1, 2, 32], boxesFdi, [1, 2, 4], 0.25);
+  assert.equal(teeth.length, 2);
+  assert.equal(teeth[0].toothNumber, 11);
+  assert.equal(teeth[0].arch, 'upper');
+  assert.equal(teeth[1].toothNumber, 36);
+  assert.equal(teeth[1].arch, 'lower');
+
+  // 2 queries x 13 conditions (query 0: implant idx 6 logit=+1.8, query 1: RC-treated idx 0 logit=+1.4)
+  const logitsCond = new Float32Array(2 * 13).fill(-6);
+  logitsCond[0 * 13 + 6] = 1.8;
+  logitsCond[1 * 13 + 0] = 1.4;
+  const conds = parseDfineConditionsOutput(logitsCond, [1, 2, 13], boxesFdi, [1, 2, 4], 0.25);
+  assert.equal(conds.length, 2);
+  assert.equal(conds[0].className, ARGOS_CONDITION_CLASSES[6]);
+  assert.equal(conds[1].className, ARGOS_CONDITION_CLASSES[0]);
+});
+
+test('parseYoloMultiConditionsOutput decodes [1, 67, N] YOLOv8-seg 31-class detections cleanly', async () => {
+  const meta = {
+    scale: 0.64,
+    padX: 0,
+    padY: 160,
+    inputSize: 640,
+    origW: 1000,
+    origH: 500,
+  };
+  const N = 3;
+  const data = new Float32Array(67 * N);
+  const setVal = (row: number, col: number, v: number) => {
+    data[row * N + col] = v;
+  };
+  // Anchor 0: Implant (class 3) 0.91
+  setVal(0, 0, 450); setVal(1, 0, 260); setVal(2, 0, 35); setVal(3, 0, 80);
+  setVal(4 + 3, 0, 0.91);
+  // Anchor 1: Mandibular Canal (class 5, non-clinical background anatomy) 0.88 -> filtered out
+  setVal(0, 1, 200); setVal(1, 1, 380); setVal(2, 1, 120); setVal(3, 1, 40);
+  setVal(4 + 5, 1, 0.88);
+  // Anchor 2: Root Canal Treatment (class 9) 0.73
+  setVal(0, 2, 240); setVal(1, 2, 260); setVal(2, 2, 35); setVal(3, 2, 80);
+  setVal(4 + 9, 2, 0.73);
+
+  const conds = parseYoloMultiConditionsOutput(data, [1, 67, N], 1000, 500, meta, 0.25);
+  assert.equal(conds.length, 2);
+  assert.equal(conds[0].className, 'Implant');
+  assert.equal(conds[1].className, 'Root Canal Treatment');
+
+  const rgba = new Uint8ClampedArray(64 * 64 * 4);
+  const specRes = await runOnnxSpecialistConditionsDetection({ rgba, width: 64, height: 64 });
+  assert.deepEqual(specRes.detections, []);
+  assert.equal(specRes.backend, 'none');
 });

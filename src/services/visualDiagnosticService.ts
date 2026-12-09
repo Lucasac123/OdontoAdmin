@@ -28,12 +28,17 @@ import {
   setCachedExamAnalysis,
   updateCachedExam,
 } from '../utils/examAnalysisCache';
-import { runSpecialistToothSegmentation } from './specialistDentalSegmentation';
 import {
+  runSpecialistDentalAnalysis,
+  type SpecialistConditionDetection,
+} from './specialistDentalSegmentation';
+import {
+  type OnnxConditionDetection,
   type OnnxDentalDetection,
   remapBoxToCropSpace,
   runOnnxDentalDetection,
   runOnnxFdiToothDetection,
+  runOnnxSpecialistConditionsDetection,
 } from './onnxDentalDetector';
 import {
   analyzeRadiopacityFromDataUrl,
@@ -49,15 +54,18 @@ import {
   buildGroundedClinicalSummary,
   buildPatientFriendlyExplanation,
   clampCoord,
+  computeBoxIoMin,
   correctToothQuadrant,
   deduplicateSegments,
   enforceFindingAnatomicalGeometry,
   estimateAnteriorMidlineX,
   type FindingCategory,
   type FindingVisualStyle,
+  fuseSpecialistConditionsWithFindings,
   getActualQuadrant,
   getExpectedQuadrant,
   getFindingVisualStyle,
+  mapSpecialistConditionClass,
   MODALITY_LABELS,
   normalizeFindingType,
   normalizeModality,
@@ -509,13 +517,13 @@ async function segmentTeethForExam(params: {
 
   throwIfAborted(signal);
 
-  // Level 2 pluggable specialist model (e.g. YOLOv8-seg / YOLO11-seg endpoint), if configured
-  const specialist = await runSpecialistToothSegmentation(
+  const specialist = await runSpecialistDentalAnalysis(
     boxesBase64 || highResSegBase64 || segBase64,
-    modality
+    modality,
+    signal
   ).catch(() => null);
-  if (specialist && specialist.length > 0) {
-    return specialist.map((s) => ({
+  if (specialist && specialist.segments.length > 0) {
+    return specialist.segments.map((s) => ({
       box2d: s.box2d,
       mask: s.mask,
       label: s.label,
@@ -1590,6 +1598,7 @@ function buildReconciledExamData(params: {
   rawToothSegments: RawSegmentationMask[];
   nerveTraces: { side: 'right' | 'left'; confidence: number; note: string; points: { x: number; y: number }[] }[];
   onnxDetections?: OnnxDentalDetection[];
+  specialistConditions?: (OnnxConditionDetection | SpecialistConditionDetection)[];
   radiopacitySignals?: ToothRadiopacitySignal[];
   modality: RadiographicExam['modality'];
   dentitionType: 'permanent' | 'mixed' | 'deciduous';
@@ -1611,6 +1620,7 @@ function buildReconciledExamData(params: {
     rawToothSegments,
     nerveTraces,
     onnxDetections = [],
+    specialistConditions = [],
     radiopacitySignals = [],
     modality,
     dentitionType,
@@ -1771,6 +1781,17 @@ function buildReconciledExamData(params: {
       modality,
       dentitionType,
       clinicalSummary,
+      nowTs,
+    });
+  }
+
+  if (!isStl && specialistConditions.length > 0) {
+    findings = fuseSpecialistConditionsWithFindings({
+      findings,
+      detectedTeeth,
+      conditions: specialistConditions,
+      modality,
+      dentitionType,
       nowTs,
     });
   }
@@ -1960,9 +1981,29 @@ export async function analyzeVisualExamWithAI(
     SEGMENTABLE_MODALITIES.has(guessedModality) &&
     Boolean(aiBase64);
 
+  let onnxFdiBackend: 'webgpu' | 'wasm' | 'none' = 'none';
+  let specialistConditions: (OnnxConditionDetection | SpecialistConditionDetection)[] = [];
+  const onnxConditionsPromise =
+    shouldRunOnnx && dataUrl
+      ? runOnnxSpecialistConditionsDetection({ dataUrl }, { timeoutMs: 12000 }).catch(() => ({
+          detections: [] as OnnxConditionDetection[],
+          backend: 'none' as const,
+          elapsedMs: 0,
+        }))
+      : Promise.resolve({
+          detections: [] as OnnxConditionDetection[],
+          backend: 'none' as const,
+          elapsedMs: 0,
+        });
+
+  const remoteSpecialistPromise =
+    !isStl && fileType !== 'dcm' && aiBase64
+      ? runSpecialistDentalAnalysis(aiBase64, guessedModality, signal).catch(() => null)
+      : Promise.resolve(null);
+
   const onnxFdiPromise =
     shouldRunStage1 && croppedDataUrl
-      ? runOnnxFdiToothDetection({ dataUrl: croppedDataUrl }, { confThreshold: 0.3, timeoutMs: 4500 }).catch(
+      ? runOnnxFdiToothDetection({ dataUrl: croppedDataUrl }, { confThreshold: 0.35, timeoutMs: 15000 }).catch(
           () => ({ teeth: [], backend: 'none' as const, elapsedMs: 0 })
         )
       : Promise.resolve({ teeth: [], backend: 'none' as const, elapsedMs: 0 });
@@ -1975,14 +2016,34 @@ export async function analyzeVisualExamWithAI(
       totalSteps: 3,
     });
 
-    const onnxFdiRes = await onnxFdiPromise;
+    const [onnxFdiRes, remoteSpecialist] = await Promise.all([
+      onnxFdiPromise,
+      remoteSpecialistPromise,
+    ]);
     throwIfAborted(signal);
+    onnxFdiBackend = onnxFdiRes.backend;
+
+    if (remoteSpecialist?.conditions && remoteSpecialist.conditions.length > 0) {
+      specialistConditions.push(
+        ...remoteSpecialist.conditions.map((c) => {
+          const orig = remapBoxFromCrop(c.box2d, cropRect);
+          return orig ? { ...c, box2d: orig } : c;
+        })
+      );
+    }
 
     if (onnxFdiRes.teeth.length >= 12) {
       stage1Segments = onnxFdiRes.teeth.map((t) => ({
         box2d: t.box2d,
         toothNumber: t.toothNumber,
         label: `${t.arch} tooth ${t.toothNumber}`,
+      }));
+    } else if (remoteSpecialist?.segments && remoteSpecialist.segments.length >= 12) {
+      stage1Segments = remoteSpecialist.segments.map((s) => ({
+        box2d: s.box2d,
+        mask: s.mask,
+        label: s.label,
+        toothNumber: normalizeToothNumber(s.toothNumber),
       }));
     } else {
       stage1Segments = await segmentTeethForExam({
@@ -2043,51 +2104,73 @@ export async function analyzeVisualExamWithAI(
     }
   }
 
-  // Wait briefly (max 450ms) for cached/WebGPU pathology ONNX hints & map to anatomical teeth/quadrants
+  // Wait for cached/WebGPU pathology + specialist ONNX hints & map to anatomical teeth/quadrants
   // (never pass raw [ymin,xmin,ymax,xmax] coordinates so VLMs do not parrot box coordinates blindly)
   let onnxHintsText = '';
+  const localCondsRes = await onnxConditionsPromise;
+  if (localCondsRes.detections.length > 0) {
+    specialistConditions.push(...localCondsRes.detections);
+  }
   if (shouldRunOnnx) {
     if (!onnxSettled) {
       await Promise.race([onnxPromise, sleepWithAbort(450, signal)]);
     }
+    const anatomicalHints: string[] = [];
+    const seenHintKeys = new Set<string>();
+    const mapBoxToHintLoc = (origBox: [number, number, number, number]): string | null => {
+      const remapped = remapBoxToCropSpace(origBox, cropRect);
+      if (!remapped) return null;
+      let matchedTooth: DetectedTooth | undefined;
+      let bestIou = 0;
+      for (const dt of stage1Teeth) {
+        const iou = Math.max(boxIoU(remapped, dt.box2d), computeBoxIoMin(remapped, dt.box2d) * 0.85);
+        if (iou > bestIou) {
+          bestIou = iou;
+          matchedTooth = dt;
+        }
+      }
+      const { cx, cy } = boxCenter(remapped);
+      const q = getActualQuadrant(cx, cy, stage1MidX, stage1OccY);
+      return matchedTooth && bestIou >= 0.28
+        ? `Dente ${matchedTooth.toothNumber}`
+        : `Quadrante Q${q}`;
+    };
+
     if (onnxSettled) {
       const earlyOnnx = await onnxPromise;
-      const seenHintKeys = new Set<string>();
-      const anatomicalHints = earlyOnnx.detections
-        .filter((d) => {
-          if (d.className === 'Periapical Lesion') return d.confidence >= 0.48;
-          if (d.className === 'Cavity') return d.confidence >= 0.55;
-          if (d.className === 'Impacted Tooth') return d.confidence >= 0.60;
-          return false;
-        })
-        .slice(0, 12)
-        .map((d) => {
-          const remapped = remapBoxToCropSpace(d.box2d, cropRect);
-          if (!remapped) return null;
-          let matchedTooth: DetectedTooth | undefined;
-          let bestIou = 0;
-          for (const dt of stage1Teeth) {
-            const iou = boxIoU(remapped, dt.box2d);
-            if (iou > bestIou) {
-              bestIou = iou;
-              matchedTooth = dt;
-            }
-          }
-          const { cx, cy } = boxCenter(remapped);
-          const q = getActualQuadrant(cx, cy, stage1MidX, stage1OccY);
-          const loc =
-            matchedTooth && bestIou >= 0.2
-              ? `Dente ${matchedTooth.toothNumber}`
-              : `Quadrante Q${q}`;
-          const key = `${d.className}:${loc}`;
-          if (seenHintKeys.has(key)) return null;
-          seenHintKeys.add(key);
-          return `${loc} (triagem: ${d.className} ${Math.round(d.confidence * 100)}%)`;
-        })
-        .filter((item): item is string => Boolean(item));
-      if (anatomicalHints.length > 0) {
-        onnxHintsText = `\nSinais anatômicos de triagem local (podem ser estruturas normais — confirme ou descarte estritamente pelos pixels da Imagem 1): ${anatomicalHints.join('; ')}\n`;
+      for (const d of earlyOnnx.detections) {
+        const allow =
+          (d.className === 'Periapical Lesion' && d.confidence >= 0.48) ||
+          (d.className === 'Cavity' && d.confidence >= 0.55) ||
+          (d.className === 'Impacted Tooth' && d.confidence >= 0.6);
+        if (!allow) continue;
+        const loc = mapBoxToHintLoc(d.box2d);
+        if (!loc) continue;
+        const key = `${d.className}:${loc}`;
+        if (seenHintKeys.has(key)) continue;
+        seenHintKeys.add(key);
+        anatomicalHints.push(`${loc} (triagem: ${d.className} ${Math.round(d.confidence * 100)}%)`);
+        if (anatomicalHints.length >= 12) break;
       }
+    }
+
+    for (const sc of specialistConditions) {
+      const mappedSc = mapSpecialistConditionClass(sc.className);
+      if (!mappedSc || sc.confidence < mappedSc.minInjectConf) continue;
+      const loc =
+        'toothNumber' in sc && typeof sc.toothNumber === 'number'
+          ? `Dente ${sc.toothNumber}`
+          : mapBoxToHintLoc(sc.box2d);
+      if (!loc) continue;
+      const key = `${mappedSc.type}:${loc}`;
+      if (seenHintKeys.has(key)) continue;
+      seenHintKeys.add(key);
+      anatomicalHints.push(`${loc} (especialista: ${sc.className} ${Math.round(sc.confidence * 100)}%)`);
+      if (anatomicalHints.length >= 16) break;
+    }
+
+    if (anatomicalHints.length > 0) {
+      onnxHintsText = `\nSinais anatômicos de triagem local/especialista (confirme ou descarte estritamente pelos pixels da Imagem 1): ${anatomicalHints.join('; ')}\n`;
     }
   }
 
@@ -2367,6 +2450,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
     rawToothSegments: initialRawSegments,
     nerveTraces: dcmNerveTraces,
     onnxDetections,
+    specialistConditions,
     radiopacitySignals: radiopacityAnalysis?.toothSignals,
     modality,
     dentitionType,

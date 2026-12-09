@@ -20,10 +20,12 @@ import {
   assignFdiWithMissingInfo,
   buildGroundedClinicalSummary,
   buildPatientFriendlyExplanation,
+  computeBoxIoMin,
   deduplicateSegments,
   enforceFindingAnatomicalGeometry,
   estimateAnteriorMidlineX,
   filterAnatomicalOutliers,
+  fuseSpecialistConditionsWithFindings,
   getFindingVisualStyle,
   normalizeFindingType,
   parseSegmentationResponse,
@@ -31,6 +33,7 @@ import {
   resolveVisualModel,
   shouldRunBackgroundZoom,
 } from './visualDiagnosticCore';
+import { parseSpecialistAnalysisPayload } from './specialistDentalSegmentation';
 import type { RadiographicExam, RadiographicFinding } from '../data/radiologyMockData';
 
 function makeFinding(overrides: Partial<RadiographicFinding>): RadiographicFinding {
@@ -588,4 +591,51 @@ test('reconcileBiologicalConflicts and buildGroundedClinicalSummary resolve cont
   assert.doesNotMatch(summary, /implante/i);
   assert.doesNotMatch(summary, /incluso/i);
   assert.match(summary, /tratamento endodôntico/i);
+});
+
+test('fuseSpecialistConditionsWithFindings assigns IoMin, drops adult tooth-bud, and injects missed implants', () => {
+  const detectedTeeth = Array.from({ length: 22 }, (_, i) => {
+    const q = i < 8 ? 1 : i < 16 ? 2 : 3;
+    const pos = (i % 8) + 1;
+    const x1 = q === 1 ? 450 - pos * 45 : 510 + (pos - 1) * 45;
+    return {
+      id: `t-${q}${pos}`,
+      toothNumber: q * 10 + pos,
+      box2d: [220, x1, 440, x1 + 38] as [number, number, number, number],
+      polygon: [],
+      status: 'healthy' as const,
+    };
+  });
+
+  // Condition 0: Implant overlapping tooth 26 (`[220, 735, 440, 773]`)
+  // Condition 1: Pediatric tooth-bud noise on adult OPG -> suppressed
+  // Condition 2: Low-confidence caries (0.31) -> NOT injected blindly
+  // Condition 3: Root Canal Treatment on tooth 14 (`[220, 270, 440, 308]`)
+  const parsed = parseSpecialistAnalysisPayload({
+    segments: [],
+    conditions: [
+      { className: 'Implant', confidence: 0.91, box2d: [230, 740, 410, 768] },
+      { className: 'tooth-bud', confidence: 0.6, box2d: [250, 275, 400, 305] },
+      { className: 'caries', confidence: 0.31, box2d: [240, 365, 310, 390] },
+      { className: 'Root Canal Treatment', confidence: 0.68, box2d: [230, 276, 420, 300] },
+    ],
+    modelInfo: 'test',
+  });
+  assert.ok(parsed && parsed.conditions.length === 4);
+  assert.ok(computeBoxIoMin([230, 740, 410, 768], [220, 735, 440, 773]) > 0.95);
+
+  const fused = fuseSpecialistConditionsWithFindings({
+    findings: [],
+    detectedTeeth,
+    conditions: parsed!.conditions,
+    modality: 'panoramica',
+    dentitionType: 'permanent',
+    nowTs: 1000,
+  });
+
+  assert.equal(fused.length, 2);
+  const imp = fused.find((f) => f.type === 'implant');
+  const endo = fused.find((f) => f.type === 'endodontic');
+  assert.equal(imp?.toothNumber, 26);
+  assert.equal(endo?.toothNumber, 14);
 });

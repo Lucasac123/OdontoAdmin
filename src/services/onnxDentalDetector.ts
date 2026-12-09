@@ -11,6 +11,97 @@ export const ONNX_DENTEX_CLASSES = [
   'Impacted Tooth',
 ] as const;
 
+export const ARGOS_CONDITION_CLASSES = [
+  'RC-treated',
+  'bridge',
+  'calculus',
+  'caries',
+  'crown',
+  'impacted',
+  'implant',
+  'missing',
+  'other-finding',
+  'periapical-radiolucency',
+  'restoration',
+  'root-stump',
+  'tooth-bud',
+] as const;
+
+export const GEGESAY_31_CLASSES = [
+  'Caries',
+  'Crown',
+  'Filling',
+  'Implant',
+  'Malaligned',
+  'Mandibular Canal',
+  'Missing teeth',
+  'Periapical lesion',
+  'Retained root',
+  'Root Canal Treatment',
+  'Root Piece',
+  'impacted tooth',
+  'maxillary sinus',
+  'Bone Loss',
+  'Fracture teeth',
+  'Permanent Teeth',
+  'Supra Eruption',
+  'TAD',
+  'abutment',
+  'attrition',
+  'bone defect',
+  'gingival former',
+  'metal band',
+  'orthodontic brackets',
+  'permanent retainer',
+  'post - core',
+  'plating',
+  'wire',
+  'Cyst',
+  'Root resorption',
+  'Primary teeth',
+] as const;
+
+export const TRAINED_8_CONDITION_CLASSES = [
+  'caries',
+  'restoration',
+  'endodontic',
+  'periapical',
+  'impacted',
+  'implant',
+  'bone_loss',
+  'tooth_germ',
+] as const;
+
+const GEGESAY_ALLOWED_SET = new Set<string>([
+  'Caries',
+  'Crown',
+  'Filling',
+  'Implant',
+  'Periapical lesion',
+  'Retained root',
+  'Root Canal Treatment',
+  'Root Piece',
+  'impacted tooth',
+  'Bone Loss',
+  'Fracture teeth',
+  'Missing teeth',
+  'Cyst',
+  'Root resorption',
+  'post - core',
+]);
+
+export interface OnnxConditionDetection {
+  className: string;
+  confidence: number;
+  box2d: [number, number, number, number]; // [ymin, xmin, ymax, xmax] in 0..1000
+}
+
+export interface OnnxConditionsResult {
+  detections: OnnxConditionDetection[];
+  backend: 'webgpu' | 'wasm' | 'none';
+  elapsedMs: number;
+}
+
 export type OnnxDentalClass =
   | (typeof ONNX_DENTAL_CLASSES)[number]
   | (typeof ONNX_DENTEX_CLASSES)[number];
@@ -65,14 +156,23 @@ export interface OnnxDetectionResult {
   elapsedMs: number;
 }
 
-const CACHE_NAME = 'odontoadmin-onnx-v2';
+const CACHE_NAME = 'odontoadmin-onnx-v3';
 const LOCAL_MODEL_URL = '/models/dental-pathology.onnx';
 const LOCAL_FDI_MODEL_URL = '/models/dental-teeth-fdi.onnx';
+const LOCAL_CONDITIONS_MODEL_URL = '/models/dental-conditions.onnx';
 const HF_FALLBACK_MODEL_URL =
   'https://huggingface.co/liodon-ai/dental-panoramic-detector/resolve/main/best.onnx';
 const LOCAL_ORT_WASM_PATHS = '/models/ort/';
 const CDN_ORT_WASM_PATHS =
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+
+let onnxExecutionQueue: Promise<unknown> = Promise.resolve();
+
+function withOnnxExecutionLock<T>(task: () => Promise<T>): Promise<T> {
+  const next = onnxExecutionQueue.then(task, task);
+  onnxExecutionQueue = next.catch(() => {});
+  return next;
+}
 
 let cachedOrtSession: any = null;
 let cachedOrtBackend: 'webgpu' | 'wasm' | 'none' = 'none';
@@ -82,6 +182,11 @@ let sessionInitPromise: Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'no
 let cachedFdiSession: any = null;
 let cachedFdiBackend: 'webgpu' | 'wasm' | 'none' = 'none';
 let fdiSessionInitPromise: Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'none' }> | null =
+  null;
+
+let cachedCondSession: any = null;
+let cachedCondBackend: 'webgpu' | 'wasm' | 'none' = 'none';
+let condSessionInitPromise: Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'none' }> | null =
   null;
 
 /**
@@ -163,6 +268,241 @@ export function letterboxRgbForYolo(
       origH: safeH,
     },
   };
+}
+
+/**
+ * Pure RGBA -> stretched `[1, 3, size, size]` Float32Array in `0..1` (`do_normalize: false`)
+ * matching HuggingFace `RTDetrImageProcessor` / D-FINE preprocessing.
+ */
+export function resizeRgbForRtdetr(
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+  size = 640
+): Float32Array {
+  const safeW = Math.max(1, w);
+  const safeH = Math.max(1, h);
+  const planeSize = size * size;
+  const out = new Float32Array(3 * planeSize);
+  const gOff = planeSize;
+  const bOff = planeSize * 2;
+
+  for (let dy = 0; dy < size; dy++) {
+    const sy = Math.min(safeH - 1, Math.floor(((dy + 0.5) * safeH) / size));
+    const srcRow = sy * safeW;
+    const dstRow = dy * size;
+    for (let dx = 0; dx < size; dx++) {
+      const sx = Math.min(safeW - 1, Math.floor(((dx + 0.5) * safeW) / size));
+      const srcIdx = (srcRow + sx) * 4;
+      const dstIdx = dstRow + dx;
+      out[dstIdx] = rgba[srcIdx] / 255;
+      out[gOff + dstIdx] = rgba[srcIdx + 1] / 255;
+      out[bOff + dstIdx] = rgba[srcIdx + 2] / 255;
+    }
+  }
+  return out;
+}
+
+function sigmoidScore(logit: number): number {
+  const clamped = Math.max(-40, Math.min(40, logit));
+  return 1 / (1 + Math.exp(-clamped));
+}
+
+function cxcywhUnitToBox1000(
+  cx: number,
+  cy: number,
+  bw: number,
+  bh: number
+): [number, number, number, number] | null {
+  const clamp1000 = (v: number) => Math.max(0, Math.min(1000, Math.round(v)));
+  const ymin = clamp1000((cy - bh / 2) * 1000);
+  const xmin = clamp1000((cx - bw / 2) * 1000);
+  const ymax = clamp1000((cy + bh / 2) * 1000);
+  const xmax = clamp1000((cx + bw / 2) * 1000);
+  if (xmax - xmin < 4 || ymax - ymin < 4) return null;
+  return [ymin, xmin, ymax, xmax];
+}
+
+/**
+ * Decodes D-FINE 32-class FDI outputs (`logits: [1, Q, 32]`, `pred_boxes: [1, Q, 4]`)
+ * with per-class top-1 deduplication and overlap NMS.
+ */
+export function parseDfineFdiTeethOutput(
+  logitsData: Float32Array | number[],
+  logitsDims: readonly number[],
+  boxesData: Float32Array | number[],
+  boxesDims: readonly number[],
+  confThreshold = 0.25
+): OnnxToothDetection[] {
+  if (!logitsData?.length || !boxesData?.length || logitsDims.length < 3 || boxesDims.length < 3) {
+    return [];
+  }
+  const numQueries = logitsDims[1];
+  const numClasses = logitsDims[2];
+  const bestByFdi = new Map<number, OnnxToothDetection>();
+
+  for (let q = 0; q < numQueries; q++) {
+    const lOff = q * numClasses;
+    const bOff = q * 4;
+    const box2d = cxcywhUnitToBox1000(
+      Number(boxesData[bOff]),
+      Number(boxesData[bOff + 1]),
+      Number(boxesData[bOff + 2]),
+      Number(boxesData[bOff + 3])
+    );
+    if (!box2d) continue;
+
+    for (let c = 0; c < Math.min(numClasses, ONNX_FDI_TOOTH_CLASSES.length); c++) {
+      const score = sigmoidScore(Number(logitsData[lOff + c]));
+      if (!Number.isFinite(score) || score < confThreshold) continue;
+      const toothNumber = ONNX_FDI_TOOTH_CLASSES[c];
+      const prev = bestByFdi.get(toothNumber);
+      if (!prev || score > prev.confidence) {
+        bestByFdi.set(toothNumber, {
+          toothNumber,
+          confidence: Number(Math.min(1, score).toFixed(4)),
+          box2d,
+          arch: toothNumber < 30 ? 'upper' : 'lower',
+        });
+      }
+    }
+  }
+
+  return greedyToothNms(Array.from(bestByFdi.values()), 0.65);
+}
+
+function greedyConditionNms(
+  dets: OnnxConditionDetection[],
+  iouThreshold = 0.4
+): OnnxConditionDetection[] {
+  const sorted = [...dets].sort((a, b) => b.confidence - a.confidence);
+  const kept: OnnxConditionDetection[] = [];
+  for (const cand of sorted) {
+    const suppressed = kept.some(
+      (k) => k.className === cand.className && boxIoU1000(k.box2d, cand.box2d) > iouThreshold
+    );
+    if (!suppressed) kept.push(cand);
+  }
+  return kept.slice(0, 30);
+}
+
+/**
+ * Decodes D-FINE 13-class condition outputs (`logits: [1, Q, 13]`, `pred_boxes: [1, Q, 4]`).
+ */
+export function parseDfineConditionsOutput(
+  logitsData: Float32Array | number[],
+  logitsDims: readonly number[],
+  boxesData: Float32Array | number[],
+  boxesDims: readonly number[],
+  confThreshold = 0.25,
+  classes: readonly string[] = ARGOS_CONDITION_CLASSES
+): OnnxConditionDetection[] {
+  if (!logitsData?.length || !boxesData?.length || logitsDims.length < 3 || boxesDims.length < 3) {
+    return [];
+  }
+  const numQueries = logitsDims[1];
+  const numClasses = logitsDims[2];
+  const raw: OnnxConditionDetection[] = [];
+
+  for (let q = 0; q < numQueries; q++) {
+    const lOff = q * numClasses;
+    const bOff = q * 4;
+    const box2d = cxcywhUnitToBox1000(
+      Number(boxesData[bOff]),
+      Number(boxesData[bOff + 1]),
+      Number(boxesData[bOff + 2]),
+      Number(boxesData[bOff + 3])
+    );
+    if (!box2d) continue;
+
+    for (let c = 0; c < Math.min(numClasses, classes.length); c++) {
+      const score = sigmoidScore(Number(logitsData[lOff + c]));
+      if (!Number.isFinite(score) || score < confThreshold) continue;
+      raw.push({
+        className: classes[c],
+        confidence: Number(Math.min(1, score).toFixed(4)),
+        box2d,
+      });
+    }
+  }
+
+  return greedyConditionNms(raw, 0.4);
+}
+
+/**
+ * Decodes multi-class YOLO condition checkpoints into normalized 0..1000 detections:
+ *  - `[1, 67, N]` (`4 + 31 + 32` YOLOv8x-seg `gegesay89/dental-findings-yolo-detector`)
+ *  - `[1, 35, N]` (`4 + 31` detect)
+ *  - `[1, 17, N]` (`4 + 13` Argos/custom)
+ *  - `[1, 12, N]` (`4 + 8` OdontoAdmin Colab trainer)
+ */
+export function parseYoloMultiConditionsOutput(
+  data: Float32Array | number[],
+  dims: readonly number[],
+  origW: number,
+  origH: number,
+  letterboxMeta: LetterboxYoloMeta,
+  confThreshold = 0.25
+): OnnxConditionDetection[] {
+  if (!data?.length || !dims || dims.length !== 3) return [];
+  const meta: LetterboxYoloMeta = {
+    ...letterboxMeta,
+    origW: origW || letterboxMeta.origW,
+    origH: origH || letterboxMeta.origH,
+  };
+  const ch = dims[1];
+  const nAnchors = dims[2];
+
+  let classes: readonly string[];
+  let filterSet: Set<string> | null = null;
+  if (ch === 67 || ch === 35) {
+    classes = GEGESAY_31_CLASSES;
+    filterSet = GEGESAY_ALLOWED_SET;
+  } else if (ch === 17) {
+    classes = ARGOS_CONDITION_CLASSES;
+  } else if (ch === 12) {
+    classes = TRAINED_8_CONDITION_CLASSES;
+  } else {
+    return [];
+  }
+
+  const numClasses = classes.length;
+  const raw: OnnxConditionDetection[] = [];
+  for (let i = 0; i < nAnchors; i++) {
+    let bestCls = -1;
+    let bestConf = confThreshold;
+    for (let c = 0; c < numClasses; c++) {
+      const score = Number(data[(4 + c) * nAnchors + i]);
+      if (score >= bestConf) {
+        bestConf = score;
+        bestCls = c;
+      }
+    }
+    if (bestCls === -1) continue;
+    const cname = classes[bestCls];
+    if (filterSet && !filterSet.has(cname)) continue;
+    if (cname === 'Implant' && bestConf < 0.45) continue;
+
+    let cx = Number(data[0 * nAnchors + i]);
+    let cy = Number(data[1 * nAnchors + i]);
+    let bw = Number(data[2 * nAnchors + i]);
+    let bh = Number(data[3 * nAnchors + i]);
+    if (Math.max(Math.abs(cx), Math.abs(cy), Math.abs(bw), Math.abs(bh)) <= 2.0) {
+      cx *= meta.inputSize;
+      cy *= meta.inputSize;
+      bw *= meta.inputSize;
+      bh *= meta.inputSize;
+    }
+    const box2d = toNormalizedBox(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2, meta);
+    if (!box2d) continue;
+    raw.push({
+      className: cname,
+      confidence: Number(Math.min(1, bestConf).toFixed(4)),
+      box2d,
+    });
+  }
+
+  return greedyConditionNms(raw, 0.4);
 }
 
 function boxIoU1000(
@@ -713,6 +1053,37 @@ async function getOrCreateSession(
   return sessionInitPromise;
 }
 
+async function getOrCreateConditionsSession(
+  ort: any,
+  timeoutMs: number
+): Promise<{ session: any; backend: 'webgpu' | 'wasm' | 'none' }> {
+  if (cachedCondSession) {
+    return { session: cachedCondSession, backend: cachedCondBackend };
+  }
+  if (condSessionInitPromise) {
+    return condSessionInitPromise;
+  }
+
+  condSessionInitPromise = (async () => {
+    try {
+      const modelBytes = await fetchModelBytesWithCache([LOCAL_CONDITIONS_MODEL_URL], timeoutMs);
+      if (!modelBytes) {
+        return { session: null, backend: 'none' as const };
+      }
+      const created = await createSessionFromBytes(ort, modelBytes);
+      cachedCondSession = created.session;
+      cachedCondBackend = created.backend;
+      return created;
+    } catch {
+      return { session: null, backend: 'none' as const };
+    } finally {
+      condSessionInitPromise = null;
+    }
+  })();
+
+  return condSessionInitPromise;
+}
+
 async function getOrCreateFdiSession(
   ort: any,
   timeoutMs: number
@@ -832,61 +1203,62 @@ export async function runOnnxDentalDetection(
       return { detections: [], backend: 'none', elapsedMs: Date.now() - startMs };
     }
 
-    // Dynamic import ONLY inside runOnnxDentalDetection so main bundle stays tiny
     const ort = await import('onnxruntime-web');
-    const { session, backend } = await getOrCreateSession(ort, timeoutMs);
-    if (!session || backend === 'none') {
-      return { detections: [], backend: 'none', elapsedMs: Date.now() - startMs };
-    }
+    return await withOnnxExecutionLock(async () => {
+      const { session, backend } = await getOrCreateSession(ort, timeoutMs);
+      if (!session || backend === 'none') {
+        return { detections: [], backend: 'none' as const, elapsedMs: Date.now() - startMs };
+      }
 
-    const inputName = session.inputNames?.[0] || 'images';
-    const outputName = session.outputNames?.[0];
+      const inputName = session.inputNames?.[0] || 'images';
+      const outputName = session.outputNames?.[0];
 
-    const inferBuffer = async (
-      buf: Uint8ClampedArray,
-      bw: number,
-      bh: number
-    ): Promise<OnnxDentalDetection[]> => {
-      const { tensorData, meta } = letterboxRgbForYolo(buf, bw, bh, 640);
-      const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
-      const outputs = await session.run({ [inputName]: inputTensor });
-      const resolvedOutName = outputName || Object.keys(outputs)[0];
-      const outTensor = outputs[resolvedOutName];
-      if (!outTensor || !outTensor.data) return [];
-      return parseYoloOnnxOutput(
-        outTensor.data as Float32Array,
-        outTensor.dims as readonly number[],
-        bw,
-        bh,
-        meta,
-        confThreshold
-      );
-    };
+      const inferBuffer = async (
+        buf: Uint8ClampedArray,
+        bw: number,
+        bh: number
+      ): Promise<OnnxDentalDetection[]> => {
+        const { tensorData, meta } = letterboxRgbForYolo(buf, bw, bh, 640);
+        const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+        const outputs = await session.run({ [inputName]: inputTensor });
+        const resolvedOutName = outputName || Object.keys(outputs)[0];
+        const outTensor = outputs[resolvedOutName];
+        if (!outTensor || !outTensor.data) return [];
+        return parseYoloOnnxOutput(
+          outTensor.data as Float32Array,
+          outTensor.dims as readonly number[],
+          bw,
+          bh,
+          meta,
+          confThreshold
+        );
+      };
 
-    const fullDets = await inferBuffer(rgba, width, height);
-    let detections = fullDets;
+      const fullDets = await inferBuffer(rgba, width, height);
+      let detections = fullDets;
 
-    // SAHI 2-tile overlapping inference (sequentially, as onnxruntime-web disallows concurrent session.run)
-    if (width / height >= 1.45 && width >= 800) {
-      const leftTile = cropRgbaTile(rgba, width, height, { x: 0, y: 0.08, w: 0.56, h: 0.84 });
-      const rightTile = cropRgbaTile(rgba, width, height, { x: 0.44, y: 0.08, w: 0.56, h: 0.84 });
-      const leftDets = await inferBuffer(leftTile.rgba, leftTile.width, leftTile.height);
-      const rightDets = await inferBuffer(rightTile.rgba, rightTile.width, rightTile.height);
-      detections = mergeTiledOnnxDetections(
-        [
-          { detections: fullDets, cropRect: { x: 0, y: 0, w: 1, h: 1 } },
-          { detections: leftDets, cropRect: leftTile.cropRect },
-          { detections: rightDets, cropRect: rightTile.cropRect },
-        ],
-        0.35
-      );
-    }
+      // SAHI 2-tile overlapping inference (sequentially, as onnxruntime-web disallows concurrent session.run)
+      if (width / height >= 1.45 && width >= 800) {
+        const leftTile = cropRgbaTile(rgba, width, height, { x: 0, y: 0.08, w: 0.56, h: 0.84 });
+        const rightTile = cropRgbaTile(rgba, width, height, { x: 0.44, y: 0.08, w: 0.56, h: 0.84 });
+        const leftDets = await inferBuffer(leftTile.rgba, leftTile.width, leftTile.height);
+        const rightDets = await inferBuffer(rightTile.rgba, rightTile.width, rightTile.height);
+        detections = mergeTiledOnnxDetections(
+          [
+            { detections: fullDets, cropRect: { x: 0, y: 0, w: 1, h: 1 } },
+            { detections: leftDets, cropRect: leftTile.cropRect },
+            { detections: rightDets, cropRect: rightTile.cropRect },
+          ],
+          0.35
+        );
+      }
 
-    return {
-      detections,
-      backend,
-      elapsedMs: Date.now() - startMs,
-    };
+      return {
+        detections,
+        backend,
+        elapsedMs: Date.now() - startMs,
+      };
+    });
   } catch (err) {
     console.warn('[onnxDentalDetector] Inference error:', err);
     return {
@@ -899,15 +1271,15 @@ export async function runOnnxDentalDetection(
 
 /**
  * Runs the optional local 32-class FDI tooth detector (`/models/dental-teeth-fdi.onnx`)
- * when self-hosted in `public/models/`. Returns `{ teeth: [], backend: 'none' }` gracefully if absent.
+ * when self-hosted in `public/models/`. Supports both YOLO (`[1, 36, N]` / `[1, N, 6]`)
+ * and D-FINE (`logits`, `pred_boxes`) architectures.
  */
 export async function runOnnxFdiToothDetection(
   input: { rgba: Uint8ClampedArray; width: number; height: number } | { dataUrl: string },
   options?: { confThreshold?: number; timeoutMs?: number }
 ): Promise<OnnxFdiToothResult> {
   const startMs = Date.now();
-  const confThreshold = options?.confThreshold ?? 0.3;
-  const timeoutMs = options?.timeoutMs ?? 4500;
+  const timeoutMs = options?.timeoutMs ?? 12000;
 
   if (
     typeof window === 'undefined' ||
@@ -923,41 +1295,149 @@ export async function runOnnxFdiToothDetection(
     }
 
     const ort = await import('onnxruntime-web');
-    const { session, backend } = await getOrCreateFdiSession(ort, timeoutMs);
-    if (!session || backend === 'none') {
-      return { teeth: [], backend: 'none', elapsedMs: Date.now() - startMs };
-    }
+    return await withOnnxExecutionLock(async () => {
+      const { session, backend } = await getOrCreateFdiSession(ort, timeoutMs);
+      if (!session || backend === 'none') {
+        return { teeth: [], backend: 'none' as const, elapsedMs: Date.now() - startMs };
+      }
 
-    const { tensorData, meta } = letterboxRgbForYolo(decoded.rgba, decoded.width, decoded.height, 640);
-    const inputName = session.inputNames?.[0] || 'images';
-    const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
-    const outputs = await session.run({ [inputName]: inputTensor });
-    const outputName = session.outputNames?.[0] || Object.keys(outputs)[0];
-    const outTensor = outputs[outputName];
+      const inputName = session.inputNames?.[0] || 'images';
+      const isDfine =
+        inputName === 'pixel_values' || (session.outputNames && session.outputNames.length >= 2);
+      const confThreshold = options?.confThreshold ?? (isDfine ? 0.25 : 0.35);
 
-    if (!outTensor || !outTensor.data) {
-      return { teeth: [], backend, elapsedMs: Date.now() - startMs };
-    }
+      if (isDfine) {
+        const tensorData = resizeRgbForRtdetr(decoded.rgba, decoded.width, decoded.height, 640);
+        const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+        const outputs = await session.run({ [inputName]: inputTensor });
+        const logitsTensor = outputs['logits'] || outputs[session.outputNames?.[0] || Object.keys(outputs)[0]];
+        const boxesTensor = outputs['pred_boxes'] || outputs[session.outputNames?.[1] || Object.keys(outputs)[1]];
+        if (!logitsTensor?.data || !boxesTensor?.data) {
+          return { teeth: [], backend, elapsedMs: Date.now() - startMs };
+        }
+        const teeth = parseDfineFdiTeethOutput(
+          logitsTensor.data as Float32Array,
+          logitsTensor.dims as readonly number[],
+          boxesTensor.data as Float32Array,
+          boxesTensor.dims as readonly number[],
+          confThreshold
+        );
+        return { teeth, backend, elapsedMs: Date.now() - startMs };
+      }
 
-    const teeth = parseYoloFdiTeethOutput(
-      outTensor.data as Float32Array,
-      outTensor.dims as readonly number[],
-      decoded.width,
-      decoded.height,
-      meta,
-      confThreshold
-    );
+      const { tensorData, meta } = letterboxRgbForYolo(decoded.rgba, decoded.width, decoded.height, 640);
+      const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+      const outputs = await session.run({ [inputName]: inputTensor });
+      const outputName = session.outputNames?.[0] || Object.keys(outputs)[0];
+      const outTensor = outputs[outputName];
 
-    return {
-      teeth,
-      backend,
-      elapsedMs: Date.now() - startMs,
-    };
+      if (!outTensor || !outTensor.data) {
+        return { teeth: [], backend, elapsedMs: Date.now() - startMs };
+      }
+
+      const teeth = parseYoloFdiTeethOutput(
+        outTensor.data as Float32Array,
+        outTensor.dims as readonly number[],
+        decoded.width,
+        decoded.height,
+        meta,
+        confThreshold
+      );
+
+      return {
+        teeth,
+        backend,
+        elapsedMs: Date.now() - startMs,
+      };
+    });
   } catch {
     return {
       teeth: [],
       backend: 'none',
       elapsedMs: Date.now() - startMs,
     };
+  }
+}
+
+/**
+ * Runs the optional local specialist multi-class dental conditions detector
+ * (`/models/dental-conditions.onnx`) when self-hosted in `public/models/`.
+ * Supports YOLO (8, 13, or 31 classes) and D-FINE (`logits`, `pred_boxes`).
+ */
+export async function runOnnxSpecialistConditionsDetection(
+  input: { rgba: Uint8ClampedArray; width: number; height: number } | { dataUrl: string },
+  options?: { confThreshold?: number; timeoutMs?: number }
+): Promise<OnnxConditionsResult> {
+  const startMs = Date.now();
+  const timeoutMs = options?.timeoutMs ?? 12000;
+
+  if (
+    typeof window === 'undefined' ||
+    (typeof navigator !== 'undefined' && navigator.onLine === false && !('caches' in window))
+  ) {
+    return { detections: [], backend: 'none', elapsedMs: Date.now() - startMs };
+  }
+
+  try {
+    const decoded = await decodeInputToRgba(input);
+    if (!decoded) {
+      return { detections: [], backend: 'none', elapsedMs: Date.now() - startMs };
+    }
+
+    const ort = await import('onnxruntime-web');
+    return await withOnnxExecutionLock(async () => {
+      const { session, backend } = await getOrCreateConditionsSession(ort, timeoutMs);
+      if (!session || backend === 'none') {
+        return { detections: [], backend: 'none' as const, elapsedMs: Date.now() - startMs };
+      }
+
+      const inputName = session.inputNames?.[0] || 'images';
+      const isDfine =
+        inputName === 'pixel_values' ||
+        (session.outputNames &&
+          session.outputNames.includes('logits') &&
+          session.outputNames.includes('pred_boxes'));
+      const confThreshold = options?.confThreshold ?? 0.25;
+
+      if (isDfine) {
+        const tensorData = resizeRgbForRtdetr(decoded.rgba, decoded.width, decoded.height, 640);
+        const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+        const outputs = await session.run({ [inputName]: inputTensor });
+        const logitsTensor = outputs['logits'] || outputs[session.outputNames?.[0] || Object.keys(outputs)[0]];
+        const boxesTensor = outputs['pred_boxes'] || outputs[session.outputNames?.[1] || Object.keys(outputs)[1]];
+        if (!logitsTensor?.data || !boxesTensor?.data) {
+          return { detections: [], backend, elapsedMs: Date.now() - startMs };
+        }
+        const detections = parseDfineConditionsOutput(
+          logitsTensor.data as Float32Array,
+          logitsTensor.dims as readonly number[],
+          boxesTensor.data as Float32Array,
+          boxesTensor.dims as readonly number[],
+          confThreshold
+        );
+        return { detections, backend, elapsedMs: Date.now() - startMs };
+      }
+
+      const { tensorData, meta } = letterboxRgbForYolo(decoded.rgba, decoded.width, decoded.height, 640);
+      const inputTensor = new ort.Tensor('float32', tensorData, [1, 3, 640, 640]);
+      const outputs = await session.run({ [inputName]: inputTensor });
+      const outputName = session.outputNames?.[0] || Object.keys(outputs)[0];
+      const outTensor = outputs[outputName];
+      if (!outTensor?.data) {
+        return { detections: [], backend, elapsedMs: Date.now() - startMs };
+      }
+
+      const detections = parseYoloMultiConditionsOutput(
+        outTensor.data as Float32Array,
+        outTensor.dims as readonly number[],
+        decoded.width,
+        decoded.height,
+        meta,
+        confThreshold
+      );
+      return { detections, backend, elapsedMs: Date.now() - startMs };
+    });
+  } catch {
+    return { detections: [], backend: 'none', elapsedMs: Date.now() - startMs };
   }
 }

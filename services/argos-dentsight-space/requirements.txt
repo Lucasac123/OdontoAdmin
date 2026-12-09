@@ -1,0 +1,10 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+pillow>=10.0.0
+huggingface-hub>=0.25.0
+ultralytics>=8.3.0
+opencv-python-headless>=4.10.0
+torch>=2.5.0
+transformers>=4.50.0
+safetensors>=0.4.3
