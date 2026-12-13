@@ -7,6 +7,7 @@ import { PrintFooter } from '../PrintFooter';
 import {
   calculateProcedurePricing,
   computeActualMarginPercent,
+  expenseToMonthlyValue,
 } from '../../../utils/pricingUtils';
 
 export interface PricingReportPrintProps {
@@ -73,7 +74,8 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
   procedures,
   clinicOverride,
 }) => {
-  const effectiveBaseExpenses = baseMonthlyExpenses ?? monthlyExpenses;
+  // Subtotal is the sum of the "Equivale/mês" column below (same rateio rule as the screen).
+  const effectiveBaseExpenses = expenses.reduce((acc, exp) => acc + expenseToMonthlyValue(exp), 0);
 
   return (
     <>
@@ -133,13 +135,14 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                   <th className="py-2 px-2 font-bold">Despesa</th>
                   <th className="py-2 px-2 font-bold text-center w-24">Tipo</th>
                   <th className="py-2 px-2 font-bold text-center w-24">Periodicidade</th>
-                  <th className="py-2 px-2 font-bold text-right w-28">Valor Médio</th>
+                  <th className="py-2 px-2 font-bold text-right w-24">Valor Médio</th>
+                  <th className="py-2 px-2 font-bold text-right w-28">Equivale /mês</th>
                 </tr>
               </thead>
               <tbody>
                 {expenses.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6 text-center italic text-slate-400">
+                    <td colSpan={5} className="p-6 text-center italic text-slate-400">
                       Nenhum custo cadastrado.
                     </td>
                   </tr>
@@ -161,8 +164,11 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                       <td className="py-2 px-2 text-center text-slate-600">
                         {PERIODICITY_LABELS[exp.periodicity] || exp.periodicity}
                       </td>
-                      <td className="py-2 px-2 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="py-2 px-2 text-right font-mono text-slate-600 whitespace-nowrap">
                         {formatCurrencyBRL((exp.minValue + exp.maxValue) / 2)}
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                        {formatCurrencyBRL(expenseToMonthlyValue(exp))}
                       </td>
                     </tr>
                   ))
@@ -171,7 +177,7 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
               <tfoot>
                 <tr className="border-t border-slate-300 bg-slate-50/70">
                   <td
-                    colSpan={3}
+                    colSpan={4}
                     className="py-1.5 px-2 text-right text-[9px] font-bold uppercase tracking-wider text-slate-600"
                   >
                     Subtotal Despesas Operacionais / Mês
@@ -182,7 +188,7 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                 </tr>
                 <tr className="border-t-[1.5px] border-slate-800 bg-slate-50">
                   <td
-                    colSpan={3}
+                    colSpan={4}
                     className="py-2.5 px-2 text-right text-[9.5px] font-black uppercase tracking-wider text-slate-700"
                   >
                     Custo Mensal Total (com Provisões)
@@ -193,6 +199,9 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                 </tr>
               </tfoot>
             </table>
+            <p className="text-[9px] text-slate-500 mt-2">
+              Rateio por mês: Mensal = valor · Semanal = valor × 4,33 · Anual = valor ÷ 12 · Pontual = valor ÷ 12 (rateado em 12 meses). A coluna “Equivale/mês” soma o subtotal acima.
+            </p>
           </section>
         </div>
 
@@ -216,7 +225,7 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                 <th className="py-2 px-2 font-bold text-right w-24">Mínimo (0%)</th>
                 <th className="py-2 px-2 font-bold text-right w-24">PIX / À Vista</th>
                 <th className="py-2 px-2 font-bold text-right w-24">Tabela</th>
-                <th className="py-2 px-2 font-bold text-center w-24">Saúde Margem</th>
+                <th className="py-2 px-2 font-bold text-center w-24">Margem cartão · Margem PIX</th>
               </tr>
             </thead>
             <tbody>
@@ -235,6 +244,7 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                     proc,
                     clinicalHourValue
                   );
+                  const pixMargin = computeActualMarginPercent(calc.pixPrice, proc, clinicalHourValue, 'pix');
                   const targetMargin = Number(proc.profitMarginPercent) || 0;
                   const healthLabel =
                     actualMargin <= 0
@@ -242,11 +252,15 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                       : actualMargin < targetMargin - 2
                       ? `Comprimida (${actualMargin.toFixed(0)}%)`
                       : `Saudável (${actualMargin.toFixed(0)}%)`;
+                  const marginLabel = `${healthLabel} · PIX ${pixMargin.toFixed(0)}%`;
 
                   return (
                     <tr key={proc.id} className="border-b border-slate-200 avoid-break">
                       <td className="py-2 px-2 font-semibold text-slate-900">
                         {proc.name}
+                        {!calc.isValidMargins && (
+                          <span className="text-[8px] text-red-600 ml-1">(percentuais inválidos)</span>
+                        )}
                         {(proc.sessionsCount || 1) > 1 && (
                           <span className="text-[8px] text-slate-500 ml-1">
                             ({proc.sessionsCount} sessões)
@@ -266,7 +280,7 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                         {formatCurrencyBRL(tablePrice)}
                       </td>
                       <td className="py-2 px-2 text-center text-[8.5px] font-bold">
-                        {healthLabel}
+                        {marginLabel}
                       </td>
                     </tr>
                   );

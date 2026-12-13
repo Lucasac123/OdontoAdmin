@@ -44,11 +44,17 @@ import { PricingReportPrint } from '../components/print/templates/PricingReportP
 import { stripUndefined, toLocalDateString } from '../utils/financeUtils';
 import { scanInvoiceWithAI } from '../utils/invoiceScanner';
 import {
+  calculateClinicalHourValue,
   calculateKitCostPerSession,
   calculateProcedurePricing,
   computeActualMarginPercent,
+  expenseToMonthlyValue,
   getInventoryDoseCost,
   getKitDisplayLabel,
+  getProcedureTablePrice,
+  getSuggestedTablePrice,
+  sumMonthlyExpenses,
+  validateProcedurePricingInput,
   PricingMaterialInput,
 } from '../utils/pricingUtils';
 import { showToast } from '../context/ToastContext';
@@ -71,7 +77,7 @@ const createEmptyProcForm = () => ({
 });
 
 export const Pricing: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'hour' | 'procedures'>('hour');
+  const [activeTab, setActiveTab] = useState<'hour' | 'procedures'>('procedures');
   const { printDocument } = usePrint();
   const { user } = useAuth();
 
@@ -116,6 +122,7 @@ export const Pricing: React.FC = () => {
     type: 'expense' | 'procedure';
     id: string;
   } | null>(null);
+  const [pendingMaterialDelete, setPendingMaterialDelete] = useState<number | null>(null);
 
   useEffect(() => {
     const uid = user?.uid;
@@ -315,6 +322,10 @@ export const Pricing: React.FC = () => {
         exp => exp.name.toLowerCase() === normalizedName.toLowerCase()
       );
       if (existing) {
+        const confirmed = window.confirm(
+          `Já existe uma despesa chamada "${existing.name}".\n\nSe confirmar, o valor R$ ${val.toFixed(2)} será somado ao intervalo atual (R$ ${existing.minValue.toFixed(2)} a R$ ${existing.maxValue.toFixed(2)}) e registrado no histórico — não será criada uma despesa nova.\n\nCancelar e usar outro nome se não for isso.`
+        );
+        if (!confirmed) return;
         const newMin = Math.min(existing.minValue, val);
         const newMax = Math.max(existing.maxValue, val);
         const prevHistory = Array.isArray(existing.history) ? existing.history : [];
@@ -325,6 +336,7 @@ export const Pricing: React.FC = () => {
           history: [...prevHistory, { date: todayYmd, value: val }],
           updatedAt: new Date().toISOString(),
         });
+        showToast(`Despesa "${normalizedName}" atualizada: intervalo e histórico registrados.`);
         setIsExpenseModalOpen(false);
         return;
       }
@@ -371,13 +383,9 @@ export const Pricing: React.FC = () => {
   };
 
   // --- Clinical Hour Calculations ---
-  const baseMonthlyExpenses = expenses.reduce((acc, exp) => {
-    const avgValue = (exp.minValue + exp.maxValue) / 2;
-    if (exp.periodicity === 'monthly') return acc + avgValue;
-    if (exp.periodicity === 'yearly') return acc + avgValue / 12;
-    if (exp.periodicity === 'weekly') return acc + avgValue * 4.33;
-    return acc;
-  }, 0);
+  // Rateio monthly: monthly = value; weekly = value x 4.33; yearly = value / 12;
+  // one-time (pontual) = value / 12, spread over 12 months. Same rule in the printed report.
+  const baseMonthlyExpenses = sumMonthlyExpenses(expenses);
 
   const inventoryPatrimonyValue = inventory.reduce((acc, item) => {
     const cat = (item.category || '').normalize('NFC').trim().toLowerCase();
@@ -405,17 +413,17 @@ export const Pricing: React.FC = () => {
   const hoursPerMonth = availableHoursPerMonth * (occupancyRate / 100);
   const grossClinicalHourValue =
     availableHoursPerMonth > 0 ? monthlyExpenses / availableHoursPerMonth : 0;
-  const clinicalHourValue = hoursPerMonth > 0 ? monthlyExpenses / hoursPerMonth : 0;
+  const clinicalHourValue = calculateClinicalHourValue(monthlyExpenses, hoursPerMonth);
 
   const currentModalPricing = calculateProcedurePricing(procForm, clinicalHourValue);
+  const modalValidation = validateProcedurePricingInput(procForm, clinicalHourValue);
+  const modalSuggestedTablePrice = getSuggestedTablePrice(currentModalPricing, procForm);
 
   const handleSaveProcedure = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!auth.currentUser) return;
-    if (!currentModalPricing.isValidMargins) {
-      showToast(
-        'A soma de impostos, taxa de cartão, comissão e margem ultrapassa o limite viável (95%). Reduza os percentuais para salvar.'
-      );
+    if (!modalValidation.isValid) {
+      showToast(modalValidation.errors[0] || 'Confira os percentuais antes de salvar.');
       return;
     }
 
@@ -434,7 +442,7 @@ export const Pricing: React.FC = () => {
       const chargedVal =
         procForm.chargedPrice !== '' && Number(procForm.chargedPrice) > 0
           ? Number(procForm.chargedPrice)
-          : Number(currentModalPricing.finalPrice.toFixed(2));
+          : Number(modalSuggestedTablePrice.toFixed(2));
 
       const data = stripUndefined({
         name: procForm.name.trim(),
@@ -472,14 +480,15 @@ export const Pricing: React.FC = () => {
 
   const handleReadjustProcedurePrice = async (
     proc: ProcedureTemplate,
-    suggestedPrice: number,
+    suggestedTablePrice: number,
+    basePrice: number,
     suggestedDifficultyPrice: number
   ) => {
     try {
       await updateDoc(doc(db, 'procedure_templates', proc.id), {
-        finalPrice: Number(suggestedPrice.toFixed(2)),
+        finalPrice: Number(basePrice.toFixed(2)),
         finalPriceWithDifficulty: Number(suggestedDifficultyPrice.toFixed(2)),
-        chargedPrice: Number(suggestedPrice.toFixed(2)),
+        chargedPrice: Number(suggestedTablePrice.toFixed(2)),
         updatedAt: new Date().toISOString(),
       });
     } catch (error) {
@@ -529,6 +538,13 @@ export const Pricing: React.FC = () => {
       biosafetyCostPerSession: liveBiosafety,
     };
   };
+
+  const deleteTargetName = deleteItem
+    ? ((deleteItem.type === 'expense'
+        ? expenses.find(e => e.id === deleteItem.id)?.name
+        : procedures.find(p => p.id === deleteItem.id)?.name) || 'item')
+    : '';
+  const deleteTargetLabel = deleteItem?.type === 'expense' ? 'despesa' : 'procedimento';
 
   return (
     <div className="space-y-6">
@@ -797,6 +813,11 @@ export const Pricing: React.FC = () => {
                   </strong>{' '}
                   · Com {occupancyRate}% de ocupação você garante cobertura total dos custos fixos.
                 </p>
+                {clinicalHourValue === 0 && (
+                  <p className="mt-3 max-w-xl rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    Atenção: hora clínica zerada — cadastre despesas e horas produtivas. Enquanto estiver zerada, o tempo do procedimento entra como R$ 0,00 no preço.
+                  </p>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-xl mt-6 pt-6 border-t border-zinc-200 dark:border-zinc-800 text-left">
                   <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/50">
@@ -835,7 +856,12 @@ export const Pricing: React.FC = () => {
 
             <div className="bg-surface rounded-2xl border border-zinc-200 dark:border-zinc-800 shadow-sm overflow-hidden">
               <div className="p-4 sm:p-6 border-b border-zinc-200 dark:border-zinc-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <h3 className="text-lg font-medium text-text-primary">Custos do Consultório</h3>
+                <div>
+                  <h3 className="text-lg font-medium text-text-primary">Custos do Consultório</h3>
+                  <p className="text-xs text-text-secondary mt-1">
+                    Rateio por mês: Mensal = valor · Semanal = valor × 4,33 · Anual = valor ÷ 12 · Pontual = valor ÷ 12 (rateado em 12 meses). A coluna “Equivale por mês” soma o subtotal da hora clínica.
+                  </p>
+                </div>
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   <label className="cursor-pointer bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-text-primary px-4 py-2 rounded-xl flex items-center justify-center gap-2 transition-colors text-sm font-medium">
                     {isUploading ? (
@@ -881,6 +907,7 @@ export const Pricing: React.FC = () => {
                       <th className="px-6 py-3 font-medium">Tipo</th>
                       <th className="px-6 py-3 font-medium">Periodicidade</th>
                       <th className="px-6 py-3 font-medium">Valor (Mín - Máx)</th>
+                      <th className="px-6 py-3 font-medium">Equivale por mês</th>
                       <th className="px-6 py-3 font-medium text-right">Ações</th>
                     </tr>
                   </thead>
@@ -925,6 +952,11 @@ export const Pricing: React.FC = () => {
                                 currency: 'BRL',
                               }).format(exp.maxValue)}`}
                         </td>
+                        <td className="px-6 py-4 font-semibold text-text-primary">
+                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(
+                            expenseToMonthlyValue(exp)
+                          )}
+                        </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex justify-end gap-1">
                             <button
@@ -956,7 +988,7 @@ export const Pricing: React.FC = () => {
                     ))}
                     {expenses.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-6 py-8 text-center text-text-secondary">
+                        <td colSpan={6} className="px-6 py-8 text-center text-text-secondary">
                           Nenhum custo cadastrado.
                         </td>
                       </tr>
@@ -1023,6 +1055,10 @@ export const Pricing: React.FC = () => {
                       <p className="text-[10px] uppercase font-bold text-text-secondary tracking-wider">
                         Valor
                       </p>
+                      <p className="text-[11px] text-text-secondary">
+                        Equivale por mês:{' '}
+                        {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(expenseToMonthlyValue(exp))}
+                      </p>
                       <p className="text-sm font-medium text-text-primary">
                         {exp.minValue === exp.maxValue
                           ? new Intl.NumberFormat('pt-BR', {
@@ -1061,12 +1097,20 @@ export const Pricing: React.FC = () => {
                 onClick={() => {
                   setEditingProc(null);
                   setProcForm(createEmptyProcForm());
+                  setPendingMaterialDelete(null);
                   setIsProcModalOpen(true);
                 }}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl flex items-center gap-2 transition-colors text-sm font-medium"
               >
                 <Plus className="w-4 h-4" /> Novo Procedimento
               </button>
+            </div>
+
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-surface p-4 text-xs text-text-secondary space-y-1.5">
+              <p><strong className="text-text-primary">Como ler os preços:</strong> <strong className="text-emerald-700 dark:text-emerald-300">Preço de tabela</strong> é o valor salvo e oficial (o mesmo da busca e do plano do paciente). <strong className="text-text-primary">Sugerido hoje</strong> é recalculado agora com custos e hora clínica atuais — só vira tabela quando você atualiza. <strong className="text-text-primary">Mínimo</strong> cobre os custos sem lucro. <strong className="text-teal-700 dark:text-teal-300">PIX</strong> usa o preço sem taxa de cartão e tem margem própria. Quando há dificuldade, ela já está incluída no sugerido (a base sem dificuldade aparece ao lado).</p>
+              {clinicalHourValue === 0 && (
+                <p className="font-semibold text-amber-700 dark:text-amber-300">Atenção: hora clínica zerada — o tempo entra como R$ 0,00. Cadastre despesas na aba Hora Clínica.</p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1080,6 +1124,9 @@ export const Pricing: React.FC = () => {
                   clinicalHourValue
                 );
                 const targetMargin = Number(proc.profitMarginPercent) || 0;
+                const suggestedTablePrice = getSuggestedTablePrice(livePricing, liveInput);
+                const pixMargin = computeActualMarginPercent(livePricing.pixPrice, liveInput, clinicalHourValue, 'pix');
+                const tableVsSuggested = suggestedTablePrice - tablePrice;
                 const isLoss = actualMargin <= 0;
                 const isCompressed = !isLoss && actualMargin < targetMargin - 2;
 
@@ -1109,7 +1156,7 @@ export const Pricing: React.FC = () => {
                           ) : (
                             <CheckCircle2 className="w-3 h-3" />
                           )}
-                          Margem Real: {actualMargin.toFixed(1)}% (meta {targetMargin}%)
+                          Margem no cartão: {actualMargin.toFixed(1)}% (meta {targetMargin}%)
                         </span>
                       </div>
                       <div className="flex gap-1 shrink-0">
@@ -1121,16 +1168,17 @@ export const Pricing: React.FC = () => {
                               durationMinutes: proc.durationMinutes,
                               sessionsCount: proc.sessionsCount ?? 1,
                               biosafetyKitId: proc.biosafetyKitId || '',
-                              biosafetyCostPerSession: proc.biosafetyCostPerSession ?? 0,
+                              biosafetyCostPerSession: liveInput.biosafetyCostPerSession ?? 0,
                               labCost: proc.labCost ?? 0,
                               commissionPercent: proc.commissionPercent ?? 0,
                               taxesPercent: proc.taxesPercent,
                               cardFeePercent: proc.cardFeePercent,
                               profitMarginPercent: proc.profitMarginPercent,
                               difficultyPercent: proc.difficultyPercent,
-                              chargedPrice: proc.chargedPrice ?? proc.finalPrice,
-                              materials: (proc.materials || []).map(m => ({ ...m })),
+                              chargedPrice: getProcedureTablePrice(proc),
+                              materials: (liveInput.materials || []).map(m => ({ ...m })),
                             });
+                            setPendingMaterialDelete(null);
                             setIsProcModalOpen(true);
                           }}
                           className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors"
@@ -1186,6 +1234,35 @@ export const Pricing: React.FC = () => {
                     </div>
 
                     <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                      {!livePricing.isValidMargins && (
+                        <p className="rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2 text-[11px] font-bold text-red-700 dark:text-red-300">
+                          Percentuais inválidos neste procedimento: o sugerido não é confiável. Edite e corrija imposto, cartão, comissão e margem.
+                        </p>
+                      )}
+                      <div className="text-center">
+                        <p className="text-[9px] uppercase font-bold tracking-wider text-emerald-700 dark:text-emerald-300">
+                          Preço de tabela (salvo — oficial)
+                        </p>
+                        <p className="text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-0.5">
+                          {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(tablePrice)}
+                        </p>
+                        {livePricing.isValidMargins && (
+                          <p className="text-xs mt-1 text-text-secondary">
+                            Sugerido hoje (recalculado):{' '}
+                            <strong className="text-text-primary">
+                              {new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(suggestedTablePrice)}
+                            </strong>
+                            {Math.abs(tableVsSuggested) > 1 && (
+                              <span className={tableVsSuggested > 0 ? 'text-amber-600 dark:text-amber-400 font-semibold' : 'text-teal-600 dark:text-teal-300 font-semibold'}>
+                                {' '}({tableVsSuggested > 0 ? '+' : ''}{new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(tableVsSuggested)} vs. tabela)
+                              </span>
+                            )}
+                          </p>
+                        )}
+                        <p className="text-[11px] text-text-secondary mt-0.5">
+                          Margem no PIX (no preço PIX): {pixMargin.toFixed(1)}%
+                        </p>
+                      </div>
                       <div className="grid grid-cols-3 gap-2 text-center">
                         <div className="p-2 rounded-xl bg-zinc-50 dark:bg-zinc-900/60">
                           <p className="text-[9px] uppercase font-bold text-text-secondary">
@@ -1209,23 +1286,24 @@ export const Pricing: React.FC = () => {
                             }).format(livePricing.pixPrice)}
                           </p>
                         </div>
-                        <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/10">
-                          <p className="text-[9px] uppercase font-bold text-emerald-700 dark:text-emerald-300">
-                            Tabela
+                        <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-500/10">
+                          <p className="text-[9px] uppercase font-bold text-indigo-700 dark:text-indigo-300">
+                            Cartão base*
                           </p>
-                          <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-0.5">
+                          <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300 mt-0.5">
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
-                            }).format(tablePrice)}
+                            }).format(livePricing.finalPrice)}
                           </p>
                         </div>
                       </div>
 
+                      <p className="text-[10px] text-text-secondary px-1">* Cartão base é o sugerido sem dificuldade; o mínimo é sem lucro, no cartão.</p>
                       {proc.difficultyPercent > 0 && (
                         <div className="flex justify-between items-center text-xs px-1">
                           <span className="text-text-secondary">
-                            Com Dificuldade (+{proc.difficultyPercent}%)
+                            Dificuldade (+{proc.difficultyPercent}%) já incluída no sugerido
                           </span>
                           <span className="font-bold text-amber-600 dark:text-amber-400">
                             {new Intl.NumberFormat('pt-BR', {
@@ -1236,13 +1314,13 @@ export const Pricing: React.FC = () => {
                         </div>
                       )}
 
-                      {(isLoss || isCompressed) &&
-                        livePricing.finalPrice > tablePrice + 1 && (
+                      {livePricing.isValidMargins && Math.abs(tableVsSuggested) > 1 && (
                           <button
                             type="button"
                             onClick={() =>
                               handleReadjustProcedurePrice(
                                 proc,
+                                suggestedTablePrice,
                                 livePricing.finalPrice,
                                 livePricing.finalPriceWithDifficulty
                               )
@@ -1250,11 +1328,12 @@ export const Pricing: React.FC = () => {
                             className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                           >
                             <TrendingUp className="w-3.5 h-3.5" />
-                            Reajustar Tabela para{' '}
+                            Atualizar tabela para{' '}
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
-                            }).format(livePricing.finalPrice)}
+                            }).format(suggestedTablePrice)}
+                            {(proc.difficultyPercent || 0) > 0 ? ` (inclui dificuldade +${proc.difficultyPercent}%)` : ''}
                           </button>
                         )}
                     </div>
@@ -1430,6 +1509,9 @@ export const Pricing: React.FC = () => {
               {editingProc ? 'Editar Procedimento' : 'Novo Procedimento'}
             </h2>
             <form onSubmit={handleSaveProcedure} className="space-y-6">
+              <p className="text-xs text-text-secondary rounded-xl bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700 px-3 py-2">
+                Valores iniciais (biossegurança R$ 12, imposto 6%, cartão 3,5%, margem 25%) são só pontos de partida — confira os seus antes de salvar. Percentual negativo ou inválido não é salvo.
+              </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2">
                   <label className="block text-sm font-medium text-text-secondary mb-1">
@@ -1554,6 +1636,7 @@ export const Pricing: React.FC = () => {
                   <label className="block text-sm font-medium text-text-secondary mb-1">
                     Comissão Dentista Executor (%)
                   </label>
+                  <p className="text-[10px] text-text-secondary mb-1">Percentual do preço pago a quem executa, sobre o valor já descontada a taxa do cartão.</p>
                   <input
                     type="number"
                     step="0.5"
@@ -1574,9 +1657,12 @@ export const Pricing: React.FC = () => {
                   <label className="block text-sm font-medium text-text-secondary mb-1">
                     Margem de Lucro Líquida (%)
                   </label>
+                  <p className="text-[10px] text-text-secondary mb-1">Lucro que você quer que sobre no preço, depois de impostos, cartão e comissão.</p>
                   <input
                     type="number"
                     step="0.5"
+                    min="0"
+                    max="100"
                     required
                     value={procForm.profitMarginPercent}
                     onChange={e =>
@@ -1594,9 +1680,12 @@ export const Pricing: React.FC = () => {
                   <label className="block text-sm font-medium text-text-secondary mb-1">
                     Impostos (%)
                   </label>
+                  <p className="text-[10px] text-text-secondary mb-1">Total de impostos sobre o preço cobrado.</p>
                   <input
                     type="number"
                     step="0.1"
+                    min="0"
+                    max="100"
                     required
                     value={procForm.taxesPercent}
                     onChange={e =>
@@ -1613,9 +1702,12 @@ export const Pricing: React.FC = () => {
                   <label className="block text-sm font-medium text-text-secondary mb-1">
                     Taxa Cartão (%)
                   </label>
+                  <p className="text-[10px] text-text-secondary mb-1">Taxa da maquininha/cartão sobre o preço. No PIX ela é zero.</p>
                   <input
                     type="number"
                     step="0.1"
+                    min="0"
+                    max="100"
                     required
                     value={procForm.cardFeePercent}
                     onChange={e =>
@@ -1632,9 +1724,11 @@ export const Pricing: React.FC = () => {
                   <label className="block text-sm font-medium text-text-secondary mb-1">
                     Taxa de Dificuldade Opcional (%)
                   </label>
+                  <p className="text-[10px] text-text-secondary mb-1">Acréscimo para caso difícil. Se informado, ele já entra no preço sugerido para a tabela.</p>
                   <input
                     type="number"
                     step="1"
+                    min="0"
                     value={procForm.difficultyPercent}
                     onChange={e =>
                       setProcForm({
@@ -1654,7 +1748,7 @@ export const Pricing: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
-                      placeholder="Deixe vazio para usar o valor sugerido"
+                      placeholder="Vazio = usar o sugerido hoje"
                       value={procForm.chargedPrice}
                       onChange={e =>
                         setProcForm({
@@ -1669,7 +1763,7 @@ export const Pricing: React.FC = () => {
                       onClick={() =>
                         setProcForm({
                           ...procForm,
-                          chargedPrice: Number(currentModalPricing.finalPrice.toFixed(2)),
+                          chargedPrice: Number(modalSuggestedTablePrice.toFixed(2)),
                         })
                       }
                       className="px-3 py-2 text-xs font-semibold bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-xl transition-colors"
@@ -1681,7 +1775,7 @@ export const Pricing: React.FC = () => {
                       onClick={() =>
                         setProcForm({
                           ...procForm,
-                          chargedPrice: Math.ceil(currentModalPricing.finalPrice / 10) * 10,
+                          chargedPrice: Math.ceil(modalSuggestedTablePrice / 10) * 10,
                         })
                       }
                       className="px-3 py-2 text-xs font-semibold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 rounded-xl transition-colors flex items-center gap-1"
@@ -1728,15 +1822,41 @@ export const Pricing: React.FC = () => {
                         </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            const newMats = procForm.materials.filter((_, i) => i !== idx);
-                            setProcForm({ ...procForm, materials: newMats });
-                          }}
+                          onClick={() => setPendingMaterialDelete(idx)}
                           className="p-1.5 text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-colors"
+                          title="Remover material"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
+                      {pendingMaterialDelete === idx && (
+                        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 px-3 py-2 text-xs">
+                          <span className="font-semibold text-red-700 dark:text-red-300">
+                            Remover o Material {idx + 1}{mat.name ? ` “${mat.name}”` : ''} deste procedimento?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProcForm({
+                                ...procForm,
+                                materials: procForm.materials.filter((_, i) => i !== idx),
+                              });
+                              setPendingMaterialDelete(null);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-red-600 text-white font-bold"
+                          >
+                            Remover
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingMaterialDelete(null)}
+                            className="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 font-semibold"
+                          >
+                            Manter
+                          </button>
+                          <span className="text-text-secondary">(só remove do formulário; nada é salvo até clicar em Salvar)</span>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div className="sm:col-span-1">
@@ -1825,13 +1945,14 @@ export const Pricing: React.FC = () => {
                 <h4 className="font-medium text-indigo-900 dark:text-indigo-300">
                   Resumo da Precificação
                 </h4>
-                {!currentModalPricing.isValidMargins ? (
-                  <div className="p-3 rounded-lg bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-bold flex items-center gap-2">
+                {!modalValidation.isValid ? (
+                  <div className="p-3 rounded-lg bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-300 text-xs font-bold flex gap-2">
                     <ShieldAlert className="w-4 h-4 shrink-0" />
-                    <span>
-                      A soma de impostos, cartão, comissão e margem ultrapassa o limite viável
-                      (95%). Reduza os percentuais.
-                    </span>
+                    <ul className="list-disc pl-4 space-y-1">
+                      {modalValidation.errors.map(err => (
+                        <li key={err}>{err}</li>
+                      ))}
+                    </ul>
                   </div>
                 ) : (
                   <div className="space-y-1 text-sm text-indigo-800 dark:text-indigo-300">
@@ -1875,6 +1996,9 @@ export const Pricing: React.FC = () => {
                         </span>
                       </div>
                     )}
+                    {modalValidation.warnings.map(warn => (
+                      <p key={warn} className="rounded-lg bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs font-semibold px-3 py-2">{warn}</p>
+                    ))}
                     <div className="grid grid-cols-3 gap-2 pt-2 mt-2 border-t border-indigo-200 dark:border-indigo-500/30 text-center">
                       <div>
                         <span className="text-[10px] uppercase block opacity-75">
@@ -1897,22 +2021,25 @@ export const Pricing: React.FC = () => {
                             currency: 'BRL',
                           }).format(currentModalPricing.pixPrice)}
                         </span>
+                        <span className="block text-[10px] opacity-75">
+                          Margem no PIX: {computeActualMarginPercent(currentModalPricing.pixPrice, procForm, clinicalHourValue, 'pix').toFixed(1)}%
+                        </span>
                       </div>
                       <div>
                         <span className="text-[10px] uppercase block opacity-75">
-                          Sugerido Tabela
+                          Sugerido p/ tabela*
                         </span>
                         <span className="font-semibold">
                           {new Intl.NumberFormat('pt-BR', {
                             style: 'currency',
                             currency: 'BRL',
-                          }).format(currentModalPricing.finalPrice)}
+                          }).format(modalSuggestedTablePrice)}
                         </span>
                       </div>
                     </div>
                     {Number(procForm.difficultyPercent) > 0 && (
                       <div className="flex justify-between font-bold text-amber-600 dark:text-amber-400 pt-1">
-                        <span>Com Dificuldade (+{procForm.difficultyPercent}%):</span>
+                        <span>Dificuldade (+{procForm.difficultyPercent}%) — já incluída no sugerido*:</span>
                         <span>
                           {new Intl.NumberFormat('pt-BR', {
                             style: 'currency',
@@ -1935,7 +2062,7 @@ export const Pricing: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={!currentModalPricing.isValidMargins}
+                  disabled={!modalValidation.isValid}
                   className="px-4 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 disabled:opacity-50"
                 >
                   Salvar Procedimento
@@ -1948,8 +2075,9 @@ export const Pricing: React.FC = () => {
 
       <ConfirmModal
         isOpen={!!deleteItem}
-        title="Excluir Item"
-        message="Tem certeza que deseja excluir este item? Esta ação não pode ser desfeita."
+        title="Excluir item"
+        message={`"${deleteTargetName}" (${deleteTargetLabel}) sairá desta lista e irá para a Lixeira. Para desfazer, abra Lixeira no menu e restaure o item enquanto ele estiver lá. Confirmar a exclusão?`}
+        confirmLabel="Mover para a Lixeira"
         onConfirm={handleDelete}
         onCancel={() => setDeleteItem(null)}
       />
