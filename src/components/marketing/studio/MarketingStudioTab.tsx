@@ -87,8 +87,10 @@ import { StudioTimelineBar } from './StudioTimelineBar';
 import { StudioCalendarView } from './StudioCalendarView';
 import { StudioBrandAndMediaView } from './StudioBrandAndMediaView';
 import { StudioHyperframesStage } from './hyperframes/StudioHyperframesStage';
+import { StudioCanvaCoraView } from './StudioCanvaCoraView';
 
 type StudioMainView = 'create' | 'calendar' | 'brand_media';
+type StudioCreateEngine = 'canva_cora' | 'local_editor';
 type StudioCreateMode = 'post_carousel' | 'reels_story' | 'video_edit';
 
 const GEMINI_PRESET_VOICES = [
@@ -202,6 +204,9 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         : null
   );
   const [studioView, setStudioView] = useState<StudioMainView>(initialRoute.view);
+  const [studioCreateEngine, setStudioCreateEngine] = useState<StudioCreateEngine>(() =>
+    initialRoute.requestedVideoEdit ? 'local_editor' : 'canva_cora'
+  );
   const [createMode, setCreateMode] = useState<StudioCreateMode>(() =>
     initialRoute.requestedVideoEdit ? 'video_edit' : deriveCreateModeFromProject(project)
   );
@@ -1907,7 +1912,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             ]}
           />
 
-          {studioView === 'create' && (
+          {studioView === 'create' && studioCreateEngine === 'local_editor' && (
             <button
               type="button"
               onClick={handleSaveCurrentProject}
@@ -1971,25 +1976,38 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         </div>
 
         {studioView === 'create' && (
-          <MarketingSegmentedSwitch
-            variant="compact"
-            mobileGridCols={3}
-            ariaLabel="Formato do conteúdo"
-            className="xl:order-2"
-            value={createMode === 'video_edit' ? 'video_edit' : project.format}
-            onChange={(id) => {
-              if (id === 'video_edit') handleSwitchCreateMode('video_edit');
-              else handleChangeFormat(id);
-            }}
-            options={[
-              { id: 'post', label: 'Post' },
-              { id: 'carousel', label: 'Carrossel' },
-              { id: 'reels', label: 'Reels' },
-              { id: 'story', label: 'Story' },
-              { id: 'landscape', label: 'Vídeo 16:9' },
-              { id: 'video_edit', label: 'Vídeo gravado' },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-2 xl:order-2">
+            <MarketingSegmentedSwitch
+              variant="compact"
+              ariaLabel="Motor de criação do Estúdio"
+              value={studioCreateEngine}
+              onChange={setStudioCreateEngine}
+              options={[
+                { id: 'canva_cora', label: 'Cora · Canva AI' },
+                { id: 'local_editor', label: 'Editor interno' },
+              ]}
+            />
+            {studioCreateEngine === 'local_editor' && (
+              <MarketingSegmentedSwitch
+                variant="compact"
+                mobileGridCols={3}
+                ariaLabel="Formato do conteúdo"
+                value={createMode === 'video_edit' ? 'video_edit' : project.format}
+                onChange={(id) => {
+                  if (id === 'video_edit') handleSwitchCreateMode('video_edit');
+                  else handleChangeFormat(id);
+                }}
+                options={[
+                  { id: 'post', label: 'Post' },
+                  { id: 'carousel', label: 'Carrossel' },
+                  { id: 'reels', label: 'Reels' },
+                  { id: 'story', label: 'Story' },
+                  { id: 'landscape', label: 'Vídeo 16:9' },
+                  { id: 'video_edit', label: 'Vídeo gravado' },
+                ]}
+              />
+            )}
+          </div>
         )}
       </div>
 
@@ -2094,9 +2112,48 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
               text: `${batch.length} rascunhos adicionados ao calendário editorial.`,
             });
           }}
+          onProjectGoogleCalendarSynced={async (projectId, payload) => {
+            const updatedList = savedProjectsRef.current.map((p) =>
+              p.id === projectId
+                ? {
+                    ...p,
+                    googleCalendarEventId: payload.googleCalendarEventId,
+                    googleCalendarLink: payload.googleCalendarLink,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : p
+            );
+            await onSaveProjects(updatedList);
+            if (projectRef.current.id === projectId) {
+              setProject((prev) => ({
+                ...prev,
+                googleCalendarEventId: payload.googleCalendarEventId,
+                googleCalendarLink: payload.googleCalendarLink,
+              }));
+            }
+          }}
           onOpenProjectInEditor={(loaded) => {
+            setStudioCreateEngine('local_editor');
             void openSavedProjectInEditor(loaded);
           }}
+        />
+      ) : studioCreateEngine === 'canva_cora' ? (
+        <StudioCanvaCoraView
+          clinicProfile={clinicProfile}
+          brandKit={brandKit}
+          onSaveProjectToCalendar={async (newProj, openCalendar) => {
+            const others = savedProjectsRef.current.filter((p) => p.id !== newProj.id);
+            await onSaveProjects([newProj, ...others]);
+            setProject(newProj);
+            setBanner({
+              type: 'success',
+              text: `"${newProj.title}" salvo no Calendário de Posts.`,
+            });
+            if (openCalendar) {
+              setStudioView('calendar');
+            }
+          }}
+          onSwitchToLocalEditor={() => setStudioCreateEngine('local_editor')}
         />
       ) : (
         <>

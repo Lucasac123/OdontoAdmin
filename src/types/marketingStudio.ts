@@ -320,6 +320,9 @@ export interface StudioProject {
   publishedMediaUrls?: string[];
   instagramMediaId?: string;
   publishError?: string;
+  googleCalendarEventId?: string;
+  googleCalendarLink?: string;
+  canvaDesignUrl?: string;
   fps: number;
   scenes: StudioScene[];
   videoEdit?: StudioVideoEditProject | null;

@@ -8,7 +8,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { ptBR } from 'date-fns/locale/pt-BR';
 import {
   AlertCircle,
   Bell,
@@ -65,6 +65,7 @@ import {
 } from '../../utils/whatsappScheduling';
 import { runWhatsAppBotSimulationTurn } from '../../services/whatsappBotSimulator';
 import { MarketingIntegrationsWizard } from './MarketingIntegrationsWizard';
+import { QuickChannelConnectCard } from './QuickChannelConnectCard';
 
 interface WhatsAppBotTabProps {
   userId: string;
@@ -1835,34 +1836,72 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
       {/* VIEW 4: CONNECTIONS & TECHNICAL DIAGNOSTICS */}
       {subView === 'connections' && (
         <div className="space-y-5">
-          <MarketingIntegrationsWizard
+          <QuickChannelConnectCard
             userId={userId}
-            activeProvider={activeFreeProvider}
-            enabled={draft.enabled}
-            webhookSecretDraft={draft.webhookSecret || ''}
-            onChangeProvider={(provider) =>
-              setDraft((prev) => ({ ...prev, provider }))
-            }
-            onToggleEnabled={(enabled) =>
-              setDraft((prev) => ({ ...prev, enabled }))
-            }
-            onChangeWebhookSecret={(webhookSecret) =>
-              setDraft((prev) => ({ ...prev, webhookSecret }))
-            }
-            onHealthUpdate={(h) =>
-              setServerHealth({
-                loading: false,
-                firestoreAdminReady: h.firestoreAdminReady,
-                geminiReady: h.geminiReady,
-                providers: {
-                  evolutionReady: h.evolutionReady,
-                  metaReady: h.metaReady,
-                  zapiReady: h.zapiReady,
-                },
-                cronSecretConfigured: h.cronSecretConfigured,
-              })
-            }
+            botEnabled={draft.enabled}
+            remindersEnabled={remindersDraft.enabled}
+            onToggleBotEnabled={(enabled) => {
+              const next = { ...draft, enabled };
+              setDraft(next);
+              void onSaveConfig(next);
+            }}
+            onToggleRemindersEnabled={(enabled) => {
+              const next = {
+                ...draft,
+                reminders: { ...remindersDraft, enabled },
+              };
+              setDraft(next);
+              void onSaveConfig(next);
+            }}
+            onConnectedChannel={(channel) => {
+              const nextProvider: WhatsAppProviderType =
+                channel === 'meta' ? 'meta' : 'evolution';
+              setDraft((prev) => ({
+                ...prev,
+                provider: nextProvider,
+                enabled: true,
+              }));
+            }}
           />
+
+          <details className="bg-surface border border-border-subtle rounded-xl">
+            <summary className="px-4 py-3 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer select-none flex items-center justify-between">
+              <span>Configuração técnica / manual (webhooks, tokens e provedores avançados)</span>
+              <span className="text-[11px] text-text-muted">Expandir</span>
+            </summary>
+            <div className="p-4 pt-0 border-t border-border-subtle">
+              <div className="pt-4">
+                <MarketingIntegrationsWizard
+                  userId={userId}
+                  activeProvider={activeFreeProvider}
+                  enabled={draft.enabled}
+                  webhookSecretDraft={draft.webhookSecret || ''}
+                  onChangeProvider={(provider) =>
+                    setDraft((prev) => ({ ...prev, provider }))
+                  }
+                  onToggleEnabled={(enabled) =>
+                    setDraft((prev) => ({ ...prev, enabled }))
+                  }
+                  onChangeWebhookSecret={(webhookSecret) =>
+                    setDraft((prev) => ({ ...prev, webhookSecret }))
+                  }
+                  onHealthUpdate={(h) =>
+                    setServerHealth({
+                      loading: false,
+                      firestoreAdminReady: h.firestoreAdminReady,
+                      geminiReady: h.geminiReady,
+                      providers: {
+                        evolutionReady: h.evolutionReady,
+                        metaReady: h.metaReady,
+                        zapiReady: h.zapiReady,
+                      },
+                      cronSecretConfigured: h.cronSecretConfigured,
+                    })
+                  }
+                />
+              </div>
+            </div>
+          </details>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* LIVE WHATSAPP SEND TEST */}

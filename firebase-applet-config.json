@@ -3,10 +3,10 @@
   "appId": "1:872552749613:web:915a2c9fb5c149a1f236a4",
   "apiKey": "AIzaSyCr5TDqbUrHjb6QHgzHM9k2Tf_RgKKbB_4",
   "authDomain": "gen-lang-client-0836656699.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-odontoadmin-661122ea-b2ff-42a6-9e42-d0f06d382235",
   "storageBucket": "gen-lang-client-0836656699.firebasestorage.app",
   "messagingSenderId": "872552749613",
   "measurementId": "",
   "oAuthClientId": "872552749613-5n37443hce4f1pb6o4r2n81ef34e4a87.apps.googleusercontent.com",
+  "firestoreDatabaseId": "ai-studio-odontoadmin-661122ea-b2ff-42a6-9e42-d0f06d382235",
   "recaptchaSiteKey": ""
 }

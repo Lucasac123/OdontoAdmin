@@ -479,6 +479,108 @@ const DevBrandPreview = import.meta.env.DEV
     )
   : null;
 
+const DevRadiologyPreview = import.meta.env.DEV
+  ? lazy(() =>
+      import('./components/radiology/RadiologyAIViewer').then((mod) => ({
+        default: function DevRadiologyHarness() {
+          const sampleRadiographSvg = React.useMemo(() => {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580">
+              <defs>
+                <radialGradient id="xrayBg" cx="50%" cy="48%" r="62%">
+                  <stop offset="0%" stop-color="#3c434c"/>
+                  <stop offset="55%" stop-color="#1b2026"/>
+                  <stop offset="100%" stop-color="#090b0e"/>
+                </radialGradient>
+                <linearGradient id="jawBone" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#8b95a3" stop-opacity="0.45"/>
+                  <stop offset="50%" stop-color="#d5dde6" stop-opacity="0.72"/>
+                  <stop offset="100%" stop-color="#5d6673" stop-opacity="0.4"/>
+                </linearGradient>
+              </defs>
+              <rect width="1200" height="580" fill="url(#xrayBg)"/>
+              <path d="M 110 250 Q 600 120 1090 250 L 1060 320 Q 600 215 140 320 Z" fill="url(#jawBone)"/>
+              <path d="M 145 340 Q 600 455 1055 340 L 1085 450 Q 600 540 115 450 Z" fill="url(#jawBone)"/>
+              <g fill="#e8eef5" fill-opacity="0.88" stroke="#64748b" stroke-width="2">
+                ${Array.from({ length: 14 }, (_, i) => {
+                  const x = 185 + i * 62;
+                  const y = 215 + Math.abs(i - 6.5) * 6;
+                  return `<rect x="${x}" y="${y}" width="40" height="72" rx="12"/><rect x="${x}" y="${y + 102}" width="40" height="74" rx="12"/>`;
+                }).join('')}
+              </g>
+              <circle cx="888" cy="368" r="24" fill="#0f172a" fill-opacity="0.65" stroke="#94a3b8" stroke-width="2"/>
+              <text x="36" y="42" fill="#cbd5e1" font-family="monospace" font-size="20">R  PANORAMICA DIGITAL  1:1.27</text>
+              <text x="1130" y="42" fill="#cbd5e1" font-family="monospace" font-size="20">L</text>
+            </svg>`;
+            return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          }, []);
+
+          const [exams, setExams] = React.useState<any[]>(() => [
+            {
+              id: 'dev-rx-1',
+              title: 'WhatsApp Image 2026-04-12 at 14.32.10.jpeg',
+              modality: 'panoramic',
+              date: new Date().toISOString(),
+              imageUrl: sampleRadiographSvg,
+              summary: 'Radiografia panorâmica digital com boa definição cortical e achado periapical em 36.',
+              detectedTeeth: [
+                { toothNumber: 16, present: true, box2d: [360, 220, 490, 270] },
+                { toothNumber: 11, present: true, box2d: [370, 460, 490, 500] },
+                { toothNumber: 21, present: true, box2d: [370, 505, 490, 545] },
+                { toothNumber: 26, present: true, box2d: [360, 720, 490, 770] },
+                { toothNumber: 36, present: true, box2d: [560, 715, 705, 770] },
+                { toothNumber: 46, present: true, box2d: [560, 220, 705, 275] },
+              ],
+              findings: [
+                {
+                  id: 'dev-finding-1',
+                  toothNumber: 36,
+                  type: 'periapical',
+                  label: 'Lesão Periapical Radiotransparente',
+                  description: 'Área radiolúcida circunscrita associada ao ápice da raiz distal do dente 36.',
+                  severity: 'high',
+                  confidence: 92,
+                  color: '#ef4444',
+                  box2d: [580, 710, 695, 775],
+                  overlay: { cx: 74.2, cy: 63.7, rx: 3.2, ry: 5.7 },
+                  suggestedTreatments: [
+                    {
+                      id: 'dev-tx-1',
+                      title: 'Tratamento Endodôntico Molar',
+                      estimatedCost: 950,
+                      urgency: 'urgent',
+                    },
+                  ],
+                },
+              ],
+              measurements: [],
+            },
+          ]);
+          const [selectedExamId, setSelectedExamId] = React.useState<string | null>('dev-rx-1');
+          const [mobileTab, setMobileTab] = React.useState<'canvas' | 'inspector'>('canvas');
+
+          return (
+            <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-zinc-100 dark:bg-zinc-950">
+              <div className="h-12 shrink-0 px-4 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex items-center justify-between">
+                <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">OdontoAdmin · Diagnóstico Visual</span>
+                <span className="text-xs font-medium text-zinc-500">Visual (1)</span>
+              </div>
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
+                <mod.RadiologyAIViewer
+                  exams={exams}
+                  onExamsChange={setExams}
+                  selectedExamId={selectedExamId}
+                  onSelectExamId={setSelectedExamId}
+                  mobileTab={mobileTab}
+                  onMobileTabChange={setMobileTab}
+                />
+              </div>
+            </div>
+          );
+        },
+      }))
+    )
+  : null;
+
 export default function App() {
   React.useEffect(() => {
     let cancelled = false;
@@ -523,6 +625,9 @@ export default function App() {
                         )}
                         {DevBrandPreview && (
                           <Route path="/__brand-preview" element={<DevBrandPreview />} />
+                        )}
+                        {DevRadiologyPreview && (
+                          <Route path="/__radiology-preview" element={<DevRadiologyPreview />} />
                         )}
                         <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
                         <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>

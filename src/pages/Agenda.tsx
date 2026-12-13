@@ -6,7 +6,7 @@ import { Appointment, Patient, Dentist, NotificationSettings, WhatsAppBotConfig 
 import { StudioProject } from '../types/marketingStudio';
 import { Calendar as CalendarIcon, Clock, Plus, Trash2, CheckCircle, XCircle, ExternalLink, Settings, Bell, Send, Loader2, MessageCircle, Edit } from 'lucide-react';
 import { format, startOfWeek, addDays, isSameDay, parseISO } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { ptBR } from 'date-fns/locale/pt-BR';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useSync } from '../context/SyncContext';
@@ -14,6 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { confirmDialog, showToast } from '../context/ToastContext';
 import { googleCalendarService, getCalendarAccessToken } from '../services/googleCalendarService';
+import { GoogleDualCalendarBar } from '../components/GoogleDualCalendarBar';
 import { getApiUrl } from '../services/gemini';
 import { buildPwaIconUrl } from '../utils/logoUtils';
 import {
@@ -516,31 +517,42 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
 
     let googleCalendarLink = '';
     let googleCalendarEventId = '';
+    let googleCalendarId = '';
     setIsSyncingCalendar(true);
 
     try {
       if (syncWithGoogle) {
         const title = `Consulta Odontológica: ${patient?.name || 'Paciente'}`;
         const duration = typeof newAppt.duration === 'number' ? newAppt.duration : 30;
-        const result = await googleCalendarService.createEvent(
-          title,
-          apptDate.toISOString(),
-          duration,
-          newAppt.notes
-        );
-        if (result) {
-          googleCalendarLink = result.htmlLink;
-          googleCalendarEventId = result.id;
-        } else {
-          const proceed = await confirmDialog({
-            title: 'Google Agenda indisponível',
-            message: 'Não foi possível conectar ao Google Agenda ou criar o evento. Deseja salvar o agendamento apenas localmente?',
-            confirmLabel: 'Salvar localmente',
-            variant: 'warning',
-          });
-          if (!proceed) {
-            setIsSyncingCalendar(false);
-            return;
+        const confirmGoogleCreate = await confirmDialog({
+          title: 'Criar evento na Agenda Clínica (Google Calendar)',
+          message: `Deseja criar o evento "${title}" no calendário separado "Agenda Clínica — OdontoAdmin"?`,
+          confirmLabel: 'Criar no Google Calendar',
+          cancelLabel: 'Salvar apenas no app',
+        });
+        if (confirmGoogleCreate) {
+          const result = await googleCalendarService.createEvent(
+            title,
+            apptDate.toISOString(),
+            duration,
+            newAppt.notes,
+            'clinical'
+          );
+          if (result) {
+            googleCalendarLink = result.htmlLink;
+            googleCalendarEventId = result.id;
+            googleCalendarId = result.calendarId;
+          } else {
+            const proceed = await confirmDialog({
+              title: 'Google Agenda indisponível',
+              message: 'Não foi possível conectar ao Google Agenda ou criar o evento. Deseja salvar o agendamento apenas localmente?',
+              confirmLabel: 'Salvar localmente',
+              variant: 'warning',
+            });
+            if (!proceed) {
+              setIsSyncingCalendar(false);
+              return;
+            }
           }
         }
       }
@@ -556,6 +568,7 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
         status: 'scheduled',
         ...(googleCalendarLink ? { googleCalendarLink } : {}),
         ...(googleCalendarEventId ? { googleCalendarEventId } : {}),
+        ...(googleCalendarId ? { googleCalendarId } : {}),
         createdAt: new Date().toISOString()
       }).catch(error => {
         handleFirestoreError(error, OperationType.CREATE, 'appointments');
@@ -585,11 +598,17 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
   const confirmDelete = () => {
     if (!appointmentToDelete) return;
     
-    // Remove from Google Calendar if synced
+    // Remove from Google Calendar if synced (user already confirmed deletion in ConfirmModal)
     if (appointmentToDelete.googleCalendarEventId) {
-      googleCalendarService.deleteEvent(appointmentToDelete.googleCalendarEventId).catch(err => {
-        console.error("Erro deletando evento no Google Agenda:", err);
-      });
+      googleCalendarService
+        .deleteEvent(
+          appointmentToDelete.googleCalendarEventId,
+          'clinical',
+          (appointmentToDelete as any).googleCalendarId
+        )
+        .catch(err => {
+          console.error("Erro deletando evento no Google Agenda:", err);
+        });
     }
 
     const deletePromise = moveToTrash('appointments', appointmentToDelete.id, appointmentToDelete).catch(error => {
@@ -637,17 +656,27 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
     setIsSyncingCalendar(true);
 
     try {
-      // Sync update with Google Calendar if it exists
+      // Sync update with Google Calendar if it exists (with explicit user confirmation)
       if (appointmentToEdit.googleCalendarEventId) {
         const title = `Consulta Odontológica: ${appointmentToEdit.patientName || 'Paciente'}`;
         const durationValue = typeof editApptState.duration === 'number' ? editApptState.duration : 30;
-        await googleCalendarService.updateEvent(
-          appointmentToEdit.googleCalendarEventId,
-          title,
-          apptDate.toISOString(),
-          durationValue,
-          editApptState.notes
-        );
+        const confirmGoogleUpdate = await confirmDialog({
+          title: 'Atualizar evento na Agenda Clínica (Google Calendar)',
+          message: `Deseja atualizar também o evento "${title}" no calendário "Agenda Clínica — OdontoAdmin"?`,
+          confirmLabel: 'Atualizar no Google Calendar',
+          cancelLabel: 'Atualizar só no app',
+        });
+        if (confirmGoogleUpdate) {
+          await googleCalendarService.updateEvent(
+            appointmentToEdit.googleCalendarEventId,
+            title,
+            apptDate.toISOString(),
+            durationValue,
+            editApptState.notes,
+            'clinical',
+            (appointmentToEdit as any).googleCalendarId
+          );
+        }
       }
 
       const savePromise = updateDoc(doc(db, 'appointments', appointmentToEdit.id), {
@@ -756,6 +785,8 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
           </button>
         </div>
       </div>
+
+      <GoogleDualCalendarBar activeKind="clinical" />
 
       <div className="flex-1 flex flex-col lg:flex-row gap-6 min-h-0">
         <div className="w-full lg:w-1/3 flex flex-col gap-6 shrink-0">

@@ -15,6 +15,9 @@ import {
   Plus,
 } from 'lucide-react';
 import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
+import { GoogleDualCalendarBar } from '../../GoogleDualCalendarBar';
+import { googleCalendarService } from '../../../services/googleCalendarService';
+import { confirmDialog } from '../../../context/ToastContext';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
@@ -61,6 +64,10 @@ interface StudioCalendarViewProps {
   brandKit?: StudioBrandKit;
   assets?: StudioMediaAsset[];
   onSaveBatchProjects?: (batch: StudioProject[]) => Promise<void>;
+  onProjectGoogleCalendarSynced?: (
+    projectId: string,
+    payload: { googleCalendarEventId: string; googleCalendarLink: string }
+  ) => Promise<void>;
 }
 
 const FORMAT_META: Record<
@@ -88,6 +95,7 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   brandKit,
   assets = [],
   onSaveBatchProjects,
+  onProjectGoogleCalendarSynced,
 }) => {
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const [viewMode, setViewMode] = useState<StudioCalendarMode>('month');
@@ -118,6 +126,46 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   const [batchFocus, setBatchFocus] = useState('');
   const [generatingBatch, setGeneratingBatch] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const [syncingGooglePostId, setSyncingGooglePostId] = useState<string | null>(null);
+  const [googleSyncBanner, setGoogleSyncBanner] = useState<string | null>(null);
+
+  const handleSyncPostToGoogleCalendar = async (post: StudioProject) => {
+    if (!post.scheduledDate) return;
+    const confirmed = await confirmDialog({
+      title: 'Enviar post para o Google Calendar',
+      message: `Deseja criar um evento para "${post.title}" em ${formatShortDateBr(post.scheduledDate)} às ${post.scheduledTime || '18:00'} no calendário separado "Calendário de Posts — OdontoAdmin"?`,
+      confirmLabel: 'Enviar para Calendário de Posts',
+      cancelLabel: 'Cancelar',
+    });
+    if (!confirmed) return;
+
+    setSyncingGooglePostId(post.id);
+    setGoogleSyncBanner(null);
+    try {
+      const created = await googleCalendarService.createMarketingPostEvent({
+        title: post.title,
+        format: post.format,
+        scheduledDate: post.scheduledDate,
+        scheduledTime: post.scheduledTime || '18:00',
+        instagramCaption: post.instagramCaption,
+        hashtags: post.hashtags,
+        canvaDesignUrl: post.canvaDesignUrl,
+      });
+      if (!created) {
+        setGoogleSyncBanner('Não foi possível sincronizar com o Google Calendar.');
+        return;
+      }
+      if (onProjectGoogleCalendarSynced) {
+        await onProjectGoogleCalendarSynced(post.id, {
+          googleCalendarEventId: created.id,
+          googleCalendarLink: created.htmlLink,
+        });
+      }
+      setGoogleSyncBanner(`Post "${post.title}" sincronizado no Calendário de Posts do Google Calendar.`);
+    } finally {
+      setSyncingGooglePostId(null);
+    }
+  };
 
   const handleGenerateBatch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,6 +285,21 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
 
   return (
     <div className="space-y-4">
+      <GoogleDualCalendarBar activeKind="marketing_posts" />
+
+      {googleSyncBanner && (
+        <div className="px-3.5 py-2.5 rounded-lg border border-border-subtle bg-surface text-xs text-text-primary flex items-center justify-between gap-2">
+          <span>{googleSyncBanner}</span>
+          <button
+            type="button"
+            onClick={() => setGoogleSyncBanner(null)}
+            className="text-[11px] text-text-muted hover:text-text-primary cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
       {/* Calendar Controls Bar */}
       <div className="bg-surface border border-border-subtle rounded-xl px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
@@ -882,6 +945,44 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                           <Copy className="w-3 h-3" />
                           {copiedPostId === post.id ? 'Copiada' : 'Legenda'}
                         </button>
+
+                        {post.googleCalendarLink ? (
+                          <a
+                            href={post.googleCalendarLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
+                          >
+                            <CalendarIcon className="w-3 h-3" />
+                            No Google Calendar
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={syncingGooglePostId === post.id}
+                            onClick={() => void handleSyncPostToGoogleCalendar(post)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-primary whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            {syncingGooglePostId === post.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <CalendarPlus className="w-3 h-3 text-accent" />
+                            )}
+                            Google Calendar
+                          </button>
+                        )}
+
+                        {post.canvaDesignUrl && (
+                          <a
+                            href={post.canvaDesignUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-primary whitespace-nowrap"
+                          >
+                            <ExternalLink className="w-3 h-3 text-accent" />
+                            Canva
+                          </a>
+                        )}
 
                         <button
                           type="button"

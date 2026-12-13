@@ -24,6 +24,25 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('ErrorBoundary caught an error:', error, errorInfo);
+    const msg = error?.message || '';
+    const isStaleModuleMismatch =
+      msg.includes("reading 'useContext'") ||
+      msg.includes('Invalid hook call') ||
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed');
+    if (isStaleModuleMismatch && typeof window !== 'undefined') {
+      try {
+        const reloadKey = 'odonto_boundary_reload_at';
+        const lastReload = Number(sessionStorage.getItem(reloadKey) || '0');
+        const now = Date.now();
+        if (now - lastReload > 15_000) {
+          sessionStorage.setItem(reloadKey, String(now));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
   }
 
   handleReset = () => {

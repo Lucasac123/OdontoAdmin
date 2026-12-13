@@ -179,7 +179,7 @@ function initWebGL2(canvas: HTMLCanvasElement): GlResources | null {
     gl = canvas.getContext('webgl2', {
       alpha: true,
       antialias: false,
-      preserveDrawingBuffer: false,
+      preserveDrawingBuffer: true,
     });
   } catch {
     return null;
@@ -337,6 +337,11 @@ export const WebGLRadiographCanvas: React.FC<WebGLRadiographCanvasProps> = ({
     gl.bindVertexArray(null);
   }, [brightness, contrast, gamma, sharpen, isInverted, useFallback]);
 
+  const renderWebGLFrameRef = useRef(renderWebGLFrame);
+  useEffect(() => {
+    renderWebGLFrameRef.current = renderWebGLFrame;
+  }, [renderWebGLFrame]);
+
   // Initialize WebGL2 once on mount (when not in fallback)
   useEffect(() => {
     if (useFallback) return;
@@ -351,7 +356,14 @@ export const WebGLRadiographCanvas: React.FC<WebGLRadiographCanvasProps> = ({
       glResRef.current = resources;
     }
 
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      setUseFallback(true);
+    };
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+
     return () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost, false);
       const resources = glResRef.current;
       if (resources) {
         resources.gl.deleteTexture(resources.texture);
@@ -400,7 +412,7 @@ export const WebGLRadiographCanvas: React.FC<WebGLRadiographCanvasProps> = ({
             gl.bindTexture(gl.TEXTURE_2D, res.texture);
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-            renderWebGLFrame();
+            renderWebGLFrameRef.current();
           } catch {
             // SecurityError (tainted canvas) or GPU upload issue -> fallback cleanly to CSS/<img>
             setUseFallback(true);
@@ -425,7 +437,7 @@ export const WebGLRadiographCanvas: React.FC<WebGLRadiographCanvasProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [src, useFallback, onImageLoad, renderWebGLFrame]);
+  }, [src, useFallback, onImageLoad]);
 
   // Re-render WebGL frame whenever shader parameters change
   useEffect(() => {
@@ -547,6 +559,7 @@ export const WebGLRadiographCanvas: React.FC<WebGLRadiographCanvasProps> = ({
         <img
           src={src}
           alt={alt}
+          data-testid="radiograph-canvas-surface"
           draggable={false}
           onLoad={(e) => {
             const img = e.currentTarget;
@@ -567,6 +580,7 @@ export const WebGLRadiographCanvas: React.FC<WebGLRadiographCanvasProps> = ({
         <canvas
           ref={canvasRef}
           aria-label={alt}
+          data-testid="radiograph-canvas-surface"
           style={{
             ...style,
             aspectRatio: `${naturalSize.width} / ${naturalSize.height}`,

@@ -7,7 +7,7 @@ import {
   startOfDay,
   subMonths,
 } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { ptBR } from 'date-fns/locale/pt-BR';
 import {
   Appointment,
   CRMDeal,

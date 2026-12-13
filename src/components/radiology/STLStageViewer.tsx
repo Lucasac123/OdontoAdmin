@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Stage } from '@react-three/drei';
-import { STLLoader } from 'three-stdlib';
+import { OrbitControls } from '@react-three/drei/core/OrbitControls';
+import { Stage } from '@react-three/drei/core/Stage';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import * as THREE from 'three';
 import { Loader2, Cuboid } from 'lucide-react';
 

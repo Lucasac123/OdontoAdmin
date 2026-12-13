@@ -1,77 +1,114 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), '');
+export default defineConfig(({ command }) => {
+  const isBuild = command === 'build';
   return {
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(''),
     },
     plugins: [
-      react(), 
+      react(),
       tailwindcss(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        injectRegister: null,
-        devOptions: {
-          enabled: false,
-        },
-        // Dynamic HTTPS manifest is served by /api/pwa-manifest (with brand icon & white-label support)
-        manifest: false,
-        workbox: {
-          cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
-          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-          globIgnores: ['models/**', '**/*.wasm'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
-          runtimeCaching: [
+      ...(isBuild
+        ? [
+            VitePWA({
+              registerType: 'autoUpdate',
+              injectRegister: null,
+              devOptions: {
+                enabled: false,
+              },
+              // Dynamic HTTPS manifest is served by /api/pwa-manifest (with brand icon & white-label support)
+              manifest: false,
+              workbox: {
+                cleanupOutdatedCaches: true,
+                clientsClaim: true,
+                skipWaiting: true,
+                maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+                globIgnores: ['models/**', '**/*.wasm'],
+                navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
+                runtimeCaching: [
+                  {
+                    urlPattern: ({ url }) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/'),
+                    handler: 'NetworkOnly',
+                  },
+                  {
+                    urlPattern: ({ url }) =>
+                      url.hostname.endsWith('googleapis.com') ||
+                      url.hostname.endsWith('firebaseapp.com') ||
+                      url.hostname.endsWith('firebaseio.com'),
+                    handler: 'NetworkOnly',
+                  },
+                ],
+              },
+            }),
+          ]
+        : [
             {
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/'),
-              handler: 'NetworkOnly',
+              name: 'dev-pwa-register-stub',
+              resolveId(id) {
+                if (id === 'virtual:pwa-register') return '\0virtual:pwa-register';
+              },
+              load(id) {
+                if (id === '\0virtual:pwa-register') {
+                  return 'export function registerSW() { return () => Promise.resolve(); }';
+                }
+              },
             },
-            {
-              urlPattern: ({ url }) =>
-                url.hostname.endsWith('googleapis.com') ||
-                url.hostname.endsWith('firebaseapp.com') ||
-                url.hostname.endsWith('firebaseio.com'),
-              handler: 'NetworkOnly',
-            },
-          ],
-        }
-      })
+          ]),
     ],
     resolve: {
-      dedupe: ['react', 'react-dom'],
+      dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom'],
       alias: {
         '@': path.resolve(__dirname, './src'),
       },
     },
     optimizeDeps: {
+      noDiscovery: true,
       exclude: ['onnxruntime-web'],
+      esbuildOptions: {
+        sourcemap: false,
+      },
       include: [
         'react',
         'react-dom',
         'react-dom/client',
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
+        'react-is',
+        'react-router',
         'react-router-dom',
         'lucide-react',
         'motion/react',
+        'recharts',
+        'react-markdown',
+        'remark-gfm',
+        'react-easy-crop',
+        'three',
+        'three/examples/jsm/loaders/STLLoader.js',
+        '@react-three/fiber',
+        '@react-three/drei/core/OrbitControls',
+        '@react-three/drei/core/Stage',
+        'daikon',
+        'partial-json',
+        '@vercel/blob/client',
+        '@capacitor/core',
+        '@codetrix-studio/capacitor-google-auth',
         'firebase/app',
         'firebase/auth',
         'firebase/firestore',
         'firebase/storage',
         'date-fns',
+        'date-fns/locale/pt-BR',
         'clsx',
-        'tailwind-merge'
+        'tailwind-merge',
       ],
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: false,
     },
     build: {
       chunkSizeWarningLimit: 1000,

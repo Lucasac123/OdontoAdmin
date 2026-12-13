@@ -1,4 +1,8 @@
 import { RadiographicExam } from '../data/radiologyMockData';
+import {
+  getActiveSpecialistModelForExam,
+  resolveDentalSpecialistModality,
+} from './specializedDentalAiRegistry';
 
 /**
  * Maps Universal tooth numbering (1..32) to FDI notation (18..11, 21..28, 38..31, 41..48).
@@ -143,17 +147,34 @@ export function parseSpecialistAnalysisPayload(
 }
 
 /**
- * Optional Level-2 specialist dental endpoint (e.g. free Hugging Face Space running
- * `Mobe1/argos-dentsight-stage1-fdi-v5` + `stage2-conditions-v4`).
- * Returns null immediately when no endpoint is configured.
+ * Modality-routed specialist dental AI inference:
+ * - Panorâmica -> Argos-DentSight / DENTEX / Diagnocat 2D
+ * - Periapical / Interproximal -> Periapical Caries & Apex YOLO / Pearl / VideaAI
+ * - Tomografia CBCT -> ToothFairy2/3 (nnU-Net / U-Mamba2) / Diagnocat 3D
+ * - Modelo 3D STL -> 3DTeethSeg / MeshSegNet
+ *
+ * Calls our server-side proxy (/api/dental-specialist) which resolves either server env secrets
+ * (`DENTAL_AI_{MODALITY}_ENDPOINT`) or user-configured specialty endpoints safely.
  */
 export async function runSpecialistDentalAnalysis(
   base64: string,
   modality: RadiographicExam['modality'],
   signal?: AbortSignal
 ): Promise<SpecialistDentalAnalysisResult | null> {
-  const endpoint = getSpecialistSegEndpoint();
-  if (!endpoint || !base64) return null;
+  if (!base64) return null;
+
+  const specialistModality = resolveDentalSpecialistModality(
+    modality,
+    modality === 'escaneamento'
+  );
+  const active = getActiveSpecialistModelForExam(modality, modality === 'escaneamento');
+  const legacyEndpoint = getSpecialistSegEndpoint();
+  const customEndpointUrl =
+    active.config.endpointUrl ||
+    (specialistModality === 'panoramic' ? legacyEndpoint?.url || '' : '');
+  const customApiKey =
+    active.config.apiKey ||
+    (specialistModality === 'panoramic' ? legacyEndpoint?.apiKey || '' : '');
 
   const controller = new AbortController();
   const onParentAbort = () => controller.abort();
@@ -161,21 +182,30 @@ export async function runSpecialistDentalAnalysis(
   const timer = setTimeout(() => controller.abort(), 35000);
 
   try {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (endpoint.apiKey) {
-      headers['Authorization'] = `Bearer ${endpoint.apiKey}`;
-    }
-
-    const res = await fetch(endpoint.url, {
+    const res = await fetch('/api/dental-specialist', {
       method: 'POST',
-      headers,
+      headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({ imageBase64: base64, modality }),
+      body: JSON.stringify({
+        modality: specialistModality,
+        imageBase64: base64,
+        customEndpoint: customEndpointUrl || undefined,
+        customApiKey: customApiKey || undefined,
+        modelId: active.model.id,
+      }),
     });
     if (!res.ok) return null;
 
     const data = await res.json();
-    return parseSpecialistAnalysisPayload(data);
+    if (!data?.configured) return null;
+    const parsed = parseSpecialistAnalysisPayload(data);
+    if (!parsed) return null;
+    return {
+      ...parsed,
+      modelInfo:
+        parsed.modelInfo ||
+        `${active.model.name} (${active.track.shortLabel})`,
+    };
   } catch {
     return null;
   } finally {

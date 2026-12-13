@@ -9,6 +9,8 @@ import {
 } from '../../data/radiologyMockData';
 import { RadiographyCanvasStage } from './RadiographyCanvasStage';
 import { LongitudinalCompareModal } from './LongitudinalCompareModal';
+import { SpecializedDentalAiHubModal } from './SpecializedDentalAiHubModal';
+import { getActiveSpecialistModelForExam } from '../../services/specializedDentalAiRegistry';
 import {
   analyzeVisualExamWithAI,
   askAboutVisualExam,
@@ -245,6 +247,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   const [activeFilter, setActiveFilter] = useState<FindingFilterKey>('all');
   const [patientMode, setPatientMode] = useState(false);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+  const [isSpecialistHubOpen, setIsSpecialistHubOpen] = useState(false);
+  const [specialistConfigVersion, setSpecialistConfigVersion] = useState(0);
   const [patientHistoryExams, setPatientHistoryExams] = useState<RadiographicExam[]>([]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isSavingExam, setIsSavingExam] = useState(false);
@@ -1303,26 +1307,46 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
     showToast(`Exame "${histExam.title}" aberto do histórico.`, 'info');
   };
 
+  const activeSpecialist = useMemo(
+    () =>
+      getActiveSpecialistModelForExam(activeExam?.modality, activeExam?.isStl),
+    [activeExam?.modality, activeExam?.isStl, specialistConfigVersion]
+  );
+
   const inspectorPanel = (
     <div className="w-full lg:w-[380px] xl:w-[420px] bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 flex flex-col h-full shrink-0 overflow-hidden">
       {/* Unified Inspector Header */}
       <div className="p-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 space-y-2.5 shrink-0">
-        <div className="flex items-center justify-between gap-2">
+        <div className="space-y-2">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
-            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-              {activeExam ? activeExam.modalityLabel : 'Parecer Diagnóstico IA'}
-            </span>
+            <div className="min-w-0">
+              <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                {activeExam ? activeExam.modalityLabel : 'Parecer Diagnóstico IA'}
+              </span>
+              <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                IA especialista: {activeSpecialist.model.name}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIsSpecialistHubOpen(true)}
+              className="px-2 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              title="Configurar IAs especializadas por modalidade (Panorâmica, Periapical, CBCT, 3D STL)"
+            >
+              <Cpu className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+              <span>IAs Especialistas</span>
+            </button>
             {activeExam && (
               <>
                 <button
                   type="button"
                   onClick={() => handleRetryAnalysis(activeExam)}
                   disabled={isUploading}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                   title="Executar diagnóstico completo do exame com IA"
                 >
                   {isUploading ? (
@@ -2106,7 +2130,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         </>
       ) : (
         <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative mobile-subdock-pad">
-          <div className="flex-1 min-h-0 w-full overflow-hidden relative">
+          <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden relative">
             {mobileTab === 'canvas' ? (
               <RadiographyCanvasStage
                 exams={exams}
@@ -2146,6 +2170,20 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
         onClose={() => setIsCompareModalOpen(false)}
         exams={comparableExams}
         initialExamBId={activeExam?.id || null}
+      />
+
+      <SpecializedDentalAiHubModal
+        isOpen={isSpecialistHubOpen}
+        onClose={() => setIsSpecialistHubOpen(false)}
+        initialModality={
+          activeExam
+            ? getActiveSpecialistModelForExam(activeExam.modality, activeExam.isStl).modality
+            : 'panoramic'
+        }
+        onConfigSaved={() => {
+          setSpecialistConfigVersion((v) => v + 1);
+          showToast('IAs especialistas por modalidade atualizadas.', 'success');
+        }}
       />
     </div>
   );

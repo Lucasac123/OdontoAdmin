@@ -45,6 +45,55 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
+function parseInstagramDirectWebhook(body: any): {
+  senderId: string;
+  text: string;
+  isEcho: boolean;
+} | null {
+  if (body?.object !== 'instagram' || !Array.isArray(body?.entry)) return null;
+  for (const entry of body.entry) {
+    const messaging = Array.isArray(entry?.messaging) ? entry.messaging : [];
+    for (const evt of messaging) {
+      const senderId = String(evt?.sender?.id || '').trim();
+      const text = String(evt?.message?.text || '').trim();
+      const isEcho = Boolean(evt?.message?.is_echo);
+      if (senderId && text) {
+        return { senderId, text, isEcho };
+      }
+    }
+  }
+  return null;
+}
+
+async function sendInstagramDirectReply(
+  recipientId: string,
+  text: string,
+  accessToken: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!accessToken) {
+    return { ok: false, error: 'Token Meta/Instagram não configurado.' };
+  }
+  try {
+    const res = await fetch('https://graph.facebook.com/v21.0/me/messages', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        recipient: { id: recipientId },
+        message: { text },
+      }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: `Instagram Graph API ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Erro de rede no Instagram Graph API.' };
+  }
+}
+
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const mode = url.searchParams.get('hub.mode');
@@ -110,7 +159,17 @@ export async function POST(request: Request) {
       | WhatsAppProviderType
       | undefined;
 
-    const incoming = parseIncomingWebhook(body, providerHint);
+    const igDirect = parseInstagramDirectWebhook(body);
+    const isInstagramChannel = Boolean(igDirect);
+    const incoming = igDirect
+      ? {
+          provider: 'meta' as WhatsAppProviderType,
+          fromPhone: `ig_${igDirect.senderId}`,
+          senderName: `Instagram ${igDirect.senderId.slice(-4)}`,
+          text: igDirect.text,
+          isFromMe: igDirect.isEcho,
+        }
+      : parseIncomingWebhook(body, providerHint);
     if (!incoming || incoming.isFromMe) {
       return jsonResponse({ ok: true, ignored: true });
     }
@@ -243,12 +302,18 @@ function detectTrackingOriginFromText(text: string): {
       const handoffReply =
         'Entendi! Para cuidar disso com toda atenção, encaminhei sua mensagem para nossa equipe de atendimento. Em instantes alguém da clínica continuará por aqui.';
       const activeProvider = botConfig.provider || incoming.provider;
-      const sendRes = await sendWhatsAppReply(
-        activeProvider,
-        incoming.fromPhone,
-        handoffReply,
-        resolvedCreds
-      );
+      const sendRes = isInstagramChannel && igDirect
+        ? await sendInstagramDirectReply(
+            igDirect.senderId,
+            handoffReply,
+            resolvedCreds.meta.accessToken || sanitizeEnvValue(process.env.META_PAGE_ACCESS_TOKEN)
+          )
+        : await sendWhatsAppReply(
+            activeProvider,
+            incoming.fromPhone,
+            handoffReply,
+            resolvedCreds
+          );
 
       const botMsg: WhatsAppConversationMessage = {
         id: `msg_${Date.now()}_out`,
@@ -315,12 +380,18 @@ function detectTrackingOriginFromText(text: string): {
     });
 
     const activeProvider = botConfig.provider || incoming.provider;
-    const sendRes = await sendWhatsAppReply(
-      activeProvider,
-      incoming.fromPhone,
-      agentResult.replyText,
-      resolvedCreds
-    );
+    const sendRes = isInstagramChannel && igDirect
+      ? await sendInstagramDirectReply(
+          igDirect.senderId,
+          agentResult.replyText,
+          resolvedCreds.meta.accessToken || sanitizeEnvValue(process.env.META_PAGE_ACCESS_TOKEN)
+        )
+      : await sendWhatsAppReply(
+          activeProvider,
+          incoming.fromPhone,
+          agentResult.replyText,
+          resolvedCreds
+        );
 
     const replyIso = new Date().toISOString();
     const botMsg: WhatsAppConversationMessage = {

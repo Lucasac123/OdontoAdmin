@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STLLoader } from 'three-stdlib';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import daikon from 'daikon';
 import {
   applyClaheToRgba,
