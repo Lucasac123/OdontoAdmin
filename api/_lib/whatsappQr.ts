@@ -1,6 +1,6 @@
 import dns from 'node:dns/promises';
-import { isBlockedIpAddress, validateGenericWebReferenceUrl } from './_lib/urlSafety.js';
-import { getAppUrl } from './_lib/thirdPartyOAuth.js';
+import { isBlockedIpAddress, validateGenericWebReferenceUrl } from './urlSafety.js';
+import { getAppUrl } from './thirdPartyOAuth.js';
 
 interface WhatsAppQrRequestBody {
   action?: 'qr' | 'connect' | 'status' | 'disconnect';

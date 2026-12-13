@@ -10,7 +10,7 @@ import { handleGeminiPost, jsonResponse } from './_lib/geminiHelpers.js';
 export async function OPTIONS(request: Request) {
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-gemini-api-key',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     Vary: 'Origin',
   };
   const origin = request.headers.get('origin');

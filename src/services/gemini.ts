@@ -14,22 +14,9 @@ import type { ModelTier } from '../../api/_lib/modelClassifier';
 /**
  * Service to handle all Gemini AI interactions.
  * Proxies calls through `/api/gemini` and checks backend readiness via `/api/health`.
+ * Gemini keys are server-only (GEMINI_API_KEY); browser-saved legacy keys
+ * are no longer read or sent by this service.
  */
-
-export function getCustomApiKey(): string {
-  if (typeof window === 'undefined') return '';
-  if (localStorage.getItem('odontoadmin_ai_key_mode') === 'native') {
-    return '';
-  }
-  const raw = localStorage.getItem('odontoadmin_custom_gemini_api_key') || '';
-  const cleaned = raw
-    .replace(/[\r\n\t]+/g, '')
-    .trim()
-    .replace(/^["'`]+|["'`]+$/g, '')
-    .trim();
-  if (!cleaned || cleaned === 'undefined' || cleaned === 'null') return '';
-  return cleaned;
-}
 
 export interface GeminiQuotaErrorInfo {
   retryAfterSeconds?: number;
@@ -246,7 +233,6 @@ export async function* generateContentStream(
   }
 
   const normalizedModel = model;
-  const customKey = getCustomApiKey();
   const normalizedContents = normalizeClientContents(contents);
   let sanitizedConfig = config;
   if (config && typeof config === 'object' && 'onPartialText' in config) {
@@ -254,9 +240,8 @@ export async function* generateContentStream(
     sanitizedConfig = restConfig;
   }
   const bucketParams: AIQuotaBucketParams = {
-    keyMode: customKey ? 'custom' : 'native',
+    keyMode: 'native',
     providerId: 'gemini',
-    ...(customKey ? { apiKey: customKey } : {}),
   };
 
   await auth.authStateReady().catch(() => {});
@@ -265,9 +250,6 @@ export async function* generateContentStream(
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
-    if (customKey) {
-      headers['x-gemini-api-key'] = customKey;
-    }
     const idToken = await auth.currentUser?.getIdToken(forceRefreshToken).catch(() => null);
     if (idToken) {
       headers['Authorization'] = `Bearer ${idToken}`;

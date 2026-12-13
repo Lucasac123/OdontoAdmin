@@ -1321,9 +1321,6 @@ export const AIAssistant: React.FC = () => {
 
           try {
             const headers: Record<string, string> = {};
-            if (keyMode === 'custom' && detectedProvider === 'gemini' && universalApiKey.trim()) {
-              headers['x-gemini-api-key'] = universalApiKey.trim();
-            }
             await auth.authStateReady().catch(() => {});
             const idToken = await auth.currentUser?.getIdToken().catch(() => null);
             if (idToken) headers['Authorization'] = `Bearer ${idToken}`;

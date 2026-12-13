@@ -1,7 +1,7 @@
 import { auth } from '../firebase';
 import { ClinicalDrug, ClinicalProtocol } from '../data/clinicalProtocols';
 import { Patient } from '../types';
-import { generateContentStream, getApiUrl, getCustomApiKey } from './gemini';
+import { generateContentStream, getApiUrl } from './gemini';
 import { generateContentRouterStream } from './aiRouter';
 import { resolveStoredGeminiModel } from '../utils/aiModelOrchestrator';
 import { detectProviderFromApiKey } from '../utils/universalModelCatalog';
@@ -286,12 +286,8 @@ async function runGroundedJsonSearch(
     primaryError = err;
   }
 
-  // Fallback path via /api/search + configured alternative providers
-  const customKey = getCustomApiKey();
+  // Fallback path via /api/search (server-side GEMINI_API_KEY only)
   const searchHeaders: Record<string, string> = {};
-  if (customKey) {
-    searchHeaders['x-gemini-api-key'] = customKey;
-  }
   await auth.authStateReady().catch(() => {});
   const idToken = await auth.currentUser?.getIdToken().catch(() => null);
   if (idToken) {

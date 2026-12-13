@@ -47,28 +47,82 @@ test('sanitizeEnvValue removes surrounding quotes, newlines, and literal undefin
   assert.equal(sanitizeEnvValue('null'), '');
 });
 
-test('getServerGeminiKeyEntries resolves all Vercel/Google env var aliases in priority order', () => {
+test('getServerGeminiKeyEntries reads only GEMINI_API_KEY and ignores stale aliases', () => {
   const entries = getServerGeminiKeyEntries({
     GOOGLE_API_KEY: 'AIzaGoogleKey',
     GOOGLE_GENERATIVE_AI_API_KEY: 'AIzaVercelAiKey',
     GEMINI_API_KEY: '  "AIzaPrimaryKey"  ',
-    CUSTOM_GEMINI_API_KEY: 'AIzaPrimaryKey', // duplicate should be deduped
+    CUSTOM_GEMINI_API_KEY: 'AIzaCustomKey',
+    GOOGLE_GEMINI_API_KEY: 'AIzaGoogleGeminiKey',
+    VITE_GEMINI_API_KEY: 'AIzaViteKey',
+    API_KEY: 'AIzaGenericKey',
   });
 
   assert.deepEqual(entries, [
     { envName: 'GEMINI_API_KEY', key: 'AIzaPrimaryKey' },
-    { envName: 'GOOGLE_API_KEY', key: 'AIzaGoogleKey' },
-    { envName: 'GOOGLE_GENERATIVE_AI_API_KEY', key: 'AIzaVercelAiKey' },
   ]);
-  assert.deepEqual(
-    getServerGeminiKeys({ GOOGLE_API_KEY: 'AIzaOnlyGoogle' }),
-    ['AIzaOnlyGoogle']
-  );
+  assert.deepEqual(getServerGeminiKeys({ GOOGLE_API_KEY: 'AIzaOnlyGoogle' }), []);
+  assert.deepEqual(getServerGeminiKeys({}), []);
 });
 
 test('getGeminiBackendsForKey provides dual-backend fallback for both AQ. and AIza keys', () => {
   assert.deepEqual(getGeminiBackendsForKey('AQ.12345'), ['gemini-developer', 'vertex-express']);
   assert.deepEqual(getGeminiBackendsForKey('AIza12345'), ['gemini-developer', 'vertex-express']);
+});
+
+test('handleGeminiPost ignores a stale browser-sent key and always requires auth', async () => {
+  const attemptedKeys: string[] = [];
+  const mockFetch: typeof fetch = async (_url, init) => {
+    attemptedKeys.push(new Headers(init?.headers).get('x-goog-api-key') || '');
+    return makeSseResponse([
+      { candidates: [{ content: { parts: [{ text: 'OK do servidor!' }] } }] },
+    ]);
+  };
+  const deps = {
+    fetchImpl: mockFetch,
+    verifyAuth: async () => ({ ok: false, uid: '', status: 401, message: 'unauthorized' }),
+    getServerKeys: () => ['AIzaServerKey'],
+  };
+
+  const unauthenticated = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gemini-api-key': 'AIzaStaleBrowserKey',
+      },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        contents: [{ role: 'user', parts: [{ text: 'Teste' }] }],
+      }),
+    }),
+    deps
+  );
+  assert.equal(unauthenticated.status, 401);
+  assert.deepEqual(attemptedKeys, []);
+
+  const authenticated = await handleGeminiPost(
+    new Request('https://odontoadmin.vercel.app/api/gemini', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer valid-token',
+        'x-gemini-api-key': 'AIzaStaleBrowserKey',
+      },
+      body: JSON.stringify({
+        model: 'gemini-2.5-flash',
+        contents: [{ role: 'user', parts: [{ text: 'Teste' }] }],
+      }),
+    }),
+    {
+      ...deps,
+      verifyAuth: async () => ({ ok: true, uid: 'user-1', status: 200, message: '' }),
+    }
+  );
+  assert.equal(authenticated.status, 200);
+  assert.deepEqual(attemptedKeys, ['AIzaServerKey']);
+  const chunks = await readNdjson(authenticated);
+  assert.equal(chunks.find((c) => c.meta)?.meta.usedServerFallback, false);
 });
 
 test('normalizeGeminiContents merges consecutive user turns and drops leading model turns', () => {

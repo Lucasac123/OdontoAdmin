@@ -185,6 +185,10 @@
       "destination": "/api/whatsapp-reminders?route=send-reminder"
     },
     {
+      "source": "/api/whatsapp-qr",
+      "destination": "/api/whatsapp-reminders?route=whatsapp-qr"
+    },
+    {
       "source": "/((?!api/|assets/|.*\\.).*)",
       "destination": "/index.html"
     }
