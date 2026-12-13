@@ -1592,8 +1592,9 @@ export const Pricing: React.FC = () => {
 
                 <div>
                   <label className="block text-sm font-medium text-text-secondary mb-1">
-                    Impostos (%)
+                    Estimativa percentual de custo para simulação (%)
                   </label>
+                  <p className="text-[10px] text-text-secondary mb-1">Percentual manual para simular o preço (custos/impostos estimados). Não é imposto de renda calculado: o módulo fiscal fica desligado até o regime ser configurado e confirmado.</p>
                   <input
                     type="number"
                     step="0.1"

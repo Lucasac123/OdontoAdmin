@@ -73,6 +73,15 @@ import {
 import { scanInvoiceWithAI } from '../utils/invoiceScanner';
 import { showToast } from '../context/ToastContext';
 import {
+  buildPaidPeriodSummary,
+  DEFAULT_FISCAL_SETTINGS,
+  FISCAL_REGIME_FIELDS,
+  FISCAL_REGIME_OPTIONS,
+  FiscalSettings,
+  getFiscalAvailability,
+  listUnclassifiedFinances,
+} from '../utils/fiscalReportUtils';
+import {
   calculateDentistPoolInfo,
   calculateDentistRepasseSummary,
   clampPercent,
@@ -152,6 +161,7 @@ export const Financial: React.FC = () => {
 
   const [inventoryValue, setInventoryValue] = useState(0);
   const [inventoryAssetsValue, setInventoryAssetsValue] = useState(0);
+  const [fiscalSettings, setFiscalSettings] = useState<FiscalSettings>(DEFAULT_FISCAL_SETTINGS);
   const [assetsValue, setAssetsValue] = useState(0);
   const [valuationStartDate, setValuationStartDate] = useState<string | null>(null);
   const [valuationMultiple, setValuationMultiple] = useState<number>(2.5);
@@ -237,6 +247,9 @@ export const Financial: React.FC = () => {
     const unsubscribeSettings = onSnapshot(settingsRef, async docSnap => {
       const data = docSnap.exists() ? docSnap.data() : {};
       setAssetsValue(Number(data.assetsValue || 0));
+      if (data.fiscalSettings && typeof data.fiscalSettings === 'object') {
+        setFiscalSettings({ ...DEFAULT_FISCAL_SETTINGS, ...data.fiscalSettings });
+      }
       setValuationStartDate(data.valuationStartDate || null);
       setValuationMultiple(
         typeof data.valuationMultiple === 'number' && data.valuationMultiple >= 0
@@ -719,7 +732,9 @@ export const Financial: React.FC = () => {
   }, [selectedMonth]);
 
   const handlePrintTaxReport = () => {
-    const incomes = paidIncomesInMonth.map(f => {
+    // Same paid-period summary as the screen KPIs (paid income/expense/balance).
+    const periodSummary = buildPaidPeriodSummary(finances, selectedMonth);
+    const incomes = periodSummary.incomes.map(f => {
       const patientObj = f.patientId ? patients[f.patientId] : undefined;
       return {
         id: f.id,
@@ -733,7 +748,7 @@ export const Financial: React.FC = () => {
       };
     });
 
-    const expenses = paidExpensesInMonth.map(f => ({
+    const expenses = periodSummary.expenses.map(f => ({
       id: f.id,
       date: f.paidAt || f.date,
       description: f.description,
@@ -742,7 +757,7 @@ export const Financial: React.FC = () => {
 
     printDocument({
       orientation: 'portrait',
-      documentTitle: `Relatório IRPF - ${selectedPeriodLabel}`,
+      documentTitle: `Resumo de Receitas e Despesas Pagas - ${selectedPeriodLabel}`,
       content: (
         <TaxReportPrint
           periodLabel={selectedPeriodLabel}
@@ -1205,6 +1220,20 @@ export const Financial: React.FC = () => {
   const displayedNetProfitAvg =
     valuationMode === 'monthly' ? averageMonthlyNetProfit : averageMonthlyNetProfit * 12;
 
+  const fiscalAvailability = getFiscalAvailability(fiscalSettings);
+  const fiscalFields = FISCAL_REGIME_FIELDS[fiscalSettings.regime];
+  const unclassifiedPaidInPeriod = listUnclassifiedFinances([
+    ...paidIncomesInMonth,
+    ...paidExpensesInMonth,
+  ]);
+  const handleSaveFiscalSettings = () => {
+    saveClinicSettingsPatch({ fiscalSettings });
+    showToast('Configuração fiscal salva (simulação — nenhum imposto é calculado ainda).');
+  };
+  const setFiscalNumber = (field: 'baseYear' | 'inssMonthly' | 'dependents' | 'deductibleExpensesAnnual' | 'grossRevenueAccumulated' | 'payrollMonthly', value: string) => {
+    setFiscalSettings(prev => ({ ...prev, [field]: value === '' ? '' : Number(value) }));
+  };
+
   return (
     <div className="space-y-6 sm:space-y-8">
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-4 sm:mb-6">
@@ -1275,10 +1304,10 @@ export const Financial: React.FC = () => {
             <button
               onClick={handlePrintTaxReport}
               className="w-full h-full min-h-[42px] sm:min-h-[36px] flex items-center justify-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/70 px-2.5 sm:px-3.5 py-2 rounded-xl hover:bg-indigo-100 dark:hover:bg-indigo-900/40 transition-colors text-xs leading-tight sm:leading-normal font-semibold shadow-xs text-center sm:whitespace-nowrap"
-              title="Imprimir Relatório de Imposto de Renda (Carnê-Leão & Livro Caixa)"
+              title="Imprimir resumo de receitas e despesas pagas do período (sem cálculo de imposto)"
             >
               <Printer className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-              <span>Imposto de Renda</span>
+              <span>Resumo do período</span>
             </button>
           </div>
 
@@ -1304,6 +1333,96 @@ export const Financial: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Fiscal module preparation: settings only, no official tax calculation yet */}
+      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-surface p-4 sm:p-5 space-y-3 no-print">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm font-bold text-text-primary">Módulo fiscal — preparação</h2>
+          <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase tracking-wider">
+            {fiscalAvailability.mode === 'simulation_off' ? 'Simulação desligada' : 'Simulação'}
+          </span>
+          <span className="text-[11px] text-text-secondary">Nenhum imposto é calculado. Preparação da ferramenta — não é consultoria fiscal.</span>
+        </div>
+        <p className="text-xs text-text-secondary leading-snug">
+          O cálculo só vira oficial quando você escolher o regime, informar o ano-base, um contador confirmar e a tabela oficial daquele ano estiver carregada. Até lá, nada é presumido. Itens pendentes: {fiscalAvailability.reasons.join(' ')}
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <label className="block">
+            <span className="font-semibold text-text-secondary">Regime</span>
+            <select value={fiscalSettings.regime} onChange={e => setFiscalSettings(prev => ({ ...prev, regime: e.target.value as FiscalSettings['regime'] }))} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2">
+              {FISCAL_REGIME_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value} disabled={opt.disabled}>{opt.label}{opt.disabled ? ' (indisponível)' : ''}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="font-semibold text-text-secondary">Ano-base</span>
+            <input type="number" min="2000" max="2100" value={fiscalSettings.baseYear} onChange={e => setFiscalNumber('baseYear', e.target.value)} placeholder="Ex.: 2026" className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+          </label>
+          {fiscalFields.includes('municipality') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">Município</span>
+              <input type="text" value={fiscalSettings.municipality} onChange={e => setFiscalSettings(prev => ({ ...prev, municipality: e.target.value }))} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+          {fiscalFields.includes('annex') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">Anexo (a confirmar)</span>
+              <input type="text" value={fiscalSettings.annex} onChange={e => setFiscalSettings(prev => ({ ...prev, annex: e.target.value }))} placeholder="Informe com seu contador" className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+          {fiscalFields.includes('inssMonthly') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">INSS mensal (R$)</span>
+              <input type="number" min="0" step="0.01" value={fiscalSettings.inssMonthly} onChange={e => setFiscalNumber('inssMonthly', e.target.value)} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+          {fiscalFields.includes('dependents') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">Dependentes</span>
+              <input type="number" min="0" step="1" value={fiscalSettings.dependents} onChange={e => setFiscalNumber('dependents', e.target.value)} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+          {fiscalFields.includes('deductibleExpensesAnnual') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">Despesas dedutíveis no ano (R$)</span>
+              <input type="number" min="0" step="0.01" value={fiscalSettings.deductibleExpensesAnnual} onChange={e => setFiscalNumber('deductibleExpensesAnnual', e.target.value)} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+          {fiscalFields.includes('grossRevenueAccumulated') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">Receita bruta acumulada (R$)</span>
+              <input type="number" min="0" step="0.01" value={fiscalSettings.grossRevenueAccumulated} onChange={e => setFiscalNumber('grossRevenueAccumulated', e.target.value)} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+          {fiscalFields.includes('payrollMonthly') && (
+            <label className="block">
+              <span className="font-semibold text-text-secondary">Folha mensal (R$)</span>
+              <input type="number" min="0" step="0.01" value={fiscalSettings.payrollMonthly} onChange={e => setFiscalNumber('payrollMonthly', e.target.value)} className="mt-1 w-full bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2" />
+            </label>
+          )}
+        </div>
+        <p className="text-[11px] text-text-secondary">
+          {FISCAL_REGIME_OPTIONS.find(o => o.value === fiscalSettings.regime)?.availabilityNote}
+        </p>
+        <label className="flex items-center gap-2 text-xs text-text-primary cursor-pointer">
+          <input type="checkbox" checked={fiscalSettings.accountantConfirmed} onChange={e => setFiscalSettings(prev => ({ ...prev, accountantConfirmed: e.target.checked }))} className="rounded" />
+          Contador confirmou regime, anexo (se houver), ano-base e deduções
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={handleSaveFiscalSettings} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Salvar configuração fiscal</button>
+          <span className="text-[11px] text-text-secondary">
+            Lançamentos pagos do período sem classificação fiscal para revisar: <strong>{unclassifiedPaidInPeriod.length}</strong> (nunca classificados em silêncio).
+          </span>
+        </div>
+        {unclassifiedPaidInPeriod.length > 0 && (
+          <ul className="text-[11px] text-text-secondary list-disc pl-5">
+            {unclassifiedPaidInPeriod.slice(0, 5).map(f => (
+              <li key={f.id}>{f.description || 'Lançamento sem descrição'} — R$ {Number(f.amount || 0).toFixed(2)}</li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Top KPI Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

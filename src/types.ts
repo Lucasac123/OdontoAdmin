@@ -128,6 +128,10 @@ export interface Finance {
   payerName?: string;
   payerCpf?: string;
   paymentStatus?: 'pago' | 'pendente';
+  /** Explicit fiscal classification (module in preparation). Absent = legacy entry, shown as unclassified for review — never classified silently. */
+  taxClassification?: 'taxable' | 'non_taxable' | 'deductible' | 'non_deductible';
+  /** Linked fiscal document (receipt/invoice) reference, when informed. */
+  fiscalDocumentRef?: string;
   responsibleDentistId?: string;
   grossAmount?: number;
   feePercent?: number;
