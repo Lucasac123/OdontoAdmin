@@ -8,6 +8,7 @@ import {
   SuggestedTreatment,
 } from '../../data/radiologyMockData';
 import { RadiographyCanvasStage } from './RadiographyCanvasStage';
+import { FdiCandidateComparison } from './FdiCandidateComparison';
 import { LongitudinalCompareModal } from './LongitudinalCompareModal';
 import { SpecializedDentalAiHubModal } from './SpecializedDentalAiHubModal';
 import { getActiveSpecialistModelForExam } from '../../services/specializedDentalAiRegistry';
@@ -2084,6 +2085,8 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           </button>
         </div>
       )}
+
+      <FdiCandidateComparison imageUrl={activeExam?.imageUrl} />
 
       {isDesktop ? (
         <>
