@@ -4,7 +4,7 @@ import { db, handleFirestoreError, OperationType } from '../../firebase';
 import { Patient } from '../../types';
 import { 
   Save, Heart, ShieldAlert, Activity, Baby, Ban, 
-  Stethoscope, AlertTriangle, CheckCircle2, Clock, Check
+  Stethoscope, AlertTriangle, CheckCircle2, Clock, Check, Loader2
 } from 'lucide-react';
 import { useSync } from '../../context/SyncContext';
 
@@ -154,15 +154,15 @@ export const AnamnesisTab = ({ patient }: { patient: Patient }) => {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
             {/* ASA Classification Selector */}
-            <div className="flex items-center gap-2 bg-white dark:bg-zinc-900 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 shadow-sm">
-              <span className="text-xs font-semibold text-text-secondary">Classificação ASA:</span>
+            <div className="flex items-center gap-2 bg-white dark:bg-zinc-900 px-2.5 sm:px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 shadow-sm flex-1 sm:flex-none min-w-0">
+              <span className="text-xs font-semibold text-text-secondary whitespace-nowrap shrink-0">Classificação ASA:</span>
               <select
                 name="asaScore"
                 value={formData.asaScore}
                 onChange={handleChange}
-                className="text-xs font-bold bg-transparent text-indigo-600 dark:text-indigo-400 outline-none cursor-pointer"
+                className="text-xs font-bold bg-transparent text-indigo-600 dark:text-indigo-400 outline-none cursor-pointer min-w-0 flex-1 sm:flex-none truncate"
               >
                 <option value="ASA I">ASA I (Saudável)</option>
                 <option value="ASA II">ASA II (Risco Leve)</option>
@@ -172,12 +172,23 @@ export const AnamnesisTab = ({ patient }: { patient: Patient }) => {
             </div>
 
             <button
+              type="button"
               onClick={() => handleSave()}
               disabled={isSaving}
-              className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-xl text-sm font-semibold transition-colors shadow-sm disabled:opacity-50"
+              title={justSaved ? 'Salvo!' : isSaving ? 'Salvando...' : 'Salvar Anamnese'}
+              aria-label={justSaved ? 'Anamnese salva' : isSaving ? 'Salvando anamnese' : 'Salvar Anamnese'}
+              className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white w-9 h-9 p-0 sm:w-auto sm:h-auto sm:px-5 sm:py-2 rounded-xl text-sm font-semibold transition-colors shadow-sm disabled:opacity-50 shrink-0 cursor-pointer"
             >
-              {justSaved ? <Check className="w-4 h-4 text-emerald-300" /> : <Save className="w-4 h-4" />}
-              <span>{justSaved ? 'Salvo!' : isSaving ? 'Salvando...' : 'Salvar Anamnese'}</span>
+              {justSaved ? (
+                <Check className="w-4 h-4 text-emerald-300 shrink-0" />
+              ) : isSaving ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <Save className="w-4 h-4 shrink-0" />
+              )}
+              <span className="hidden sm:inline whitespace-nowrap">
+                {justSaved ? 'Salvo!' : isSaving ? 'Salvando...' : 'Salvar Anamnese'}
+              </span>
             </button>
           </div>
         </div>
