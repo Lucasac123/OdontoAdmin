@@ -25,15 +25,6 @@
       "maxDuration": 30,
       "includeFiles": "firebase-applet-config.json"
     },
-    "api/studio-blob.ts": {
-      "maxDuration": 60,
-      "includeFiles": "firebase-applet-config.json"
-    },
-    "api/studio-ai-media.ts": {
-      "maxDuration": 300,
-      "supportsCancellation": true,
-      "includeFiles": "firebase-applet-config.json"
-    },
     "api/social-publish.ts": {
       "maxDuration": 120,
       "includeFiles": "firebase-applet-config.json"
