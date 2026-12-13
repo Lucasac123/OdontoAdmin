@@ -39,7 +39,7 @@ import {
   getDentalSpecialistServerStatus,
   handleDentalSpecialistPost,
 } from "./api/dental-specialist.js";
-import { handleWhatsAppQrPost } from "./api/whatsapp-qr.js";
+import { handleWhatsAppQrPost } from "./api/_lib/whatsappQr.js";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');

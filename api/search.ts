@@ -5,7 +5,6 @@ import {
   buildGeminiEndpointUrl,
   getGeminiBackendsForKey,
   getServerGeminiKeys,
-  sanitizeEnvValue,
 } from './_lib/envKeys.js';
 
 interface SearchResult {
@@ -58,20 +57,18 @@ export async function GET(request: Request) {
     }
 
     const results: SearchResult[] = [];
-    const customKey = sanitizeEnvValue(request.headers.get('x-gemini-api-key'));
 
-    if (!customKey) {
-      const authCheck = await verifyFirebaseIdToken(request.headers.get('authorization'));
-      if (!authCheck.ok) {
-        return new Response(JSON.stringify({ error: authCheck.message, results: [] }), {
-          status: authCheck.status,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
+    // Server-only Gemini key: ignore any stale browser-sent key.
+    const authCheck = await verifyFirebaseIdToken(request.headers.get('authorization'));
+    if (!authCheck.ok) {
+      return new Response(JSON.stringify({ error: authCheck.message, results: [] }), {
+        status: authCheck.status,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     const serverKeys = getServerGeminiKeys();
-    const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
+    const candidateKeys = Array.from(new Set(serverKeys.filter(Boolean)));
 
     // Strategy 1: Google Search Grounding via Gemini API (supports both AIza and AQ. keys)
     keyLoop: for (const apiKey of candidateKeys) {

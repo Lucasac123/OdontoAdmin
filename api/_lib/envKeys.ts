@@ -21,15 +21,10 @@ const PUBLIC_FIREBASE_FALLBACK: FirebaseAppletConfigValues = {
   firestoreDatabaseId: 'ai-studio-odontoadmin-661122ea-b2ff-42a6-9e42-d0f06d382235',
 };
 
-const SERVER_GEMINI_ENV_NAMES = [
-  'GEMINI_API_KEY',
-  'CUSTOM_GEMINI_API_KEY',
-  'GOOGLE_API_KEY',
-  'GOOGLE_GEMINI_API_KEY',
-  'GOOGLE_GENERATIVE_AI_API_KEY',
-  'VITE_GEMINI_API_KEY',
-  'API_KEY',
-] as const;
+// Single production source of truth. Alternative historical names are
+// intentionally ignored so a stale Vercel variable cannot mask the
+// current GEMINI_API_KEY value.
+const SERVER_GEMINI_ENV_NAMES = ['GEMINI_API_KEY'] as const;
 
 let cachedAppletConfig: FirebaseAppletConfigValues | null = null;
 
@@ -49,8 +44,8 @@ export function sanitizeEnvValue(value: unknown): string {
 }
 
 /**
- * Resolves server-side Gemini API keys in priority order alongside their env variable names.
- * Supports standard Vercel / Google / AI Studio variable names without exposing key values.
+ * Resolves the server-side Gemini key alongside its env variable name.
+ * Only GEMINI_API_KEY is read; no key value is exposed by this helper.
  */
 export function getServerGeminiKeyEntries(
   env: Record<string, string | undefined> = process.env
@@ -70,8 +65,8 @@ export function getServerGeminiKeyEntries(
 }
 
 /**
- * Resolves server-side Gemini API keys in priority order.
- * Prefers server-only variables (GEMINI_API_KEY, CUSTOM_GEMINI_API_KEY, GOOGLE_API_KEY, etc.).
+ * Resolves server-side Gemini API keys.
+ * Production uses only GEMINI_API_KEY.
  */
 export function getServerGeminiKeys(
   env: Record<string, string | undefined> = process.env

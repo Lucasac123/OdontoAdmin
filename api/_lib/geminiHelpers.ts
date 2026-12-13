@@ -8,7 +8,6 @@ import {
   buildGeminiEndpointUrl,
   getGeminiBackendsForKey,
   getServerGeminiKeys,
-  sanitizeEnvValue,
 } from './envKeys.js';
 import {
   type ModelTier,
@@ -708,24 +707,22 @@ export async function handleGeminiPost(
     );
   }
 
-  const customKey = sanitizeEnvValue(request.headers.get('x-gemini-api-key'));
   const authHeader = request.headers.get('authorization');
 
-  let authMs = 0;
-  if (!customKey) {
-    const authT0 = Date.now();
-    const authCheck = await verifyAuth(authHeader);
-    authMs = Date.now() - authT0;
-    if (!authCheck.ok) {
-      return jsonResponse(
-        { error: { code: 'UNAUTHORIZED', message: authCheck.message } },
-        authCheck.status
-      );
-    }
+  // Gemini always uses the server-side GEMINI_API_KEY. A stale key saved
+  // in the browser (sent by older clients) is intentionally ignored.
+  const authT0 = Date.now();
+  const authCheck = await verifyAuth(authHeader);
+  const authMs = Date.now() - authT0;
+  if (!authCheck.ok) {
+    return jsonResponse(
+      { error: { code: 'UNAUTHORIZED', message: authCheck.message } },
+      authCheck.status
+    );
   }
 
   const serverKeys = getKeys();
-  const candidateKeys = Array.from(new Set([customKey, ...serverKeys].filter(Boolean)));
+  const candidateKeys = Array.from(new Set(serverKeys.filter(Boolean)));
 
   if (candidateKeys.length === 0) {
     return jsonResponse(
@@ -733,7 +730,7 @@ export async function handleGeminiPost(
         error: {
           code: 'MISSING_API_KEY',
           message:
-            'Chave da API do Gemini não configurada no servidor. Configure GEMINI_API_KEY nas Environment Variables do Vercel (e faça um novo Redeploy) ou adicione uma chave nos Ajustes da IA.',
+            'Chave da API do Gemini não configurada no servidor. Configure GEMINI_API_KEY nas Environment Variables do Vercel e faça um novo Redeploy.',
         },
       },
       401
@@ -781,26 +778,12 @@ export async function handleGeminiPost(
     message: string;
     quotaInfo?: GeminiQuotaErrorInfo;
   } | null = null;
-  let serverAuthVerified = !customKey;
   const rateLimitedModels: RateLimitedModelEvent[] = [];
   let model400Fallbacks = 0;
 
   keyLoop: for (let keyIdx = 0; keyIdx < candidateKeys.length; keyIdx++) {
     const apiKey = candidateKeys[keyIdx];
     const hasNextKey = keyIdx < candidateKeys.length - 1;
-    const isCustomKeyAttempt = Boolean(customKey) && apiKey === customKey;
-    const usedServerFallback = Boolean(customKey) && !isCustomKeyAttempt;
-
-    if (usedServerFallback && !serverAuthVerified) {
-      const authCheck = await verifyAuth(authHeader);
-      if (!authCheck.ok) {
-        return jsonResponse(
-          { error: { code: 'UNAUTHORIZED', message: authCheck.message } },
-          authCheck.status
-        );
-      }
-      serverAuthVerified = true;
-    }
 
     const allBackends = getGeminiBackendsForKey(apiKey);
     const healthyBackends = allBackends.filter((b) => !isGeminiBackendUnhealthy(apiKey, b));
@@ -1102,7 +1085,7 @@ export async function handleGeminiPost(
                           actualTier: inferModelTier({ id: currentModel }),
                           discoveredFromApi,
                           isFallback: currentModel !== primaryModelForMeta,
-                          usedServerFallback,
+                          usedServerFallback: false,
                           groundingFallback: variant.groundingDisabled,
                           provider: 'gemini',
                           apiBackend: backend,
