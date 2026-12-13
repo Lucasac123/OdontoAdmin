@@ -555,14 +555,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       });
     });
 
-    // 9. Pricing Procedure Templates
+    // 9. Pricing Procedure Templates — table price is the saved charged price (same price as the Pricing screen)
     cache.procedures.forEach(proc => {
-      const priceVal = proc.finalPriceWithDifficulty ?? proc.finalPrice;
+      const priceVal = proc.chargedPrice ?? proc.finalPrice;
       const priceText = formatCurrency(priceVal);
       items.push({
         id: `proc-${proc.id}`,
         filterCategory: 'pricing',
-        badgeLabel: 'Preço',
+        badgeLabel: 'Preço de tabela',
         title: proc.name || 'Procedimento',
         meta: priceText || undefined,
         searchText: [proc.name, priceText].filter(Boolean).join(' '),
