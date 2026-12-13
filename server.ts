@@ -15,8 +15,6 @@ import { GET as whatsappRemindersGet, POST as whatsappRemindersPost } from "./ap
 import { handleStudioReferencePost as studioReferencePost } from "./api/_lib/studioReference.js";
 import { handleSendReminderPost as sendReminderPost } from "./api/_lib/sendReminder.js";
 import { GET as marketingConfigGet, POST as marketingConfigPost } from "./api/marketing-config.js";
-import { GET as studioBlobGet, POST as studioBlobPost } from "./api/studio-blob.js";
-import { POST as studioAiMediaPost } from "./api/studio-ai-media.js";
 import { GET as socialPublishGet, POST as socialPublishPost } from "./api/social-publish.js";
 import { handlePwaManifest as pwaManifestGet, handlePwaIcon as pwaIconGet } from "./api/pwa.js";
 import { verifyFirebaseIdToken } from "./api/_lib/verifyFirebaseAuth.js";
@@ -424,71 +422,6 @@ process.on('uncaughtException', (err) => {
     } catch (error) {
       console.error("Error in POST /api/marketing-config:", error);
       res.status(500).json({ error: "Erro interno ao salvar configurações de marketing." });
-    }
-  });
-
-  app.get("/api/studio-blob", async (req, res) => {
-    try {
-      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
-      const headers = new Headers();
-      Object.entries(req.headers).forEach(([k, v]) => {
-        if (typeof v === 'string') headers.set(k, v);
-      });
-      const webReq = new Request(fullUrl, { method: 'GET', headers });
-      const webRes = await studioBlobGet(webReq);
-      const bodyText = await webRes.text();
-      res.status(webRes.status);
-      webRes.headers.forEach((value, key) => res.setHeader(key, value));
-      res.send(bodyText);
-    } catch (error) {
-      console.error("Error in GET /api/studio-blob:", error);
-      res.status(500).json({ error: "Erro interno ao verificar storage do Estúdio." });
-    }
-  });
-
-  app.post("/api/studio-blob", async (req, res) => {
-    try {
-      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
-      const headers = new Headers();
-      Object.entries(req.headers).forEach(([k, v]) => {
-        if (typeof v === 'string') headers.set(k, v);
-      });
-      const webReq = new Request(fullUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(req.body || {}),
-      });
-      const webRes = await studioBlobPost(webReq);
-      const bodyText = await webRes.text();
-      res.status(webRes.status);
-      webRes.headers.forEach((value, key) => res.setHeader(key, value));
-      res.send(bodyText);
-    } catch (error) {
-      console.error("Error in POST /api/studio-blob:", error);
-      res.status(500).json({ error: "Erro interno no upload do Estúdio." });
-    }
-  });
-
-  app.post("/api/studio-ai-media", async (req, res) => {
-    try {
-      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
-      const headers = new Headers();
-      Object.entries(req.headers).forEach(([k, v]) => {
-        if (typeof v === 'string') headers.set(k, v);
-      });
-      const webReq = new Request(fullUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(req.body || {}),
-      });
-      const webRes = await studioAiMediaPost(webReq);
-      const bodyText = await webRes.text();
-      res.status(webRes.status);
-      webRes.headers.forEach((value, key) => res.setHeader(key, value));
-      res.send(bodyText);
-    } catch (error) {
-      console.error("Error in POST /api/studio-ai-media:", error);
-      res.status(500).json({ error: "Erro interno na geração de mídia IA." });
     }
   });
 

@@ -53,7 +53,6 @@ interface StudioCanvaCoraViewProps {
   clinicProfile: ClinicProfile;
   brandKit: StudioBrandKit;
   onSaveProjectToCalendar: (project: StudioProject, openCalendar?: boolean) => Promise<void>;
-  onSwitchToLocalEditor?: () => void;
 }
 
 const CORA_QUICK_IDEAS: Array<{ label: string; format: StudioFormat; topic: string; objective: CoraPromptInput['objective'] }> = [
@@ -87,7 +86,6 @@ export const StudioCanvaCoraView: React.FC<StudioCanvaCoraViewProps> = ({
   clinicProfile,
   brandKit,
   onSaveProjectToCalendar,
-  onSwitchToLocalEditor,
 }) => {
   const [format, setFormat] = useState<StudioFormat>('post');
   const [objective, setObjective] = useState<CoraPromptInput['objective']>('educativo');
@@ -458,15 +456,6 @@ export const StudioCanvaCoraView: React.FC<StudioCanvaCoraViewProps> = ({
             </button>
           )}
 
-          {onSwitchToLocalEditor && (
-            <button
-              type="button"
-              onClick={onSwitchToLocalEditor}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary transition-colors whitespace-nowrap cursor-pointer"
-            >
-              Editor interno legado
-            </button>
-          )}
         </div>
       </div>
 
