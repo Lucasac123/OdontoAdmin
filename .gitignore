@@ -13,6 +13,8 @@ external/
 # Pesos de modelos
 models/
 public/models/*
+# Modelo candidato FDI em teste (AGPL-3.0): arquivo local, nunca comitar
+public/test-models/*.onnx
 !public/models/
 
 # Modelos de visão necessários em produção

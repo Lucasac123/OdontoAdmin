@@ -21,3 +21,9 @@ Export clinician-reviewed anonymized manifests via **Exportar dataset YOLO** in 
 ```bash
 python scripts/train_dental_fdi_onnx.py --task fdi --arch rtdetr --copy-to-public
 ```
+
+## 5. Candidato FDI-seg em TESTE (`/test-models/waheed-fdi-seg-fp16.onnx`) — NÃO embarcar no produto
+- Fonte: `Waheed007/dental-teeth-yolo26s-seg` (`yolo26s-seg-teeth-fp16w.onnx`, 21.060.140 bytes), YOLO26s-seg de segmentação + numeração FDI 11–48 em panorâmica, entrada `[1,3,512,1024]`. Licença **AGPL-3.0** (também registrada nos metadados do próprio arquivo ONNX).
+- Baixar só localmente para teste: `node scripts/download-fdi-candidate.mjs` (grava em `public/test-models/`, ignorado pelo Git). Ativar a comparação com `?fdiCandidateTest=1` na URL; desligado por padrão. O modelo FDI atual continua sendo o padrão.
+- **O que a AGPL-3.0 exige se o modelo entrar no produto:** licenciar o trabalho derivado/combinado sob a AGPL-3.0, disponibilizar o código-fonte completo correspondente aos usuários que interagem pela rede (cláusula de rede da AGPL), manter avisos de copyright/licença e não impor restrições adicionais. Na prática, embutir pesos AGPL num app fechado tende a exigir abrir o código do app sob AGPL-3.0 ou obter licença comercial do detentor — decidir antes, com o autor/contador se for o caso. Uso privado local de teste não dispara essas obrigações; distribuir/publicar o app com o modelo, sim.
+- O complemento EuricoGVP YOLO26 (9 classes, AGPL-3.0, sem versão de navegador) **não** foi embutido.
