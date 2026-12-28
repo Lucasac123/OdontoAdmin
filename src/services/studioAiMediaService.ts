@@ -1,5 +1,6 @@
 import { upload } from '@vercel/blob/client';
 import { auth } from '../firebase';
+import { getCustomApiKey } from './gemini';
 import { ClinicProfile } from '../hooks/useClinicProfile';
 import {
   StudioFormat,
@@ -13,11 +14,15 @@ export const GEMINI_CONSENT_PHRASE_PT_BR =
 async function getAuthHeaders(): Promise<Record<string, string>> {
   await auth.authStateReady().catch(() => {});
   const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+  const customKey = getCustomApiKey();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
   if (idToken) {
     headers['Authorization'] = `Bearer ${idToken}`;
+  }
+  if (customKey) {
+    headers['x-gemini-api-key'] = customKey;
   }
   return headers;
 }

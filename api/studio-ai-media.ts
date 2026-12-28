@@ -152,12 +152,13 @@ export async function POST(request: Request) {
       return jsonResponse({ error: authCheck.message }, authCheck.status);
     }
 
-    const apiKey = getPrimaryServerGeminiKey();
+    const customKey = sanitizeEnvValue(request.headers.get('x-gemini-api-key'));
+    const apiKey = customKey || getPrimaryServerGeminiKey();
     if (!apiKey) {
       return jsonResponse(
         {
           error:
-            'GEMINI_API_KEY não configurada na Vercel. Verifique o diagnóstico na aba Marketing.',
+            'Chave da API Gemini não configurada. Adicione sua chave Gemini nas Configurações de IA do app ou configure GEMINI_API_KEY no servidor.',
         },
         503
       );

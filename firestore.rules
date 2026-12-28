@@ -1,13 +1,86 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Access Matrix — OdontoAdmin
+// ===============================================================
+//
+// Multi-tenant dental clinic management app scoped strictly per authenticated
+// dentist UID (`dentistId == request.auth.uid` or UID-keyed document IDs).
+//
+// Access Matrix Summary:
+// - /test/connection:
+//     get: signed-in users (connectivity probe); list/write: denied.
+// - /users/{userId}:
+//     get, list: owner (`request.auth.uid == userId`);
+//     create: owner, `uid == userId`, `role == 'dentist'`, strict schema/bounds;
+//     update: owner, strict schema/bounds, `uid`/`createdAt`/`role` immutable;
+//     delete: denied.
+// - /clinic_settings/{id}:
+//     get: owner (`id == request.auth.uid` && missing or `dentistId == uid`);
+//     list: denied;
+//     create: owner (`id == request.auth.uid` && `dentistId == uid`), validated;
+//     update: owner (`id == request.auth.uid` && existing owner), validated, `dentistId`/`createdAt` immutable;
+//     delete: owner (`id == request.auth.uid` && existing owner).
+// - /clinicSettings/{id}, /notificationSettings/{id}:
+//     get/list/create/update/delete: owner (`dentistId == uid`), validated, `dentistId`/`createdAt` immutable.
+// - /patients/{patientId}, /dentists/{dentistId}, /inventory/{itemId},
+//   /inventoryKits/{kitId}, /labs/{labId}, /documentTemplates/{templateId},
+//   /fixed_expenses/{expenseId}:
+//     get/list/create/update/delete: owner (`dentistId == uid`), validated, `dentistId`/`createdAt` immutable.
+// - /appointments/{apptId}, /clinical_evolutions/{noteId}, /crm_deals/{dealId},
+//   /treatment_plans/{id}, /treatment_proposals/{id}:
+//     get/list/delete: owner (`dentistId == uid`);
+//     create: owner + `isOwnedPatient(patientId)` + validated;
+//     update: owner + validated + `dentistId`/`patientId`/`createdAt` (and `authorName` on evolutions) immutable.
+// - /lab_jobs/{jobId}:
+//     get/list/delete: owner;
+//     create: owner + `isOwnedPatient(patientId)` + validated;
+//     update: owner + validated + `dentistId`/`createdAt` immutable + `isOwnedPatient(patientId)` if changed.
+// - /files/{fileId}:
+//     get/list/delete: owner;
+//     create: owner + validated + (`isOwnedPatient(patientId)` or unlinked `radiographic_exam`);
+//     update: owner + validated + `dentistId`/`uploadedAt`/`createdAt` immutable + patient link immutable or upgraded from '' to owned patient.
+// - /finances/{financeId}, /whatsapp_conversations/{conversationId}:
+//     get/list/delete: owner;
+//     create: owner + validated + `isOwnedPatient(patientId)` when `patientId` is non-empty;
+//     update: owner + validated + immutable owner/created fields + `isOwnedPatient(patientId)` if changed to non-empty.
+// - /procedure_templates/{templateId}:
+//     get/list: owner or `isPublic == true` (safe `.get()` on `get`);
+//     create: owner + validated + `isPublic` forced false;
+//     update: owner + validated + `dentistId`/`createdAt`/`isPublic` immutable + `isPublic` forced false;
+//     delete: owner.
+// - /quickNotes/{noteId}:
+//     get/list/delete: owner;
+//     create: owner + validated (allows optional `restoredAt` from Trash restore);
+//     update: owner + validated + `dentistId`/`createdAt` immutable + only `content`/`pinned`/`completed`/`updatedAt` mutable.
+// - /trash/{trashId}:
+//     get/list/delete: owner;
+//     create: owner + validated;
+//     update: denied.
+// - /ai_chat_sessions/{userId}, /ai_searches/{userId}, /ai_analyses/{userId}:
+//     get/delete: owner (`request.auth.uid == userId`);
+//     list: denied;
+//     create/update: owner + validated bounded lists.
+// - /marketing_integrations/{docId}:
+//     read/write: denied (server-only via Admin REST).
+// - /studio_media/{mediaId}:
+//     get/list/delete: owner + valid ID;
+//     create: owner + valid ID + strict media/dataUrl/dimensions/duration/tags validation;
+//     update: owner + valid ID + validated + `id`/`dentistId`/`createdAt` immutable + restricted mutable keys.
+// - /pwa_branding/{brandId}:
+//     get: public non-PII single-doc read (`isValidId(brandId)`);
+//     list: denied;
+//     create/update/delete: owner (`brandId == request.auth.uid`) + strict PNG/color/name validation.
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
+
     // ─── GLOBAL HELPERS ───
+
     function isSignedIn() {
       return request.auth != null;
-    }
-
-    function isOwner(data) {
-      return isSignedIn() && data.dentistId == request.auth.uid;
     }
 
     function incoming() {
@@ -18,183 +91,866 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // ─── VALIDATION HELPERS ───
-    function isValidPatient(data) {
-      return data.dentistId is string &&
-             data.dentistId == request.auth.uid &&
-             data.name is string && data.name.size() > 0 && data.name.size() <= 200;
+    function isOwner(data) {
+      return isSignedIn() && data != null && data.get('dentistId', '') == request.auth.uid;
     }
 
-    function isValidAppointment(data) {
-      return data.dentistId is string &&
-             data.dentistId == request.auth.uid &&
-             data.patientId is string;
+    function isExistingOwner() {
+      return isSignedIn() && resource != null && resource.data.get('dentistId', '') == request.auth.uid;
     }
 
-    function isValidFinance(data) {
-      return data.dentistId is string &&
-             data.dentistId == request.auth.uid &&
-             data.amount is number &&
-             data.type in ['income', 'expense'];
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
     function isValidId(id) {
       return id is string &&
-             id.size() > 0 &&
+             id.size() >= 1 &&
              id.size() <= 128 &&
-             id.matches('^[a-zA-Z0-9_\\-]+$');
+             id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isOwnedPatient(patientId) {
+      return isValidId(patientId) &&
+             exists(/databases/$(database)/documents/patients/$(patientId)) &&
+             get(/databases/$(database)/documents/patients/$(patientId)).data.get('dentistId', '') == request.auth.uid;
+    }
+
+    function isOptionalOwnedPatient(data) {
+      return !('patientId' in data) ||
+             data.patientId == null ||
+             data.patientId == '' ||
+             isOwnedPatient(data.patientId);
+    }
+
+    // ─── PRIMITIVE TYPE & BOUNDS HELPERS ───
+
+    function isNonEmptyStr(v, maxLen) {
+      return v is string && v.size() >= 1 && v.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNullStr(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptNum(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptNullNum(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptNumOrEmpty(data, field, minVal, maxVal) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] == '' ||
+             (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isTimeVal(v) {
+      return v is timestamp || (v is string && v.size() >= 1 && v.size() <= 40);
+    }
+
+    function isOptTime(data, field) {
+      return !(field in data) || data[field] == null || isTimeVal(data[field]);
+    }
+
+    function isOptList(data, field, maxLen) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isOptMap(data, field, maxKeys) {
+      return !(field in data) || data[field] == null || (data[field] is map && data[field].keys().size() <= maxKeys);
+    }
+
+    function isOptNullEnum(data, field, allowed) {
+      return !(field in data) || data[field] == null || data[field] == '' || data[field] in allowed;
+    }
+
+    function isValidImageDataUrl(val, maxLen) {
+      return val is string &&
+             val.size() > 20 &&
+             val.size() <= maxLen &&
+             val.matches('^data:image/(jpeg|jpg|png|webp|svg[+]xml);base64,.*');
+    }
+
+    function isValidTagList8(tags) {
+      return tags is list &&
+             tags.size() <= 8 &&
+             (tags.size() <= 0 || (tags[0] is string && tags[0].size() <= 40)) &&
+             (tags.size() <= 1 || (tags[1] is string && tags[1].size() <= 40)) &&
+             (tags.size() <= 2 || (tags[2] is string && tags[2].size() <= 40)) &&
+             (tags.size() <= 3 || (tags[3] is string && tags[3].size() <= 40)) &&
+             (tags.size() <= 4 || (tags[4] is string && tags[4].size() <= 40)) &&
+             (tags.size() <= 5 || (tags[5] is string && tags[5].size() <= 40)) &&
+             (tags.size() <= 6 || (tags[6] is string && tags[6].size() <= 40)) &&
+             (tags.size() <= 7 || (tags[7] is string && tags[7].size() <= 40));
+    }
+
+    // ─── DOMAIN VALIDATORS ───
+
+    function isValidUser(data, userId) {
+      return data.keys().hasOnly([
+               'uid', 'email', 'name', 'displayName', 'photoURL', 'role', 'gender',
+               'phone', 'birthDate', 'cro', 'cpfCnpj', 'specialty', 'type', 'address',
+               'city', 'epao', 'responsibleTechnician', 'clinicName', 'accentColor',
+               'colorHistory', 'customLogo', 'customLogoDark', 'customLogoHorizontal',
+               'logoHistory', 'brandAppName', 'pdfWatermarkEnabled', 'pwaBrandId',
+               'pwaBrandVersion', 'mobileDockSlots', 'aiQuotaState',
+               'marketingTemplates', 'marketingLogs', 'whatsappBotConfig',
+               'marketingStudioProjects', 'marketingStudioBrandKit',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.get('uid', userId) == userId &&
+             data.get('role', 'dentist') == 'dentist' &&
+             isOptNullStr(data, 'email', 320) &&
+             isOptNullStr(data, 'name', 150) &&
+             isOptNullStr(data, 'displayName', 150) &&
+             isOptNullStr(data, 'photoURL', 500000) &&
+             isOptNullEnum(data, 'gender', ['masculino', 'feminino', 'outros', 'prefiro_nao_dizer']) &&
+             isOptNullStr(data, 'phone', 40) &&
+             isOptNullStr(data, 'birthDate', 40) &&
+             isOptNullStr(data, 'cro', 60) &&
+             isOptNullStr(data, 'cpfCnpj', 40) &&
+             isOptNullStr(data, 'specialty', 120) &&
+             isOptNullEnum(data, 'type', ['clinica', 'consultorio']) &&
+             isOptNullStr(data, 'address', 500) &&
+             isOptNullStr(data, 'city', 120) &&
+             isOptNullStr(data, 'epao', 80) &&
+             isOptNullStr(data, 'responsibleTechnician', 150) &&
+             isOptNullStr(data, 'clinicName', 200) &&
+             isOptNullStr(data, 'accentColor', 20) &&
+             isOptList(data, 'colorHistory', 20) &&
+             isOptNullStr(data, 'customLogo', 500000) &&
+             isOptNullStr(data, 'customLogoDark', 500000) &&
+             isOptNullStr(data, 'customLogoHorizontal', 500000) &&
+             isOptList(data, 'logoHistory', 20) &&
+             isOptNullStr(data, 'brandAppName', 80) &&
+             isOptBool(data, 'pdfWatermarkEnabled') &&
+             isOptNullStr(data, 'pwaBrandId', 128) &&
+             isOptNullStr(data, 'pwaBrandVersion', 40) &&
+             isOptList(data, 'mobileDockSlots', 5) &&
+             isOptMap(data, 'aiQuotaState', 50) &&
+             isOptList(data, 'marketingTemplates', 100) &&
+             isOptList(data, 'marketingLogs', 500) &&
+             isOptMap(data, 'whatsappBotConfig', 40) &&
+             isOptList(data, 'marketingStudioProjects', 200) &&
+             isOptMap(data, 'marketingStudioBrandKit', 40) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt');
+    }
+
+    function isValidPatientPersonal(data) {
+      return isOptNullStr(data, 'id', 128) &&
+             isOptNullStr(data, 'responsibleDentistId', 128) &&
+             isOptNullStr(data, 'socialName', 200) &&
+             isOptNullStr(data, 'dob', 40) &&
+             isOptNullStr(data, 'phone', 40) &&
+             isOptNullStr(data, 'email', 320) &&
+             isOptNullStr(data, 'profession', 120) &&
+             isOptNullStr(data, 'maritalStatus', 60) &&
+             isOptNullStr(data, 'cpf', 30) &&
+             isOptNullStr(data, 'rg', 40) &&
+             isOptNullStr(data, 'issuingBody', 60) &&
+             isOptNullStr(data, 'sex', 40) &&
+             isOptNullStr(data, 'nationality', 80) &&
+             isOptNullStr(data, 'placeOfBirth', 120) &&
+             isOptNullStr(data, 'legalRepresentative', 200) &&
+             isOptNullStr(data, 'address', 500) &&
+             isOptNullStr(data, 'neighborhood', 120) &&
+             isOptNullStr(data, 'city', 120) &&
+             isOptNullStr(data, 'state', 40) &&
+             isOptNullStr(data, 'zipCode', 30) &&
+             isOptNullStr(data, 'emergencyContactName', 150) &&
+             isOptNullStr(data, 'emergencyContactPhone', 40) &&
+             isOptNullStr(data, 'emergencyContactRelation', 80) &&
+             isOptNullStr(data, 'healthInsurance', 120) &&
+             isOptNullStr(data, 'healthInsuranceNumber', 80) &&
+             isOptNullStr(data, 'source', 120);
+    }
+
+    function isValidPatientClinical(data) {
+      return isOptNullEnum(data, 'status', ['Controlado', 'Inativo', 'Em Tratamento']) &&
+             isOptNullEnum(data, 'asaScore', ['ASA I', 'ASA II', 'ASA III', 'ASA IV']) &&
+             isOptNullEnum(data, 'tcleStatus', ['nao_impresso', 'nao_assinado', 'assinado']) &&
+             isOptNullStr(data, 'tcleSignedAt', 40) &&
+             isOptNullStr(data, 'tcleSignatureUrl', 500000) &&
+             isOptNullStr(data, 'legalRepDetails', 10000) &&
+             isOptNullStr(data, 'spouseDetails', 10000) &&
+             isOptNullStr(data, 'referenceDoctor', 10000) &&
+             isOptNullStr(data, 'mainComplaint', 10000) &&
+             isOptNullStr(data, 'allergies', 10000) &&
+             isOptNullStr(data, 'observations', 10000) &&
+             isOptNullStr(data, 'previousDentist', 10000) &&
+             isOptNullStr(data, 'appointmentPreference', 10000) &&
+             isOptNullStr(data, 'anamnesis', 500000) &&
+             isOptNullStr(data, 'odontogram', 500000) &&
+             isOptNullStr(data, 'periogram', 500000) &&
+             isOptNullStr(data, 'periograms', 500000) &&
+             isOptNullStr(data, 'treatmentProposals', 500000) &&
+             isOptNullStr(data, 'treatmentCategories', 100000) &&
+             isOptBool(data, 'marketingOptOut') &&
+             isOptNullStr(data, 'marketingOptOutAt', 40) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidPatient(data) {
+      return data.keys().hasAll(['dentistId', 'name']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'responsibleDentistId', 'name', 'socialName', 'dob',
+               'phone', 'email', 'profession', 'maritalStatus', 'cpf', 'rg', 'issuingBody',
+               'sex', 'nationality', 'placeOfBirth', 'legalRepresentative',
+               'legalRepDetails', 'spouseDetails', 'referenceDoctor', 'mainComplaint',
+               'allergies', 'observations', 'previousDentist', 'appointmentPreference',
+               'address', 'neighborhood', 'city', 'state', 'zipCode',
+               'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelation',
+               'healthInsurance', 'healthInsuranceNumber', 'source', 'status', 'asaScore',
+               'tcleStatus', 'tcleSignedAt', 'tcleSignatureUrl', 'anamnesis', 'odontogram',
+               'periogram', 'periograms', 'treatmentProposals', 'treatmentCategories',
+               'marketingOptOut', 'marketingOptOutAt', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isNonEmptyStr(data.name, 200) &&
+             isValidPatientPersonal(data) &&
+             isValidPatientClinical(data);
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['dentistId', 'patientId', 'date', 'status']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'responsibleDentistId', 'patientId', 'patientName',
+               'date', 'duration', 'notes', 'status', 'confirmationStatus',
+               'reminderSentAt', 'confirmedAt', 'googleCalendarLink',
+               'googleCalendarEventId', 'googleCalendarId',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isNonEmptyStr(data.patientId, 128) &&
+             isOptNullStr(data, 'id', 128) &&
+             isOptNullStr(data, 'responsibleDentistId', 128) &&
+             isOptNullStr(data, 'patientName', 200) &&
+             isNonEmptyStr(data.date, 40) &&
+             isOptNumOrEmpty(data, 'duration', 0, 1440) &&
+             isOptNullStr(data, 'notes', 5000) &&
+             data.status in ['scheduled', 'completed', 'cancelled'] &&
+             isOptNullEnum(data, 'confirmationStatus', ['pending', 'reminded', 'confirmed']) &&
+             isOptNullStr(data, 'reminderSentAt', 40) &&
+             isOptNullStr(data, 'confirmedAt', 40) &&
+             isOptNullStr(data, 'googleCalendarLink', 2048) &&
+             isOptNullStr(data, 'googleCalendarEventId', 256) &&
+             isOptNullStr(data, 'googleCalendarId', 256) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidFinance(data) {
+      return data.keys().hasAll(['dentistId', 'date', 'description', 'amount', 'type']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'patientId', 'responsibleDentistId', 'date', 'dueDate',
+               'paidAt', 'description', 'amount', 'grossAmount', 'feePercent', 'feeAmount',
+               'netAmount', 'labCostDeduction', 'type', 'category', 'paymentMethod',
+               'paymentStatus', 'percentages', 'receiptUrl', 'receiptNumber', 'payerName',
+               'payerCpf', 'installmentNumber', 'totalInstallments', 'installmentGroupId',
+               'proposalId', 'procedureId', 'labJobId', 'fixedExpenseId',
+               'commissionSettled', 'repasseMode', 'repasseMonth', 'repasseFixedAmount',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isOptNullStr(data, 'patientId', 128) &&
+             isOptNullStr(data, 'responsibleDentistId', 128) &&
+             isNonEmptyStr(data.date, 40) &&
+             isOptNullStr(data, 'dueDate', 40) &&
+             isOptNullStr(data, 'paidAt', 40) &&
+             isNonEmptyStr(data.description, 500) &&
+             data.amount is number && data.amount >= 0 && data.amount <= 100000000 &&
+             isOptNullNum(data, 'grossAmount', 0, 100000000) &&
+             isOptNullNum(data, 'feePercent', 0, 100) &&
+             isOptNullNum(data, 'feeAmount', 0, 100000000) &&
+             isOptNullNum(data, 'netAmount', -100000000, 100000000) &&
+             isOptNullNum(data, 'labCostDeduction', 0, 100000000) &&
+             data.type in ['income', 'expense'] &&
+             isOptNullStr(data, 'category', 120) &&
+             isOptNullEnum(data, 'paymentMethod', [
+               'money', 'card', 'credit_card', 'debit_card', 'pix',
+               'boleto', 'transfer', 'insurance', 'other'
+             ]) &&
+             isOptNullEnum(data, 'paymentStatus', ['pago', 'pendente']) &&
+             isOptNullStr(data, 'percentages', 10000) &&
+             isOptNullStr(data, 'receiptUrl', 2500000) &&
+             isOptNullStr(data, 'receiptNumber', 80) &&
+             isOptNullStr(data, 'payerName', 200) &&
+             isOptNullStr(data, 'payerCpf', 40) &&
+             isOptNullNum(data, 'installmentNumber', 1, 360) &&
+             isOptNullNum(data, 'totalInstallments', 1, 360) &&
+             isOptNullStr(data, 'installmentGroupId', 128) &&
+             isOptNullStr(data, 'proposalId', 128) &&
+             isOptNullStr(data, 'procedureId', 128) &&
+             isOptNullStr(data, 'labJobId', 128) &&
+             isOptNullStr(data, 'fixedExpenseId', 128) &&
+             isOptBool(data, 'commissionSettled') &&
+             isOptNullEnum(data, 'repasseMode', [
+               'production', 'fixed', 'mixed', 'global_split', 'percentage_split'
+             ]) &&
+             isOptNullStr(data, 'repasseMonth', 40) &&
+             isOptNullNum(data, 'repasseFixedAmount', 0, 100000000) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidFile(data) {
+      return data.keys().hasAll(['dentistId', 'patientId', 'name', 'url', 'type', 'uploadedAt']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'patientId', 'name', 'url', 'type', 'uploadedAt',
+               'expiresAt', 'isLink', 'examData', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             data.patientId is string && data.patientId.size() <= 128 &&
+             isNonEmptyStr(data.name, 255) &&
+             data.url is string && data.url.size() <= 2500000 &&
+             data.type in [
+               'extraoral', 'intraoral', 'xray', 'tomography', 'consent',
+               'audio', 'other', 'radiographic_exam'
+             ] &&
+             isTimeVal(data.uploadedAt) &&
+             isOptNullStr(data, 'expiresAt', 40) &&
+             isOptBool(data, 'isLink') &&
+             isOptNullStr(data, 'examData', 900000) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidClinicalEvolution(data) {
+      return data.keys().hasAll(['patientId', 'dentistId', 'content']) &&
+             data.keys().hasOnly([
+               'id', 'patientId', 'dentistId', 'responsibleDentistId', 'content',
+               'procedure', 'tooth', 'status', 'procedureId', 'proposalId',
+               'templateId', 'executionDate', 'createdAt', 'updatedAt',
+               'authorName', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isNonEmptyStr(data.patientId, 128) &&
+             isOptNullStr(data, 'id', 128) &&
+             isOptNullStr(data, 'responsibleDentistId', 128) &&
+             isNonEmptyStr(data.content, 20000) &&
+             isOptNullStr(data, 'procedure', 300) &&
+             isOptNullStr(data, 'tooth', 100) &&
+             isOptNullEnum(data, 'status', ['realizado', 'não_realizado']) &&
+             isOptNullStr(data, 'procedureId', 128) &&
+             isOptNullStr(data, 'proposalId', 128) &&
+             isOptNullStr(data, 'templateId', 128) &&
+             isOptNullStr(data, 'executionDate', 40) &&
+             isOptNullStr(data, 'authorName', 150) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidDentist(data) {
+      return data.keys().hasAll(['dentistId', 'name']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'name', 'cro', 'specialty', 'phone', 'email',
+               'commissionPercentage', 'fixedAmount', 'distributionPercentage',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.name, 200) &&
+             isOptNullStr(data, 'cro', 60) &&
+             isOptNullStr(data, 'specialty', 120) &&
+             isOptNullStr(data, 'phone', 40) &&
+             isOptNullStr(data, 'email', 320) &&
+             isOptNullNum(data, 'commissionPercentage', 0, 100) &&
+             isOptNullNum(data, 'fixedAmount', 0, 10000000) &&
+             isOptNullNum(data, 'distributionPercentage', 0, 100) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['dentistId', 'name', 'quantity', 'minQuantity', 'unit']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'name', 'brand', 'reference', 'quantity', 'minQuantity',
+               'unit', 'price', 'dosesPerUnit', 'category', 'kitId', 'notes', 'isReusable',
+               'implantSpec', 'resinSpec', 'endoSpec', 'surgicalSpec', 'perioSpec',
+               'prostheticsSpec', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.name, 200) &&
+             isOptNullStr(data, 'brand', 120) &&
+             isOptNullStr(data, 'reference', 120) &&
+             data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000 &&
+             data.minQuantity is number && data.minQuantity >= 0 && data.minQuantity <= 10000000 &&
+             isNonEmptyStr(data.unit, 60) &&
+             isOptNumOrEmpty(data, 'price', 0, 100000000) &&
+             isOptNumOrEmpty(data, 'dosesPerUnit', 0, 100000) &&
+             isOptNullStr(data, 'category', 120) &&
+             isOptNullStr(data, 'kitId', 128) &&
+             isOptNullStr(data, 'notes', 5000) &&
+             isOptBool(data, 'isReusable') &&
+             isOptMap(data, 'implantSpec', 12) &&
+             isOptMap(data, 'resinSpec', 12) &&
+             isOptMap(data, 'endoSpec', 12) &&
+             isOptMap(data, 'surgicalSpec', 12) &&
+             isOptMap(data, 'perioSpec', 12) &&
+             isOptMap(data, 'prostheticsSpec', 12) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidInventoryKit(data) {
+      return data.keys().hasAll(['dentistId', 'name']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'name', 'icon', 'color', 'description',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.name, 120) &&
+             isOptNullStr(data, 'icon', 40) &&
+             isOptNullStr(data, 'color', 40) &&
+             isOptNullStr(data, 'description', 1000) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidLabJob(data) {
+      return data.keys().hasAll([
+               'dentistId', 'patientId', 'prosthesisType', 'labName',
+               'sendDate', 'expectedDate', 'status', 'cost'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'patientId', 'patientName', 'patientPhone',
+               'prosthesisType', 'category', 'teeth', 'material', 'shade',
+               'substrateShade', 'deliveryMethod', 'trialStage', 'labId', 'labName',
+               'labPhone', 'sendDate', 'expectedDate', 'receivedDate', 'installedDate',
+               'status', 'statusHistory', 'cost', 'paymentStatus', 'paidAt', 'dueDate',
+               'paymentMethod', 'financeId', 'financeExpenseId', 'notes',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.patientId, 128) &&
+             isOptNullStr(data, 'patientName', 200) &&
+             isOptNullStr(data, 'patientPhone', 40) &&
+             isNonEmptyStr(data.prosthesisType, 200) &&
+             isOptNullStr(data, 'category', 120) &&
+             isOptNullStr(data, 'teeth', 120) &&
+             isOptNullStr(data, 'material', 120) &&
+             isOptNullStr(data, 'shade', 60) &&
+             isOptNullStr(data, 'substrateShade', 60) &&
+             isOptNullEnum(data, 'deliveryMethod', ['fisico', 'digital']) &&
+             isOptNullStr(data, 'trialStage', 120) &&
+             isOptNullStr(data, 'labId', 128) &&
+             isNonEmptyStr(data.labName, 200) &&
+             isOptNullStr(data, 'labPhone', 40) &&
+             data.sendDate is string && data.sendDate.size() <= 40 &&
+             data.expectedDate is string && data.expectedDate.size() <= 40 &&
+             isOptNullStr(data, 'receivedDate', 40) &&
+             isOptNullStr(data, 'installedDate', 40) &&
+             data.status in ['Planejado', 'Em Confecção', 'Em Prova', 'Recebido', 'Instalado'] &&
+             isOptList(data, 'statusHistory', 50) &&
+             data.cost is number && data.cost >= 0 && data.cost <= 10000000 &&
+             isOptNullEnum(data, 'paymentStatus', ['pendente', 'pago']) &&
+             isOptNullStr(data, 'paidAt', 40) &&
+             isOptNullStr(data, 'dueDate', 40) &&
+             isOptNullEnum(data, 'paymentMethod', [
+               'money', 'card', 'credit_card', 'debit_card', 'pix',
+               'boleto', 'transfer', 'insurance', 'other'
+             ]) &&
+             isOptNullStr(data, 'financeId', 128) &&
+             isOptNullStr(data, 'financeExpenseId', 128) &&
+             isOptNullStr(data, 'notes', 5000) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidLabPartner(data) {
+      return data.keys().hasAll(['dentistId', 'name']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'name', 'technicianName', 'phone', 'email',
+               'address', 'defaultTurnaroundDays', 'notes',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.name, 200) &&
+             isOptNullStr(data, 'technicianName', 150) &&
+             isOptNullStr(data, 'phone', 40) &&
+             isOptNullStr(data, 'email', 320) &&
+             isOptNullStr(data, 'address', 500) &&
+             isOptNullNum(data, 'defaultTurnaroundDays', 0, 365) &&
+             isOptNullStr(data, 'notes', 5000) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidCrmDeal(data) {
+      return data.keys().hasAll(['dentistId', 'patientId', 'title', 'value', 'status']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'patientId', 'patientName', 'title', 'value',
+               'status', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.patientId, 128) &&
+             isOptNullStr(data, 'patientName', 200) &&
+             isNonEmptyStr(data.title, 300) &&
+             data.value is number && data.value >= 0 && data.value <= 100000000 &&
+             data.status in ['negotiation', 'approved', 'rejected'] &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidDocumentTemplate(data) {
+      return data.keys().hasAll(['dentistId', 'title', 'type', 'content']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'title', 'type', 'content',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.title, 200) &&
+             data.type in [
+               'prescription', 'certificate', 'attendance', 'referral',
+               'postop', 'tcle', 'image-release', 'laudo', 'exame'
+             ] &&
+             isNonEmptyStr(data.content, 50000) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidFixedExpense(data) {
+      return data.keys().hasAll(['dentistId', 'name', 'minValue', 'maxValue', 'periodicity']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'name', 'costType', 'minValue', 'maxValue',
+               'periodicity', 'history', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.name, 200) &&
+             isOptNullEnum(data, 'costType', ['fixed', 'variable']) &&
+             data.minValue is number && data.minValue >= 0 && data.minValue <= 100000000 &&
+             data.maxValue is number && data.maxValue >= 0 && data.maxValue <= 100000000 &&
+             data.periodicity in ['monthly', 'yearly', 'weekly', 'one-time'] &&
+             isOptList(data, 'history', 500) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidProcedureTemplate(data) {
+      return data.keys().hasAll(['dentistId', 'name', 'finalPrice']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'name', 'materials', 'durationMinutes', 'sessionsCount',
+               'biosafetyKitId', 'biosafetyCostPerSession', 'labCost', 'commissionPercent',
+               'taxesPercent', 'cardFeePercent', 'profitMarginPercent', 'difficultyPercent',
+               'finalPrice', 'finalPriceWithDifficulty', 'chargedPrice', 'isPublic',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.name, 200) &&
+             isOptList(data, 'materials', 100) &&
+             isOptNullNum(data, 'durationMinutes', 0, 1440) &&
+             isOptNullNum(data, 'sessionsCount', 1, 100) &&
+             isOptNullStr(data, 'biosafetyKitId', 128) &&
+             isOptNullNum(data, 'biosafetyCostPerSession', 0, 10000000) &&
+             isOptNullNum(data, 'labCost', 0, 10000000) &&
+             isOptNullNum(data, 'commissionPercent', 0, 100) &&
+             isOptNullNum(data, 'taxesPercent', 0, 100) &&
+             isOptNullNum(data, 'cardFeePercent', 0, 100) &&
+             isOptNullNum(data, 'profitMarginPercent', 0, 1000) &&
+             isOptNullNum(data, 'difficultyPercent', 0, 1000) &&
+             data.finalPrice is number && data.finalPrice >= 0 && data.finalPrice <= 10000000 &&
+             isOptNullNum(data, 'finalPriceWithDifficulty', 0, 10000000) &&
+             isOptNullNum(data, 'chargedPrice', 0, 10000000) &&
+             isOptBool(data, 'isPublic') &&
+             data.get('isPublic', false) == false &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidClinicSettings(data) {
+      return data.keys().hasAll(['dentistId', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'clinicName', 'type', 'address', 'cro', 'epao',
+               'responsibleTechnician', 'workHoursPerDay', 'workDaysPerWeek',
+               'occupancyRate', 'numberOfChairs', 'includeEquipmentDepreciation',
+               'equipmentLifespanYears', 'includeVacationReserve',
+               'defaultBiosafetyKitId', 'defaultBiosafetyCostPerSession', 'assetsValue',
+               'valuationStartDate', 'valuationMultiple', 'splits', 'commissionMode',
+               'nextReceiptNumber', 'receiptYear', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isOptNullStr(data, 'clinicName', 200) &&
+             isOptNullEnum(data, 'type', ['clinica', 'consultorio']) &&
+             isOptNullStr(data, 'address', 500) &&
+             isOptNullStr(data, 'cro', 60) &&
+             isOptNullStr(data, 'epao', 80) &&
+             isOptNullStr(data, 'responsibleTechnician', 150) &&
+             isOptNullNum(data, 'workHoursPerDay', 0, 24) &&
+             isOptNullNum(data, 'workDaysPerWeek', 0, 7) &&
+             isOptNullNum(data, 'occupancyRate', 0, 100) &&
+             isOptNullNum(data, 'numberOfChairs', 0, 200) &&
+             isOptBool(data, 'includeEquipmentDepreciation') &&
+             isOptNullNum(data, 'equipmentLifespanYears', 0, 100) &&
+             isOptBool(data, 'includeVacationReserve') &&
+             isOptNullStr(data, 'defaultBiosafetyKitId', 128) &&
+             isOptNullNum(data, 'defaultBiosafetyCostPerSession', 0, 1000000) &&
+             isOptNullNum(data, 'assetsValue', 0, 1000000000) &&
+             isOptNullStr(data, 'valuationStartDate', 40) &&
+             isOptNullNum(data, 'valuationMultiple', 0, 1000) &&
+             isOptList(data, 'splits', 50) &&
+             isOptNullEnum(data, 'commissionMode', [
+               'production', 'fixed', 'mixed', 'global_split', 'percentage_split'
+             ]) &&
+             isOptNullNum(data, 'nextReceiptNumber', 1, 100000000) &&
+             isOptNullNum(data, 'receiptYear', 2000, 2200) &&
+             isTimeVal(data.updatedAt) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidNotificationSettings(data) {
+      return data.keys().hasAll(['dentistId', 'enabled', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'enabled', 'type', 'hoursBefore', 'messageTemplate',
+               'senderEmail', 'senderName', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             data.enabled is bool &&
+             isOptNullEnum(data, 'type', ['email', 'whatsapp', 'all']) &&
+             isOptNumOrEmpty(data, 'hoursBefore', 0, 720) &&
+             isOptNullStr(data, 'messageTemplate', 4000) &&
+             isOptNullStr(data, 'senderEmail', 320) &&
+             isOptNullStr(data, 'senderName', 150) &&
+             isTimeVal(data.updatedAt) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'restoredAt');
     }
 
     function isValidQuickNote(data) {
       return data.keys().hasAll(['dentistId', 'content', 'createdAt']) &&
-             data.keys().hasOnly(['id', 'dentistId', 'content', 'pinned', 'completed', 'createdAt', 'updatedAt']) &&
-             (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
-             data.dentistId is string &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'content', 'pinned', 'completed',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             isOptStr(data, 'id', 128) &&
              data.dentistId == request.auth.uid &&
-             data.content is string &&
-             data.content.size() >= 1 &&
-             data.content.size() <= 2000 &&
-             data.createdAt is string &&
-             data.createdAt.size() <= 40 &&
-             (!('pinned' in data) || data.pinned is bool) &&
-             (!('completed' in data) || data.completed is bool) &&
-             (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+             isNonEmptyStr(data.content, 2000) &&
+             isTimeVal(data.createdAt) &&
+             isOptBool(data, 'pinned') &&
+             isOptBool(data, 'completed') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidTrashItem(data) {
+      return data.keys().hasAll(['dentistId', 'originalCollection', 'originalId', 'data', 'deletedAt']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'originalCollection', 'originalId',
+               'data', 'displayName', 'deletedAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptStr(data, 'id', 200) &&
+             data.originalCollection in [
+               'patients', 'appointments', 'finances', 'files', 'clinical_evolutions',
+               'dentists', 'inventory', 'inventoryKits', 'lab_jobs', 'labs',
+               'crm_deals', 'documentTemplates', 'fixed_expenses', 'procedure_templates',
+               'quickNotes', 'treatment_plans', 'treatment_proposals'
+             ] &&
+             isNonEmptyStr(data.originalId, 128) &&
+             data.data is map && data.data.keys().size() <= 80 &&
+             isOptNullStr(data, 'displayName', 300) &&
+             isTimeVal(data.deletedAt);
+    }
+
+    function isValidTreatmentPlan(data) {
+      return data.keys().hasAll(['dentistId', 'patientId', 'procedureName', 'status']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'patientId', 'procedureName', 'description', 'tooth',
+               'faces', 'value', 'status', 'suggestedByAI', 'urgency',
+               'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.patientId, 128) &&
+             isNonEmptyStr(data.procedureName, 300) &&
+             isOptNullStr(data, 'description', 5000) &&
+             (!('tooth' in data) || data.tooth == null || (data.tooth is string && data.tooth.size() <= 50) || (data.tooth is number && data.tooth >= 0 && data.tooth <= 99)) &&
+             isOptNullStr(data, 'faces', 100) &&
+             isOptNullNum(data, 'value', 0, 100000000) &&
+             isNonEmptyStr(data.status, 60) &&
+             isOptBool(data, 'suggestedByAI') &&
+             isOptNullStr(data, 'urgency', 60) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidTreatmentProposal(data) {
+      return data.keys().hasAll(['dentistId', 'patientId', 'title', 'status']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'patientId', 'title', 'procedures', 'totalValue',
+               'status', 'category', 'createdAt', 'updatedAt', 'restoredAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.patientId, 128) &&
+             isNonEmptyStr(data.title, 300) &&
+             isOptList(data, 'procedures', 200) &&
+             isOptNullNum(data, 'totalValue', 0, 100000000) &&
+             data.status in ['proposed', 'selected', 'rejected'] &&
+             isOptNullStr(data, 'category', 120) &&
+             isOptTime(data, 'createdAt') &&
+             isOptTime(data, 'updatedAt') &&
+             isOptTime(data, 'restoredAt');
+    }
+
+    function isValidAiChatSessions(data) {
+      return data.keys().hasAll(['sessions']) &&
+             data.keys().hasOnly(['sessions', 'updatedAt']) &&
+             data.sessions is list && data.sessions.size() <= 100 &&
+             isOptTime(data, 'updatedAt');
+    }
+
+    function isValidAiSearches(data) {
+      return data.keys().hasAll(['searches']) &&
+             data.keys().hasOnly(['searches', 'updatedAt']) &&
+             data.searches is list && data.searches.size() <= 200 &&
+             isOptTime(data, 'updatedAt');
+    }
+
+    function isValidAiAnalyses(data) {
+      return data.keys().hasAll(['analyses']) &&
+             data.keys().hasOnly(['analyses', 'updatedAt']) &&
+             data.analyses is list && data.analyses.size() <= 200 &&
+             isOptTime(data, 'updatedAt');
+    }
+
+    function isValidWhatsAppConversation(data) {
+      return data.keys().hasAll(['dentistId', 'phone', 'status', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'id', 'dentistId', 'phone', 'patientId', 'patientName', 'status',
+               'handoffReason', 'lastAppointmentId', 'lastMessageText', 'lastMessageAt',
+               'origin', 'sourceProjectId', 'sourceLabel', 'messages',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.dentistId == request.auth.uid &&
+             isOptNullStr(data, 'id', 128) &&
+             isNonEmptyStr(data.phone, 40) &&
+             isOptNullStr(data, 'patientId', 128) &&
+             isOptNullStr(data, 'patientName', 200) &&
+             data.status in ['ai_active', 'human_handoff', 'scheduled'] &&
+             isOptNullStr(data, 'handoffReason', 500) &&
+             isOptNullStr(data, 'lastAppointmentId', 128) &&
+             isOptNullStr(data, 'lastMessageText', 4000) &&
+             isOptNullStr(data, 'lastMessageAt', 40) &&
+             isOptNullEnum(data, 'origin', ['campaign', 'studio', 'automation', 'organic']) &&
+             isOptNullStr(data, 'sourceProjectId', 128) &&
+             isOptNullStr(data, 'sourceLabel', 200) &&
+             isOptList(data, 'messages', 500) &&
+             isTimeVal(data.updatedAt) &&
+             isOptTime(data, 'createdAt');
     }
 
     function isValidStudioMedia(data) {
       return data.keys().hasAll([
-               'id',
-               'dentistId',
-               'title',
-               'category',
-               'description',
-               'tags',
-               'mimeType',
-               'width',
-               'height',
-               'autoUseInAI',
-               'createdAt',
-               'updatedAt'
+               'id', 'dentistId', 'title', 'category', 'description', 'tags',
+               'mimeType', 'width', 'height', 'autoUseInAI', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'id',
-               'dentistId',
-               'title',
-               'category',
-               'description',
-               'tags',
-               'dataUrl',
-               'thumbnailDataUrl',
-               'mimeType',
-               'width',
-               'height',
-               'autoUseInAI',
-               'createdAt',
-               'updatedAt',
-               'kind',
-               'blobUrl',
-               'durationSec',
-               'aiGenerated'
+               'id', 'dentistId', 'title', 'category', 'description', 'tags',
+               'dataUrl', 'thumbnailDataUrl', 'mimeType', 'width', 'height',
+               'autoUseInAI', 'createdAt', 'updatedAt', 'kind', 'blobUrl',
+               'durationSec', 'aiGenerated'
              ]) &&
              isValidId(data.id) &&
-             data.dentistId is string &&
              data.dentistId == request.auth.uid &&
-             data.title is string &&
-             data.title.size() >= 1 &&
-             data.title.size() <= 120 &&
+             isNonEmptyStr(data.title, 120) &&
              data.category in ['clinic', 'team', 'equipment', 'care', 'other'] &&
-             data.description is string &&
-             data.description.size() <= 240 &&
-             data.tags is list &&
-             data.tags.size() <= 8 &&
+             data.description is string && data.description.size() <= 240 &&
+             isValidTagList8(data.tags) &&
              (!('kind' in data) || data.kind in ['image', 'video', 'audio']) &&
-             (!('dataUrl' in data) || (data.dataUrl is string && data.dataUrl.size() <= 450000)) &&
+             (!('dataUrl' in data) || data.dataUrl == '' || isValidImageDataUrl(data.dataUrl, 450000)) &&
              (!('blobUrl' in data) || (data.blobUrl is string && data.blobUrl.matches('^https://.*') && data.blobUrl.size() <= 1000)) &&
-             (('dataUrl' in data && data.dataUrl is string && data.dataUrl.size() > 20 && data.dataUrl.size() <= 450000) ||
+             (('dataUrl' in data && isValidImageDataUrl(data.dataUrl, 450000)) ||
               ('blobUrl' in data && data.blobUrl is string && data.blobUrl.matches('^https://.*') && data.blobUrl.size() <= 1000)) &&
-             (!('thumbnailDataUrl' in data) || (data.thumbnailDataUrl is string && data.thumbnailDataUrl.size() <= 120000)) &&
-             (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0)) &&
-             (!('aiGenerated' in data) || data.aiGenerated is bool) &&
-             data.mimeType is string &&
-             data.mimeType.size() <= 40 &&
-             data.width is number &&
-             data.width >= 0 &&
-             data.height is number &&
-             data.height >= 0 &&
+             (!('thumbnailDataUrl' in data) || data.thumbnailDataUrl == '' || isValidImageDataUrl(data.thumbnailDataUrl, 120000)) &&
+             isOptNum(data, 'durationSec', 0, 3600) &&
+             isOptBool(data, 'aiGenerated') &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 40 &&
+             data.width is number && data.width >= 0 && data.width <= 10000 &&
+             data.height is number && data.height >= 0 && data.height <= 10000 &&
              data.autoUseInAI is bool &&
-             data.createdAt is string &&
-             data.createdAt.size() <= 40 &&
-             data.updatedAt is string &&
-             data.updatedAt.size() <= 40;
+             isTimeVal(data.createdAt) &&
+             isTimeVal(data.updatedAt);
     }
 
     function isValidPwaBranding(data, brandId) {
       return data.keys().hasAll([
-               'id',
-               'dentistId',
-               'appName',
-               'shortName',
-               'themeColor',
-               'backgroundColor',
-               'icon192Png',
-               'icon512Png',
-               'maskable512Png',
-               'version',
-               'updatedAt'
+               'id', 'dentistId', 'appName', 'shortName', 'themeColor',
+               'backgroundColor', 'icon192Png', 'icon512Png', 'maskable512Png',
+               'version', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'id',
-               'dentistId',
-               'appName',
-               'shortName',
-               'themeColor',
-               'backgroundColor',
-               'icon192Png',
-               'icon512Png',
-               'maskable512Png',
-               'version',
-               'updatedAt'
+               'id', 'dentistId', 'appName', 'shortName', 'themeColor',
+               'backgroundColor', 'icon192Png', 'icon512Png', 'maskable512Png',
+               'version', 'updatedAt'
              ]) &&
              isValidId(brandId) &&
-             data.id is string &&
-             data.id == brandId &&
-             data.dentistId is string &&
+             data.id is string && data.id == brandId &&
              data.dentistId == request.auth.uid &&
              brandId == request.auth.uid &&
-             data.appName is string &&
-             data.appName.size() >= 1 &&
-             data.appName.size() <= 60 &&
-             data.shortName is string &&
-             data.shortName.size() >= 1 &&
-             data.shortName.size() <= 20 &&
-             data.themeColor is string &&
-             data.themeColor.size() == 7 &&
+             isNonEmptyStr(data.appName, 60) &&
+             isNonEmptyStr(data.shortName, 20) &&
+             data.themeColor is string && data.themeColor.size() == 7 &&
              data.themeColor.matches('^#[0-9a-fA-F]{6}$') &&
-             data.backgroundColor is string &&
-             data.backgroundColor.size() == 7 &&
+             data.backgroundColor is string && data.backgroundColor.size() == 7 &&
              data.backgroundColor.matches('^#[0-9a-fA-F]{6}$') &&
-             data.icon192Png is string &&
-             data.icon192Png.size() > 22 &&
-             data.icon192Png.size() <= 140000 &&
+             data.icon192Png is string && data.icon192Png.size() > 22 && data.icon192Png.size() <= 140000 &&
              data.icon192Png.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$') &&
-             data.icon512Png is string &&
-             data.icon512Png.size() > 22 &&
-             data.icon512Png.size() <= 380000 &&
+             data.icon512Png is string && data.icon512Png.size() > 22 && data.icon512Png.size() <= 380000 &&
              data.icon512Png.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$') &&
-             data.maskable512Png is string &&
-             data.maskable512Png.size() > 22 &&
-             data.maskable512Png.size() <= 380000 &&
+             data.maskable512Png is string && data.maskable512Png.size() > 22 && data.maskable512Png.size() <= 380000 &&
              data.maskable512Png.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$') &&
-             data.version is string &&
-             data.version.size() >= 1 &&
-             data.version.size() <= 40 &&
-             data.updatedAt is string &&
-             data.updatedAt.size() <= 40;
+             isNonEmptyStr(data.version, 40) &&
+             isTimeVal(data.updatedAt);
     }
 
-    // Connectivity health-check used by client in App.tsx
+    // ─── CONNECTIVITY PROBE & DEFAULT DENY ───
+
+    // Connectivity probe used by authenticated client in App.tsx
     match /test/connection {
-      allow get: if true;
+      allow get: if isSignedIn();
+      allow list, write: if false;
     }
 
     // Catch-all default deny
@@ -206,182 +962,319 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get, list: if isSignedIn() && request.auth.uid == userId;
-      allow create, update: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidUser(incoming(), userId) &&
+                       incoming().get('uid', userId) == userId &&
+                       incoming().get('role', 'dentist') == 'dentist';
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidUser(incoming(), userId) &&
+                       (!('uid' in existing()) || incoming().get('uid', '') == existing().uid) &&
+                       areImmutableFieldsUnchanged(['createdAt', 'role']);
       allow delete: if false;
     }
 
     match /patients/{patientId} {
-      allow get: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && isValidPatient(incoming());
-      allow update: if isOwner(existing()) && isValidPatient(incoming()) && incoming().dentistId == existing().dentistId;
-      allow delete: if isOwner(existing());
+      allow create: if isSignedIn() &&
+                       isValidPatient(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt);
+      allow update: if isExistingOwner() &&
+                       isValidPatient(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /appointments/{apptId} {
-      allow get: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && isValidAppointment(incoming());
-      allow update: if isOwner(existing()) && isValidAppointment(incoming()) && incoming().dentistId == existing().dentistId;
-      allow delete: if isOwner(existing());
+      allow create: if isSignedIn() &&
+                       isValidAppointment(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOwnedPatient(incoming().patientId);
+      allow update: if isExistingOwner() &&
+                       isValidAppointment(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'patientId', 'createdAt']);
     }
 
     match /finances/{financeId} {
-      allow get: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && isValidFinance(incoming());
-      allow update: if isOwner(existing()) && isValidFinance(incoming()) && incoming().dentistId == existing().dentistId;
-      allow delete: if isOwner(existing());
+      allow create: if isSignedIn() &&
+                       isValidFinance(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOptionalOwnedPatient(incoming());
+      allow update: if isExistingOwner() &&
+                       isValidFinance(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']) &&
+                       (incoming().get('patientId', null) == existing().get('patientId', null) ||
+                        isOptionalOwnedPatient(incoming()));
     }
 
     match /files/{fileId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidFile(incoming()) &&
+                       ((incoming().patientId == '' && incoming().type == 'radiographic_exam') ||
+                        isOwnedPatient(incoming().patientId));
+      allow update: if isExistingOwner() &&
+                       isValidFile(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'uploadedAt', 'createdAt']) &&
+                       (incoming().get('patientId', '') == existing().get('patientId', '') ||
+                        (existing().get('patientId', '') == '' && isOwnedPatient(incoming().get('patientId', ''))));
     }
 
     match /clinical_evolutions/{noteId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidClinicalEvolution(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOwnedPatient(incoming().patientId);
+      allow update: if isExistingOwner() &&
+                       isValidClinicalEvolution(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'patientId', 'createdAt', 'authorName']);
     }
 
     match /dentists/{dentistId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidDentist(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt);
+      allow update: if isExistingOwner() &&
+                       isValidDentist(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /inventory/{itemId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() && isValidInventoryItem(incoming());
+      allow update: if isExistingOwner() &&
+                       isValidInventoryItem(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /inventoryKits/{kitId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidInventoryKit(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt);
+      allow update: if isExistingOwner() &&
+                       isValidInventoryKit(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /lab_jobs/{jobId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidLabJob(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOwnedPatient(incoming().patientId);
+      allow update: if isExistingOwner() &&
+                       isValidLabJob(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']) &&
+                       (incoming().patientId == existing().get('patientId', '') ||
+                        isOwnedPatient(incoming().patientId));
     }
 
     match /labs/{labId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidLabPartner(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt);
+      allow update: if isExistingOwner() &&
+                       isValidLabPartner(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /crm_deals/{dealId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidCrmDeal(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOwnedPatient(incoming().patientId);
+      allow update: if isExistingOwner() &&
+                       isValidCrmDeal(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'patientId', 'createdAt']);
     }
 
     match /documentTemplates/{templateId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidDocumentTemplate(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt);
+      allow update: if isExistingOwner() &&
+                       isValidDocumentTemplate(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /fixed_expenses/{expenseId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidFixedExpense(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt);
+      allow update: if isExistingOwner() &&
+                       isValidFixedExpense(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /procedure_templates/{templateId} {
-      allow get: if isOwner(existing()) || (isSignedIn() && resource.data.isPublic == true);
-      allow list: if isSignedIn() && (resource.data.dentistId == request.auth.uid || resource.data.isPublic == true);
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
-      allow delete: if isOwner(existing());
+      allow get: if isSignedIn() &&
+                    resource != null &&
+                    (resource.data.get('dentistId', '') == request.auth.uid ||
+                     resource.data.get('isPublic', false) == true);
+      allow list: if isSignedIn() &&
+                     (resource.data.dentistId == request.auth.uid ||
+                      resource.data.isPublic == true);
+      allow create: if isSignedIn() &&
+                       isValidProcedureTemplate(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       incoming().get('isPublic', false) == false;
+      allow update: if isExistingOwner() &&
+                       isValidProcedureTemplate(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt', 'isPublic']) &&
+                       incoming().get('isPublic', false) == false;
+      allow delete: if isExistingOwner();
     }
 
     match /clinicSettings/{id} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() && isValidClinicSettings(incoming());
+      allow update: if isExistingOwner() &&
+                       isValidClinicSettings(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /clinic_settings/{id} {
-      allow get, delete: if isSignedIn() && (id == request.auth.uid || isOwner(existing()));
-      allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && (id == request.auth.uid || incoming().dentistId == request.auth.uid);
-      allow update: if isSignedIn() && (id == request.auth.uid || (isOwner(existing()) && incoming().dentistId == existing().dentistId));
+      allow get: if isSignedIn() &&
+                    id == request.auth.uid &&
+                    (resource == null || resource.data.get('dentistId', '') == request.auth.uid);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       id == request.auth.uid &&
+                       isValidClinicSettings(incoming()) &&
+                       (!('id' in incoming()) || incoming().id == id);
+      allow update: if isSignedIn() &&
+                       id == request.auth.uid &&
+                       isExistingOwner() &&
+                       isValidClinicSettings(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']) &&
+                       (!('id' in incoming()) || incoming().id == id);
+      allow delete: if isSignedIn() &&
+                       id == request.auth.uid &&
+                       isExistingOwner();
     }
 
     match /notificationSettings/{id} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() && isValidNotificationSettings(incoming());
+      allow update: if isExistingOwner() &&
+                       isValidNotificationSettings(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']);
     }
 
     match /quickNotes/{noteId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
       allow create: if isSignedIn() && isValidQuickNote(incoming());
-      allow update: if isOwner(existing()) &&
+      allow update: if isExistingOwner() &&
                        isValidQuickNote(incoming()) &&
-                       incoming().dentistId == existing().dentistId &&
-                       incoming().createdAt == existing().createdAt &&
+                       areImmutableFieldsUnchanged(['dentistId', 'createdAt']) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['content', 'pinned', 'completed', 'updatedAt']);
     }
 
     match /trash/{trashId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() && isValidTrashItem(incoming());
+      allow update: if false;
     }
 
     match /treatment_plans/{id} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidTreatmentPlan(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOwnedPatient(incoming().patientId);
+      allow update: if isExistingOwner() &&
+                       isValidTreatmentPlan(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'patientId', 'createdAt']);
     }
 
     match /treatment_proposals/{id} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidTreatmentProposal(incoming()) &&
+                       'createdAt' in incoming() &&
+                       isTimeVal(incoming().createdAt) &&
+                       isOwnedPatient(incoming().patientId);
+      allow update: if isExistingOwner() &&
+                       isValidTreatmentProposal(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'patientId', 'createdAt']);
     }
 
     match /ai_chat_sessions/{userId} {
-      allow get, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+      allow get, delete: if isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               request.auth.uid == userId &&
+                               isValidAiChatSessions(incoming());
     }
 
     match /ai_searches/{userId} {
-      allow get, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+      allow get, delete: if isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               request.auth.uid == userId &&
+                               isValidAiSearches(incoming());
     }
 
     match /ai_analyses/{userId} {
-      allow get, create, update, delete: if isSignedIn() && request.auth.uid == userId;
+      allow get, delete: if isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isSignedIn() &&
+                               request.auth.uid == userId &&
+                               isValidAiAnalyses(incoming());
     }
 
     match /whatsapp_conversations/{conversationId} {
-      allow get, delete: if isOwner(existing());
+      allow get, delete: if isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isSignedIn() && incoming().dentistId == request.auth.uid;
-      allow update: if isOwner(existing()) && incoming().dentistId == existing().dentistId;
+      allow create: if isSignedIn() &&
+                       isValidWhatsAppConversation(incoming()) &&
+                       isOptionalOwnedPatient(incoming());
+      allow update: if isExistingOwner() &&
+                       isValidWhatsAppConversation(incoming()) &&
+                       areImmutableFieldsUnchanged(['dentistId', 'phone', 'createdAt']) &&
+                       (incoming().get('patientId', null) == existing().get('patientId', null) ||
+                        isOptionalOwnedPatient(incoming()));
     }
 
     // Server-only encrypted integration credentials; accessed exclusively via Admin REST on the server.
@@ -390,15 +1283,19 @@ service cloud.firestore {
     }
 
     match /studio_media/{mediaId} {
-      allow get, delete: if isValidId(mediaId) && isOwner(existing());
+      allow get, delete: if isValidId(mediaId) && isExistingOwner();
       allow list: if isSignedIn() && resource.data.dentistId == request.auth.uid;
-      allow create: if isValidId(mediaId) && isSignedIn() && isValidStudioMedia(incoming()) && incoming().id == mediaId;
-      allow update: if isValidId(mediaId) &&
-                       isOwner(existing()) &&
+      allow create: if isValidId(mediaId) &&
+                       isSignedIn() &&
                        isValidStudioMedia(incoming()) &&
-                       incoming().id == existing().id &&
-                       incoming().dentistId == existing().dentistId &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'description', 'tags', 'autoUseInAI', 'updatedAt']);
+                       incoming().id == mediaId;
+      allow update: if isValidId(mediaId) &&
+                       isExistingOwner() &&
+                       isValidStudioMedia(incoming()) &&
+                       areImmutableFieldsUnchanged(['id', 'dentistId', 'createdAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'category', 'description', 'tags', 'autoUseInAI', 'updatedAt'
+                       ]);
     }
 
     // Public non-PII PWA branding (manifest + PNG icons) keyed by owner UID.
@@ -409,22 +1306,17 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isSignedIn() && isValidPwaBranding(incoming(), brandId);
       allow update: if isSignedIn() &&
-                       isOwner(existing()) &&
+                       brandId == request.auth.uid &&
+                       isExistingOwner() &&
                        isValidPwaBranding(incoming(), brandId) &&
-                       incoming().id == existing().id &&
-                       incoming().dentistId == existing().dentistId &&
+                       areImmutableFieldsUnchanged(['id', 'dentistId']) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
-                         'appName',
-                         'shortName',
-                         'themeColor',
-                         'backgroundColor',
-                         'icon192Png',
-                         'icon512Png',
-                         'maskable512Png',
-                         'version',
-                         'updatedAt'
+                         'appName', 'shortName', 'themeColor', 'backgroundColor',
+                         'icon192Png', 'icon512Png', 'maskable512Png', 'version', 'updatedAt'
                        ]);
-      allow delete: if isValidId(brandId) && isOwner(existing());
+      allow delete: if isValidId(brandId) &&
+                       brandId == request.auth.uid &&
+                       isExistingOwner();
     }
   }
 }

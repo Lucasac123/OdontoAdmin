@@ -16,9 +16,9 @@ export interface ServerGeminiKeyEntry {
 // Public Firebase Web config fallback (identical to firebase-applet-config.json)
 // Ensures Vercel serverless functions never fail auth verification if NFT bundling shifts relative file paths.
 const PUBLIC_FIREBASE_FALLBACK: FirebaseAppletConfigValues = {
-  apiKey: 'AIzaSyCr5TDqbUrHjb6QHgzHM9k2Tf_RgKKbB_4',
-  projectId: 'gen-lang-client-0836656699',
-  firestoreDatabaseId: 'ai-studio-odontoadmin-661122ea-b2ff-42a6-9e42-d0f06d382235',
+  apiKey: 'AIzaSyBwPenNzLBXG5bD-gpZP6H5RYq1bqr9nIY',
+  projectId: 'turing-operator-k6t0w',
+  firestoreDatabaseId: 'odontoadmin-db',
 };
 
 const SERVER_GEMINI_ENV_NAMES = [

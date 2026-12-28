@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "gen-lang-client-0836656699"
+    "default": "turing-operator-k6t0w",
+    "production": "turing-operator-k6t0w"
   }
 }

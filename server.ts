@@ -1,7 +1,6 @@
 import express from "express";
 import http from "http";
 import cookieParser from "cookie-parser";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs";
 import dns from "dns";
@@ -69,12 +68,27 @@ async function startServer() {
   }
 
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || (process.env.NODE_ENV === "production" ? 8080 : 3000);
 
   // Required behind AI Studio / Cloud Run Nginx reverse proxy so Secure SameSite=None cookies are emitted
   app.set("trust proxy", 1);
   app.use(express.json({ limit: '20mb' }));
   app.use(cookieParser());
+
+  // Security & PWA headers mirrored from vercel.json for Cloud Run
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+    res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+    res.setHeader("X-DNS-Prefetch-Control", "on");
+    if (req.path.startsWith("/api/")) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    }
+    next();
+  });
 
 // Graceful error handling for unhandled promise rejections & uncaught exceptions
 process.on('unhandledRejection', (reason, promise) => {
@@ -1075,17 +1089,19 @@ process.on('uncaughtException', (err) => {
 
   const httpServer = http.createServer(app);
 
-  // Vite middleware for development (initialized asynchronously so port 3000 binds immediately)
+  // Vite middleware for development (initialized asynchronously so server binds immediately)
   if (process.env.NODE_ENV !== "production") {
-    const vitePromise = createViteServer({
-      server: {
-        middlewareMode: true,
-        host: "0.0.0.0",
-        allowedHosts: true,
-        hmr: false,
-      },
-      appType: "spa",
-    });
+    const vitePromise = import("vite").then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          host: "0.0.0.0",
+          allowedHosts: true,
+          hmr: false,
+        },
+        appType: "spa",
+      })
+    );
     vitePromise.catch((err) => {
       console.error("Failed to initialize Vite dev server:", err);
     });
@@ -1100,8 +1116,23 @@ process.on('uncaughtException', (err) => {
     });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (filePath.includes(`${path.sep}assets${path.sep}`) || /^workbox-.*\.js$/.test(base)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          } else if (base === "sw.js") {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            res.setHeader("Service-Worker-Allowed", "/");
+          } else if (base === "registerSW.js" || base === "manifest.webmanifest" || base === "index.html") {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          }
+        },
+      })
+    );
     app.use((_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
