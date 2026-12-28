@@ -886,8 +886,7 @@ Para cada quadro identificado como "DENTE <FDI>" na folha:
 4. Se for CÁRIE ("caries") ou PERIAPICAL ("periapical") ou PERDA ÓSSEA ("bone_loss"): diferencie lesão real de artefatos/sobreposição anatômica (espaço aéreo palatoglosso, forame mentual, recesso do seio maxilar, burnout cervical).
 5. Retorne JSON array com um item por achado analisado:
    - "findingId": ID exato listado acima (ex: "${candidates[0]?.id || ''}").
-   - "toothNumber": número FDI inteiro do quadro.
-   - "correctedToothNumber": opcional se o número FDI real do dente na arcada precisar de correção.
+   - "toothNumber": número FDI inteiro do quadro (mantenha exatamente o número do quadro; NÃO renumere FDI a partir de recorte isolado).
    - "confirmed": true se existe achado real (mesmo se reclassificado via refinedType), false se o dente está normal/falso positivo.
    - "refinedType": categoria final correta ("caries" | "endodontic" | "periapical" | "bone_loss" | "impacted" | "implant" | "pontic" | "tooth_germ" | "restoration" | "missing" | "healthy").
    - "refinedProbability": inteiro 0..100 após inspeção em zoom.
@@ -980,8 +979,9 @@ Para cada quadro identificado como "DENTE <FDI>" na folha:
       continue;
     }
 
-    const correctedTooth = normalizeToothNumber(item?.correctedToothNumber);
-    const nextToothNumber = correctedTooth ?? f.toothNumber;
+    // Never renumber FDI from an isolated single-tooth zoom tile (lacks full-arch context and
+    // would desynchronize toothNumber from box2d). Keep the Stage-1 anchored toothNumber.
+    const nextToothNumber = f.toothNumber;
     const nextStructureName =
       nextToothNumber && nextType !== 'anatomical'
         ? `Dente ${nextToothNumber}`
@@ -1298,6 +1298,7 @@ function normalizeRawFindingRecord(params: {
         const { cx, cy } = boxCenter(chosenBox);
         const mC = boxCenter(mapped.box2d);
         const mappedIou = boxIoU(chosenBox, mapped.box2d);
+        const mappedIoMin = computeBoxIoMin(chosenBox, mapped.box2d);
         const mappedDist = Math.hypot(cx - mC.cx, cy - mC.cy);
         const sameColumnWrongArch =
           expectedQ != null &&
@@ -1308,13 +1309,36 @@ function normalizeRawFindingRecord(params: {
           Math.abs(cx - mC.cx) <= 45 &&
           chosenBox[2] - chosenBox[0] < (mapped.box2d[2] - mapped.box2d[0]) * 0.65;
 
-        if (mappedIou >= 0.28 || mappedDist < 28 || sameColumnWrongArch || rootFindingShortBox) {
+        const stronglyPointsElsewhere =
+          bestToothMatch &&
+          bestToothMatch.toothNumber !== toothNumber &&
+          bestIou >= 0.45 &&
+          mappedIou < 0.08 &&
+          mappedDist > 55 &&
+          Math.abs(bestToothMatch.toothNumber - (toothNumber || 0)) <= 1 &&
+          getExpectedQuadrant(bestToothMatch.toothNumber) === expectedQ &&
+          !claimedToothNumbers.has(bestToothMatch.toothNumber);
+
+        if (stronglyPointsElsewhere && bestToothMatch) {
+          chosenBox = bestToothMatch.box2d;
+          chosenMask = bestToothMatch.maskDataUrl;
+          toothNumber = bestToothMatch.toothNumber;
+          refinedByMatch = true;
+        } else if (
+          mappedIou >= 0.12 ||
+          mappedIoMin >= 0.25 ||
+          mappedDist < 68 ||
+          sameColumnWrongArch ||
+          rootFindingShortBox
+        ) {
+          // Snap VLM box cleanly onto the exact Stage-1 ONNX tooth box so narrow incisors/premolars
+          // never drift off the tooth when Gemini's box_2d is off by 20–50 normalized units.
           chosenBox = mapped.box2d;
           chosenMask = mapped.maskDataUrl;
         } else if (
           bestToothMatch &&
-          bestIou >= 0.38 &&
-          bestDist < 28 &&
+          bestIou >= 0.35 &&
+          bestDist < 38 &&
           toothNumber &&
           Math.abs(bestToothMatch.toothNumber - toothNumber) <= 1 &&
           getExpectedQuadrant(bestToothMatch.toothNumber) === expectedQ &&
@@ -1327,16 +1351,16 @@ function normalizeRawFindingRecord(params: {
             refinedByMatch = true;
           }
         }
-        // Keep Gemini's clinical chosenBox intact rather than teleporting onto another tooth
+        // Keep Gemini's clinical chosenBox intact rather than teleporting across the arch
       }
-    } else if (bestToothMatch && bestIou >= 0.38 && bestDist < 28) {
+    } else if (bestToothMatch && bestIou >= 0.35 && bestDist < 38) {
       chosenBox = bestToothMatch.box2d;
       chosenMask = bestToothMatch.maskDataUrl;
       if (!toothNumber) {
         toothNumber = bestToothMatch.toothNumber;
         refinedByMatch = true;
       }
-    } else if (!toothNumber && bestToothMatch && bestIou >= 0.25) {
+    } else if (!toothNumber && bestToothMatch && bestIou >= 0.22) {
       toothNumber = bestToothMatch.toothNumber;
       refinedByMatch = true;
     }
@@ -1369,10 +1393,25 @@ function normalizeRawFindingRecord(params: {
     }
   }
 
+  // Discard drifted lesion_box_2d that does not overlap or sit near the anchored tooth box
+  let validatedRawLesionBox = rawLesionBox;
+  if (validatedRawLesionBox && chosenBox && findingType !== 'anatomical') {
+    const lc = boxCenter(validatedRawLesionBox);
+    const margin = 30;
+    const withinTooth =
+      lc.cx >= chosenBox[1] - margin &&
+      lc.cx <= chosenBox[3] + margin &&
+      lc.cy >= chosenBox[0] - margin &&
+      lc.cy <= chosenBox[2] + margin;
+    if (!withinTooth && boxIoU(validatedRawLesionBox, chosenBox) < 0.05) {
+      validatedRawLesionBox = null;
+    }
+  }
+
   const remappedBox =
     !isStl && chosenBox ? remapBoxFromCrop(chosenBox, cropRect) : undefined;
   const remappedLesionBox =
-    !isStl && rawLesionBox ? remapBoxFromCrop(rawLesionBox, cropRect) : undefined;
+    !isStl && validatedRawLesionBox ? remapBoxFromCrop(validatedRawLesionBox, cropRect) : undefined;
   const isGiantArchBox =
     remappedBox &&
     findingType === 'anatomical' &&
@@ -1535,7 +1574,7 @@ function fuseOnnxDetectionsWithFindings(params: {
     }
     const toothNumber = bestToothIou >= 0.25 ? matchedTooth?.toothNumber : undefined;
 
-    const highConfThreshold = mappedType === 'periapical' ? 0.62 : 0.65;
+    const highConfThreshold = mappedType === 'periapical' ? 0.65 : 0.68;
     if (det.confidence < highConfThreshold) continue;
 
     // Skip if any existing finding already covers the exact same box
@@ -1918,28 +1957,6 @@ export async function analyzeVisualExamWithAI(
   let imgWidth = 0;
   let imgHeight = 0;
 
-  const isLikelyMixedContext = /(pediatr|crian[cç]a|denti[cç][aã]o\s+mista|dec[ií]du|6\s*a|7\s*a|8\s*a)/i.test(
-    `${patientContext} ${userQuestion}`
-  );
-  const shouldRunOnnx =
-    !isStl &&
-    fileType !== 'dcm' &&
-    Boolean(dataUrl) &&
-    !isLikelyMixedContext;
-
-  let onnxSettled = !shouldRunOnnx;
-  const onnxPromise = shouldRunOnnx
-    ? runOnnxDentalDetection({ dataUrl }, { confThreshold: 0.28, timeoutMs: 8000 })
-        .catch(() => ({ detections: [] as OnnxDentalDetection[], backend: 'none' as const, elapsedMs: 0 }))
-        .finally(() => {
-          onnxSettled = true;
-        })
-    : Promise.resolve({
-        detections: [] as OnnxDentalDetection[],
-        backend: 'none' as const,
-        elapsedMs: 0,
-      });
-
   if (!isStl && dataUrl) {
     const cropped = await detectAndCropLetterbox(
       dataUrl,
@@ -1966,6 +1983,18 @@ export async function analyzeVisualExamWithAI(
       : aspectRatio >= 1.45
         ? 'panoramica'
         : 'periapical';
+
+  const isLikelyMixedContext = /(pediatr|crian[cç]a|denti[cç][aã]o\s+mista|dec[ií]du|6\s*a|7\s*a|8\s*a)/i.test(
+    `${patientContext} ${userQuestion}`
+  );
+  // Both local ONNX models were trained exclusively on panoramic radiographs (OPG).
+  // Skipping them on periapical/bitewing/intraoral exams avoids wasting ~21MB download + WASM time.
+  const shouldRunOnnx =
+    !isStl &&
+    fileType !== 'dcm' &&
+    guessedModality === 'panoramica' &&
+    Boolean(dataUrl) &&
+    !isLikelyMixedContext;
 
   // Stage 1/2: Anchor teeth (local 32-FDI ONNX or 2-Band arch strips) + Canvas radiopacity physics
   let stage1Segments: RawSegmentationMask[] = [];
@@ -2001,12 +2030,24 @@ export async function analyzeVisualExamWithAI(
       ? runSpecialistDentalAnalysis(aiBase64, guessedModality, signal).catch(() => null)
       : Promise.resolve(null);
 
+  // Start FDI tooth detector first on panoramic exams so it does not compete for bandwidth/WASM init
   const onnxFdiPromise =
-    shouldRunStage1 && croppedDataUrl
-      ? runOnnxFdiToothDetection({ dataUrl: croppedDataUrl }, { confThreshold: 0.35, timeoutMs: 15000 }).catch(
+    shouldRunStage1 && guessedModality === 'panoramica' && croppedDataUrl
+      ? runOnnxFdiToothDetection({ dataUrl: croppedDataUrl }, { confThreshold: 0.22, timeoutMs: 20000 }).catch(
           () => ({ teeth: [], backend: 'none' as const, elapsedMs: 0 })
         )
       : Promise.resolve({ teeth: [], backend: 'none' as const, elapsedMs: 0 });
+
+  let onnxSettled = !shouldRunOnnx;
+  let onnxPromise: Promise<{
+    detections: OnnxDentalDetection[];
+    backend: 'webgpu' | 'wasm' | 'none';
+    elapsedMs: number;
+  }> = Promise.resolve({
+    detections: [] as OnnxDentalDetection[],
+    backend: 'none' as const,
+    elapsedMs: 0,
+  });
 
   if (shouldRunStage1) {
     onProgress?.({
@@ -2023,6 +2064,15 @@ export async function analyzeVisualExamWithAI(
     throwIfAborted(signal);
     onnxFdiBackend = onnxFdiRes.backend;
 
+    // Kick off pathology ONNX after FDI finishes its initial load/inference so both don't starve single-threaded WASM
+    if (shouldRunOnnx && dataUrl) {
+      onnxPromise = runOnnxDentalDetection({ dataUrl }, { confThreshold: 0.35, timeoutMs: 15000 })
+        .catch(() => ({ detections: [] as OnnxDentalDetection[], backend: 'none' as const, elapsedMs: 0 }))
+        .finally(() => {
+          onnxSettled = true;
+        });
+    }
+
     if (remoteSpecialist?.conditions && remoteSpecialist.conditions.length > 0) {
       specialistConditions.push(
         ...remoteSpecialist.conditions.map((c) => {
@@ -2032,13 +2082,14 @@ export async function analyzeVisualExamWithAI(
       );
     }
 
-    if (onnxFdiRes.teeth.length >= 12) {
+    if (onnxFdiRes.teeth.length >= 6) {
       stage1Segments = onnxFdiRes.teeth.map((t) => ({
         box2d: t.box2d,
         toothNumber: t.toothNumber,
+        confidence: t.confidence,
         label: `${t.arch} tooth ${t.toothNumber}`,
       }));
-    } else if (remoteSpecialist?.segments && remoteSpecialist.segments.length >= 12) {
+    } else if (remoteSpecialist?.segments && remoteSpecialist.segments.length >= 6) {
       stage1Segments = remoteSpecialist.segments.map((s) => ({
         box2d: s.box2d,
         mask: s.mask,
@@ -2102,6 +2153,12 @@ export async function analyzeVisualExamWithAI(
         somBase64 = await renderSetOfMarkImage(croppedDataUrl, stage1Teeth, 1536);
       }
     }
+  } else if (shouldRunOnnx && dataUrl) {
+    onnxPromise = runOnnxDentalDetection({ dataUrl }, { confThreshold: 0.35, timeoutMs: 15000 })
+      .catch(() => ({ detections: [] as OnnxDentalDetection[], backend: 'none' as const, elapsedMs: 0 }))
+      .finally(() => {
+        onnxSettled = true;
+      });
   }
 
   // Wait for cached/WebGPU pathology + specialist ONNX hints & map to anatomical teeth/quadrants
@@ -2113,7 +2170,10 @@ export async function analyzeVisualExamWithAI(
   }
   if (shouldRunOnnx) {
     if (!onnxSettled) {
-      await Promise.race([onnxPromise, sleepWithAbort(450, signal)]);
+      await Promise.race([
+        onnxPromise,
+        sleepWithAbort(onnxFdiBackend !== 'none' ? 2000 : 450, signal),
+      ]);
     }
     const anatomicalHints: string[] = [];
     const seenHintKeys = new Set<string>();
@@ -2140,9 +2200,9 @@ export async function analyzeVisualExamWithAI(
       const earlyOnnx = await onnxPromise;
       for (const d of earlyOnnx.detections) {
         const allow =
-          (d.className === 'Periapical Lesion' && d.confidence >= 0.48) ||
-          (d.className === 'Cavity' && d.confidence >= 0.55) ||
-          (d.className === 'Impacted Tooth' && d.confidence >= 0.6);
+          (d.className === 'Periapical Lesion' && d.confidence >= 0.55) ||
+          (d.className === 'Cavity' && d.confidence >= 0.6) ||
+          (d.className === 'Impacted Tooth' && d.confidence >= 0.62);
         if (!allow) continue;
         const loc = mapBoxToHintLoc(d.box2d);
         if (!loc) continue;
@@ -2194,33 +2254,27 @@ export async function analyzeVisualExamWithAI(
     const otherRootTeeth = radiopacityAnalysis.toothSignals
       .filter((s) => s.hasRadiopaqueRootMaterial && s.rootMaterialProfile === 'none')
       .map((s) => s.toothNumber);
-    const apicalDarkTeeth = radiopacityAnalysis.toothSignals
-      .filter((s) => s.hasApicalDarkness)
-      .map((s) => s.toothNumber);
     const lines: string[] = [];
-    if (brightCrownTeeth.length > 0) {
+    // If >10 teeth trip brightCrown simultaneously, the radiograph itself is overexposed/high-contrast;
+    // suppress the hint so Gemini does not hallucinate restorations on healthy enamel.
+    if (brightCrownTeeth.length > 0 && brightCrownTeeth.length <= 10) {
       lines.push(
         `- Dentes com alta radiopacidade coronária física (verifique e reporte restaurações/coroas reais): ${brightCrownTeeth.join(', ')}`
       );
     }
-    if (thinCanalTeeth.length > 0) {
+    if (thinCanalTeeth.length > 0 && thinCanalTeeth.length <= 8) {
       lines.push(
         `- Dentes com material radiopaco fino e linear no conduto radicular (avalie tratamento endodôntico/pino em raiz natural): ${thinCanalTeeth.join(', ')}`
       );
     }
-    if (wideMetallicTeeth.length > 0) {
+    if (wideMetallicTeeth.length > 0 && wideMetallicTeeth.length <= 8) {
       lines.push(
         `- Regiões com radiopacidade intensa e larga na área radicular (verifique visualmente se corresponde a pino/coroa extensa ou parafuso implantar sem raiz natural): ${wideMetallicTeeth.join(', ')}`
       );
     }
-    if (otherRootTeeth.length > 0) {
+    if (otherRootTeeth.length > 0 && otherRootTeeth.length <= 6) {
       lines.push(
         `- Dentes com radiopacidade intrarradicular moderada (verifique canal/pino): ${otherRootTeeth.join(', ')}`
-      );
-    }
-    if (apicalDarkTeeth.length > 0) {
-      lines.push(
-        `- Dentes com hipotransparência/área radiolúcida periapical relativa (verifique lesão apical ou espaço anatômico normal): ${apicalDarkTeeth.join(', ')}`
       );
     }
     if (lines.length > 0) {
@@ -2424,6 +2478,13 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
   let occY = clampCoord(Number(parsed.archGeometry?.occlusalPlaneY) || stage1OccY);
   if (midX < 320 || midX > 680) midX = stage1MidX;
   if (occY < 260 || occY > 740) occY = stage1OccY;
+  // When Stage 1 already anchored permanent panoramic teeth for the Set-of-Mark image,
+  // lock midlineX and occlusalPlaneY to Stage 1 so buildReconciledExamData never
+  // shifts FDI numbering away from the exact badges Gemini just read.
+  if (stage1Teeth.length >= 6 && modality === 'panoramica' && dentitionType === 'permanent') {
+    midX = stage1MidX;
+    occY = stage1OccY;
+  }
 
   const initialRawSegments: RawSegmentationMask[] = stage1Segments;
 
@@ -2479,6 +2540,7 @@ INSTRUÇÕES (seja objetivo para resposta rápida):
     const wideCandidates = radiopacityAnalysis.toothSignals
       .filter(
         (s) =>
+          s.toothNumber % 10 > 2 &&
           s.rootMaterialProfile === 'wide_metallic' &&
           s.rootBrightWidthRatio >= 0.55 &&
           s.rootBrightVerticalCoverage >= 0.40 &&

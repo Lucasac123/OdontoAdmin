@@ -297,3 +297,36 @@ test('parseYoloMultiConditionsOutput decodes [1, 67, N] YOLOv8-seg 31-class dete
   assert.deepEqual(specRes.detections, []);
   assert.equal(specRes.backend, 'none');
 });
+
+test('parseYoloFdiTeethOutput keeps impacted teeth at conf>=0.22 and suppresses nested same-arch duplicates', () => {
+  const meta = {
+    scale: 0.64,
+    padX: 0,
+    padY: 160,
+    inputSize: 640,
+    origW: 1000,
+    origH: 500,
+  };
+  const N = 3;
+  const data = new Float32Array(36 * N);
+  const setVal = (row: number, col: number, v: number) => {
+    data[row * N + col] = v;
+  };
+  // Anchor 0: FDI 38 (class 23) at conf=0.24 (recovered by 0.22 default threshold)
+  setVal(0, 0, 520); setVal(1, 0, 350); setVal(2, 0, 50); setVal(3, 0, 55);
+  setVal(4 + 23, 0, 0.24);
+  // Anchor 1: FDI 16 (class 5) at conf=0.88
+  setVal(0, 1, 200); setVal(1, 1, 260); setVal(2, 1, 44); setVal(3, 1, 90);
+  setVal(4 + 5, 1, 0.88);
+  // Anchor 2: Nested smaller duplicate inside FDI 16 (class 4, FDI 15) at conf=0.41 -> IoMin > 0.72 -> suppressed
+  setVal(0, 2, 200); setVal(1, 2, 265); setVal(2, 2, 28); setVal(3, 2, 60);
+  setVal(4 + 4, 2, 0.41);
+
+  const teeth = parseYoloFdiTeethOutput(data, [1, 36, N], 1000, 500, meta);
+  assert.equal(teeth.length, 2);
+  assert.deepEqual(
+    teeth.map((t) => t.toothNumber).sort((a, b) => a - b),
+    [16, 38]
+  );
+});
+

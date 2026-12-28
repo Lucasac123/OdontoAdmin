@@ -456,6 +456,7 @@ export interface RawSegmentationMask {
   mask?: string;
   label: string;
   toothNumber?: number;
+  confidence?: number;
   touchesCutEdge?: boolean;
 }
 
@@ -524,11 +525,12 @@ function boxInterArea(
   return interW * interH;
 }
 
-function segmentPriorityScore(seg: RawSegmentationMask): [number, number, number, number] {
+function segmentPriorityScore(seg: RawSegmentationMask): [number, number, number, number, number] {
   return [
     seg.touchesCutEdge ? 0 : 1,
     seg.mask ? 1 : 0,
     seg.toothNumber ? 1 : 0,
+    Math.round((seg.confidence ?? 0) * 1000),
     -boxArea(seg.box2d),
   ];
 }
@@ -547,10 +549,12 @@ function pickBetterSegment(a: RawSegmentationMask, b: RawSegmentationMask): RawS
       break;
     }
   }
+  const mergedConfidence = Math.max(winner.confidence ?? 0, loser.confidence ?? 0);
   return {
     ...winner,
     mask: winner.mask || loser.mask,
     toothNumber: winner.toothNumber ?? loser.toothNumber,
+    confidence: mergedConfidence > 0 ? mergedConfidence : undefined,
   };
 }
 
@@ -1038,12 +1042,48 @@ function buildLocalOcclusalPlaneFn(
   };
 }
 
+function findBestCentralIncisorPair(
+  archSegs: RawSegmentationMask[],
+  fallbackMidX: number,
+  maxDeltaFromFallback = 65
+): { left: RawSegmentationMask; right: RawSegmentationMask; mid: number } | null {
+  const slot1 = archSegs
+    .filter((s) => s.toothNumber !== undefined && s.toothNumber >= 11 && s.toothNumber <= 48 && s.toothNumber % 10 === 1)
+    .sort((a, b) => boxCenter(a.box2d).cx - boxCenter(b.box2d).cx);
+
+  let best: { left: RawSegmentationMask; right: RawSegmentationMask; mid: number; score: number } | null = null;
+  for (let i = 0; i < slot1.length - 1; i++) {
+    const a = slot1[i];
+    const b = slot1[i + 1];
+    const ca = boxCenter(a.box2d);
+    const cb = boxCenter(b.box2d);
+    if (Math.abs(ca.cy - cb.cy) > 100) continue;
+    const avgW = ((a.box2d[3] - a.box2d[1]) + (b.box2d[3] - b.box2d[1])) / 2;
+    const gap = Math.max(0, b.box2d[1] - a.box2d[3]);
+    if (gap > Math.max(45, avgW * 1.4)) continue;
+    const mid = (ca.cx + cb.cx) / 2;
+    const dist = Math.abs(mid - fallbackMidX);
+    if (dist > maxDeltaFromFallback) continue;
+    const confBonus = ((a.confidence ?? 0.7) + (b.confidence ?? 0.7)) * 15;
+    const distinctBonus = a.toothNumber !== b.toothNumber ? 8 : 0;
+    const score = confBonus + distinctBonus - dist;
+    if (!best || score > best.score) {
+      best = { left: a, right: b, mid, score };
+    }
+  }
+  return best ? { left: best.left, right: best.right, mid: best.mid } : null;
+}
+
 function refineArchMidlineX(
   archSegs: RawSegmentationMask[],
   leftCentralFdi: number,
   rightCentralFdi: number,
   fallbackMidX: number
 ): number {
+  const pair = findBestCentralIncisorPair(archSegs, fallbackMidX, 65);
+  if (pair) {
+    return pair.mid;
+  }
   const leftCentral = archSegs.find((s) => s.toothNumber === leftCentralFdi);
   const rightCentral = archSegs.find((s) => s.toothNumber === rightCentralFdi);
   if (leftCentral && rightCentral) {
@@ -1063,8 +1103,8 @@ function refineArchMidlineX(
 
 /**
  * Estimates the panoramic dental midline X from anterior central incisor anchors
- * (`11/21` and `41/31`) or central inter-incisal gap near x=500, avoiding posterior
- * asymmetric edentulism bias caused by `(minX + maxX) / 2`.
+ * (`11/21` and `41/31`, mirror-invariant on slot 1) or central inter-incisal gap near x=500,
+ * avoiding posterior asymmetric edentulism bias caused by `(minX + maxX) / 2`.
  */
 export function estimateAnteriorMidlineX(
   segments: RawSegmentationMask[],
@@ -1072,16 +1112,19 @@ export function estimateAnteriorMidlineX(
 ): number {
   if (!segments || segments.length === 0) return fallbackMidX;
 
-  const findPairMid = (aNum: number, bNum: number): number | null => {
-    const a = segments.find((s) => s.toothNumber === aNum);
-    const b = segments.find((s) => s.toothNumber === bNum);
-    if (!a || !b) return null;
-    const mid = (boxCenter(a.box2d).cx + boxCenter(b.box2d).cx) / 2;
-    return mid >= 450 && mid <= 550 ? mid : null;
-  };
+  const upperSegs = segments.filter((s) => {
+    const lbl = s.label.toLowerCase();
+    if (lbl.includes('upper')) return true;
+    if (lbl.includes('lower')) return false;
+    return s.toothNumber !== undefined ? isUpperFdi(s.toothNumber) : boxCenter(s.box2d).cy <= 500;
+  });
+  const lowerSegs = segments.filter((s) => !upperSegs.includes(s));
 
-  const upperPairMid = findPairMid(11, 21);
-  const lowerPairMid = findPairMid(41, 31);
+  const upperPair = findBestCentralIncisorPair(upperSegs, 500, 55);
+  const lowerPair = findBestCentralIncisorPair(lowerSegs, 500, 55);
+  const upperPairMid = upperPair ? upperPair.mid : null;
+  const lowerPairMid = lowerPair ? lowerPair.mid : null;
+
   if (upperPairMid !== null && lowerPairMid !== null) {
     if (Math.abs(upperPairMid - lowerPairMid) <= 45) {
       return clampCoord((upperPairMid + lowerPairMid) / 2);
@@ -1291,21 +1334,8 @@ export function assignFdiWithMissingInfo(
   const rawUpperMidX = refineArchMidlineX(upperRaw, 11, 21, midX);
   const rawLowerMidX = refineArchMidlineX(lowerRaw, 41, 31, midX);
 
-  const upperCentralA = upperRaw.find((s) => s.toothNumber === 11);
-  const upperCentralB = upperRaw.find((s) => s.toothNumber === 21);
-  const upperHasCentralAnchor = Boolean(
-    upperCentralA &&
-      upperCentralB &&
-      Math.abs((boxCenter(upperCentralA.box2d).cx + boxCenter(upperCentralB.box2d).cx) / 2 - midX) <= 55
-  );
-
-  const lowerCentralA = lowerRaw.find((s) => s.toothNumber === 41);
-  const lowerCentralB = lowerRaw.find((s) => s.toothNumber === 31);
-  const lowerHasCentralAnchor = Boolean(
-    lowerCentralA &&
-      lowerCentralB &&
-      Math.abs((boxCenter(lowerCentralA.box2d).cx + boxCenter(lowerCentralB.box2d).cx) / 2 - midX) <= 55
-  );
+  const upperHasCentralAnchor = Boolean(findBestCentralIncisorPair(upperRaw, midX, 55));
+  const lowerHasCentralAnchor = Boolean(findBestCentralIncisorPair(lowerRaw, midX, 55));
 
   const { upperMidX, lowerMidX } = coupleInterArchMidlines({
     upperBoxes: upperRaw.map((s) => s.box2d),
@@ -1347,6 +1377,7 @@ export function assignFdiWithMissingInfo(
       sorted.map((seg) => ({
         box2d: seg.box2d,
         aiToothNumber: seg.toothNumber,
+        aiConfidence: seg.confidence,
         label: seg.label,
       })),
       q,

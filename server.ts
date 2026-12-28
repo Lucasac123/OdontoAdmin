@@ -1120,7 +1120,11 @@ process.on('uncaughtException', (err) => {
       express.static(distPath, {
         setHeaders(res, filePath) {
           const base = path.basename(filePath);
-          if (filePath.includes(`${path.sep}assets${path.sep}`) || /^workbox-.*\.js$/.test(base)) {
+          if (
+            filePath.includes(`${path.sep}assets${path.sep}`) ||
+            filePath.includes(`${path.sep}models${path.sep}`) ||
+            /^workbox-.*\.js$/.test(base)
+          ) {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           } else if (base === "sw.js") {
             res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -1131,6 +1135,13 @@ process.on('uncaughtException', (err) => {
         },
       })
     );
+    app.use((req, res, next) => {
+      if (req.path.startsWith("/models/") || req.path.startsWith("/assets/")) {
+        res.status(404).end();
+        return;
+      }
+      next();
+    });
     app.use((_req, res) => {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(path.join(distPath, 'index.html'));

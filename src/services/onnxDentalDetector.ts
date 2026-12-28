@@ -778,14 +778,35 @@ export function parseYoloOnnxOutput(
   return [];
 }
 
+function boxIoMin1000(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): number {
+  const iy1 = Math.max(a[0], b[0]);
+  const ix1 = Math.max(a[1], b[1]);
+  const iy2 = Math.min(a[2], b[2]);
+  const ix2 = Math.min(a[3], b[3]);
+  const iw = Math.max(0, ix2 - ix1);
+  const ih = Math.max(0, iy2 - iy1);
+  const inter = iw * ih;
+  if (inter <= 0) return 0;
+  const areaA = Math.max(1, (a[2] - a[0]) * (a[3] - a[1]));
+  const areaB = Math.max(1, (b[2] - b[0]) * (b[3] - b[1]));
+  return inter / Math.min(areaA, areaB);
+}
+
 function greedyToothNms(
   dets: OnnxToothDetection[],
-  iouThreshold = 0.5
+  iouThreshold = 0.45
 ): OnnxToothDetection[] {
   const sorted = [...dets].sort((a, b) => b.confidence - a.confidence);
   const kept: OnnxToothDetection[] = [];
   for (const cand of sorted) {
-    const suppressed = kept.some((k) => boxIoU1000(k.box2d, cand.box2d) > iouThreshold);
+    const suppressed = kept.some((k) => {
+      if (boxIoU1000(k.box2d, cand.box2d) > iouThreshold) return true;
+      if (k.arch === cand.arch && boxIoMin1000(k.box2d, cand.box2d) > 0.72) return true;
+      return false;
+    });
     if (!suppressed) {
       kept.push(cand);
     }
@@ -803,7 +824,7 @@ export function parseYoloFdiTeethOutput(
   origW: number,
   origH: number,
   letterboxMeta: LetterboxYoloMeta,
-  confThreshold = 0.3
+  confThreshold = 0.22
 ): OnnxToothDetection[] {
   if (!data || data.length === 0 || !dims || dims.length < 2) return [];
   const meta: LetterboxYoloMeta = {
@@ -947,16 +968,21 @@ async function fetchModelBytesWithCache(
     const isLocal = url.startsWith('/');
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), isLocal ? Math.min(3000, timeoutMs) : timeoutMs);
+      // Local 10–11 MB ONNX models need full timeoutMs on first visit / cold start;
+      // missing local files (404 / SPA HTML fallback) resolve in <100ms anyway.
+      const effectiveTimeout = isLocal ? Math.max(8000, Math.min(25000, timeoutMs)) : timeoutMs;
+      const timer = setTimeout(() => ctrl.abort(), effectiveTimeout);
       const res = await fetch(url, { signal: ctrl.signal });
+      if (!isBinaryResponse(res)) {
+        clearTimeout(timer);
+        continue;
+      }
+      const clone = res.clone();
+      const ab = await res.arrayBuffer();
       clearTimeout(timer);
-      if (isBinaryResponse(res)) {
-        const clone = res.clone();
-        const ab = await res.arrayBuffer();
-        if (ab.byteLength > 100_000) {
-          if (cache) void cache.put(url, clone).catch(() => {});
-          return ab;
-        }
+      if (ab.byteLength > 100_000) {
+        if (cache) void cache.put(url, clone).catch(() => {});
+        return ab;
       }
     } catch {
       // Try next URL if available
@@ -966,31 +992,37 @@ async function fetchModelBytesWithCache(
   return null;
 }
 
+let cachedWasmPathsPromise: Promise<string> | null = null;
+
 async function resolveWasmPaths(): Promise<string> {
-  if (typeof fetch !== 'function') return CDN_ORT_WASM_PATHS;
-  // In Vite dev mode, dynamic import() of files in /public/ throws a Vite transform error;
-  // use CDN in dev and self-hosted /models/ort/ in production builds.
-  const isViteDev =
-    typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
-  if (isViteDev) {
-    return CDN_ORT_WASM_PATHS;
-  }
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2000);
-    const res = await fetch(`${LOCAL_ORT_WASM_PATHS}ort-wasm-simd-threaded.mjs`, {
-      method: 'HEAD',
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    const ct = (res.headers.get('content-type') || '').toLowerCase();
-    if (res.ok && !ct.includes('text/html')) {
-      return LOCAL_ORT_WASM_PATHS;
+  if (cachedWasmPathsPromise) return cachedWasmPathsPromise;
+  cachedWasmPathsPromise = (async () => {
+    if (typeof fetch !== 'function') return CDN_ORT_WASM_PATHS;
+    // In Vite dev mode, dynamic import() of files in /public/ throws a Vite transform error;
+    // use CDN in dev and self-hosted /models/ort/ in production builds.
+    const isViteDev =
+      typeof import.meta !== 'undefined' && Boolean((import.meta as any).env?.DEV);
+    if (isViteDev) {
+      return CDN_ORT_WASM_PATHS;
     }
-  } catch {
-    // Fallback to CDN
-  }
-  return CDN_ORT_WASM_PATHS;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2000);
+      const res = await fetch(`${LOCAL_ORT_WASM_PATHS}ort-wasm-simd-threaded.mjs`, {
+        method: 'HEAD',
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && !ct.includes('text/html')) {
+        return LOCAL_ORT_WASM_PATHS;
+      }
+    } catch {
+      // Fallback to CDN
+    }
+    return CDN_ORT_WASM_PATHS;
+  })();
+  return cachedWasmPathsPromise;
 }
 
 async function createSessionFromBytes(
@@ -998,6 +1030,11 @@ async function createSessionFromBytes(
   modelBytes: ArrayBuffer
 ): Promise<{ session: any; backend: 'webgpu' | 'wasm' }> {
   ort.env.wasm.wasmPaths = await resolveWasmPaths();
+  // Without Cross-Origin-Embedder-Policy (which breaks Firebase Auth popups), SharedArrayBuffer
+  // is unavailable; explicitly pin WASM to 1 thread so ORT never stalls spawning blocked workers.
+  if (typeof globalThis !== 'undefined' && !(globalThis as any).crossOriginIsolated) {
+    ort.env.wasm.numThreads = 1;
+  }
   const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
 
   if (hasWebGpu) {
@@ -1018,6 +1055,8 @@ async function createSessionFromBytes(
   });
   return { session, backend: 'wasm' };
 }
+
+let condModelUnavailable = false;
 
 async function getOrCreateSession(
   ort: any,
@@ -1043,7 +1082,8 @@ async function getOrCreateSession(
       cachedOrtSession = created.session;
       cachedOrtBackend = created.backend;
       return created;
-    } catch {
+    } catch (err) {
+      console.warn('[onnxDentalDetector] Pathology session init failed:', err);
       return { session: null, backend: 'none' as const };
     } finally {
       sessionInitPromise = null;
@@ -1060,6 +1100,9 @@ async function getOrCreateConditionsSession(
   if (cachedCondSession) {
     return { session: cachedCondSession, backend: cachedCondBackend };
   }
+  if (condModelUnavailable) {
+    return { session: null, backend: 'none' };
+  }
   if (condSessionInitPromise) {
     return condSessionInitPromise;
   }
@@ -1068,6 +1111,7 @@ async function getOrCreateConditionsSession(
     try {
       const modelBytes = await fetchModelBytesWithCache([LOCAL_CONDITIONS_MODEL_URL], timeoutMs);
       if (!modelBytes) {
+        condModelUnavailable = true;
         return { session: null, backend: 'none' as const };
       }
       const created = await createSessionFromBytes(ort, modelBytes);
@@ -1105,7 +1149,8 @@ async function getOrCreateFdiSession(
       cachedFdiSession = created.session;
       cachedFdiBackend = created.backend;
       return created;
-    } catch {
+    } catch (err) {
+      console.warn('[onnxDentalDetector] FDI session init failed:', err);
       return { session: null, backend: 'none' as const };
     } finally {
       fdiSessionInitPromise = null;
@@ -1304,7 +1349,7 @@ export async function runOnnxFdiToothDetection(
       const inputName = session.inputNames?.[0] || 'images';
       const isDfine =
         inputName === 'pixel_values' || (session.outputNames && session.outputNames.length >= 2);
-      const confThreshold = options?.confThreshold ?? (isDfine ? 0.25 : 0.35);
+      const confThreshold = options?.confThreshold ?? (isDfine ? 0.25 : 0.22);
 
       if (isDfine) {
         const tensorData = resizeRgbForRtdetr(decoded.rgba, decoded.width, decoded.height, 640);
@@ -1350,7 +1395,8 @@ export async function runOnnxFdiToothDetection(
         elapsedMs: Date.now() - startMs,
       };
     });
-  } catch {
+  } catch (err) {
+    console.warn('[onnxDentalDetector] FDI inference error:', err);
     return {
       teeth: [],
       backend: 'none',

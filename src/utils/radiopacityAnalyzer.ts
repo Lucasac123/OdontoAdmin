@@ -176,7 +176,11 @@ export function analyzeDentalArchRadiopacity(
     const apexStats = computeRegionStats(lums, w, rootX1, apexY1, rootX2, apexY2);
 
     const localBaseLum = Math.min(wholeStats.p50, archP50 + 30);
-    const crownThresh = Math.min(254, Math.max(archP94, localBaseLum + 40));
+    // Physical metal/amalgam/gutta-percha radiopacity sits far above normal enamel (typically >=210/255)
+    // and jumps sharply above the tooth's own dentin median (p98 - p50 >= 54).
+    // Cap the high-percentile (archP95..97) floor at 236..240 so patients with many real metal
+    // crowns/implants (where archP97 itself reaches ~245) do not push the threshold above 255.
+    const crownThresh = Math.min(252, Math.max(206, Math.min(238, archP96 + 14), localBaseLum + 62));
     let crownBrightCount = 0;
     for (let y = crownY1; y <= crownY2; y++) {
       const rowOff = y * w;
@@ -187,8 +191,8 @@ export function analyzeDentalArchRadiopacity(
     const crownHighRadiopacityPct =
       crownStats.count > 0 ? Number((crownBrightCount / crownStats.count).toFixed(4)) : 0;
 
-    const rootThresh = Math.min(254, Math.max(archP93, localBaseLum + 38));
-    const metallicThresh = Math.min(254, Math.max(archP96, localBaseLum + 62));
+    const rootThresh = Math.min(252, Math.max(202, Math.min(236, archP95 + 14), localBaseLum + 58));
+    const metallicThresh = Math.min(253, Math.max(218, Math.min(240, archP97 + 14), localBaseLum + 72));
     let rootBrightCount = 0;
     for (let y = rootY1; y <= rootY2; y++) {
       const rowOff = y * w;
@@ -237,28 +241,47 @@ export function analyzeDentalArchRadiopacity(
     const refBoneLum = Math.max(40, wholeStats.p50, archP50);
     const apicalDarknessRatio = Number((apexStats.mean / refBoneLum).toFixed(3));
 
+    const crownContrastJump = crownStats.p98 - crownStats.p50;
+    const rootContrastJump = rootStats.p98 - rootStats.p50;
+    const rootArchJump = rootStats.p98 - archP50;
+    // Cervical spine ghost shadows superimpose softly over anterior incisors (pos 1..2)
+    const isSpineZone = pos <= 2;
+
+    // A full metallic crown or wide titanium implant can fill >50% of the sampled box,
+    // raising local p50 to metallic levels (so p98 - p50 ~ 0). Detect both sharp partial
+    // radiopacities (p98 - p50) and full-coverage metallic blocks (p50 far above archP50).
+    const isFullCoverageBrightCrown =
+      crownStats.p50 >= Math.max(210, Math.min(235, archP96 + 10)) &&
+      crownStats.p50 - archP50 >= (isSpineZone ? 90 : 75);
+    const isFullCoverageBrightRoot =
+      rootStats.p50 >= Math.max(214, Math.min(235, archP96 + 10)) &&
+      rootStats.p50 - archP50 >= (isSpineZone ? 95 : 75);
+
     const hasBrightCrownRestoration =
       crownHighRadiopacityPct >= 0.055 &&
-      crownStats.p98 >= Math.max(archP95, archP50 + 55);
+      crownStats.p98 >= Math.max(212, Math.min(238, archP95 + 18), archP50 + 68) &&
+      (crownContrastJump >= (isSpineZone ? 68 : 54) || isFullCoverageBrightCrown);
 
     const hasRadiopaqueRootMaterial =
       rootCanalRadiopacityPct >= 0.075 &&
-      Math.max(crownStats.p98, rootStats.p98) >= archP50 + 35;
+      rootStats.p98 >= Math.max(isSpineZone ? 224 : 206, Math.min(236, archP95 + 16), archP50 + 62) &&
+      (rootContrastJump >= (isSpineZone ? 72 : 52) || isFullCoverageBrightRoot);
 
     let rootMaterialProfile: RootMaterialProfile = 'none';
     if (hasRadiopaqueRootMaterial) {
       if (
         metallicWidthRatio >= 0.48 &&
         metallicVerticalCoverage >= 0.45 &&
-        rootStats.p98 >= Math.max(archP95, archP50 + 60)
+        rootStats.p98 >= Math.max(222, Math.min(240, archP97 + 14), archP50 + 75) &&
+        (!isSpineZone || rootArchJump >= 105)
       ) {
         rootMaterialProfile = 'wide_metallic';
-      } else if (rootBrightWidthRatio > 0 && rootBrightWidthRatio <= 0.44) {
+      } else if (rootBrightWidthRatio > 0 && rootBrightWidthRatio <= 0.44 && rootArchJump >= 62) {
         rootMaterialProfile = 'thin_canal';
       }
     }
 
-    const hasApicalDarkness = apexStats.count > 0 && apicalDarknessRatio <= 0.72;
+    const hasApicalDarkness = apexStats.count > 0 && apicalDarknessRatio <= 0.62;
 
     const normW = Math.max(1, nx2 - nx1);
     const normH = Math.max(1, ny2 - ny1);

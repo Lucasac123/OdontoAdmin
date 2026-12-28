@@ -67,3 +67,43 @@ test('analyzeDentalArchRadiopacity detects bright coronal restorations, root can
 
   assert.ok(result.globalBrightBlobs.length >= 1);
 });
+
+test('analyzeDentalArchRadiopacity produces zero false positives on healthy panoramic enamel and anterior nasal-septum shadow', () => {
+  const w = 240;
+  const h = 120;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  // Healthy panoramic bone background (lum=85)
+  fillRectLum(rgba, w, h, 0, 0, w - 1, h - 1, 85);
+
+  const teeth: Array<{ toothNumber: number; box2d: [number, number, number, number] }> = [];
+  // 8 healthy upper teeth with natural enamel crowns (lum=178) and dentin roots (lum=135)
+  [14, 13, 12, 11, 21, 22, 23, 24].forEach((fdi, idx) => {
+    const px1 = 30 + idx * 22;
+    const px2 = px1 + 18;
+    // Root region (y=24..46) dentin lum=135
+    fillRectLum(rgba, w, h, px1, 24, px2, 46, 135);
+    // Crown region (y=46..60) healthy enamel lum=180
+    fillRectLum(rgba, w, h, px1, 46, px2, 60, 180);
+    teeth.push({
+      toothNumber: fdi,
+      box2d: [
+        Math.round((24 / h) * 1000),
+        Math.round((px1 / w) * 1000),
+        Math.round((60 / h) * 1000),
+        Math.round((px2 / w) * 1000),
+      ],
+    });
+  });
+
+  // Add bright cortical nasal septum / cervical spine streak overlapping tooth 11 root (lum=210, not metal)
+  fillRectLum(rgba, w, h, 102, 24, 106, 44, 210);
+
+  const res = analyzeDentalArchRadiopacity(rgba, w, h, teeth, 520);
+  const falseCrowns = res.toothSignals.filter((s) => s.hasBrightCrownRestoration);
+  const falseRoots = res.toothSignals.filter((s) => s.hasRadiopaqueRootMaterial);
+  const falseImplants = res.toothSignals.filter((s) => s.rootMaterialProfile === 'wide_metallic');
+  assert.deepEqual(falseCrowns.map((s) => s.toothNumber), []);
+  assert.deepEqual(falseRoots.map((s) => s.toothNumber), []);
+  assert.deepEqual(falseImplants.map((s) => s.toothNumber), []);
+});
+

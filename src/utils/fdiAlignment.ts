@@ -11,6 +11,7 @@ export const EXPECTED_REL_WIDTH_LOWER = [0.72, 0.76, 0.88, 0.88, 0.90, 1.42, 1.3
 export interface QuadrantToothCandidate {
   box2d: [number, number, number, number];
   aiToothNumber?: number;
+  aiConfidence?: number;
   label?: string;
 }
 
@@ -25,6 +26,7 @@ interface OrderedCandidate {
   dist: number;
   w: number;
   aiToothNumber?: number;
+  aiConfidence?: number;
 }
 
 export function alignQuadrantFdiDP(
@@ -38,6 +40,13 @@ export function alignQuadrantFdiDP(
     return { assignments: [], inferredMissing: [] };
   }
 
+  const isUpper = quadrant === 1 || quadrant === 2;
+  const isSameArchFdi = (fdi?: number): boolean => {
+    if (fdi === undefined || fdi < 11 || fdi > 48) return false;
+    const fq = Math.floor(fdi / 10);
+    return isUpper ? fq === 1 || fq === 2 : fq === 3 || fq === 4;
+  };
+
   let ordered: OrderedCandidate[] = candidates
     .map((c, idx) => {
       const cx = (c.box2d[1] + c.box2d[3]) / 2;
@@ -48,6 +57,7 @@ export function alignQuadrantFdiDP(
         dist: Math.abs(cx - qMidX),
         w,
         aiToothNumber: c.aiToothNumber,
+        aiConfidence: c.aiConfidence,
       };
     })
     .sort((a, b) => a.dist - b.dist);
@@ -56,15 +66,12 @@ export function alignQuadrantFdiDP(
   if (ordered.length > 8) {
     const scored = ordered
       .map((item) => {
-        const hasValidHint =
-          item.aiToothNumber !== undefined &&
-          item.aiToothNumber >= 11 &&
-          item.aiToothNumber <= 48 &&
-          Math.floor(item.aiToothNumber / 10) === quadrant;
+        const hasValidHint = isSameArchFdi(item.aiToothNumber);
         const h = Math.max(8, item.box2d[2] - item.box2d[0]);
+        const confBonus = item.aiConfidence !== undefined ? item.aiConfidence * 500 : 0;
         return {
           item,
-          score: (hasValidHint ? 1000 : 0) + item.w * h,
+          score: (hasValidHint ? 1000 : 0) + confBonus + item.w * h,
         };
       })
       .sort((a, b) => b.score - a.score)
@@ -77,7 +84,6 @@ export function alignQuadrantFdiDP(
   const m = ordered.length;
 
   const isLeftSide = quadrant === 1 || quadrant === 4;
-  const isUpper = quadrant === 1 || quadrant === 2;
   const widthPrior = isUpper ? EXPECTED_REL_WIDTH_UPPER : EXPECTED_REL_WIDTH_LOWER;
   const safeMedianW = Math.max(12, medianW);
   const maxDist = ordered[m - 1].dist;
@@ -105,22 +111,39 @@ export function alignQuadrantFdiDP(
 
     let aiCost = 0;
     const aiNum = item.aiToothNumber;
-    if (aiNum !== undefined && aiNum >= 11 && aiNum <= 48 && Math.floor(aiNum / 10) === quadrant) {
+    if (isSameArchFdi(aiNum) && aiNum !== undefined) {
       const aiSlot = aiNum % 10;
-      const isLandmarkSlot = aiSlot === 1 || aiSlot === 3 || aiSlot === 6;
-      if (aiSlot === slot1Based) aiCost = isLandmarkSlot ? -0.78 : -0.68;
-      else if (Math.abs(aiSlot - slot1Based) === 1) aiCost = 0.14;
-      else aiCost = 0.45;
+      const exactQuad = Math.floor(aiNum / 10) === quadrant;
+      const mirrorFactor = exactQuad ? 1.0 : 0.9;
+      const confScale =
+        item.aiConfidence !== undefined
+          ? Math.max(0.45, Math.min(1.25, item.aiConfidence / 0.72))
+          : 1.0;
+      const weight = mirrorFactor * confScale;
+      const isLandmarkSlot = aiSlot === 1 || aiSlot === 3 || aiSlot === 6 || aiSlot === 8;
+
+      if (aiSlot === slot1Based) {
+        aiCost = (isLandmarkSlot ? -0.82 : -0.7) * weight;
+      } else if (Math.abs(aiSlot - slot1Based) === 1) {
+        aiCost = 0.16 * weight;
+      } else {
+        // Penalize crossing molar/premolar anatomical boundary more strongly
+        const crossesMolarBoundary =
+          (aiSlot >= 6 && slot1Based <= 5) || (aiSlot <= 5 && slot1Based >= 6);
+        aiCost = (crossesMolarBoundary ? 0.65 : 0.48) * weight;
+      }
     }
 
     // Penalize assigning slot 8 (wisdom tooth) when <=7 teeth exist in quadrant and no distal gap precedes the last tooth
     let slot8Penalty = 0;
+    const aiHasSlot8 =
+      isSameArchFdi(aiNum) && aiNum !== undefined && aiNum % 10 === 8 && (item.aiConfidence ?? 0.7) >= 0.6;
     if (
       slot1Based === 8 &&
       m <= 7 &&
       i === m - 1 &&
       edgeGaps[m - 1] <= safeMedianW * 0.65 &&
-      aiNum !== quadrant * 10 + 8
+      !aiHasSlot8
     ) {
       slot8Penalty = 0.55;
     }
@@ -152,7 +175,7 @@ export function alignQuadrantFdiDP(
     const maxS = 8 - (m - 1 - i);
     const gap = edgeGaps[i];
     const expectedSkipped =
-      gap > safeMedianW * 0.58 ? Math.min(3, Math.round(gap / (safeMedianW * 0.95))) : 0;
+      gap > safeMedianW * 0.62 ? Math.min(3, Math.round(gap / (safeMedianW * 1.05))) : 0;
 
     for (let s = minS; s <= maxS; s++) {
       const em = emitCost(i, s);
@@ -160,7 +183,10 @@ export function alignQuadrantFdiDP(
         if (dp[i - 1][prevS] >= INF) continue;
         const skipped = s - prevS - 1;
         const tightGapPenalty = gap <= safeMedianW * 0.40 && skipped > 0 ? 0.70 * skipped : 0;
-        const transCost = 1.05 * Math.abs(skipped - expectedSkipped) + tightGapPenalty;
+        const overSkipPenalty =
+          skipped >= 2 && gap < safeMedianW * 1.85 ? 0.55 * (skipped - 1) : 0;
+        const transCost =
+          1.05 * Math.abs(skipped - expectedSkipped) + tightGapPenalty + overSkipPenalty;
         const cand = dp[i - 1][prevS] + transCost + em;
         if (cand < dp[i][s]) {
           dp[i][s] = cand;

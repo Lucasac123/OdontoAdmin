@@ -639,3 +639,91 @@ test('fuseSpecialistConditionsWithFindings assigns IoMin, drops adult tooth-bud,
   assert.equal(imp?.toothNumber, 26);
   assert.equal(endo?.toothNumber, 14);
 });
+
+test('assignFdiWithMissingInfo un-mirrors fliplr YOLO quadrants and duplicated central incisors cleanly', () => {
+  const segments: Array<{
+    box2d: [number, number, number, number];
+    label: string;
+    toothNumber: number;
+    confidence: number;
+  }> = [];
+
+  // Full 32-tooth panoramic shifted slightly right (true midline = 515),
+  // where YOLO mirrored Q1<->Q2 and duplicated 41 on both lower central incisors.
+  const mid = 515;
+  for (let slot = 1; slot <= 8; slot++) {
+    const q1x1 = mid - slot * 42;
+    segments.push({
+      box2d: [220, q1x1, 440, q1x1 + 36],
+      label: `upper tooth ${20 + slot}`, // mirrored Q2 label on Q1 side
+      toothNumber: 20 + slot,
+      confidence: 0.78,
+    });
+    const q2x1 = mid + (slot - 1) * 42 + 6;
+    segments.push({
+      box2d: [220, q2x1, 440, q2x1 + 36],
+      label: `upper tooth ${10 + slot}`, // mirrored Q1 label on Q2 side
+      toothNumber: 10 + slot,
+      confidence: 0.76,
+    });
+    const q4x1 = mid - slot * 42;
+    segments.push({
+      box2d: [530, q4x1, 760, q4x1 + 36],
+      label: `lower tooth ${slot === 1 ? 41 : 30 + slot}`,
+      toothNumber: slot === 1 ? 41 : 30 + slot,
+      confidence: 0.8,
+    });
+    const q3x1 = mid + (slot - 1) * 42 + 6;
+    segments.push({
+      box2d: [530, q3x1, 760, q3x1 + 36],
+      label: `lower tooth ${40 + slot}`, // duplicated 41 + mirrored Q4 on Q3 side
+      toothNumber: 40 + slot,
+      confidence: 0.75,
+    });
+  }
+
+  const estMid = estimateAnteriorMidlineX(segments, 500);
+  assert.ok(Math.abs(estMid - mid) <= 8, `expected midline near ${mid}, got ${estMid}`);
+
+  const aligned = assignFdiWithMissingInfo(
+    segments,
+    { midlineX: estMid, occlusalPlaneY: 490 },
+    'permanent',
+    'panoramica',
+    []
+  );
+  assert.equal(aligned.teeth.length, 32);
+  assert.deepEqual(aligned.inferredMissingTeeth, []);
+  const nums = aligned.teeth.map((t) => t.toothNumber).sort((a, b) => a - b);
+  assert.equal(nums[0], 11);
+  assert.equal(nums[31], 48);
+  // Verify Q1 is strictly on left of midline and Q2 on right
+  const t11 = aligned.teeth.find((t) => t.toothNumber === 11)!;
+  const t21 = aligned.teeth.find((t) => t.toothNumber === 21)!;
+  const t41 = aligned.teeth.find((t) => t.toothNumber === 41)!;
+  const t31 = aligned.teeth.find((t) => t.toothNumber === 31)!;
+  assert.ok((t11.box2d[1] + t11.box2d[3]) / 2 < estMid);
+  assert.ok((t21.box2d[1] + t21.box2d[3]) / 2 > estMid);
+  assert.ok((t41.box2d[1] + t41.box2d[3]) / 2 < estMid);
+  assert.ok((t31.box2d[1] + t31.box2d[3]) / 2 > estMid);
+});
+
+test('alignQuadrantFdiDP skips only 1 slot across a single missing premolar gap', () => {
+  // Q2 with 21, 22, 23, 24, [missing 25 gap ~1.15 tooth widths], 26, 27
+  const candidates = [
+    { box2d: [220, 505, 440, 543] as [number, number, number, number], aiToothNumber: 21, aiConfidence: 0.85 },
+    { box2d: [220, 548, 440, 586] as [number, number, number, number], aiToothNumber: 22, aiConfidence: 0.82 },
+    { box2d: [220, 591, 440, 629] as [number, number, number, number], aiToothNumber: 23, aiConfidence: 0.84 },
+    { box2d: [220, 634, 440, 672] as [number, number, number, number], aiToothNumber: 24, aiConfidence: 0.78 },
+    // 1-tooth gap of ~48px (medianW=38 -> gap/medianW = 1.26 < 1.85), no wisdom tooth
+    { box2d: [220, 720, 440, 766] as [number, number, number, number], aiToothNumber: 26, aiConfidence: 0.72 },
+    { box2d: [220, 770, 440, 814] as [number, number, number, number], aiToothNumber: 27, aiConfidence: 0.74 },
+  ];
+  const aligned = alignQuadrantFdiDP(candidates, 2, 500, 340, 38);
+  assert.deepEqual(
+    aligned.assignments.map((a) => a.toothNumber),
+    [21, 22, 23, 24, 26, 27]
+  );
+  assert.deepEqual(aligned.inferredMissing, [25]);
+});
+
