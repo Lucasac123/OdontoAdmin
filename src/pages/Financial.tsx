@@ -57,14 +57,17 @@ import {
 } from '../components/print/templates/CommissionReportPrint';
 import { formatDateBR, translatePaymentMethod } from '../utils/printUtils';
 import {
+  allocatePatientLabCosts,
+  calculateCardFeeBreakdown,
+  calculateClinicValuation,
   calculateMoMChange,
+  calculateMonthlyFinancialSummary,
   extractPatientLegalPayer,
   FINANCE_EXPENSE_CATEGORIES,
   FINANCE_INCOME_CATEGORIES,
   getFinanceCashMonth,
   getFinanceDueMonth,
   getPreviousYearMonth,
-  getYearMonth,
   isFinanceOverdue,
   isFinancePaid,
   stripUndefined,
@@ -79,6 +82,7 @@ import {
   getDentistDistributionPercentage,
   getPaidRepasseByDentistInMonth,
   isValidCommissionMode,
+  parseLocaleDecimal,
   roundCurrency,
 } from '../utils/repasseUtils';
 
@@ -87,12 +91,6 @@ const DEFAULT_SPLITS: SplitCategory[] = [
   { id: '2', name: 'Clínica', percentage: 30 },
   { id: '3', name: 'Laboratório', percentage: 20 },
 ];
-
-const VARIABLE_EXPENSE_CATEGORIES = new Set([
-  'Materiais Odontológicos',
-  'Laboratório / Prótese',
-  'Repasse / Comissões',
-]);
 
 interface PatientLookup {
   name: string;
@@ -398,16 +396,17 @@ export const Financial: React.FC = () => {
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!auth.currentUser || !newFinance.description || !newFinance.amount) return;
-    const parsedAmount = parseFloat(newFinance.amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) return;
+    const parsedAmount = roundCurrency(parseLocaleDecimal(newFinance.amount));
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
 
     const isPaid = newFinance.paymentStatus === 'pago';
-    const feePct =
-      newFinance.type === 'income'
-        ? Math.max(0, parseFloat(newFinance.feePercent || '0') || 0)
-        : 0;
-    const feeAmt = Number(((parsedAmount * feePct) / 100).toFixed(2));
-    const netAmt = Number((parsedAmount - feeAmt).toFixed(2));
+    const rawFeePct =
+      newFinance.type === 'income' ? parseLocaleDecimal(newFinance.feePercent || '0') : 0;
+    const {
+      feePercent: feePct,
+      feeAmount: feeAmt,
+      netAmount: netAmt,
+    } = calculateCardFeeBreakdown(parsedAmount, rawFeePct);
 
     const payload = stripUndefined({
       dentistId: auth.currentUser.uid,
@@ -632,68 +631,44 @@ export const Financial: React.FC = () => {
   };
 
   // --- Cash Basis (Paid) vs Accrual/Forecast (Pending) Calculations ---
-  const paidIncomesInMonth = finances.filter(
-    f => f.type === 'income' && isFinancePaid(f) && getFinanceCashMonth(f) === selectedMonth
+  const {
+    paidIncomesInMonth,
+    paidExpensesInMonth,
+    pendingReceivablesInMonth,
+    pendingPayablesInMonth,
+    overdueReceivables,
+    financesInMonth,
+    totalIncome,
+    totalCardFees,
+    netOperationalIncome,
+    totalExpense,
+    balance,
+    totalPendingReceivable,
+    totalPendingPayable,
+    totalOverdueAmount,
+    projectedBalance,
+    dreVariableCosts,
+    dreFixedCosts,
+    dreContributionMargin,
+    dreContributionPercent,
+    dreEbitda,
+    dreEbitdaPercent,
+  } = useMemo(
+    () => calculateMonthlyFinancialSummary(finances, selectedMonth),
+    [finances, selectedMonth]
   );
-  const paidExpensesInMonth = finances.filter(
-    f => f.type === 'expense' && isFinancePaid(f) && getFinanceCashMonth(f) === selectedMonth
-  );
-
-  const pendingReceivablesInMonth = finances.filter(
-    f => f.type === 'income' && !isFinancePaid(f) && getFinanceDueMonth(f) === selectedMonth
-  );
-  const pendingPayablesInMonth = finances.filter(
-    f => f.type === 'expense' && !isFinancePaid(f) && getFinanceDueMonth(f) === selectedMonth
-  );
-  const overdueReceivables = finances.filter(f => f.type === 'income' && isFinanceOverdue(f));
-
-  const totalIncome = paidIncomesInMonth.reduce((acc, curr) => acc + curr.amount, 0);
-  const totalCardFees = paidIncomesInMonth.reduce(
-    (acc, curr) => acc + (Number(curr.feeAmount) || 0),
-    0
-  );
-  const netOperationalIncome = totalIncome - totalCardFees;
-  const totalExpense = paidExpensesInMonth.reduce((acc, curr) => acc + curr.amount, 0);
-  const balance = netOperationalIncome - totalExpense;
-
-  const totalPendingReceivable = pendingReceivablesInMonth.reduce(
-    (acc, curr) => acc + curr.amount,
-    0
-  );
-  const totalPendingPayable = pendingPayablesInMonth.reduce((acc, curr) => acc + curr.amount, 0);
-  const totalOverdueAmount = overdueReceivables.reduce((acc, curr) => acc + curr.amount, 0);
-  const projectedBalance = balance + totalPendingReceivable - totalPendingPayable;
-
-  // DRE Gerencial Calculations
-  const dreVariableCosts = paidExpensesInMonth
-    .filter(f => f.category && VARIABLE_EXPENSE_CATEGORIES.has(f.category))
-    .reduce((acc, curr) => acc + curr.amount, 0);
-  const dreFixedCosts = totalExpense - dreVariableCosts;
-  const dreContributionMargin = netOperationalIncome - dreVariableCosts;
-  const dreContributionPercent =
-    netOperationalIncome > 0 ? (dreContributionMargin / netOperationalIncome) * 100 : 0;
-  const dreEbitda = dreContributionMargin - dreFixedCosts;
-  const dreEbitdaPercent = totalIncome > 0 ? (dreEbitda / totalIncome) * 100 : 0;
 
   // Previous month MoM real comparison
   const prevMonth = getPreviousYearMonth(selectedMonth);
   const prevMonthIncome = finances
     .filter(f => f.type === 'income' && isFinancePaid(f) && getFinanceCashMonth(f) === prevMonth)
-    .reduce((acc, curr) => acc + curr.amount, 0);
+    .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
   const prevMonthExpense = finances
     .filter(f => f.type === 'expense' && isFinancePaid(f) && getFinanceCashMonth(f) === prevMonth)
-    .reduce((acc, curr) => acc + curr.amount, 0);
+    .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
 
   const incomeMoM = calculateMoMChange(totalIncome, prevMonthIncome);
   const expenseMoM = calculateMoMChange(totalExpense, prevMonthExpense);
-
-  // History list includes paid items in selectedMonth OR pending items due in selectedMonth
-  const financesInMonth = finances.filter(f => {
-    if (isFinancePaid(f)) {
-      return getFinanceCashMonth(f) === selectedMonth;
-    }
-    return getFinanceDueMonth(f) === selectedMonth || getYearMonth(f.date) === selectedMonth;
-  });
 
   const filteredFinances = (() => {
     if (filter === 'overdue') {
@@ -810,20 +785,7 @@ export const Financial: React.FC = () => {
 
   // --- Production-based Dentist Commission Breakdown ---
   const dentistProductionMap = useMemo(() => {
-    // Map patientId -> lab expense total in selectedMonth (paid or due in month) to avoid double counting
-    const labCostByPatient: Record<string, number> = {};
-    financesInMonth
-      .filter(f => f.type === 'expense' && f.category === 'Laboratório / Prótese' && f.patientId)
-      .forEach(f => {
-        labCostByPatient[f.patientId!] = (labCostByPatient[f.patientId!] || 0) + f.amount;
-      });
-
-    const patientIncomeCounts: Record<string, number> = {};
-    paidIncomesInMonth.forEach(f => {
-      if (f.patientId) {
-        patientIncomeCounts[f.patientId] = (patientIncomeCounts[f.patientId] || 0) + 1;
-      }
-    });
+    const allocatedLabByIncomeId = allocatePatientLabCosts(paidIncomesInMonth, financesInMonth);
 
     const map: Record<
       string,
@@ -857,16 +819,11 @@ export const Financial: React.FC = () => {
       const execId = f.responsibleDentistId || patientObj?.responsibleDentistId;
       if (!execId || !map[execId]) return;
       const dentist = dentists.find(d => d.id === execId);
-      const pct = dentist?.commissionPercentage || 0;
-      const fee = Number(f.feeAmount) || 0;
-      const labFromField = Number(f.labCostDeduction) || 0;
-      const labFromPatient =
-        f.patientId && patientIncomeCounts[f.patientId]
-          ? (labCostByPatient[f.patientId] || 0) / patientIncomeCounts[f.patientId]
-          : 0;
-      const labCost = labFromField > 0 ? labFromField : labFromPatient;
-      const netBase = Math.max(0, f.amount - fee - labCost);
-      const commissionAmount = Number(((netBase * pct) / 100).toFixed(2));
+      const pct = clampPercent(Number(dentist?.commissionPercentage) || 0);
+      const fee = Math.max(0, Number(f.feeAmount) || 0);
+      const labCost = allocatedLabByIncomeId[f.id] || 0;
+      const netBase = roundCurrency(Math.max(0, (Number(f.amount) || 0) - fee - labCost));
+      const commissionAmount = roundCurrency((netBase * pct) / 100);
       const settled = Boolean(f.commissionSettled);
 
       map[execId].items.push({
@@ -882,13 +839,15 @@ export const Financial: React.FC = () => {
         settled,
       });
       map[execId].sourceFinances.push(f);
-      map[execId].totalGross += f.amount;
-      map[execId].totalFees += fee;
-      map[execId].totalLab += labCost;
-      map[execId].totalBase += netBase;
-      map[execId].totalCommission += commissionAmount;
+      map[execId].totalGross = roundCurrency(map[execId].totalGross + (Number(f.amount) || 0));
+      map[execId].totalFees = roundCurrency(map[execId].totalFees + fee);
+      map[execId].totalLab = roundCurrency(map[execId].totalLab + labCost);
+      map[execId].totalBase = roundCurrency(map[execId].totalBase + netBase);
+      map[execId].totalCommission = roundCurrency(map[execId].totalCommission + commissionAmount);
       if (!settled) {
-        map[execId].pendingCommission += commissionAmount;
+        map[execId].pendingCommission = roundCurrency(
+          map[execId].pendingCommission + commissionAmount
+        );
       }
     });
 
@@ -901,8 +860,8 @@ export const Financial: React.FC = () => {
   );
 
   const dentistPoolInfo = useMemo(
-    () => calculateDentistPoolInfo(totalIncome, splits),
-    [totalIncome, splits]
+    () => calculateDentistPoolInfo(netOperationalIncome, splits),
+    [netOperationalIncome, splits]
   );
 
   const getDentistSummary = (dentist: Dentist) => {
@@ -1025,7 +984,10 @@ export const Financial: React.FC = () => {
     }
   };
 
-  const totalPercentage = splits.reduce((acc, curr) => acc + curr.percentage, 0);
+  const totalPercentage = roundCurrency(
+    splits.reduce((acc, curr) => acc + (Number(curr.percentage) || 0), 0)
+  );
+  const isSplitsTotal100 = Math.abs(totalPercentage - 100) < 0.01;
 
   // Cash-basis chart for last 6 months ending at selectedMonth
   const chartData = React.useMemo(() => {
@@ -1049,8 +1011,15 @@ export const Financial: React.FC = () => {
       if (!isFinancePaid(f)) return;
       const monthKey = getFinanceCashMonth(f);
       if (months[monthKey]) {
-        if (f.type === 'income') months[monthKey].income += f.amount;
-        else months[monthKey].expense += f.amount;
+        if (f.type === 'income') {
+          months[monthKey].income = roundCurrency(
+            months[monthKey].income + (Number(f.amount) || 0)
+          );
+        } else {
+          months[monthKey].expense = roundCurrency(
+            months[monthKey].expense + (Number(f.amount) || 0)
+          );
+        }
       }
     });
 
@@ -1064,7 +1033,7 @@ export const Financial: React.FC = () => {
         {
           id: Date.now().toString(),
           name: newSplit.name,
-          percentage: Number(newSplit.percentage),
+          percentage: clampPercent(Number(newSplit.percentage)),
         },
       ]);
       setIsAddingSplit(false);
@@ -1082,11 +1051,13 @@ export const Financial: React.FC = () => {
   };
 
   const adjustTo100 = (id: string) => {
-    const currentTotal = splits.reduce((acc, curr) => acc + curr.percentage, 0);
-    const diff = 100 - currentTotal;
+    const currentTotal = roundCurrency(
+      splits.reduce((acc, curr) => acc + (Number(curr.percentage) || 0), 0)
+    );
+    const diff = roundCurrency(100 - currentTotal);
     persistSplits(
       splits.map(s =>
-        s.id === id ? { ...s, percentage: Math.max(0, s.percentage + diff) } : s
+        s.id === id ? { ...s, percentage: clampPercent(roundCurrency(s.percentage + diff)) } : s
       )
     );
   };
@@ -1152,7 +1123,7 @@ export const Financial: React.FC = () => {
             ? {
                 ...s,
                 name: editSplitData.name,
-                percentage: Number(editSplitData.percentage),
+                percentage: clampPercent(Number(editSplitData.percentage)),
               }
             : s
         )
@@ -1162,48 +1133,24 @@ export const Financial: React.FC = () => {
   };
 
   // --- Realistic Clinic Valuation ---
-  const paidFinancesAllTime = finances.filter(f => isFinancePaid(f));
-  const totalAllTimeIncome = paidFinancesAllTime
-    .filter(f => f.type === 'income')
-    .reduce((acc, curr) => acc + curr.amount - (Number(curr.feeAmount) || 0), 0);
-  const totalAllTimeExpense = paidFinancesAllTime
-    .filter(f => f.type === 'expense')
-    .reduce((acc, curr) => acc + curr.amount, 0);
-  const totalAllTimeNetProfit = totalAllTimeIncome - totalAllTimeExpense;
-
-  const firstFinanceDate = (() => {
-    if (valuationStartDate) {
-      const [y, m] = valuationStartDate.split('-').map(Number);
-      if (y && m) return new Date(y, m - 1, 1);
-    }
-    if (paidFinancesAllTime.length > 0) {
-      const earliest = paidFinancesAllTime.reduce((min, cur) =>
-        toLocalDateString(cur.paidAt || cur.date) < toLocalDateString(min.paidAt || min.date)
-          ? cur
-          : min
-      );
-      const ymd = toLocalDateString(earliest.paidAt || earliest.date);
-      const [y, m] = ymd.split('-').map(Number);
-      return new Date(y, m - 1, 1);
-    }
-    return new Date();
-  })();
-
-  const nowDate = new Date();
-  const monthsSinceStart = Math.max(
-    1,
-    (nowDate.getFullYear() - firstFinanceDate.getFullYear()) * 12 +
-      (nowDate.getMonth() - firstFinanceDate.getMonth()) +
-      1
+  const {
+    averageMonthlyNetProfit,
+    operationalValuation,
+    companyValuation,
+  } = useMemo(
+    () =>
+      calculateClinicValuation({
+        finances,
+        inventoryValue,
+        assetsValue,
+        inventoryAssetsValue,
+        valuationStartDate,
+        valuationMultiple,
+      }),
+    [finances, inventoryValue, assetsValue, inventoryAssetsValue, valuationStartDate, valuationMultiple]
   );
-
-  const averageMonthlyNetProfit = totalAllTimeNetProfit / monthsSinceStart;
-  const annualizedNetProfit = Math.max(0, averageMonthlyNetProfit * 12);
-  const tangibleAssetsTotal = inventoryValue + assetsValue + inventoryAssetsValue;
-  const operationalValuation = annualizedNetProfit * valuationMultiple;
-  const companyValuation = tangibleAssetsTotal + operationalValuation;
   const displayedNetProfitAvg =
-    valuationMode === 'monthly' ? averageMonthlyNetProfit : averageMonthlyNetProfit * 12;
+    valuationMode === 'monthly' ? averageMonthlyNetProfit : roundCurrency(averageMonthlyNetProfit * 12);
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -2453,7 +2400,7 @@ export const Financial: React.FC = () => {
                             {new Intl.NumberFormat('pt-BR', {
                               style: 'currency',
                               currency: 'BRL',
-                            }).format((totalIncome * split.percentage) / 100)}
+                            }).format(roundCurrency((netOperationalIncome * split.percentage) / 100))}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -2499,18 +2446,18 @@ export const Financial: React.FC = () => {
               <div className="pt-6 border-t border-zinc-100 dark:border-zinc-800">
                 <div
                   className={`flex items-center justify-center gap-2.5 px-5 py-3 rounded-xl text-xs font-medium tabular-nums transition-colors ${
-                    totalPercentage === 100
+                    isSplitsTotal100
                       ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
                       : 'bg-red-500/10 text-red-600 border border-red-500/20'
                   }`}
                 >
-                  {totalPercentage === 100 ? (
+                  {isSplitsTotal100 ? (
                     <Check className="w-4 h-4" />
                   ) : (
                     <AlertTriangle className="w-4 h-4" />
                   )}
                   Total: {totalPercentage}%
-                  {totalPercentage !== 100 && (
+                  {!isSplitsTotal100 && (
                     <span className="ml-1 opacity-70">(Ajuste para 100%)</span>
                   )}
                 </div>
@@ -2524,7 +2471,7 @@ export const Financial: React.FC = () => {
             onChangeCommissionMode={handleChangeCommissionMode}
             dentistProductionMap={dentistProductionMap}
             splits={splits}
-            totalIncome={totalIncome}
+            totalIncome={netOperationalIncome}
             paidRepasseByDentist={paidRepasseByDentist}
             onUpdateDentistField={handleUpdateDentistField}
             onAdjustDistributionTo100={adjustDentistDistributionTo100}

@@ -14,7 +14,14 @@ import { PrintHeader } from '../print/PrintHeader';
 import { PrintFooter } from '../print/PrintFooter';
 import { googleSlidesService } from '../../services/googleSlidesService';
 import { extractFindingsFromOdontogram, extractFindingsFromPeriogram, matchFindingWithTemplates } from '../../services/clinicalSyncService';
-import { addMonthsLocal, extractPatientLegalPayer, stripUndefined, toLocalDateString } from '../../utils/financeUtils';
+import {
+  addMonthsLocal,
+  calculateCardFeeBreakdown,
+  extractPatientLegalPayer,
+  isCardPaymentMethod,
+  stripUndefined,
+  toLocalDateString,
+} from '../../utils/financeUtils';
 
 export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
   const [proposals, setProposals] = useState<TreatmentProposal[]>([]);
@@ -422,17 +429,14 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
 
     // 3. Create down payment + installment plan entries in finances
     const groupId = `inst_${proposal.id}_${Date.now()}`;
-    const feePct = Math.max(0, parseFloat(approvalConfig.feePercent || '0') || 0);
+    const feePct = Math.min(100, Math.max(0, parseFloat(approvalConfig.feePercent || '0') || 0));
 
     if (downPayment > 0) {
-      const downFeePct =
-        approvalConfig.downPaymentMethod === 'credit_card' ||
-        approvalConfig.downPaymentMethod === 'debit_card' ||
-        approvalConfig.downPaymentMethod === 'card'
-          ? feePct
-          : 0;
-      const downFeeAmt = Number(((downPayment * downFeePct) / 100).toFixed(2));
-      const downNet = Number((downPayment - downFeeAmt).toFixed(2));
+      const downFeePct = isCardPaymentMethod(approvalConfig.downPaymentMethod) ? feePct : 0;
+      const { feeAmount: downFeeAmt, netAmount: downNet } = calculateCardFeeBreakdown(
+        downPayment,
+        downFeePct
+      );
       const paidNow = approvalConfig.downPaymentPaidNow;
       const downDate = approvalConfig.downPaymentDate || toLocalDateString();
 
@@ -466,9 +470,12 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
       );
     }
 
+    const instFeePct = isCardPaymentMethod(approvalConfig.installmentMethod) ? feePct : 0;
     for (const inst of installments) {
-      const feeAmt = Number(((inst.amount * feePct) / 100).toFixed(2));
-      const netAmt = Number((inst.amount - feeAmt).toFixed(2));
+      const { feeAmount: feeAmt, netAmount: netAmt } = calculateCardFeeBreakdown(
+        inst.amount,
+        instFeePct
+      );
       addSyncTask(
         addDoc(
           collection(db, 'finances'),
@@ -478,7 +485,7 @@ export const TreatmentPlanTab = ({ patient }: { patient: Patient }) => {
             responsibleDentistId: approvalConfig.responsibleDentistId || null,
             amount: inst.amount,
             grossAmount: inst.amount,
-            feePercent: feePct,
+            feePercent: instFeePct,
             feeAmount: feeAmt,
             netAmount: netAmt,
             date: inst.dueDate,

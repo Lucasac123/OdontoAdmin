@@ -7,6 +7,7 @@ import { PrintFooter } from '../PrintFooter';
 import {
   calculateProcedurePricing,
   computeActualMarginPercent,
+  getExpenseMonthlyEquivalent,
 } from '../../../utils/pricingUtils';
 
 export interface PricingReportPrintProps {
@@ -131,47 +132,60 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
               <thead>
                 <tr className="bg-slate-50 border-b-[1.5px] border-slate-800 text-[8.5px] uppercase tracking-wider text-slate-600">
                   <th className="py-2 px-2 font-bold">Despesa</th>
-                  <th className="py-2 px-2 font-bold text-center w-24">Tipo</th>
+                  <th className="py-2 px-2 font-bold text-center w-20">Tipo</th>
                   <th className="py-2 px-2 font-bold text-center w-24">Periodicidade</th>
-                  <th className="py-2 px-2 font-bold text-right w-28">Valor Médio</th>
+                  <th className="py-2 px-2 font-bold text-right w-24">Valor Médio</th>
+                  <th className="py-2 px-2 font-bold text-right w-28">Equiv. Mensal</th>
                 </tr>
               </thead>
               <tbody>
                 {expenses.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6 text-center italic text-slate-400">
+                    <td colSpan={5} className="p-6 text-center italic text-slate-400">
                       Nenhum custo cadastrado.
                     </td>
                   </tr>
                 ) : (
-                  expenses.map((exp) => (
-                    <tr key={exp.id} className="border-b border-slate-200 avoid-break">
-                      <td className="py-2 px-2 font-semibold text-slate-900">{exp.name}</td>
-                      <td className="py-2 px-2 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[8px] font-bold uppercase border ${
-                            exp.costType === 'variable'
-                              ? 'bg-orange-50 text-orange-800 border-orange-200'
-                              : 'bg-blue-50 text-blue-800 border-blue-200'
-                          }`}
-                        >
-                          {exp.costType === 'variable' ? 'Variável' : 'Fixo'}
-                        </span>
-                      </td>
-                      <td className="py-2 px-2 text-center text-slate-600">
-                        {PERIODICITY_LABELS[exp.periodicity] || exp.periodicity}
-                      </td>
-                      <td className="py-2 px-2 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
-                        {formatCurrencyBRL((exp.minValue + exp.maxValue) / 2)}
-                      </td>
-                    </tr>
-                  ))
+                  expenses.map((exp) => {
+                    const monthlyEq = getExpenseMonthlyEquivalent({
+                      minValue: exp.minValue,
+                      maxValue: exp.maxValue,
+                      periodicity: exp.periodicity as any,
+                    });
+                    return (
+                      <tr key={exp.id} className="border-b border-slate-200 avoid-break">
+                        <td className="py-2 px-2 font-semibold text-slate-900">{exp.name}</td>
+                        <td className="py-2 px-2 text-center">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[8px] font-bold uppercase border ${
+                              exp.costType === 'variable'
+                                ? 'bg-orange-50 text-orange-800 border-orange-200'
+                                : 'bg-blue-50 text-blue-800 border-blue-200'
+                            }`}
+                          >
+                            {exp.costType === 'variable' ? 'Variável' : 'Fixo'}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 text-center text-slate-600">
+                          {PERIODICITY_LABELS[exp.periodicity] || exp.periodicity}
+                        </td>
+                        <td className="py-2 px-2 text-right font-mono text-slate-600 whitespace-nowrap">
+                          {formatCurrencyBRL((exp.minValue + exp.maxValue) / 2)}
+                        </td>
+                        <td className="py-2 px-2 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
+                          {exp.periodicity === 'one-time' || exp.periodicity === 'once'
+                            ? '— (Pontual)'
+                            : formatCurrencyBRL(monthlyEq)}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
               <tfoot>
                 <tr className="border-t border-slate-300 bg-slate-50/70">
                   <td
-                    colSpan={3}
+                    colSpan={4}
                     className="py-1.5 px-2 text-right text-[9px] font-bold uppercase tracking-wider text-slate-600"
                   >
                     Subtotal Despesas Operacionais / Mês
@@ -182,7 +196,7 @@ export const PricingReportPrint: React.FC<PricingReportPrintProps> = ({
                 </tr>
                 <tr className="border-t-[1.5px] border-slate-800 bg-slate-50">
                   <td
-                    colSpan={3}
+                    colSpan={4}
                     className="py-2.5 px-2 text-right text-[9.5px] font-black uppercase tracking-wider text-slate-700"
                   >
                     Custo Mensal Total (com Provisões)

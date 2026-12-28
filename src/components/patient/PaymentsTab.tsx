@@ -39,6 +39,7 @@ import { usePrint } from '../../context/PrintContext';
 import { ReceiptPrint } from '../print/templates/ReceiptPrint';
 import { formatDateBR } from '../../utils/printUtils';
 import {
+  calculateCardFeeBreakdown,
   extractPatientLegalPayer,
   isFinanceOverdue,
   isFinancePaid,
@@ -233,15 +234,19 @@ export const PaymentsTab: React.FC<{ patient: Patient }> = ({ patient }) => {
     }
 
     const isPaid = formData.paymentStatus === 'pago';
-    const feePct = Math.max(0, parseFloat(formData.feePercent || '0') || 0);
-    const feeAmt = Number(((amount * feePct) / 100).toFixed(2));
-    const netAmt = Number((amount - feeAmt).toFixed(2));
+    const rawFeePct = parseFloat((formData.feePercent || '0').replace(',', '.')) || 0;
+    const {
+      grossAmount: safeAmount,
+      feePercent: feePct,
+      feeAmount: feeAmt,
+      netAmount: netAmt,
+    } = calculateCardFeeBreakdown(amount, rawFeePct);
 
     const paymentData = stripUndefined({
       dentistId: auth.currentUser.uid,
       patientId: patient.id,
-      amount,
-      grossAmount: amount,
+      amount: safeAmount,
+      grossAmount: safeAmount,
       feePercent: feePct,
       feeAmount: feeAmt,
       netAmount: netAmt,

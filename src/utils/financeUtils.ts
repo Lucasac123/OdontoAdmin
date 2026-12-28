@@ -182,3 +182,319 @@ export function extractPatientLegalPayer(
 
   return { payerName, payerCpf };
 }
+
+export const VARIABLE_EXPENSE_CATEGORIES = new Set<string>([
+  'Materiais Odontológicos',
+  'Laboratório / Prótese',
+  'Repasse / Comissões',
+]);
+
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Math.sign(value) * 1e-9) * 100) / 100;
+}
+
+export function isCardPaymentMethod(method?: string | null): boolean {
+  return method === 'credit_card' || method === 'debit_card' || method === 'card';
+}
+
+export function calculateCardFeeBreakdown(
+  amount: number,
+  feePercent: number
+): { grossAmount: number; feePercent: number; feeAmount: number; netAmount: number } {
+  const grossAmount = roundMoney(Math.max(0, Number(amount) || 0));
+  const clampedPct = Math.min(100, Math.max(0, Number(feePercent) || 0));
+  const feeAmount = roundMoney((grossAmount * clampedPct) / 100);
+  const netAmount = roundMoney(Math.max(0, grossAmount - feeAmount));
+  return {
+    grossAmount,
+    feePercent: clampedPct,
+    feeAmount,
+    netAmount,
+  };
+}
+
+export interface MonthlyFinancialSummary {
+  paidIncomesInMonth: Finance[];
+  paidExpensesInMonth: Finance[];
+  pendingReceivablesInMonth: Finance[];
+  pendingPayablesInMonth: Finance[];
+  overdueReceivables: Finance[];
+  financesInMonth: Finance[];
+  totalIncome: number;
+  totalCardFees: number;
+  netOperationalIncome: number;
+  totalExpense: number;
+  balance: number;
+  totalPendingReceivable: number;
+  totalPendingCardFees: number;
+  netPendingReceivable: number;
+  totalPendingPayable: number;
+  totalOverdueAmount: number;
+  projectedBalance: number;
+  dreVariableCosts: number;
+  dreFixedCosts: number;
+  dreContributionMargin: number;
+  dreContributionPercent: number;
+  dreEbitda: number;
+  dreEbitdaPercent: number;
+}
+
+/**
+ * Single source of truth for cash-basis monthly financial KPIs, forecast, and DRE.
+ */
+export function calculateMonthlyFinancialSummary(
+  finances: Finance[],
+  selectedMonth: string,
+  todayYmd = toLocalDateString()
+): MonthlyFinancialSummary {
+  const paidIncomesInMonth = finances.filter(
+    f => f.type === 'income' && isFinancePaid(f) && getFinanceCashMonth(f) === selectedMonth
+  );
+  const paidExpensesInMonth = finances.filter(
+    f => f.type === 'expense' && isFinancePaid(f) && getFinanceCashMonth(f) === selectedMonth
+  );
+
+  const pendingReceivablesInMonth = finances.filter(
+    f => f.type === 'income' && !isFinancePaid(f) && getFinanceDueMonth(f) === selectedMonth
+  );
+  const pendingPayablesInMonth = finances.filter(
+    f => f.type === 'expense' && !isFinancePaid(f) && getFinanceDueMonth(f) === selectedMonth
+  );
+  const overdueReceivables = finances.filter(
+    f => f.type === 'income' && isFinanceOverdue(f, todayYmd)
+  );
+
+  const financesInMonth = finances.filter(f => {
+    if (isFinancePaid(f)) {
+      return getFinanceCashMonth(f) === selectedMonth;
+    }
+    return getFinanceDueMonth(f) === selectedMonth;
+  });
+
+  const totalIncome = roundMoney(
+    paidIncomesInMonth.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const totalCardFees = roundMoney(
+    paidIncomesInMonth.reduce((acc, curr) => acc + Math.max(0, Number(curr.feeAmount) || 0), 0)
+  );
+  const netOperationalIncome = roundMoney(totalIncome - totalCardFees);
+  const totalExpense = roundMoney(
+    paidExpensesInMonth.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const balance = roundMoney(netOperationalIncome - totalExpense);
+
+  const totalPendingReceivable = roundMoney(
+    pendingReceivablesInMonth.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const totalPendingCardFees = roundMoney(
+    pendingReceivablesInMonth.reduce((acc, curr) => acc + Math.max(0, Number(curr.feeAmount) || 0), 0)
+  );
+  const netPendingReceivable = roundMoney(totalPendingReceivable - totalPendingCardFees);
+  const totalPendingPayable = roundMoney(
+    pendingPayablesInMonth.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const totalOverdueAmount = roundMoney(
+    overdueReceivables.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const projectedBalance = roundMoney(balance + netPendingReceivable - totalPendingPayable);
+
+  const dreVariableCosts = roundMoney(
+    paidExpensesInMonth
+      .filter(f => f.category && VARIABLE_EXPENSE_CATEGORIES.has(f.category))
+      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const dreFixedCosts = roundMoney(totalExpense - dreVariableCosts);
+  const dreContributionMargin = roundMoney(netOperationalIncome - dreVariableCosts);
+  const dreContributionPercent =
+    netOperationalIncome > 0 ? (dreContributionMargin / netOperationalIncome) * 100 : 0;
+  const dreEbitda = roundMoney(dreContributionMargin - dreFixedCosts);
+  const dreEbitdaPercent =
+    netOperationalIncome > 0 ? (dreEbitda / netOperationalIncome) * 100 : 0;
+
+  return {
+    paidIncomesInMonth,
+    paidExpensesInMonth,
+    pendingReceivablesInMonth,
+    pendingPayablesInMonth,
+    overdueReceivables,
+    financesInMonth,
+    totalIncome,
+    totalCardFees,
+    netOperationalIncome,
+    totalExpense,
+    balance,
+    totalPendingReceivable,
+    totalPendingCardFees,
+    netPendingReceivable,
+    totalPendingPayable,
+    totalOverdueAmount,
+    projectedBalance,
+    dreVariableCosts,
+    dreFixedCosts,
+    dreContributionMargin,
+    dreContributionPercent,
+    dreEbitda,
+    dreEbitdaPercent,
+  };
+}
+
+/**
+ * Allocates patient-level prosthetic lab expenses proportionally across a patient's
+ * paid incomes in the competence month, respecting explicit `labCostDeduction` without double counting.
+ */
+export function allocatePatientLabCosts(
+  paidIncomesInMonth: Finance[],
+  financesInMonth: Finance[]
+): Record<string, number> {
+  const labCostByPatient: Record<string, number> = {};
+  financesInMonth
+    .filter(f => f.type === 'expense' && f.category === 'Laboratório / Prótese' && f.patientId)
+    .forEach(f => {
+      labCostByPatient[f.patientId!] = roundMoney(
+        (labCostByPatient[f.patientId!] || 0) + Math.max(0, Number(f.amount) || 0)
+      );
+    });
+
+  const result: Record<string, number> = {};
+  const incomesByPatient: Record<string, Finance[]> = {};
+
+  for (const inc of paidIncomesInMonth) {
+    const explicitLab = Math.max(0, Number(inc.labCostDeduction) || 0);
+    if (explicitLab > 0) {
+      result[inc.id] = roundMoney(explicitLab);
+    }
+    if (inc.patientId) {
+      if (!incomesByPatient[inc.patientId]) incomesByPatient[inc.patientId] = [];
+      incomesByPatient[inc.patientId].push(inc);
+    }
+  }
+
+  for (const [patientId, patientIncomes] of Object.entries(incomesByPatient)) {
+    const totalLab = labCostByPatient[patientId] || 0;
+    if (totalLab <= 0) continue;
+
+    const alreadyExplicit = roundMoney(
+      patientIncomes.reduce((acc, inc) => acc + (result[inc.id] || 0), 0)
+    );
+    const remainingLab = roundMoney(Math.max(0, totalLab - alreadyExplicit));
+    if (remainingLab <= 0) continue;
+
+    const eligible = patientIncomes.filter(inc => !result[inc.id]);
+    if (eligible.length === 0) continue;
+
+    const netWeights = eligible.map(inc =>
+      Math.max(0, (Number(inc.amount) || 0) - Math.max(0, Number(inc.feeAmount) || 0))
+    );
+    const totalWeight = netWeights.reduce((acc, w) => acc + w, 0);
+
+    let allocatedSum = 0;
+    eligible.forEach((inc, idx) => {
+      const share =
+        idx === eligible.length - 1
+          ? roundMoney(Math.max(0, remainingLab - allocatedSum))
+          : totalWeight > 0
+          ? roundMoney((remainingLab * netWeights[idx]) / totalWeight)
+          : roundMoney(remainingLab / eligible.length);
+      result[inc.id] = share;
+      allocatedSum = roundMoney(allocatedSum + share);
+    });
+  }
+
+  return result;
+}
+
+export interface ClinicValuationResult {
+  startYearMonth: string;
+  monthsSinceStart: number;
+  totalPeriodNetProfit: number;
+  averageMonthlyNetProfit: number;
+  annualizedNetProfit: number;
+  tangibleAssetsTotal: number;
+  operationalValuation: number;
+  companyValuation: number;
+}
+
+/**
+ * Computes clinic valuation using consistent start-date filtering for both net profit and month count.
+ */
+export function calculateClinicValuation(params: {
+  finances: Finance[];
+  inventoryValue: number;
+  assetsValue: number;
+  inventoryAssetsValue: number;
+  valuationStartDate?: string | null;
+  valuationMultiple: number;
+  now?: Date;
+}): ClinicValuationResult {
+  const {
+    finances,
+    inventoryValue,
+    assetsValue,
+    inventoryAssetsValue,
+    valuationStartDate,
+    valuationMultiple,
+    now = new Date(),
+  } = params;
+
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const paidFinances = finances.filter(f => isFinancePaid(f));
+
+  let startYm = currentYm;
+  if (valuationStartDate && /^\d{4}-\d{2}$/.test(valuationStartDate)) {
+    startYm = valuationStartDate;
+  } else if (paidFinances.length > 0) {
+    const validMonths = paidFinances
+      .map(f => getFinanceCashMonth(f))
+      .filter(ym => /^\d{4}-\d{2}$/.test(ym) && ym <= currentYm)
+      .sort();
+    if (validMonths.length > 0) {
+      startYm = validMonths[0];
+    }
+  }
+
+  const [startY, startM] = startYm.split('-').map(Number);
+  const monthsSinceStart = Math.max(
+    1,
+    (now.getFullYear() - startY) * 12 + (now.getMonth() + 1 - startM) + 1
+  );
+
+  const periodFinances = paidFinances.filter(f => {
+    const ym = getFinanceCashMonth(f);
+    return ym >= startYm && ym <= currentYm;
+  });
+
+  const periodNetIncome = roundMoney(
+    periodFinances
+      .filter(f => f.type === 'income')
+      .reduce(
+        (acc, curr) => acc + (Number(curr.amount) || 0) - Math.max(0, Number(curr.feeAmount) || 0),
+        0
+      )
+  );
+  const periodExpense = roundMoney(
+    periodFinances
+      .filter(f => f.type === 'expense')
+      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0)
+  );
+  const totalPeriodNetProfit = roundMoney(periodNetIncome - periodExpense);
+  const averageMonthlyNetProfit = roundMoney(totalPeriodNetProfit / monthsSinceStart);
+  const annualizedNetProfit = roundMoney(Math.max(0, averageMonthlyNetProfit * 12));
+  const safeMultiple = Math.max(0, Number(valuationMultiple) || 0);
+  const tangibleAssetsTotal = roundMoney(
+    Math.max(0, inventoryValue) + Math.max(0, assetsValue) + Math.max(0, inventoryAssetsValue)
+  );
+  const operationalValuation = roundMoney(annualizedNetProfit * safeMultiple);
+  const companyValuation = roundMoney(tangibleAssetsTotal + operationalValuation);
+
+  return {
+    startYearMonth: startYm,
+    monthsSinceStart,
+    totalPeriodNetProfit,
+    averageMonthlyNetProfit,
+    annualizedNetProfit,
+    tangibleAssetsTotal,
+    operationalValuation,
+    companyValuation,
+  };
+}

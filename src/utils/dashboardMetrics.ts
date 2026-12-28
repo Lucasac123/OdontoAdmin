@@ -200,6 +200,8 @@ export function computeDashboardKpis({
 
   let monthlyIncome = 0;
   let prevMonthlyIncome = 0;
+  let monthlyCardFees = 0;
+  let prevMonthlyCardFees = 0;
   let monthlyExpense = 0;
   let prevMonthlyExpense = 0;
   let pendingReceivablesTotal = 0;
@@ -207,27 +209,38 @@ export function computeDashboardKpis({
 
   for (const f of finances) {
     const amount = Number(f.amount) || 0;
-    if (f.type === 'income' && f.paymentStatus === 'pendente') {
+    const isPaid = f.paymentStatus !== 'pendente';
+    if (f.type === 'income' && !isPaid) {
       pendingReceivablesTotal += amount;
       pendingReceivablesCount += 1;
     }
 
-    const ym = getYearMonthKey(f.date);
+    if (!isPaid) continue;
+
+    const ym = getYearMonthKey(f.paidAt || f.date);
     if (!ym) continue;
 
-    if (f.type === 'income' && f.paymentStatus !== 'pendente') {
-      if (ym === currentMonthKey) monthlyIncome += amount;
-      else if (ym === prevMonthKey) prevMonthlyIncome += amount;
+    if (f.type === 'income') {
+      const fee = Math.max(0, Number(f.feeAmount) || 0);
+      if (ym === currentMonthKey) {
+        monthlyIncome += amount;
+        monthlyCardFees += fee;
+      } else if (ym === prevMonthKey) {
+        prevMonthlyIncome += amount;
+        prevMonthlyCardFees += fee;
+      }
     } else if (f.type === 'expense') {
       if (ym === currentMonthKey) monthlyExpense += amount;
       else if (ym === prevMonthKey) prevMonthlyExpense += amount;
     }
   }
 
-  const monthlyBalance = monthlyIncome - monthlyExpense;
-  const prevMonthlyBalance = prevMonthlyIncome - prevMonthlyExpense;
+  const netMonthlyIncome = monthlyIncome - monthlyCardFees;
+  const prevNetMonthlyIncome = prevMonthlyIncome - prevMonthlyCardFees;
+  const monthlyBalance = netMonthlyIncome - monthlyExpense;
+  const prevMonthlyBalance = prevNetMonthlyIncome - prevMonthlyExpense;
   const profitMarginPercent =
-    monthlyIncome > 0 ? Math.round((monthlyBalance / monthlyIncome) * 100) : 0;
+    netMonthlyIncome > 0 ? Math.round((monthlyBalance / netMonthlyIncome) * 100) : 0;
 
   let inTreatmentPatients = 0;
   let controlledPatients = 0;
@@ -333,22 +346,28 @@ export function computeFinancialTrend6Months(
     map.set(key, point);
   }
 
+  const feesByKey = new Map<string, number>();
+
   for (const f of finances) {
-    const ym = getYearMonthKey(f.date);
+    if (f.paymentStatus === 'pendente') continue;
+    const ym = getYearMonthKey(f.paidAt || f.date);
     if (!ym) continue;
     const bucket = map.get(ym);
     if (!bucket) continue;
 
     const amount = Number(f.amount) || 0;
-    if (f.type === 'income' && f.paymentStatus !== 'pendente') {
+    if (f.type === 'income') {
       bucket.income += amount;
+      const fee = Math.max(0, Number(f.feeAmount) || 0);
+      feesByKey.set(ym, (feesByKey.get(ym) || 0) + fee);
     } else if (f.type === 'expense') {
       bucket.expense += amount;
     }
   }
 
   for (const p of points) {
-    p.balance = p.income - p.expense;
+    const fees = feesByKey.get(p.key) || 0;
+    p.balance = p.income - fees - p.expense;
   }
 
   return points;

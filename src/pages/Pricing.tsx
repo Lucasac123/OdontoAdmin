@@ -42,11 +42,14 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { usePrint } from '../context/PrintContext';
 import { PricingReportPrint } from '../components/print/templates/PricingReportPrint';
 import { stripUndefined, toLocalDateString } from '../utils/financeUtils';
+import { parseSafeDate } from '../utils/printUtils';
 import { scanInvoiceWithAI } from '../utils/invoiceScanner';
 import {
+  calculateClinicalHourMetrics,
   calculateKitCostPerSession,
   calculateProcedurePricing,
   computeActualMarginPercent,
+  getExpenseMonthlyEquivalent,
   getInventoryDoseCost,
   getKitDisplayLabel,
   PricingMaterialInput,
@@ -54,12 +57,12 @@ import {
 import { showToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 
-const createEmptyProcForm = () => ({
+const createEmptyProcForm = (defaultBiosafety = 12) => ({
   name: '',
   durationMinutes: 60 as number | '',
   sessionsCount: 1 as number | '',
   biosafetyKitId: '',
-  biosafetyCostPerSession: 12 as number | '',
+  biosafetyCostPerSession: defaultBiosafety as number | '',
   labCost: 0 as number | '',
   commissionPercent: 0 as number | '',
   taxesPercent: 6 as number | '',
@@ -246,9 +249,9 @@ export const Pricing: React.FC = () => {
       snap.docs.forEach(d => {
         const appt = d.data() as Appointment;
         if (appt.status === 'cancelled') return;
-        const apptDate = new Date(appt.date);
-        if (!Number.isNaN(apptDate.getTime()) && apptDate >= thirtyDaysAgo && apptDate <= now) {
-          occupiedMinutes += Number(appt.duration) || 60;
+        const apptDate = parseSafeDate(appt.date);
+        if (apptDate && apptDate >= thirtyDaysAgo && apptDate <= now) {
+          occupiedMinutes += Math.max(0, Number(appt.duration) || 60);
           count++;
         }
       });
@@ -258,7 +261,7 @@ export const Pricing: React.FC = () => {
       const avail =
         Math.max(1, Number(settings.workHoursPerDay) || 8) *
         Math.max(1, Number(settings.workDaysPerWeek) || 5) *
-        4.33 *
+        (30 / 7) *
         chairs;
 
       if (count === 0) {
@@ -289,14 +292,20 @@ export const Pricing: React.FC = () => {
 
       if (editingExpense) {
         const isVariable = expenseForm.costType === 'variable';
-        const minVal = isVariable
-          ? Number(expenseForm.minValue !== '' ? expenseForm.minValue : expenseForm.value)
-          : Number(expenseForm.value);
-        const maxVal = isVariable
-          ? Number(expenseForm.maxValue !== '' ? expenseForm.maxValue : expenseForm.value)
-          : Number(expenseForm.value);
-        const safeMin = Math.min(minVal, maxVal);
-        const safeMax = Math.max(minVal, maxVal);
+        const minVal = Math.max(
+          0,
+          isVariable
+            ? Number(expenseForm.minValue !== '' ? expenseForm.minValue : expenseForm.value) || 0
+            : Number(expenseForm.value) || 0
+        );
+        const maxVal = Math.max(
+          0,
+          isVariable
+            ? Number(expenseForm.maxValue !== '' ? expenseForm.maxValue : expenseForm.value) || 0
+            : Number(expenseForm.value) || 0
+        );
+        const safeMin = Number(Math.min(minVal, maxVal).toFixed(2));
+        const safeMax = Number(Math.max(minVal, maxVal).toFixed(2));
 
         await updateDoc(doc(db, 'fixed_expenses', editingExpense.id), {
           name: normalizedName,
@@ -310,7 +319,7 @@ export const Pricing: React.FC = () => {
         return;
       }
 
-      const val = Number(expenseForm.value);
+      const val = Number(Math.max(0, Number(expenseForm.value) || 0).toFixed(2));
       const existing = expenses.find(
         exp => exp.name.toLowerCase() === normalizedName.toLowerCase()
       );
@@ -371,41 +380,18 @@ export const Pricing: React.FC = () => {
   };
 
   // --- Clinical Hour Calculations ---
-  const baseMonthlyExpenses = expenses.reduce((acc, exp) => {
-    const avgValue = (exp.minValue + exp.maxValue) / 2;
-    if (exp.periodicity === 'monthly') return acc + avgValue;
-    if (exp.periodicity === 'yearly') return acc + avgValue / 12;
-    if (exp.periodicity === 'weekly') return acc + avgValue * 4.33;
-    return acc;
-  }, 0);
-
-  const inventoryPatrimonyValue = inventory.reduce((acc, item) => {
-    const cat = (item.category || '').normalize('NFC').trim().toLowerCase();
-    if ((cat.includes('patrim') || cat.includes('maquin')) && item.quantity && item.price) {
-      return acc + item.quantity * item.price;
-    }
-    return acc;
-  }, 0);
-
-  const totalEquipmentAssets = Number(settings.assetsValue || 0) + inventoryPatrimonyValue;
-  const lifespanMonths = Math.max(1, Number(settings.equipmentLifespanYears || 8)) * 12;
-  const monthlyDepreciation =
-    settings.includeEquipmentDepreciation !== false ? totalEquipmentAssets / lifespanMonths : 0;
-  const monthlyVacationReserve =
-    settings.includeVacationReserve !== false ? baseMonthlyExpenses / 12 : 0;
-
-  const monthlyExpenses = baseMonthlyExpenses + monthlyDepreciation + monthlyVacationReserve;
-  const numberOfChairs = Math.max(1, Number(settings.numberOfChairs || 1));
-  const occupancyRate = Math.min(100, Math.max(20, Number(settings.occupancyRate ?? 75)));
-  const availableHoursPerMonth =
-    Math.max(0, Number(settings.workHoursPerDay || 0)) *
-    Math.max(0, Number(settings.workDaysPerWeek || 0)) *
-    4.33 *
-    numberOfChairs;
-  const hoursPerMonth = availableHoursPerMonth * (occupancyRate / 100);
-  const grossClinicalHourValue =
-    availableHoursPerMonth > 0 ? monthlyExpenses / availableHoursPerMonth : 0;
-  const clinicalHourValue = hoursPerMonth > 0 ? monthlyExpenses / hoursPerMonth : 0;
+  const {
+    baseMonthlyExpenses,
+    monthlyDepreciation,
+    monthlyVacationReserve,
+    monthlyExpenses,
+    numberOfChairs,
+    occupancyRate,
+    availableHoursPerMonth,
+    hoursPerMonth,
+    grossClinicalHourValue,
+    clinicalHourValue,
+  } = calculateClinicalHourMetrics(settings, expenses, inventory);
 
   const currentModalPricing = calculateProcedurePricing(procForm, clinicalHourValue);
 
@@ -912,18 +898,34 @@ export const Pricing: React.FC = () => {
                             : 'Pontual'}
                         </td>
                         <td className="px-6 py-4 text-text-secondary">
-                          {exp.minValue === exp.maxValue
-                            ? new Intl.NumberFormat('pt-BR', {
+                          <div>
+                            {exp.minValue === exp.maxValue
+                              ? new Intl.NumberFormat('pt-BR', {
+                                  style: 'currency',
+                                  currency: 'BRL',
+                                }).format(exp.minValue)
+                              : `${new Intl.NumberFormat('pt-BR', {
+                                  style: 'currency',
+                                  currency: 'BRL',
+                                }).format(exp.minValue)} - ${new Intl.NumberFormat('pt-BR', {
+                                  style: 'currency',
+                                  currency: 'BRL',
+                                }).format(exp.maxValue)}`}
+                          </div>
+                          {exp.periodicity === 'one-time' ? (
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                              Pontual (não entra na hora clínica)
+                            </span>
+                          ) : exp.periodicity !== 'monthly' ? (
+                            <span className="text-[10px] text-text-secondary">
+                              ≈{' '}
+                              {new Intl.NumberFormat('pt-BR', {
                                 style: 'currency',
                                 currency: 'BRL',
-                              }).format(exp.minValue)
-                            : `${new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(exp.minValue)} - ${new Intl.NumberFormat('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              }).format(exp.maxValue)}`}
+                              }).format(getExpenseMonthlyEquivalent(exp))}
+                              /mês
+                            </span>
+                          ) : null}
                         </td>
                         <td className="px-6 py-4 text-right">
                           <div className="flex justify-end gap-1">
@@ -1037,6 +1039,20 @@ export const Pricing: React.FC = () => {
                               currency: 'BRL',
                             }).format(exp.maxValue)}`}
                       </p>
+                      {exp.periodicity === 'one-time' ? (
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">
+                          Pontual (não entra na hora clínica)
+                        </p>
+                      ) : exp.periodicity !== 'monthly' ? (
+                        <p className="text-[10px] text-text-secondary mt-0.5">
+                          Equivalente mensal: ≈{' '}
+                          {new Intl.NumberFormat('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          }).format(getExpenseMonthlyEquivalent(exp))}
+                          /mês
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -1060,7 +1076,7 @@ export const Pricing: React.FC = () => {
               <button
                 onClick={() => {
                   setEditingProc(null);
-                  setProcForm(createEmptyProcForm());
+                  setProcForm(createEmptyProcForm(settings.defaultBiosafetyCostPerSession ?? 12));
                   setIsProcModalOpen(true);
                 }}
                 className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl flex items-center gap-2 transition-colors text-sm font-medium"
@@ -1577,6 +1593,8 @@ export const Pricing: React.FC = () => {
                   <input
                     type="number"
                     step="0.5"
+                    min="0"
+                    max="95"
                     required
                     value={procForm.profitMarginPercent}
                     onChange={e =>
@@ -1597,6 +1615,8 @@ export const Pricing: React.FC = () => {
                   <input
                     type="number"
                     step="0.1"
+                    min="0"
+                    max="95"
                     required
                     value={procForm.taxesPercent}
                     onChange={e =>
@@ -1616,6 +1636,8 @@ export const Pricing: React.FC = () => {
                   <input
                     type="number"
                     step="0.1"
+                    min="0"
+                    max="50"
                     required
                     value={procForm.cardFeePercent}
                     onChange={e =>
@@ -1635,6 +1657,7 @@ export const Pricing: React.FC = () => {
                   <input
                     type="number"
                     step="1"
+                    min="0"
                     value={procForm.difficultyPercent}
                     onChange={e =>
                       setProcForm({
@@ -1654,6 +1677,7 @@ export const Pricing: React.FC = () => {
                     <input
                       type="number"
                       step="0.01"
+                      min="0"
                       placeholder="Deixe vazio para usar o valor sugerido"
                       value={procForm.chargedPrice}
                       onChange={e =>
@@ -1781,12 +1805,15 @@ export const Pricing: React.FC = () => {
                           <input
                             type="number"
                             step="0.1"
+                            min="0"
                             placeholder="Qtd"
                             value={mat.quantity}
                             onChange={e => {
-                              const newMats = [...procForm.materials];
-                              newMats[idx].quantity =
+                              const nextQty: number | '' =
                                 e.target.value === '' ? '' : Number(e.target.value);
+                              const newMats: PricingMaterialInput[] = procForm.materials.map(
+                                (item, i) => (i === idx ? { ...item, quantity: nextQty } : item)
+                              );
                               setProcForm({ ...procForm, materials: newMats });
                             }}
                             className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm"
@@ -1800,11 +1827,14 @@ export const Pricing: React.FC = () => {
                             type="number"
                             placeholder="Custo"
                             step="0.01"
+                            min="0"
                             value={mat.unitCost}
                             onChange={e => {
-                              const newMats = [...procForm.materials];
-                              newMats[idx].unitCost =
+                              const nextCost: number | '' =
                                 e.target.value === '' ? '' : Number(e.target.value);
+                              const newMats: PricingMaterialInput[] = procForm.materials.map(
+                                (item, i) => (i === idx ? { ...item, unitCost: nextCost } : item)
+                              );
                               setProcForm({ ...procForm, materials: newMats });
                             }}
                             className="w-full bg-surface border border-zinc-200 dark:border-zinc-700 rounded-lg px-3 py-2 text-sm"
