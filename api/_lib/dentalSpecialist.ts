@@ -1,5 +1,5 @@
 import dns from 'node:dns/promises';
-import { isBlockedIpAddress, validateGenericWebReferenceUrl } from './_lib/urlSafety.js';
+import { isBlockedIpAddress, validateGenericWebReferenceUrl } from './urlSafety.js';
 
 export type DentalSpecialistModality = 'panoramic' | 'periapical' | 'cbct' | 'stl3d';
 

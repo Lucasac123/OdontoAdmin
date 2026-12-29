@@ -37,8 +37,8 @@ import {
 import {
   getDentalSpecialistServerStatus,
   handleDentalSpecialistPost,
-} from "./api/dental-specialist.js";
-import { handleWhatsAppQrPost } from "./api/whatsapp-qr.js";
+} from "./api/_lib/dentalSpecialist.js";
+import { handleWhatsAppQrPost } from "./api/_lib/whatsappQr.js";
 import { getServerGeminiKeyEntries } from "./api/_lib/envKeys.js";
 import { getConfiguredNativeProviders } from "./api/_lib/freeNativeCatalog.js";
 
