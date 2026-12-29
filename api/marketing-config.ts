@@ -159,20 +159,32 @@ function buildMissingVercelEnvTemplate(status: {
 
 export async function GET(request: Request) {
   try {
-    const normalizedRequestUrl = request.url.replace(/(\?action=instagram_callback)\?/i, '$1&');
-    const reqUrl = new URL(normalizedRequestUrl);
-    const action = String(reqUrl.searchParams.get('action') || '').trim();
+    const reqUrl = new URL(request.url);
+    const params = new URLSearchParams(reqUrl.searchParams);
+    const rawAction = String(params.get('action') || '').trim();
+    let action = rawAction;
+    if (rawAction.includes('?')) {
+      const qIdx = rawAction.indexOf('?');
+      action = rawAction.slice(0, qIdx).trim();
+      const extraQuery = rawAction.slice(qIdx + 1);
+      if (extraQuery) {
+        const extraParams = new URLSearchParams(extraQuery);
+        extraParams.forEach((value, key) => {
+          if (!params.has(key)) params.set(key, value);
+        });
+      }
+    }
     const metaApp = getMetaAppCreds();
     const igCallbackUrl = resolveInstagramCallbackUrl(request);
 
     // Meta / Instagram Business OAuth callback (browser redirect verified via encrypted state)
     if (action === 'instagram_callback') {
-      const error = reqUrl.searchParams.get('error');
+      const error = params.get('error');
       const errorDescription =
-        reqUrl.searchParams.get('error_description') ||
-        reqUrl.searchParams.get('error_message');
-      const code = reqUrl.searchParams.get('code');
-      const state = reqUrl.searchParams.get('state');
+        params.get('error_description') ||
+        params.get('error_message');
+      const code = params.get('code');
+      const state = params.get('state');
 
       if (error) {
         const detail = errorDescription ? `${error} (${errorDescription})` : error;

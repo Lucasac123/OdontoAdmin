@@ -306,19 +306,32 @@ async function persistRemoteExportToBlob(
 
 export async function GET(request: Request) {
   try {
-    // Canva appends `?code=...` even when redirect_uri already contains `?action=callback`
-    const normalizedRequestUrl = request.url.replace(/(\?action=callback)\?/i, '$1&');
-    const reqUrl = new URL(normalizedRequestUrl);
-    const action = String(reqUrl.searchParams.get('action') || 'status').trim();
+    // Canva appends `?code=...` even when redirect_uri already has `?action=callback`.
+    // Vercel may percent-encode the second `?` as `%3F`, so parse it from the decoded `action` param.
+    const reqUrl = new URL(request.url);
+    const params = new URLSearchParams(reqUrl.searchParams);
+    const rawAction = String(params.get('action') || 'status').trim();
+    let action = rawAction;
+    if (rawAction.includes('?')) {
+      const qIdx = rawAction.indexOf('?');
+      action = rawAction.slice(0, qIdx).trim();
+      const extraQuery = rawAction.slice(qIdx + 1);
+      if (extraQuery) {
+        const extraParams = new URLSearchParams(extraQuery);
+        extraParams.forEach((value, key) => {
+          if (!params.has(key)) params.set(key, value);
+        });
+      }
+    }
     const { clientId, clientSecret, configured } = getCanvaClientCreds();
     const callbackUrl = resolveCallbackUrl(request);
 
     // OAuth Callback (browser redirect from Canva — authenticated via encrypted PKCE state)
     if (action === 'callback') {
-      const error = reqUrl.searchParams.get('error');
-      const errorDescription = reqUrl.searchParams.get('error_description');
-      const code = reqUrl.searchParams.get('code');
-      const state = reqUrl.searchParams.get('state');
+      const error = params.get('error');
+      const errorDescription = params.get('error_description');
+      const code = params.get('code');
+      const state = params.get('state');
       if (error) {
         const detail = errorDescription ? `${error} (${errorDescription})` : error;
         const hint =
