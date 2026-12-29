@@ -1272,7 +1272,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 <span>
                   Auto-postar no Instagram
                   {!instagramConnected && (
-                    <span className="text-amber-600 ml-1">(conectar em Marca & Fotos)</span>
+                    <span className="text-amber-600 ml-1">(conectar em Plugins)</span>
                   )}
                 </span>
               </label>

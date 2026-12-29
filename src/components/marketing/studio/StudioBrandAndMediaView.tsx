@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
   Images,
-  Link2,
   Loader2,
   Mic,
   Palette,
@@ -24,7 +23,6 @@ import {
 } from '../../../services/studioAiMediaService';
 import { StudioBrandKitView } from './StudioBrandKitView';
 import { StudioMediaLibraryView } from './StudioMediaLibraryView';
-import { StudioConnectionsView } from './StudioConnectionsView';
 
 interface StudioBrandAndMediaViewProps {
   brandKit: StudioBrandKit;
@@ -47,9 +45,6 @@ interface StudioBrandAndMediaViewProps {
   ) => Promise<void>;
   onDeleteClinicMedia: (id: string) => Promise<void>;
   onUseMediaInActiveScene: (mediaId: string) => void;
-  onConnectionsUpdated?: (status: {
-    instagramReady: boolean;
-  }) => void;
   onFeedback: (banner: {
     type: 'success' | 'error' | 'info';
     text: string;
@@ -80,10 +75,9 @@ export const StudioBrandAndMediaView: React.FC<
   onUpdateClinicMedia,
   onDeleteClinicMedia,
   onUseMediaInActiveScene,
-  onConnectionsUpdated,
   onFeedback,
 }) => {
-  const [section, setSection] = useState<'media' | 'brand' | 'voice' | 'connections'>('media');
+  const [section, setSection] = useState<'media' | 'brand' | 'voice'>('media');
 
   // Voice cloning & native Gemini TTS state
   const [voiceName, setVoiceName] = useState(
@@ -235,7 +229,6 @@ export const StudioBrandAndMediaView: React.FC<
             statusDot: Boolean(brandKit.clonedVoice?.voiceId),
             statusTitle: 'Voz clonada ativa',
           },
-          { id: 'connections', label: 'Conexões', icon: Link2 },
         ]}
       />
 
@@ -261,10 +254,6 @@ export const StudioBrandAndMediaView: React.FC<
           onSaveBrandKit={onSaveBrandKit}
           onApplyToCurrentAndEdit={onApplyToCurrentAndEdit}
         />
-      )}
-
-      {section === 'connections' && (
-        <StudioConnectionsView onConnectionsUpdated={onConnectionsUpdated} />
       )}
 
       {section === 'voice' && (

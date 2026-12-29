@@ -1135,7 +1135,7 @@ export const StudioHyperframesStage: React.FC<StudioHyperframesStageProps> = ({
             title={
               instagramConnected
                 ? 'Publicar agora no Instagram Business'
-                : 'Conecte o Instagram Business em Estúdio → Marca e mídia → Conexões'
+                : 'Conecte o Instagram Business em Plugins'
             }
             className="col-span-2 sm:col-span-1 h-8 px-2.5 rounded-lg text-[11px] font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >

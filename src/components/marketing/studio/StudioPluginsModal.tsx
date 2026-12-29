@@ -34,7 +34,6 @@ interface StudioPluginsModalProps {
   onRefreshCanvaStatus: () => Promise<void>;
   instagramConnected: boolean;
   onInstagramStatusChanged?: (connected: boolean) => void;
-  onGoToIntegrations: () => void;
 }
 
 export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
@@ -46,7 +45,6 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
   onRefreshCanvaStatus,
   instagramConnected,
   onInstagramStatusChanged,
-  onGoToIntegrations,
 }) => {
   const [connectingCanva, setConnectingCanva] = useState(false);
   const [disconnectingCanva, setDisconnectingCanva] = useState(false);
@@ -376,37 +374,25 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                           Desconectar
                         </button>
                       ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={handleConnectInstagram}
-                            disabled={connectingIg}
-                            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
-                            style={{ backgroundColor: plugin.accentColor }}
-                          >
-                            {connectingIg ? (
-                              <>
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                Abrindo Meta...
-                              </>
-                            ) : (
-                              <>
-                                <Link2 className="w-3.5 h-3.5" />
-                                Conectar Instagram
-                              </>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClose();
-                              onGoToIntegrations();
-                            }}
-                            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 px-3 py-2 text-xs font-medium cursor-pointer"
-                          >
-                            Opções
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={handleConnectInstagram}
+                          disabled={connectingIg}
+                          className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                          style={{ backgroundColor: plugin.accentColor }}
+                        >
+                          {connectingIg ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              Abrindo Meta...
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="w-3.5 h-3.5" />
+                              Conectar Instagram
+                            </>
+                          )}
+                        </button>
                       )}
                     </div>
                   </div>

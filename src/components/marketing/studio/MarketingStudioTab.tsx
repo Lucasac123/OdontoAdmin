@@ -2195,9 +2195,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             });
           }}
           onUseMediaInActiveScene={handleUseClinicMediaInActiveScene}
-          onConnectionsUpdated={({ instagramReady }) => {
-            setInstagramConnected(instagramReady);
-          }}
           onFeedback={setBanner}
         />
       ) : studioView === 'calendar' ? (
@@ -2831,10 +2828,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         onRefreshCanvaStatus={refreshCanvaStatus}
         instagramConnected={instagramConnected}
         onInstagramStatusChanged={setInstagramConnected}
-        onGoToIntegrations={() => {
-          setPluginsModalOpen(false);
-          setStudioView('brand_media');
-        }}
       />
     </div>
   );

@@ -819,7 +819,7 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                   </strong>
                   {instagramConnected
                     ? 'Publica no horário agendado quando o post já tiver mídia exportada na nuvem.'
-                    : 'Conecte o Instagram Business em Marca e mídia → Conexões para ativar.'}
+                    : 'Conecte o Instagram Business em Plugins para ativar.'}
                 </span>
               </label>
             )}
