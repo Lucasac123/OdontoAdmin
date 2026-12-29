@@ -6,6 +6,7 @@ import {
   Loader2,
   Mic,
   Palette,
+  Plug,
   Save,
   Trash2,
   Upload,
@@ -87,10 +88,22 @@ import { StudioTimelineBar } from './StudioTimelineBar';
 import { StudioCalendarView } from './StudioCalendarView';
 import { StudioBrandAndMediaView } from './StudioBrandAndMediaView';
 import { StudioHyperframesStage } from './hyperframes/StudioHyperframesStage';
-import { StudioCanvaCoraView } from './StudioCanvaCoraView';
+import { StudioCampaignComposerView } from './StudioCampaignComposerView';
+import { StudioPluginsModal } from './StudioPluginsModal';
+import {
+  exportProjectSlidesToBlobUrls,
+  regenerateSinglePostWithAI,
+} from '../../../services/studioCampaignPlannerService';
+import {
+  CanvaPluginStatus,
+  getCanvaPluginStatus,
+  loadEnabledStudioPlugins,
+  saveEnabledStudioPlugins,
+} from '../../../services/studioPluginsService';
+import { StudioPluginId } from '../../../utils/studioPluginsUtils';
 
 type StudioMainView = 'create' | 'calendar' | 'brand_media';
-type StudioCreateEngine = 'canva_cora' | 'local_editor';
+type StudioCreateEngine = 'campaign' | 'local_editor';
 type StudioCreateMode = 'post_carousel' | 'reels_story' | 'video_edit';
 
 const GEMINI_PRESET_VOICES = [
@@ -205,14 +218,16 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   );
   const [studioView, setStudioView] = useState<StudioMainView>(initialRoute.view);
   const [studioCreateEngine, setStudioCreateEngine] = useState<StudioCreateEngine>(() =>
-    initialRoute.requestedVideoEdit ? 'local_editor' : 'canva_cora'
+    initialRoute.requestedVideoEdit ? 'local_editor' : 'campaign'
   );
+  const campaignEditDoneRef = useRef<((updated: StudioProject) => void) | null>(null);
+  const [editingFromCampaign, setEditingFromCampaign] = useState(false);
   const [createMode, setCreateMode] = useState<StudioCreateMode>(() =>
     initialRoute.requestedVideoEdit ? 'video_edit' : deriveCreateModeFromProject(project)
   );
   const [applyStyleToNewTemplates, setApplyStyleToNewTemplates] = useState(true);
   const [postEngineMode, setPostEngineMode] = useState<'free' | 'templates'>(() =>
-    project.mode === 'hyperframes_code' ? 'free' : 'free'
+    project.mode === 'hyperframes_code' ? 'free' : 'templates'
   );
   const [isSavingProject, setIsSavingProject] = useState(false);
   const [autosaveState, setAutosaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -230,9 +245,33 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     text: string;
   } | null>(null);
 
-  // Marketing integrations status (Instagram Business & Fish Audio)
+  // Marketing integrations status (Instagram Business, Fish Audio & Studio Plugins)
   const [instagramConnected, setInstagramConnected] = useState(false);
   const [fishAudioReady, setFishAudioReady] = useState(false);
+  const [pluginsModalOpen, setPluginsModalOpen] = useState(false);
+  const [enabledPlugins, setEnabledPlugins] = useState<StudioPluginId[]>(() =>
+    loadEnabledStudioPlugins()
+  );
+  const [canvaStatus, setCanvaStatus] = useState<CanvaPluginStatus | null>(null);
+
+  const refreshCanvaStatus = async () => {
+    try {
+      const status = await getCanvaPluginStatus();
+      setCanvaStatus(status);
+    } catch {
+      // Non-fatal in offline/dev mode
+    }
+  };
+
+  const handleTogglePluginEnabled = (id: StudioPluginId) => {
+    setEnabledPlugins((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      saveEnabledStudioPlugins(next);
+      return next;
+    });
+  };
 
   // AI Media Bar state (Nano Banana 2.1, Omni 1.2 Flash, Voiceover)
   const [threeDirsLoading, setThreeDirsLoading] = useState(false);
@@ -276,14 +315,23 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       try {
         const token = await auth.currentUser?.getIdToken();
         if (!token) return;
-        const res = await fetch('/api/marketing-config', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const data = await res.json().catch(() => null);
-        if (!active || !data) return;
-        setInstagramConnected(Boolean(data.instagramMeta?.ready || data.diagnostics?.instagramReady));
-        setFishAudioReady(Boolean(data.fishAudio?.ready || data.diagnostics?.fishAudioReady));
+        const [configRes, canvaSt] = await Promise.all([
+          fetch('/api/marketing-config', {
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => null),
+          getCanvaPluginStatus().catch(() => null),
+        ]);
+        if (!active) return;
+        if (canvaSt) {
+          setCanvaStatus(canvaSt);
+        }
+        if (configRes && configRes.ok) {
+          const data = await configRes.json().catch(() => null);
+          if (active && data) {
+            setInstagramConnected(Boolean(data.instagramMeta?.ready || data.diagnostics?.instagramReady));
+            setFishAudioReady(Boolean(data.fishAudio?.ready || data.diagnostics?.fishAudioReady));
+          }
+        }
       } catch {
         // Non-fatal in offline/dev mode
       }
@@ -1384,28 +1432,40 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
   };
 
   const handlePublishProjectNowFromCalendar = async (target: StudioProject) => {
-    const publicUrls =
-      target.publishedMediaUrls && target.publishedMediaUrls.length > 0
-        ? target.publishedMediaUrls
-        : target.scenes
-            .map((s) => s.videoUrl || s.generatedImageUrl)
-            .filter((u): u is string => Boolean(u && u.startsWith('https://')));
-
-    if (publicUrls.length === 0) {
-      pushUndoSnapshot(project);
-      setProject(target);
-      setCreateMode(deriveCreateModeFromProject(target));
-      setSelectedSceneIndex(0);
-      setStudioView('create');
-      setBanner({
-        type: 'info',
-        text: `Projeto "${target.title}" aberto para renderizar a mídia final antes de publicar: clique em "Publicar IG" abaixo do player.`,
-      });
-      return;
-    }
-
     setIsSavingProject(true);
     try {
+      let publicUrls =
+        target.publishedMediaUrls && target.publishedMediaUrls.length > 0
+          ? target.publishedMediaUrls
+          : [];
+
+      if (publicUrls.length === 0) {
+        setBanner({
+          type: 'info',
+          text: `Renderizando slides em alta definição de "${target.title}" para publicar no Instagram...`,
+        });
+        publicUrls = await exportProjectSlidesToBlobUrls({
+          project: target,
+          clinicProfile,
+          availableAssets: assets,
+          logoImage,
+        });
+      }
+
+      if (publicUrls.length === 0) {
+        pushUndoSnapshot(project);
+        setProject(target);
+        setCreateMode(deriveCreateModeFromProject(target));
+        setSelectedSceneIndex(0);
+        setStudioCreateEngine('local_editor');
+        setStudioView('create');
+        setBanner({
+          type: 'info',
+          text: `Configure o armazenamento em nuvem (Blob) ou clique em "Publicar IG" no editor para publicar "${target.title}".`,
+        });
+        return;
+      }
+
       const caption = [
         target.instagramCaption?.trim(),
         target.hashtags?.length ? `\n\n${target.hashtags.join(' ')}` : '',
@@ -1428,7 +1488,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         publishError: undefined,
         updatedAt: new Date().toISOString(),
       };
-      const others = savedProjects.filter((p) => p.id !== updated.id);
+      const others = savedProjectsRef.current.filter((p) => p.id !== updated.id);
       await onSaveProjects([updated, ...others]);
       if (updated.id === project.id) setProject(updated);
 
@@ -1443,7 +1503,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         publishError: err?.message || 'Erro ao publicar no Instagram.',
         updatedAt: new Date().toISOString(),
       };
-      const others = savedProjects.filter((p) => p.id !== failedProj.id);
+      const others = savedProjectsRef.current.filter((p) => p.id !== failedProj.id);
       await onSaveProjects([failedProj, ...others]).catch(() => {});
       if (failedProj.id === project.id) setProject(failedProj);
       setBanner({
@@ -1453,6 +1513,68 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     } finally {
       setIsSavingProject(false);
     }
+  };
+
+  const handleRecreateSavedProject = async (target: StudioProject) => {
+    setBanner({
+      type: 'info',
+      text: `Recriando "${target.title}" com IA mantendo data e identidade visual...`,
+    });
+    try {
+      const refreshed = await regenerateSinglePostWithAI({
+        existingProject: target,
+        clinicProfile,
+        brandKit,
+        availableAssets: assets,
+        regenerateVisual: target.postCategory !== 'antes_depois',
+      });
+      const uploadedUrls = await exportProjectSlidesToBlobUrls({
+        project: refreshed,
+        clinicProfile,
+        availableAssets: assets,
+        logoImage,
+      }).catch(() => []);
+      const finalProject: StudioProject = {
+        ...refreshed,
+        ...(uploadedUrls.length > 0 ? { publishedMediaUrls: uploadedUrls } : {}),
+      };
+      const nextList = savedProjectsRef.current.map((p) =>
+        p.id === finalProject.id ? finalProject : p
+      );
+      await onSaveProjects(nextList);
+      if (projectRef.current.id === finalProject.id) setProject(finalProject);
+      setBanner({
+        type: 'success',
+        text: `Post "${finalProject.title}" recriado com sucesso!`,
+      });
+    } catch (err: any) {
+      setBanner({
+        type: 'error',
+        text: err?.message || 'Não foi possível recriar este post agora.',
+      });
+    }
+  };
+
+  const handleDuplicateSavedProject = async (target: StudioProject) => {
+    const now = new Date().toISOString();
+    const copy: StudioProject = {
+      ...target,
+      id: createStudioId('proj'),
+      title: `${target.title} (Cópia)`.slice(0, 90),
+      scheduledDate: null,
+      scheduledTime: null,
+      publishStatus: 'draft',
+      instagramMediaId: undefined,
+      googleCalendarEventId: undefined,
+      googleCalendarLink: undefined,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await onSaveProjects([copy, ...savedProjectsRef.current]);
+    setBanner({
+      type: 'success',
+      text: `Cópia "${copy.title}" criada em Rascunhos sem data.`,
+    });
   };
 
   // ==================== AI IMAGE GENERATION (Nano Banana 2.1) ====================
@@ -1979,12 +2101,19 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           <div className="flex flex-wrap items-center gap-2 xl:order-2">
             <MarketingSegmentedSwitch
               variant="compact"
-              ariaLabel="Motor de criação do Estúdio"
+              ariaLabel="Modo de criação do Estúdio"
               value={studioCreateEngine}
-              onChange={setStudioCreateEngine}
+              onChange={(next) => {
+                if (next === 'campaign' && editingFromCampaign && campaignEditDoneRef.current) {
+                  campaignEditDoneRef.current(projectRef.current);
+                  campaignEditDoneRef.current = null;
+                  setEditingFromCampaign(false);
+                }
+                setStudioCreateEngine(next);
+              }}
               options={[
-                { id: 'canva_cora', label: 'Cora · Canva AI' },
-                { id: 'local_editor', label: 'Editor interno' },
+                { id: 'campaign', label: 'Campanha IA' },
+                { id: 'local_editor', label: 'Editor visual' },
               ]}
             />
             {studioCreateEngine === 'local_editor' && (
@@ -2009,6 +2138,23 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             )}
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={() => setPluginsModalOpen(true)}
+          className={`xl:order-4 h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs ${
+            canvaStatus?.connected && enabledPlugins.includes('canva')
+              ? 'border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/15'
+              : 'border-black/10 dark:border-white/10 bg-surface hover:bg-surface-raised text-text-primary'
+          }`}
+          title="Gerenciar plugins conectados (@canva, @instagram, @agenda)"
+        >
+          <Plug className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+          <span>Plugins</span>
+          {canvaStatus?.connected && enabledPlugins.includes('canva') && (
+            <span className="w-2 h-2 rounded-full bg-violet-600 shrink-0" />
+          )}
+        </button>
       </div>
 
       {/* Feedback Banner */}
@@ -2096,6 +2242,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           onUnscheduleProject={handleUnscheduleProject}
           onTogglePublishStatus={handleTogglePublishStatus}
           onPublishProjectNow={handlePublishProjectNowFromCalendar}
+          onRecreateProject={handleRecreateSavedProject}
+          onDuplicateProject={handleDuplicateSavedProject}
           instagramConnected={instagramConnected}
           clinicProfile={clinicProfile}
           brandKit={brandKit}
@@ -2104,12 +2252,12 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             const existingIds = new Set(batch.map((b) => b.id));
             const nextList = [
               ...batch,
-              ...savedProjects.filter((p) => !existingIds.has(p.id)),
+              ...savedProjectsRef.current.filter((p) => !existingIds.has(p.id)),
             ];
             await onSaveProjects(nextList);
             setBanner({
               type: 'success',
-              text: `${batch.length} rascunhos adicionados ao calendário editorial.`,
+              text: `${batch.length} posts adicionados ao calendário editorial.`,
             });
           }}
           onProjectGoogleCalendarSynced={async (projectId, payload) => {
@@ -2133,30 +2281,76 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             }
           }}
           onOpenProjectInEditor={(loaded) => {
+            setEditingFromCampaign(false);
+            campaignEditDoneRef.current = null;
+            setPostEngineMode(loaded.mode === 'hyperframes_code' ? 'free' : 'templates');
             setStudioCreateEngine('local_editor');
             void openSavedProjectInEditor(loaded);
           }}
         />
-      ) : studioCreateEngine === 'canva_cora' ? (
-        <StudioCanvaCoraView
+      ) : studioCreateEngine === 'campaign' ? (
+        <StudioCampaignComposerView
           clinicProfile={clinicProfile}
           brandKit={brandKit}
-          onSaveProjectToCalendar={async (newProj, openCalendar) => {
-            const others = savedProjectsRef.current.filter((p) => p.id !== newProj.id);
-            await onSaveProjects([newProj, ...others]);
-            setProject(newProj);
+          availableAssets={assets}
+          logoImage={logoImage}
+          instagramConnected={instagramConnected}
+          enabledPlugins={enabledPlugins}
+          canvaStatus={canvaStatus}
+          onRefreshCanvaStatus={refreshCanvaStatus}
+          onOpenPluginsModal={() => setPluginsModalOpen(true)}
+          initialPrompt={initialStudioSeed?.prompt}
+          onEditPostInVisualEditor={(targetProj, onDone) => {
+            pushUndoSnapshot(project);
+            setProject(targetProj);
+            setCreateMode(deriveCreateModeFromProject(targetProj));
+            setPostEngineMode('templates');
+            setSelectedSceneIndex(0);
+            campaignEditDoneRef.current = onDone || null;
+            setEditingFromCampaign(Boolean(onDone));
+            setStudioCreateEngine('local_editor');
+          }}
+          onApproveAndScheduleBatch={async (batch) => {
+            const existingIds = new Set(batch.map((b) => b.id));
+            const nextList = [
+              ...batch,
+              ...savedProjectsRef.current.filter((p) => !existingIds.has(p.id)),
+            ];
+            await onSaveProjects(nextList);
+            if (batch[0]) setProject(batch[0]);
             setBanner({
               type: 'success',
-              text: `"${newProj.title}" salvo no Calendário de Posts.`,
+              text: `${batch.length} ${batch.length === 1 ? 'post agendado' : 'posts agendados'} no Calendário de Posts!`,
             });
-            if (openCalendar) {
-              setStudioView('calendar');
-            }
+            setStudioView('calendar');
           }}
-          onSwitchToLocalEditor={() => setStudioCreateEngine('local_editor')}
+          onGoToBrandAndMedia={() => setStudioView('brand_media')}
         />
       ) : (
         <>
+          {editingFromCampaign && (
+            <div className="rounded-xl border border-accent/30 bg-accent/5 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-text-primary">
+                Editando arte do lote da campanha: <strong>{project.title}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (campaignEditDoneRef.current) {
+                    campaignEditDoneRef.current(projectRef.current);
+                    campaignEditDoneRef.current = null;
+                  }
+                  setEditingFromCampaign(false);
+                  setStudioCreateEngine('campaign');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold px-3 py-1.5 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Aplicar e voltar para a campanha
+              </button>
+            </div>
+          )}
+
           {/* Compact AI Media & Voice Triggers (on-demand drawers) */}
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
@@ -2970,6 +3164,20 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           )}
         </>
       )}
+
+      <StudioPluginsModal
+        open={pluginsModalOpen}
+        onClose={() => setPluginsModalOpen(false)}
+        enabledPlugins={enabledPlugins}
+        onTogglePluginEnabled={handleTogglePluginEnabled}
+        canvaStatus={canvaStatus}
+        onRefreshCanvaStatus={refreshCanvaStatus}
+        instagramConnected={instagramConnected}
+        onGoToIntegrations={() => {
+          setPluginsModalOpen(false);
+          setStudioView('brand_media');
+        }}
+      />
     </div>
   );
 };

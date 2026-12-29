@@ -244,9 +244,9 @@ const CFO_COMPLIANCE_RULES: {
   {
     rule: 'Promessa de resultado ou sensacionalismo',
     pattern:
-      /\b(garantid[oa]s?|100%\s*eficaz|sem\s+dor|indolor|antes\s+e\s+depois|milagre\w*|resultado\s+imediato|cura\s+definitiva)\b/i,
+      /\b(garantid[oa]s?|100%\s*eficaz|sem\s+dor|indolor|milagre\w*|resultado\s+imediato|cura\s+definitiva)\b/i,
     suggestion:
-      'Evite prometer resultados garantidos, ausência total de dor ou mencionar "antes e depois" em comunicações externas.',
+      'Evite prometer resultados garantidos ou ausência total de dor (CFO-118/2012). Para Antes e Depois reais, siga a CFO-196/2019 (TCLE assinado + nome e CRO).',
   },
 ];
 

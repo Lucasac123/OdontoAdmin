@@ -61,8 +61,11 @@ export interface StudioSceneBlock {
   /** URLs (ou assets resolvidos) do comparativo antes/depois. */
   beforeImageUrl?: string;
   afterImageUrl?: string;
+  beforeAssetId?: string;
+  afterAssetId?: string;
   beforeLabel?: string;
   afterLabel?: string;
+  tcleNote?: string;
 }
 
 export type StudioAmbientMusicTrack =
@@ -178,7 +181,22 @@ export type StudioClinicMediaCategory =
   | 'team'
   | 'equipment'
   | 'care'
+  | 'before_after'
   | 'other';
+
+export type StudioPostCategory =
+  | 'educativo'
+  | 'antes_depois'
+  | 'clinica'
+  | 'autoridade'
+  | 'bastidores'
+  | 'institucional';
+
+export type StudioEditorialStyleVariant =
+  | 'magazine'
+  | 'minimal-card'
+  | 'bold-editorial'
+  | 'organic-curves';
 
 export interface StudioClinicMediaItem {
   id: string;
@@ -201,6 +219,12 @@ export interface StudioClinicMediaItem {
   aiGenerated?: boolean;
   /** When true, AI automatically considers and integrates this photo into generated templates */
   autoUseInAI: boolean;
+  /** For 'before_after' clinical cases (CFO-196/2019): identifies Antes vs Depois photo */
+  beforeAfterRole?: 'before' | 'after';
+  /** Shared case identifier grouping matching Antes + Depois photos of the same patient */
+  caseGroup?: string;
+  /** Explicit TCLE patient image-use consent confirmation per CFO-196/2019 */
+  tcleAuthorized?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -226,6 +250,9 @@ export interface StudioMediaAsset {
   description?: string;
   tags?: string[];
   autoUseInAI?: boolean;
+  beforeAfterRole?: 'before' | 'after';
+  caseGroup?: string;
+  tcleAuthorized?: boolean;
 }
 
 export interface StudioScene {
@@ -313,6 +340,11 @@ export interface StudioProject {
   customStyle?: StudioExtractedStyle | null;
   customHyperframes?: StudioCustomHyperframes | null;
   layoutSuggestionReason?: string;
+  campaignId?: string;
+  campaignOrder?: number;
+  campaignRationale?: string;
+  postCategory?: StudioPostCategory;
+  editorialStyleVariant?: StudioEditorialStyleVariant;
   scheduledDate?: string | null;
   scheduledTime?: string | null;
   publishStatus?: StudioPublishStatus;
@@ -322,6 +354,7 @@ export interface StudioProject {
   publishError?: string;
   googleCalendarEventId?: string;
   googleCalendarLink?: string;
+  canvaDesignId?: string;
   canvaDesignUrl?: string;
   fps: number;
   scenes: StudioScene[];

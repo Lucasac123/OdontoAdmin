@@ -13,6 +13,7 @@ import {
   Instagram,
   Loader2,
   Plus,
+  RefreshCw,
 } from 'lucide-react';
 import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { GoogleDualCalendarBar } from '../../GoogleDualCalendarBar';
@@ -58,6 +59,8 @@ interface StudioCalendarViewProps {
   onUnscheduleProject: (projectId: string) => Promise<void>;
   onTogglePublishStatus: (projectId: string) => Promise<void>;
   onPublishProjectNow?: (proj: StudioProject) => Promise<void>;
+  onRecreateProject?: (proj: StudioProject) => Promise<void>;
+  onDuplicateProject?: (proj: StudioProject) => Promise<void>;
   instagramConnected?: boolean;
   onOpenProjectInEditor: (proj: StudioProject) => void;
   clinicProfile?: Pick<ClinicProfile, 'clinicName' | 'dentistName' | 'cro' | 'specialty' | 'phone'>;
@@ -89,6 +92,8 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   onUnscheduleProject,
   onTogglePublishStatus,
   onPublishProjectNow,
+  onRecreateProject,
+  onDuplicateProject,
   instagramConnected,
   onOpenProjectInEditor,
   clinicProfile,
@@ -98,6 +103,7 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
   onProjectGoogleCalendarSynced,
 }) => {
   const todayKey = useMemo(() => getTodayDateKey(), []);
+  const [recreatingPostId, setRecreatingPostId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<StudioCalendarMode>('month');
   const [anchorDateKey, setAnchorDateKey] = useState<string>(todayKey);
   const [selectedDateKey, setSelectedDateKey] = useState<string>(
@@ -977,11 +983,45 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                             href={post.canvaDesignUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-primary whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-violet-500/30 bg-violet-500/10 hover:bg-violet-500/15 text-[11px] font-semibold text-violet-700 dark:text-violet-300 whitespace-nowrap"
                           >
-                            <ExternalLink className="w-3 h-3 text-accent" />
-                            Canva
+                            <ExternalLink className="w-3 h-3" />
+                            Abrir no Canva
                           </a>
+                        )}
+
+                        {onRecreateProject && (
+                          <button
+                            type="button"
+                            disabled={recreatingPostId === post.id}
+                            onClick={async () => {
+                              setRecreatingPostId(post.id);
+                              try {
+                                await onRecreateProject(post);
+                              } finally {
+                                setRecreatingPostId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-primary whitespace-nowrap cursor-pointer disabled:opacity-50"
+                          >
+                            {recreatingPostId === post.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin text-accent" />
+                            ) : (
+                              <RefreshCw className="w-3 h-3 text-accent" />
+                            )}
+                            Recriar IA
+                          </button>
+                        )}
+
+                        {onDuplicateProject && (
+                          <button
+                            type="button"
+                            onClick={() => void onDuplicateProject(post)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-[11px] font-semibold text-text-primary whitespace-nowrap cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3 text-text-secondary" />
+                            Duplicar
+                          </button>
                         )}
 
                         <button

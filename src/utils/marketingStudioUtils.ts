@@ -1559,6 +1559,15 @@ export function sanitizeSceneBlock(raw: unknown): StudioSceneBlock | undefined {
   if (typeof r.afterLabel === 'string' && r.afterLabel.trim()) {
     block.afterLabel = r.afterLabel.trim().slice(0, 24);
   }
+  if (typeof r.beforeAssetId === 'string' && r.beforeAssetId.trim()) {
+    block.beforeAssetId = r.beforeAssetId.trim().slice(0, 128);
+  }
+  if (typeof r.afterAssetId === 'string' && r.afterAssetId.trim()) {
+    block.afterAssetId = r.afterAssetId.trim().slice(0, 128);
+  }
+  if (typeof r.tcleNote === 'string' && r.tcleNote.trim()) {
+    block.tcleNote = r.tcleNote.trim().slice(0, 140);
+  }
 
   return Object.keys(block).length > 0 ? block : undefined;
 }
@@ -1888,7 +1897,7 @@ export function auditStudioProjectCompliance(
       rule: 'Número do CRO não preenchido no perfil',
       matched: 'CRO ausente',
       suggestion:
-        'A Resolução CFO-118/2012 exige nome do profissional/clínica e número de inscrição no CRO em materiais de divulgação. Preencha o CRO em Perfil da Clínica.',
+        'As Resoluções CFO-118/2012 e CFO-196/2019 exigem nome do profissional/clínica e número de inscrição no CRO em materiais de divulgação. Preencha o CRO em Perfil da Clínica.',
       severity: 'info',
     });
   } else if (!project.brandOverlay.showCro) {
@@ -1900,6 +1909,27 @@ export function auditStudioProjectCompliance(
         'Ative "Exibir CRO" no Brand Kit para incluir a inscrição profissional diretamente no post/vídeo.',
       severity: 'info',
     });
+  }
+
+  const hasBeforeAfterScene =
+    project.postCategory === 'antes_depois' ||
+    project.scenes.some((s) => s.layout === 'before-after');
+  if (hasBeforeAfterScene) {
+    const hasTcleNote = project.scenes.some(
+      (s) => Boolean(s.blockData?.tcleNote?.trim())
+    );
+    const captionMentionsIndividualResult =
+      /cada caso|avalia[cç][aã]o|tcle|autorizad/i.test(project.instagramCaption || '');
+    if (!hasTcleNote && !captionMentionsIndividualResult) {
+      issues.push({
+        source: 'Antes e Depois (CFO-196/2019)',
+        rule: 'Confirme TCLE assinado pelo paciente',
+        matched: 'Caso clínico',
+        suggestion:
+          'A Resolução CFO-196/2019 permite imagens reais de Antes e Depois com TCLE assinado pelo paciente e identificação do dentista/CRO. Evite prometer resultados idênticos.',
+        severity: 'info',
+      });
+    }
   }
 
   return issues;
@@ -1977,6 +2007,19 @@ export function serializeStudioProjectsForStorage(
       layoutSuggestionReason: proj.layoutSuggestionReason
         ? proj.layoutSuggestionReason.slice(0, 260)
         : '',
+      ...(typeof proj.campaignId === 'string' && proj.campaignId.trim()
+        ? { campaignId: proj.campaignId.trim().slice(0, 80) }
+        : {}),
+      ...(typeof proj.campaignOrder === 'number' && Number.isFinite(proj.campaignOrder)
+        ? { campaignOrder: Math.max(1, Math.min(20, Math.round(proj.campaignOrder))) }
+        : {}),
+      ...(typeof proj.campaignRationale === 'string' && proj.campaignRationale.trim()
+        ? { campaignRationale: proj.campaignRationale.trim().slice(0, 260) }
+        : {}),
+      ...(proj.postCategory ? { postCategory: proj.postCategory } : {}),
+      ...(proj.editorialStyleVariant
+        ? { editorialStyleVariant: proj.editorialStyleVariant }
+        : {}),
       scheduledDate,
       scheduledTime,
       publishStatus,
@@ -1990,6 +2033,12 @@ export function serializeStudioProjectsForStorage(
         : {}),
       ...(typeof proj.instagramMediaId === 'string' && proj.instagramMediaId
         ? { instagramMediaId: proj.instagramMediaId.slice(0, 120) }
+        : {}),
+      ...(typeof proj.canvaDesignId === 'string' && proj.canvaDesignId.trim()
+        ? { canvaDesignId: proj.canvaDesignId.trim().slice(0, 64) }
+        : {}),
+      ...(typeof proj.canvaDesignUrl === 'string' && proj.canvaDesignUrl.startsWith('https://')
+        ? { canvaDesignUrl: proj.canvaDesignUrl.slice(0, 600) }
         : {}),
       ...(typeof proj.publishError === 'string' && proj.publishError
         ? { publishError: proj.publishError.slice(0, 300) }

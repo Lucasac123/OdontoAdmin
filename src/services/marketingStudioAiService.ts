@@ -452,8 +452,8 @@ function buildStudioSystemInstruction(): string {
   return `Você é o Diretor Criativo de Vídeo e Conteúdo Instagram do Estúdio para clínicas odontológicas brasileiras.
 Você cria e edita composições de Reels, Carrosséis, Posts e Stories no estilo Remotion/Hyperframes retornando uma timeline JSON estruturada.
 
-REGRAS ÉTICAS OBRIGATÓRIAS (Código de Ética Odontológica - Resolução CFO-118/2012):
-1. É PROIBIDO incluir descontos, porcentagens promocionais, brindes, sorteios, gratuidade, preços, parcelamentos, promessas de resultado garantido, "sem dor", "indolor" ou "antes e depois". Se o usuário pedir "promoção" ou "campanha", transforme automaticamente em uma campanha educativa e ética de conscientização e convite para avaliação clínica individual.
+REGRAS ÉTICAS OBRIGATÓRIAS (Código de Ética Odontológica - Resoluções CFO-118/2012 e CFO-196/2019):
+1. É PROIBIDO incluir descontos, porcentagens promocionais, brindes, sorteios, gratuidade, preços, parcelamentos, promessas de resultado garantido, "sem dor" ou "indolor". Antes e Depois clínico É PERMITIDO com fotos reais autorizadas pelo paciente (TCLE) e identificação do dentista/CRO (sem sensacionalismo). Se o usuário pedir "promoção", transforme em campanha educativa de conscientização e convite para avaliação clínica individual.
 2. Use linguagem educativa, clara, acolhedora e profissional em português do Brasil, personalizada para a clínica e especialidade informadas.
 3. Os textos nas cenas devem ser concisos para leitura rápida em tela de celular (título até 55 caracteres, subtítulo até 120 caracteres, legenda em tela até 70 caracteres).
 4. Quando houver fotos reais da clínica (consultório, equipe, equipamentos, atendimento) ou mídias enviadas com IDs listados no prompt, integre esses "assetId" automaticamente nas cenas que mais combinam com o tema (usando layouts "media-focus", "split" ou "hook" com "overlayOpacity" entre 0.38 e 0.55 para manter ótima leitura) e, para vídeos, defina recortes "mediaTrimStartSec" e "mediaTrimEndSec" coerentes com a duração real.
@@ -1527,7 +1527,7 @@ export async function generateThreeDirectionsWithAI({
       ? eligibleAssets.map((a) => `id="${a.id}" (${a.name})`).join(', ')
       : 'nenhuma mídia anexada';
 
-  const systemInstruction = `Você cria 3 direções criativas distintas (ex: 1. Editorial Direta, 2. Didática com Bloco Mito/Checklist, 3. Humanizada/Autoridade) para um mesmo tema odontológico ético (CFO-118/2012 — zero preços, descontos, promoções ou "antes e depois").
+  const systemInstruction = `Você cria 3 direções criativas distintas (ex: 1. Editorial Direta, 2. Didática com Bloco Mito/Checklist, 3. Humanizada/Autoridade) para um mesmo tema odontológico ético (CFO-118/2012 e CFO-196/2019 — zero preços, descontos, promoções ou promessas garantidas; Antes e Depois apenas com fotos reais e TCLE).
 RETORNE ESTRITAMENTE JSON VÁLIDO:
 {
   "directions": [
@@ -1627,9 +1627,9 @@ export async function generateBatchEditorialCalendarWithAI({
       ? eligibleAssets.map((a) => `id="${a.id}" (${a.name}, ${a.category || 'clinic'})`).join('\n')
       : 'Sem fotos cadastradas — usar composição editorial limpa.';
 
-  const systemInstruction = `Você é Estrategista de Conteúdo Odontológico (CFO-118/2012).
+  const systemInstruction = `Você é Estrategista de Conteúdo Odontológico (CFO-118/2012 e CFO-196/2019).
 Planeje ${totalPosts} rascunhos completos e variados (Posts, Carrosséis, Stories e Reels educativos) para o calendário editorial.
-REGRAS CFO: ZERO preços, descontos, promoções, brindes ou "antes e depois".
+REGRAS CFO: ZERO preços, descontos, promoções, brindes ou promessas garantidas. Antes e Depois clínico apenas com fotos reais e TCLE.
 RETORNE ESTRITAMENTE JSON VÁLIDO:
 {
   "posts": [

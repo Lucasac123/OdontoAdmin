@@ -17,6 +17,7 @@ import { GET as marketingConfigGet, POST as marketingConfigPost } from "./api/ma
 import { GET as studioBlobGet, POST as studioBlobPost } from "./api/studio-blob.js";
 import { POST as studioAiMediaPost } from "./api/studio-ai-media.js";
 import { GET as socialPublishGet, POST as socialPublishPost } from "./api/social-publish.js";
+import { GET as canvaMcpGet, POST as canvaMcpPost } from "./api/canva-mcp.js";
 import { handlePwaManifest as pwaManifestGet, handlePwaIcon as pwaIconGet } from "./api/pwa.js";
 import { verifyFirebaseIdToken } from "./api/_lib/verifyFirebaseAuth.js";
 import {
@@ -553,6 +554,10 @@ process.on('uncaughtException', (err) => {
 
   app.get("/api/marketing-config", async (req, res) => {
     try {
+      if (!process.env.MARKETING_CONFIG_ENCRYPTION_KEY && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 30_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -572,6 +577,10 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/marketing-config", async (req, res) => {
     try {
+      if (!process.env.MARKETING_CONFIG_ENCRYPTION_KEY && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 30_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -675,6 +684,13 @@ process.on('uncaughtException', (err) => {
 
   app.get("/api/social-publish", async (req, res) => {
     try {
+      if (
+        (!process.env.MARKETING_CONFIG_ENCRYPTION_KEY || !process.env.FIREBASE_SERVICE_ACCOUNT_JSON) &&
+        upstreamAiProxyOrigin
+      ) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 60_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -694,6 +710,13 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/social-publish", async (req, res) => {
     try {
+      if (
+        (!process.env.MARKETING_CONFIG_ENCRYPTION_KEY || !process.env.FIREBASE_SERVICE_ACCOUNT_JSON) &&
+        upstreamAiProxyOrigin
+      ) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 90_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -712,6 +735,56 @@ process.on('uncaughtException', (err) => {
     } catch (error) {
       console.error("Error in POST /api/social-publish:", error);
       res.status(500).json({ error: "Erro interno ao publicar nas redes sociais." });
+    }
+  });
+
+  app.get("/api/canva-mcp", async (req, res) => {
+    try {
+      if (!process.env.CANVA_CLIENT_ID && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 45_000 });
+        if (proxied) return;
+      }
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, { method: 'GET', headers });
+      const webRes = await canvaMcpGet(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in GET /api/canva-mcp:", error);
+      res.status(500).json({ error: "Erro interno no plugin Canva MCP." });
+    }
+  });
+
+  app.post("/api/canva-mcp", async (req, res) => {
+    try {
+      if (!process.env.CANVA_CLIENT_ID && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 120_000 });
+        if (proxied) return;
+      }
+      const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === 'string') headers.set(k, v);
+      });
+      const webReq = new Request(fullUrl, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(req.body || {}),
+      });
+      const webRes = await canvaMcpPost(webReq);
+      const bodyText = await webRes.text();
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      res.send(bodyText);
+    } catch (error) {
+      console.error("Error in POST /api/canva-mcp:", error);
+      res.status(500).json({ error: "Erro interno ao executar ação no Canva MCP." });
     }
   });
 

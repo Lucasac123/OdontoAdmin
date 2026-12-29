@@ -41,6 +41,13 @@ export interface MarketingIntegrationDoc {
     displayName?: string;
     createdAt?: string;
   };
+  canvaMcp?: {
+    accessTokenEnc?: string;
+    refreshTokenEnc?: string;
+    expiresAt?: string;
+    displayName?: string;
+    connectedAt?: string;
+  };
   webhookSecretEnc?: string;
   updatedAt: string;
 }
@@ -418,4 +425,66 @@ export async function resolveGeminiVoiceProfile(
     displayName: doc.geminiVoice.displayName || 'Minha Voz (Gemini)',
     createdAt: doc.geminiVoice.createdAt || doc.updatedAt || new Date().toISOString(),
   };
+}
+
+export interface ResolvedCanvaMcpCredentials {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt?: string;
+  displayName?: string;
+  connectedAt?: string;
+  ready: boolean;
+}
+
+export async function resolveCanvaMcpCredentials(
+  dentistId: string
+): Promise<ResolvedCanvaMcpCredentials | null> {
+  const doc = await loadClinicIntegrations(dentistId);
+  if (!doc?.canvaMcp?.accessTokenEnc) return null;
+  const accessToken = decryptSecret(doc.canvaMcp.accessTokenEnc);
+  if (!accessToken) return null;
+  const refreshToken = decryptSecret(doc.canvaMcp.refreshTokenEnc);
+  return {
+    accessToken,
+    refreshToken,
+    expiresAt: doc.canvaMcp.expiresAt,
+    displayName: doc.canvaMcp.displayName,
+    connectedAt: doc.canvaMcp.connectedAt,
+    ready: true,
+  };
+}
+
+export async function saveCanvaMcpCredentials(
+  dentistId: string,
+  payload: {
+    accessToken: string;
+    refreshToken?: string;
+    expiresAt?: string;
+    displayName?: string;
+  }
+): Promise<void> {
+  const now = new Date().toISOString();
+  await saveClinicIntegrations(dentistId, {
+    canvaMcp: {
+      accessTokenEnc: encryptSecret(payload.accessToken),
+      ...(payload.refreshToken
+        ? { refreshTokenEnc: encryptSecret(payload.refreshToken) }
+        : {}),
+      ...(payload.expiresAt ? { expiresAt: payload.expiresAt } : {}),
+      ...(payload.displayName ? { displayName: payload.displayName.slice(0, 120) } : {}),
+      connectedAt: now,
+    },
+  });
+}
+
+export async function clearCanvaMcpCredentials(dentistId: string): Promise<void> {
+  await saveClinicIntegrations(dentistId, {
+    canvaMcp: {
+      accessTokenEnc: '',
+      refreshTokenEnc: '',
+      expiresAt: '',
+      displayName: '',
+      connectedAt: '',
+    },
+  });
 }

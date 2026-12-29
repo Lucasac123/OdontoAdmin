@@ -1,7 +1,7 @@
 import { ClinicProfile } from '../hooks/useClinicProfile';
 import {
+  StudioMediaAsset,
   StudioProject,
-  StudioScene,
   StudioThemePalette,
 } from '../types/marketingStudio';
 import {
@@ -12,6 +12,16 @@ import {
   STUDIO_BODY_FONT_OPTIONS,
   STUDIO_FPS,
 } from './marketingStudioUtils';
+import {
+  drawCoverMediaBox,
+  drawEditorialBackdrop,
+  drawElevatedCard,
+  drawRoundedRectPath,
+  hexToRgba,
+  renderBeforeAfterLayout,
+  renderModernEditorialSceneContent,
+  resolveEditorialStyleVariant,
+} from './studioEditorialLayouts';
 
 export interface LoadedStudioMedia {
   kind: 'image' | 'video';
@@ -59,138 +69,6 @@ function drawRoundedRect(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
-}
-
-function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-  maxLines: number
-): string[] {
-  const clean = (text || '').trim();
-  if (!clean) return [];
-  const words = clean.split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
-
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length >= maxLines) break;
-    }
-  }
-  if (current && lines.length < maxLines) {
-    lines.push(current);
-  }
-  return lines;
-}
-
-function drawCoverMedia(
-  ctx: CanvasRenderingContext2D,
-  media: LoadedStudioMedia,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  zoomFactor: number,
-  focusXPercent = 50,
-  focusYPercent = 50
-) {
-  const srcW =
-    media.kind === 'video'
-      ? (media.element as HTMLVideoElement).videoWidth || media.width || 1080
-      : (media.element as HTMLImageElement).naturalWidth || media.width || 1080;
-  const srcH =
-    media.kind === 'video'
-      ? (media.element as HTMLVideoElement).videoHeight || media.height || 1080
-      : (media.element as HTMLImageElement).naturalHeight || media.height || 1080;
-
-  if (!srcW || !srcH) return;
-
-  const targetRatio = w / h;
-  const srcRatio = srcW / srcH;
-
-  let drawW = w;
-  let drawH = h;
-  if (srcRatio > targetRatio) {
-    drawH = h * zoomFactor;
-    drawW = drawH * srcRatio;
-  } else {
-    drawW = w * zoomFactor;
-    drawH = drawW / srcRatio;
-  }
-
-  const fx = Math.max(0, Math.min(1, focusXPercent / 100));
-  const fy = Math.max(0, Math.min(1, focusYPercent / 100));
-  const dx = x + (w - drawW) * fx;
-  const dy = y + (h - drawH) * fy;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  try {
-    ctx.drawImage(media.element, dx, dy, drawW, drawH);
-  } catch {
-    // Ignore transient video frame decode errors
-  }
-  ctx.restore();
-}
-
-function drawArchitecturalBackdrop(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  palette: StudioThemePalette,
-  progress: number
-) {
-  const grad = ctx.createLinearGradient(0, 0, w * 0.35, h);
-  grad.addColorStop(0, palette.bgPrimary);
-  grad.addColorStop(1, palette.bgSecondary);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Subtle architectural hairline grid
-  ctx.save();
-  ctx.strokeStyle = palette.border;
-  ctx.lineWidth = 1.5;
-  ctx.globalAlpha = 0.45;
-  const step = 120;
-  for (let gx = step; gx < w; gx += step) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, h);
-    ctx.stroke();
-  }
-  for (let gy = step; gy < h; gy += step) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(w, gy);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // Soft warm/editorial radial highlight that breathes subtly over scene duration
-  ctx.save();
-  const offset = Math.sin(progress * Math.PI) * 35;
-  const radial = ctx.createRadialGradient(
-    w * 0.82 + offset,
-    h * 0.16,
-    40,
-    w * 0.82 + offset,
-    h * 0.16,
-    w * 0.65
-  );
-  radial.addColorStop(0, palette.accent);
-  radial.addColorStop(1, 'transparent');
-  ctx.globalAlpha = palette.isDark ? 0.14 : 0.08;
-  ctx.fillStyle = radial;
-  ctx.fillRect(0, 0, w, h);
-  ctx.restore();
 }
 
 function drawSafeZoneGuides(
@@ -356,7 +234,18 @@ export function renderStudioFrame(
   const h = formatCfg.height;
   const isVertical = h > w * 1.4;
   const palette = resolveEffectivePalette(project);
+  const variant = resolveEditorialStyleVariant(project);
   const activeFontStyle = project.customStyle?.fontStyle || 'modern-sans';
+  const headingFontFamily =
+    activeFontStyle === 'editorial-serif'
+      ? '"Source Serif 4", Georgia, serif'
+      : '"Outfit", sans-serif';
+  const headingWeight =
+    activeFontStyle === 'bold-condensed'
+      ? '800'
+      : activeFontStyle === 'editorial-serif'
+        ? '600'
+        : '700';
   const activeBodyFontOption =
     STUDIO_BODY_FONT_OPTIONS.find((f) => f.id === project.customStyle?.bodyFont) ||
     STUDIO_BODY_FONT_OPTIONS[0];
@@ -375,7 +264,7 @@ export function renderStudioFrame(
       : getSceneAtTime(project.scenes, timeSec);
 
   if (!activeInfo) {
-    drawArchitecturalBackdrop(ctx, w, h, palette, 0);
+    drawEditorialBackdrop(ctx, w, h, palette, variant, 0);
     return;
   }
 
@@ -383,7 +272,18 @@ export function renderStudioFrame(
   const media =
     (scene.assetId ? mediaMap.get(scene.assetId) : undefined) ||
     mediaMap.get(scene.id);
-  const hasFullBleedMedia = Boolean(media && scene.layout !== 'split');
+  const beforeMedia =
+    (scene.blockData?.beforeAssetId ? mediaMap.get(scene.blockData.beforeAssetId) : undefined) ||
+    (scene.blockData?.beforeImageUrl ? mediaMap.get(scene.blockData.beforeImageUrl) : undefined) ||
+    mediaMap.get(`${scene.id}:before`);
+  const afterMedia =
+    (scene.blockData?.afterAssetId ? mediaMap.get(scene.blockData.afterAssetId) : undefined) ||
+    (scene.blockData?.afterImageUrl ? mediaMap.get(scene.blockData.afterImageUrl) : undefined) ||
+    mediaMap.get(`${scene.id}:after`);
+
+  const hasFullBleedMedia = Boolean(
+    media && scene.layout !== 'split' && scene.layout !== 'before-after'
+  );
 
   // Animation entrance easing (first 0.55s of scene; settled when paused on initial frame)
   const enterT =
@@ -414,52 +314,73 @@ export function renderStudioFrame(
     ctx.translate(-w / 2, -h / 2);
   }
 
-  // 1. Backdrop / Full-Bleed Media
-  drawArchitecturalBackdrop(ctx, w, h, palette, progress);
+  // 1. Modern Editorial Backdrop + Optional Full-Bleed or Framed Split Media
+  drawEditorialBackdrop(ctx, w, h, palette, variant, progress);
 
   const focusX = typeof scene.mediaFocusX === 'number' ? scene.mediaFocusX : 50;
   const focusY = typeof scene.mediaFocusY === 'number' ? scene.mediaFocusY : 50;
   const customZoom = typeof scene.mediaZoom === 'number' ? scene.mediaZoom : 1;
 
   if (hasFullBleedMedia && media) {
-    const kenBurns = (1.0 + progress * 0.07) * customZoom;
-    drawCoverMedia(ctx, media, 0, 0, w, h, kenBurns, focusX, focusY);
+    const kenBurns = (1.0 + progress * 0.06) * customZoom;
+    drawCoverMediaBox(ctx, media, 0, 0, w, h, kenBurns, focusX, focusY, 0);
 
-    // Measured contrast scrim so typography always meets WCAG AA
+    // Rich directional scrim tuned for editorial readability while letting imagery breathe
     const scrim = ctx.createLinearGradient(0, 0, 0, h);
-    scrim.addColorStop(0, palette.scrimTop);
-    scrim.addColorStop(0.45, `rgba(12, 12, 14, ${Math.max(0.22, scene.overlayOpacity * 0.72)})`);
-    scrim.addColorStop(1, `rgba(10, 10, 12, ${Math.min(0.92, scene.overlayOpacity + 0.35)})`);
+    if (scene.layout === 'media-focus') {
+      scrim.addColorStop(0, 'rgba(10, 12, 16, 0.22)');
+      scrim.addColorStop(0.55, 'rgba(10, 12, 16, 0.12)');
+      scrim.addColorStop(1, 'rgba(10, 12, 16, 0.72)');
+    } else {
+      scrim.addColorStop(0, palette.scrimTop);
+      scrim.addColorStop(0.42, `rgba(12, 14, 18, ${Math.max(0.26, scene.overlayOpacity * 0.78)})`);
+      scrim.addColorStop(1, `rgba(10, 12, 16, ${Math.min(0.92, scene.overlayOpacity + 0.36)})`);
+    }
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, w, h);
+
+    // Refined editorial hairline inset over photo in magazine style
+    if (variant === 'magazine') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 1.5;
+      drawRoundedRectPath(ctx, 32, 32, w - 64, h - 64, 22);
+      ctx.stroke();
+      ctx.restore();
+    }
   } else if (media && scene.layout === 'split') {
-    // Split layout: framed media in upper half with subtle rounded mask
+    // Elevated framed media card in upper half
     const mediaX = 64;
-    const mediaY = isVertical ? 190 : 120;
+    const mediaY = isVertical ? 190 : 112;
     const mediaW = w - 128;
-    const mediaH = isVertical ? 760 : 540;
-    ctx.save();
-    drawRoundedRect(ctx, mediaX, mediaY, mediaW, mediaH, 32);
-    ctx.clip();
-    drawCoverMedia(
+    const mediaH = isVertical ? 740 : 530;
+
+    drawElevatedCard(
       ctx,
-      media,
       mediaX,
       mediaY,
       mediaW,
       mediaH,
+      30,
+      palette.isDark ? '#181C24' : '#FFFFFF',
+      hexToRgba(palette.textPrimary, palette.isDark ? 0.16 : 0.08),
+      0.22
+    );
+    drawCoverMediaBox(
+      ctx,
+      media,
+      mediaX + 8,
+      mediaY + 8,
+      mediaW - 16,
+      mediaH - 16,
       (1.0 + progress * 0.05) * customZoom,
       focusX,
-      focusY
+      focusY,
+      24
     );
-    ctx.restore();
-    ctx.strokeStyle = palette.border;
-    ctx.lineWidth = 2;
-    drawRoundedRect(ctx, mediaX, mediaY, mediaW, mediaH, 32);
-    ctx.stroke();
   }
 
-  // 2. Top Progress Indicator (Reels / Carousel / Story)
+  // 2. Top Progress Indicator (Multi-slide Carousels / Reels / Stories)
   drawTopProgressBars(
     ctx,
     w,
@@ -471,12 +392,7 @@ export function renderStudioFrame(
     palette
   );
 
-  // 3. Typography & Content Composition
-  const padX = 76;
-  const contentWidth = isVertical ? w - padX * 2 - 80 : w - padX * 2;
-  const fgPrimary = hasFullBleedMedia ? '#FFFFFF' : palette.textPrimary;
-  const fgSecondary = hasFullBleedMedia ? 'rgba(255,255,255,0.88)' : palette.textSecondary;
-
+  // 3. Modern Editorial Layout Composition
   const animOffsetY =
     scene.animation === 'fade-up' || scene.animation === 'kinetic-pop'
       ? (1 - enterEase) * 44
@@ -487,188 +403,31 @@ export function renderStudioFrame(
   ctx.globalAlpha *= Math.min(1, 0.15 + 0.85 * enterT);
   ctx.translate(animOffsetX, animOffsetY);
 
-  // Compute vertical anchor by layout
-  let blockY = isVertical ? 520 : 310;
-  if (scene.layout === 'hook') blockY = isVertical ? 580 : 340;
-  if (scene.layout === 'media-focus' || scene.layout === 'before-after') blockY = isVertical ? 1040 : 760;
-  if (scene.layout === 'split') blockY = isVertical ? 1020 : 710;
-  if (scene.layout === 'educational') blockY = isVertical ? 480 : 280;
-  if (scene.layout === 'quote' || scene.layout === 'review-quote') blockY = isVertical ? 540 : 320;
-  if (scene.layout === 'cta' || scene.layout === 'cta-profile') blockY = isVertical ? 600 : 350;
-  if (scene.layout === 'myth-truth' || scene.layout === 'checklist') blockY = isVertical ? 430 : 250;
-  if (scene.layout === 'metric-stat' || scene.layout === 'ig-question') blockY = isVertical ? 510 : 300;
+  const renderParams = {
+    ctx,
+    w,
+    h,
+    isVertical,
+    project,
+    scene,
+    sceneIndex,
+    progress,
+    palette,
+    variant,
+    headingFontFamily,
+    headingWeight,
+    bodyFontFamily,
+    media,
+    beforeMedia,
+    afterMedia,
+    clinicProfile,
+    logoImage: options.logoImage,
+  };
 
-  // Optional clean unboxed kicker (editorial typography, never candy pill)
-  const kickerParts: string[] = [];
-  if (scene.badgeText?.trim()) kickerParts.push(scene.badgeText.trim());
-  if (project.scenes.length > 1) {
-    kickerParts.push(
-      `${String(sceneIndex + 1).padStart(2, '0')} / ${String(project.scenes.length).padStart(2, '0')}`
-    );
-  }
-
-  if (kickerParts.length > 0) {
-    ctx.fillStyle = hasFullBleedMedia ? 'rgba(255,255,255,0.82)' : palette.accent;
-    ctx.font = '600 28px "Outfit", sans-serif';
-    ctx.textBaseline = 'top';
-    ctx.fillText(kickerParts.join('  ·  '), padX, blockY);
-    blockY += 56;
-  }
-
-  // Quote editorial mark
-  if (scene.layout === 'quote') {
-    ctx.fillStyle = hasFullBleedMedia ? 'rgba(255,255,255,0.35)' : palette.accent;
-    ctx.font = '700 120px "Source Serif 4", Georgia, serif';
-    ctx.fillText('“', padX - 8, blockY - 36);
-    blockY += 52;
-  }
-
-  // Main Headline
-  const fontScale = typeof scene.fontScale === 'number' ? scene.fontScale : 1;
-  const baseTitleSize =
-    scene.layout === 'hook' ? 76 : scene.layout === 'media-focus' ? 62 : 68;
-  const scaledTitleSize = Math.round(baseTitleSize * fontScale);
-  const titleSize =
-    activeFontStyle === 'bold-condensed' ? Math.round(scaledTitleSize * 1.06) : scaledTitleSize;
-  ctx.fillStyle = fgPrimary;
-  ctx.font =
-    scene.layout === 'quote' || activeFontStyle === 'editorial-serif'
-      ? `600 ${titleSize}px "Source Serif 4", Georgia, serif`
-      : activeFontStyle === 'bold-condensed'
-        ? `800 ${titleSize}px "Outfit", sans-serif`
-        : `700 ${titleSize}px "Outfit", sans-serif`;
-  ctx.textBaseline = 'top';
-  const titleLines = wrapTextLines(ctx, scene.title, contentWidth, 4);
-  const titleLineHeight = titleSize * 1.14;
-  for (const line of titleLines) {
-    ctx.fillText(line, padX, blockY);
-    blockY += titleLineHeight;
-  }
-
-  // Accent editorial rule under title
-  blockY += 20;
-  ctx.fillStyle = hasFullBleedMedia ? '#FFFFFF' : palette.accent;
-  ctx.fillRect(padX, blockY, 96, 6);
-  blockY += 36;
-
-  // Subtitle / Body Copy
-  if (scene.subtitle?.trim()) {
-    const subSize = scene.layout === 'media-focus' ? 34 : 38;
-    ctx.fillStyle = fgSecondary;
-    ctx.font = `400 ${subSize}px ${bodyFontFamily}`;
-    const subLines = wrapTextLines(ctx, scene.subtitle, contentWidth, 5);
-    const subLineHeight = subSize * 1.42;
-    for (const line of subLines) {
-      ctx.fillText(line, padX, blockY);
-      blockY += subLineHeight;
-    }
-    blockY += 34;
-  }
-
-  // CTA & Rich Dental Blocks
-  const bd = scene.blockData;
-  if (scene.layout === 'cta' || scene.layout === 'cta-profile') {
-    const ctaText =
-      bd?.ctaLabel?.trim() ||
-      (clinicProfile.phone?.trim()
-        ? `Agendar avaliação  ·  ${clinicProfile.phone.trim()}`
-        : 'Agendar avaliação pelo WhatsApp');
-    ctx.font = '700 30px "Outfit", sans-serif';
-    const textW = ctx.measureText(ctaText).width;
-    const btnW = Math.min(contentWidth, textW + 72);
-    const btnH = 82;
-    drawRoundedRect(ctx, padX, blockY + 8, btnW, btnH, 18);
-    ctx.fillStyle = palette.accent;
-    ctx.fill();
-    ctx.fillStyle = palette.accentText;
-    ctx.textBaseline = 'middle';
-    ctx.fillText(ctaText, padX + 36, blockY + 8 + btnH / 2);
-    blockY += btnH + 34;
-  } else if (scene.layout === 'myth-truth' && (bd?.myth || bd?.truth)) {
-    const colW = (contentWidth - 24) / 2;
-    const cardH = 220;
-    drawRoundedRect(ctx, padX, blockY, colW, cardH, 16);
-    ctx.fillStyle = hasFullBleedMedia ? 'rgba(18,20,24,0.78)' : palette.bgSecondary;
-    ctx.fill();
-    ctx.fillStyle = '#E11D48';
-    ctx.font = '700 24px "Outfit", sans-serif';
-    ctx.textBaseline = 'top';
-    ctx.fillText('MITO', padX + 22, blockY + 22);
-    ctx.fillStyle = fgPrimary;
-    ctx.font = `500 24px ${bodyFontFamily}`;
-    wrapTextLines(ctx, bd?.myth || '', colW - 44, 4).forEach((ln, i) => {
-      ctx.fillText(ln, padX + 22, blockY + 60 + i * 32);
-    });
-
-    const rightX = padX + colW + 24;
-    drawRoundedRect(ctx, rightX, blockY, colW, cardH, 16);
-    ctx.fillStyle = hasFullBleedMedia ? 'rgba(18,20,24,0.78)' : palette.bgSecondary;
-    ctx.fill();
-    ctx.fillStyle = palette.accent;
-    ctx.font = '700 24px "Outfit", sans-serif';
-    ctx.fillText('VERDADE', rightX + 22, blockY + 22);
-    ctx.fillStyle = fgPrimary;
-    ctx.font = `500 24px ${bodyFontFamily}`;
-    wrapTextLines(ctx, bd?.truth || '', colW - 44, 4).forEach((ln, i) => {
-      ctx.fillText(ln, rightX + 22, blockY + 60 + i * 32);
-    });
-    blockY += cardH + 28;
-  } else if (scene.layout === 'checklist' && bd?.checklistItems?.length) {
-    const items = bd.checklistItems.slice(0, 4);
-    items.forEach((item, idx) => {
-      ctx.fillStyle = palette.accent;
-      ctx.font = '700 28px "Outfit", sans-serif';
-      ctx.textBaseline = 'top';
-      ctx.fillText(`${idx + 1}.`, padX, blockY);
-      ctx.fillStyle = fgPrimary;
-      ctx.font = `500 28px ${bodyFontFamily}`;
-      ctx.fillText(item.slice(0, 68), padX + 44, blockY);
-      blockY += 48;
-    });
-    blockY += 16;
-  } else if (scene.layout === 'metric-stat' && (bd?.statValue || bd?.statLabel)) {
-    ctx.fillStyle = palette.accent;
-    ctx.font = '800 84px "Outfit", sans-serif';
-    ctx.textBaseline = 'top';
-    ctx.fillText(bd?.statValue || '', padX, blockY);
-    blockY += 96;
-    if (bd?.statLabel) {
-      ctx.fillStyle = fgSecondary;
-      ctx.font = `500 32px ${bodyFontFamily}`;
-      wrapTextLines(ctx, bd.statLabel, contentWidth, 3).forEach((ln) => {
-        ctx.fillText(ln, padX, blockY);
-        blockY += 42;
-      });
-    }
-    blockY += 20;
-  }
-
-  // Dynamic Reels Caption Bar (high contrast bottom subtitle strip)
-  if (scene.caption?.trim()) {
-    ctx.font = '600 32px "Outfit", sans-serif';
-    const captionLines = wrapTextLines(ctx, scene.caption, contentWidth - 48, 2);
-    if (captionLines.length > 0) {
-      const boxH = captionLines.length * 44 + 34;
-      const boxY = isVertical
-        ? Math.min(h - 545, Math.max(blockY + 24, h - 560))
-        : Math.min(h - 285, Math.max(blockY + 18, h - 300));
-      const maxLineW = Math.max(...captionLines.map((l) => ctx.measureText(l).width));
-      const boxW = Math.min(contentWidth, maxLineW + 56);
-
-      drawRoundedRect(ctx, padX, boxY, boxW, boxH, 16);
-      ctx.fillStyle = hasFullBleedMedia
-        ? 'rgba(15, 15, 18, 0.78)'
-        : palette.isDark
-          ? 'rgba(255, 255, 255, 0.1)'
-          : 'rgba(28, 25, 23, 0.06)';
-      ctx.fill();
-
-      ctx.fillStyle = hasFullBleedMedia ? '#FFFFFF' : palette.textPrimary;
-      ctx.textBaseline = 'top';
-      captionLines.forEach((line, idx) => {
-        ctx.fillText(line, padX + 28, boxY + 18 + idx * 44);
-      });
-    }
+  if (scene.layout === 'before-after') {
+    renderBeforeAfterLayout(renderParams);
+  } else {
+    renderModernEditorialSceneContent(renderParams);
   }
 
   ctx.restore();
@@ -693,6 +452,92 @@ export function renderStudioFrame(
   ctx.restore();
 }
 
+function loadImageForCanvas(src: string): Promise<LoadedStudioMedia | null> {
+  return new Promise((resolve) => {
+    if (!src) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () =>
+      resolve({
+        kind: 'image',
+        element: img,
+        width: img.naturalWidth || 1080,
+        height: img.naturalHeight || 1080,
+      });
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/**
+ * Loads all image assets referenced by a StudioProject (scene assetIds,
+ * generatedImageUrls, and Before/After blockData URLs/assetIds) into a Canvas mediaMap.
+ */
+export async function loadProjectMediaMap(
+  project: StudioProject,
+  availableAssets: StudioMediaAsset[]
+): Promise<Map<string, LoadedStudioMedia>> {
+  const mediaMap = new Map<string, LoadedStudioMedia>();
+  const assetById = new Map<string, StudioMediaAsset>();
+  for (const a of availableAssets) {
+    assetById.set(a.id, a);
+  }
+
+  const jobs: Array<Promise<void>> = [];
+  const queueImage = (key: string, src?: string | null) => {
+    if (!src || mediaMap.has(key)) return;
+    jobs.push(
+      loadImageForCanvas(src).then((loaded) => {
+        if (loaded) mediaMap.set(key, loaded);
+      })
+    );
+  };
+
+  for (const scene of project.scenes) {
+    if (scene.assetId) {
+      const asset = assetById.get(scene.assetId);
+      if (asset && asset.kind === 'image') {
+        queueImage(scene.assetId, asset.url || asset.blobUrl || asset.thumbnailDataUrl);
+      }
+    }
+    if (scene.generatedImageUrl) {
+      queueImage(scene.id, scene.generatedImageUrl);
+    }
+    if (scene.blockData?.beforeAssetId) {
+      const beforeAsset = assetById.get(scene.blockData.beforeAssetId);
+      if (beforeAsset) {
+        queueImage(
+          scene.blockData.beforeAssetId,
+          beforeAsset.url || beforeAsset.blobUrl || beforeAsset.thumbnailDataUrl
+        );
+      }
+    }
+    if (scene.blockData?.afterAssetId) {
+      const afterAsset = assetById.get(scene.blockData.afterAssetId);
+      if (afterAsset) {
+        queueImage(
+          scene.blockData.afterAssetId,
+          afterAsset.url || afterAsset.blobUrl || afterAsset.thumbnailDataUrl
+        );
+      }
+    }
+    if (scene.blockData?.beforeImageUrl) {
+      queueImage(scene.blockData.beforeImageUrl, scene.blockData.beforeImageUrl);
+      queueImage(`${scene.id}:before`, scene.blockData.beforeImageUrl);
+    }
+    if (scene.blockData?.afterImageUrl) {
+      queueImage(scene.blockData.afterImageUrl, scene.blockData.afterImageUrl);
+      queueImage(`${scene.id}:after`, scene.blockData.afterImageUrl);
+    }
+  }
+
+  await Promise.all(jobs);
+  return mediaMap;
+}
+
 export async function exportSceneAsPng(
   project: StudioProject,
   sceneIndex: number,
@@ -701,6 +546,14 @@ export async function exportSceneAsPng(
   logoImage?: HTMLImageElement | null,
   options?: { skipDownload?: boolean }
 ): Promise<{ blob: Blob; fileName: string }> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Proceed even if fonts readiness rejects
+    }
+  }
+
   const formatCfg = getFormatConfig(project.format);
   const canvas = document.createElement('canvas');
   canvas.width = formatCfg.width;

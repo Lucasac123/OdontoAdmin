@@ -135,9 +135,10 @@ function buildCfoSafeImagePrompt(
   return [
     prompt.trim(),
     clinicLine,
-    brandContext ? `Identidade visual: ${brandContext}.` : '',
-    'Estilo editorial de saúde premium, fotografia/iluminação natural limpa, credibilidade médica e odontológica.',
-    'REGRAS ÉTICAS OBRIGATÓRIAS (CFO-118/2012): não insira preços, descontos, porcentagens, promoções, textos sensacionalistas ou montagens de "antes e depois" clínico.',
+    brandContext ? `Identidade visual e paleta: ${brandContext}.` : '',
+    'Direção de arte editorial de saúde contemporânea: fotografia de estúdio ou ilustração minimalista sofisticada, iluminação natural suave, composição limpa com espaço negativo harmonioso para tipografia sobreposta.',
+    'CRÍTICO: NÃO gere nenhum texto, letras, palavras, números, selos escritos, logos ou marcas d’água dentro da imagem.',
+    'REGRAS ÉTICAS (CFO-118/2012 e CFO-196/2019): nunca gere montagens artificiais de "antes e depois" clínico, preços, descontos ou promessas sensacionalistas.',
   ]
     .filter(Boolean)
     .join(' ');
@@ -177,7 +178,7 @@ export async function POST(request: Request) {
     const ai = new GoogleGenAI({ apiKey });
     const aiBeta = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' });
 
-    // 1. IMAGE GENERATION & EDITING (gemini-nano-banana-2.1)
+    // 1. IMAGE GENERATION & EDITING (gemini-nano-banana-3 with transparent fallback to gemini-nano-banana-2.1)
     if (action === 'generate_image' || action === 'edit_image') {
       const prompt = String(body.prompt || '').trim();
       if (!prompt) {
@@ -188,6 +189,8 @@ export async function POST(request: Request) {
       }
 
       const aspectRatio = mapAspectRatioForImage(body.aspectRatio);
+      const requestedImageSize =
+        body.imageSize === '1K' || body.imageSize === '4K' ? body.imageSize : '2K';
       const safePrompt = buildCfoSafeImagePrompt(
         prompt,
         body.clinicProfile,
@@ -196,7 +199,7 @@ export async function POST(request: Request) {
       const refUrls = Array.isArray(body.referenceImageUrls)
         ? body.referenceImageUrls
             .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
-            .slice(0, 6)
+            .slice(0, 14)
         : [];
 
       const contentBlocks: any[] = [{ type: 'text', text: safePrompt }];
@@ -221,34 +224,110 @@ export async function POST(request: Request) {
 
       let imageBase64 = '';
       let imageMime = 'image/png';
+      let usedModel = 'gemini-nano-banana-3';
 
+      const extractImageFromInteraction = (interaction: any): { data: string; mime: string } | null => {
+        if (interaction?.output_image?.data) {
+          return {
+            data: interaction.output_image.data,
+            mime: interaction.output_image.mime_type || 'image/png',
+          };
+        }
+        const outputs = Array.isArray(interaction?.outputs) ? interaction.outputs : [];
+        for (const out of outputs) {
+          if (out?.type === 'image' && out?.data) {
+            return {
+              data: out.data,
+              mime: out.mime_type || 'image/png',
+            };
+          }
+        }
+        return null;
+      };
+
+      // Attempt 1: Nano Banana 3 (v1beta Interactions API, 2K, medium thinking)
       try {
-        const interaction = await ai.interactions.create({
-          model: 'gemini-nano-banana-2.1',
+        const nb3Interaction = await (aiBeta.interactions as any).create({
+          model: 'gemini-nano-banana-3',
           input:
             contentBlocks.length === 1
               ? safePrompt
-              : [{ type: 'user_input', content: contentBlocks }],
+              : contentBlocks,
           response_modalities: ['image'],
-          response_format: {
-            type: 'image',
-            aspect_ratio: aspectRatio,
-            mime_type: 'image/png',
+          generation_config: {
+            thinking_level: 'medium',
+            image_config: {
+              aspect_ratio: aspectRatio,
+              image_size: requestedImageSize,
+            },
           },
         });
-
-        if (interaction.output_image?.data) {
-          imageBase64 = interaction.output_image.data;
-          imageMime = interaction.output_image.mime_type || 'image/png';
+        const extracted = extractImageFromInteraction(nb3Interaction);
+        if (extracted?.data) {
+          imageBase64 = extracted.data;
+          imageMime = extracted.mime;
+          usedModel = 'gemini-nano-banana-3';
         }
-      } catch (interErr) {
-        console.warn('[studio-ai-media] Interactions image fallback:', interErr);
+      } catch (nb3Err) {
+        console.warn('[studio-ai-media] Nano Banana 3 interactions fallback:', nb3Err);
       }
 
+      // Attempt 2: Nano Banana 3 via v1beta generateContent
+      if (!imageBase64) {
+        try {
+          const nb3GcRes = await aiBeta.models.generateContent({
+            model: 'gemini-nano-banana-3',
+            contents: [{ role: 'user', parts: generateContentParts }],
+            config: {
+              responseModalities: ['IMAGE'],
+              imageConfig: { aspectRatio },
+            },
+          });
+          const parts = nb3GcRes.candidates?.[0]?.content?.parts || [];
+          const imgPart = parts.find((p: any) => p?.inlineData?.data);
+          if (imgPart?.inlineData?.data) {
+            imageBase64 = imgPart.inlineData.data;
+            imageMime = imgPart.inlineData.mimeType || 'image/png';
+            usedModel = 'gemini-nano-banana-3';
+          }
+        } catch (nb3GcErr) {
+          console.warn('[studio-ai-media] Nano Banana 3 generateContent fallback:', nb3GcErr);
+        }
+      }
+
+      // Attempt 3: Nano Banana 2.1 Interactions API (GA fallback)
+      if (!imageBase64) {
+        try {
+          const interaction = await (ai.interactions as any).create({
+            model: 'gemini-nano-banana-2.1',
+            input:
+              contentBlocks.length === 1
+                ? safePrompt
+                : [{ type: 'user_input', content: contentBlocks.slice(0, 7) }],
+            response_modalities: ['image'],
+            response_format: {
+              type: 'image',
+              aspect_ratio: aspectRatio,
+              mime_type: 'image/png',
+            },
+          });
+
+          const extracted = extractImageFromInteraction(interaction);
+          if (extracted?.data) {
+            imageBase64 = extracted.data;
+            imageMime = extracted.mime;
+            usedModel = 'gemini-nano-banana-2.1';
+          }
+        } catch (interErr) {
+          console.warn('[studio-ai-media] Nano Banana 2.1 interactions fallback:', interErr);
+        }
+      }
+
+      // Attempt 4: Nano Banana 2.1 generateContent (final fallback)
       if (!imageBase64) {
         const gcRes = await ai.models.generateContent({
           model: 'gemini-nano-banana-2.1',
-          contents: [{ role: 'user', parts: generateContentParts }],
+          contents: [{ role: 'user', parts: generateContentParts.slice(0, 7) }],
           config: {
             responseModalities: ['IMAGE'],
             imageConfig: { aspectRatio },
@@ -259,6 +338,7 @@ export async function POST(request: Request) {
         if (imgPart?.inlineData?.data) {
           imageBase64 = imgPart.inlineData.data;
           imageMime = imgPart.inlineData.mimeType || 'image/png';
+          usedModel = 'gemini-nano-banana-2.1';
         }
       }
 
@@ -283,7 +363,7 @@ export async function POST(request: Request) {
         url: saved.url,
         storage: saved.storage,
         mimeType: imageMime,
-        model: 'gemini-nano-banana-2.1',
+        model: usedModel,
       });
     }
 

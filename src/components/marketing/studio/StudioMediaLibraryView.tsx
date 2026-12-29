@@ -89,7 +89,92 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [enhancingId, setEnhancingId] = useState<string | null>(null);
 
+  // Guided Before & After pair upload state (CFO-196/2019)
+  const [showBeforeAfterUploader, setShowBeforeAfterUploader] = useState(false);
+  const [baCaseName, setBaCaseName] = useState('');
+  const [baBeforeFile, setBaBeforeFile] = useState<File | null>(null);
+  const [baAfterFile, setBaAfterFile] = useState<File | null>(null);
+  const [baTcleConfirmed, setBaTcleConfirmed] = useState(true);
+  const [uploadingPair, setUploadingPair] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleUploadBeforeAfterPair = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!baBeforeFile || !baAfterFile) {
+      setUploadError('Selecione a foto de ANTES e a foto de DEPOIS para criar o par clínico.');
+      return;
+    }
+    if (!baTcleConfirmed) {
+      setUploadError('Confirme o TCLE assinado pelo paciente conforme Resolução CFO-196/2019.');
+      return;
+    }
+    const remainingSlots = MAX_STUDIO_CLINIC_MEDIA_ITEMS - clinicMedia.length;
+    if (remainingSlots < 2) {
+      setUploadError(`É preciso ao menos 2 espaços livres (limite ${MAX_STUDIO_CLINIC_MEDIA_ITEMS}) para enviar um par Antes e Depois.`);
+      return;
+    }
+
+    setUploadingPair(true);
+    setUploadError(null);
+    try {
+      const label = baCaseName.trim() || `Caso Clínico ${new Date().toLocaleDateString('pt-BR')}`;
+      const caseGroup = label.slice(0, 80);
+      const [beforeComp, afterComp] = await Promise.all([
+        compressClinicMediaImageFile(baBeforeFile),
+        compressClinicMediaImageFile(baAfterFile),
+      ]);
+      const now = new Date().toISOString();
+
+      await onAddClinicMedia({
+        id: createStudioId('med'),
+        title: `${label} — Antes`.slice(0, 120),
+        category: 'before_after',
+        description: `Registro clínico real (Antes) — ${label}`,
+        tags: ['antes', 'antes e depois', 'caso clinico'],
+        dataUrl: beforeComp.dataUrl,
+        thumbnailDataUrl: beforeComp.thumbnailDataUrl,
+        mimeType: beforeComp.mimeType,
+        width: beforeComp.width,
+        height: beforeComp.height,
+        autoUseInAI: true,
+        beforeAfterRole: 'before',
+        caseGroup,
+        tcleAuthorized: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await onAddClinicMedia({
+        id: createStudioId('med'),
+        title: `${label} — Depois`.slice(0, 120),
+        category: 'before_after',
+        description: `Registro clínico real (Depois) — ${label}`,
+        tags: ['depois', 'antes e depois', 'caso clinico'],
+        dataUrl: afterComp.dataUrl,
+        thumbnailDataUrl: afterComp.thumbnailDataUrl,
+        mimeType: afterComp.mimeType,
+        width: afterComp.width,
+        height: afterComp.height,
+        autoUseInAI: true,
+        beforeAfterRole: 'after',
+        caseGroup,
+        tcleAuthorized: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      setBaCaseName('');
+      setBaBeforeFile(null);
+      setBaAfterFile(null);
+      setShowBeforeAfterUploader(false);
+      setFilterCategory('before_after');
+    } catch (err: any) {
+      setUploadError(err?.message || 'Não foi possível salvar o par de Antes e Depois.');
+    } finally {
+      setUploadingPair(false);
+    }
+  };
 
   const handleEnhancePhoto = async (item: StudioClinicMediaItem) => {
     setEnhancingId(item.id);
@@ -347,6 +432,19 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
             />
             <button
               type="button"
+              onClick={() => setShowBeforeAfterUploader((v) => !v)}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                showBeforeAfterUploader
+                  ? 'border-accent bg-accent/10 text-accent'
+                  : 'border-border-subtle bg-bg hover:border-accent text-text-primary'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Par Antes &amp; Depois
+            </button>
+
+            <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || clinicMedia.length >= MAX_STUDIO_CLINIC_MEDIA_ITEMS}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
@@ -365,6 +463,109 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Guided Before & After Clinical Pair Uploader (CFO-196/2019) */}
+        {showBeforeAfterUploader && (
+          <form
+            onSubmit={handleUploadBeforeAfterPair}
+            className="rounded-xl border border-accent/30 bg-accent/5 p-4 space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold text-text-primary">
+                  Cadastrar Par de Antes e Depois (Caso Clínico Real)
+                </h4>
+                <p className="text-[11px] text-text-secondary mt-0.5">
+                  A IA mantém suas fotos originais intactas lado a lado na arte, com moldura editorial e identificação do CRO (CFO-196/2019).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBeforeAfterUploader(false)}
+                className="p-1 text-text-muted hover:text-text-primary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-text-secondary mb-1">
+                Nome do procedimento / caso
+              </label>
+              <input
+                type="text"
+                value={baCaseName}
+                onChange={(e) => setBaCaseName(e.target.value)}
+                placeholder="Ex: Clareamento Dental + Restauração Estética"
+                className={inputClass}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block rounded-xl border border-dashed border-border-subtle bg-bg p-3 cursor-pointer hover:border-accent transition-colors">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-text-secondary">
+                  1. Foto ANTES
+                </span>
+                <span className="block text-xs text-text-primary mt-1 truncate">
+                  {baBeforeFile ? baBeforeFile.name : 'Clique para escolher foto do ANTES'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => setBaBeforeFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+              </label>
+
+              <label className="block rounded-xl border border-dashed border-border-subtle bg-bg p-3 cursor-pointer hover:border-accent transition-colors">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-accent">
+                  2. Foto DEPOIS
+                </span>
+                <span className="block text-xs text-text-primary mt-1 truncate">
+                  {baAfterFile ? baAfterFile.name : 'Clique para escolher foto do DEPOIS'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => setBaAfterFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <label className="flex items-start gap-2 text-[11px] text-text-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={baTcleConfirmed}
+                  onChange={(e) => setBaTcleConfirmed(e.target.checked)}
+                  className="mt-0.5 accent-accent rounded"
+                />
+                <span>
+                  Confirmo TCLE assinado pelo paciente autorizando uso clínico das imagens (CFO-196/2019).
+                </span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={uploadingPair || !baBeforeFile || !baAfterFile || !baTcleConfirmed}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold disabled:opacity-50 shrink-0 cursor-pointer"
+              >
+                {uploadingPair ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Salvando par...
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    Salvar Par Antes &amp; Depois
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
 
         {uploadError && (
           <div

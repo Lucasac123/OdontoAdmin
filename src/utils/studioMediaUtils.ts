@@ -98,6 +98,29 @@ export const STUDIO_MEDIA_CATEGORIES: StudioMediaCategoryMeta[] = [
     ],
   },
   {
+    id: 'before_after',
+    label: 'Antes e Depois (Casos Clínicos)',
+    shortLabel: 'Antes e Depois',
+    description: 'Registros reais de casos clínicos com TCLE assinado (CFO-196/2019).',
+    keywords: [
+      'antes',
+      'depois',
+      'antes e depois',
+      'caso clinico',
+      'resultado',
+      'clareamento',
+      'lente',
+      'faceta',
+      'resina',
+      'ortodontia',
+      'alinhador',
+      'implante',
+      'reabilitacao',
+      'estetica',
+      'sorriso',
+    ],
+  },
+  {
     id: 'other',
     label: 'Outros',
     shortLabel: 'Outros',
@@ -258,6 +281,15 @@ export function sanitizeStudioClinicMediaItem(
     ...(typeof candidate.aiGenerated === 'boolean'
       ? { aiGenerated: candidate.aiGenerated }
       : {}),
+    ...(candidate.beforeAfterRole === 'before' || candidate.beforeAfterRole === 'after'
+      ? { beforeAfterRole: candidate.beforeAfterRole }
+      : {}),
+    ...(typeof candidate.caseGroup === 'string' && candidate.caseGroup.trim()
+      ? { caseGroup: candidate.caseGroup.trim().slice(0, 80) }
+      : {}),
+    ...(typeof candidate.tcleAuthorized === 'boolean'
+      ? { tcleAuthorized: candidate.tcleAuthorized }
+      : {}),
     autoUseInAI: candidate.autoUseInAI !== false,
     createdAt,
     updatedAt,
@@ -291,7 +323,101 @@ export function studioClinicMediaToAsset(
     description: item.description,
     tags: item.tags,
     autoUseInAI: item.autoUseInAI,
+    ...(item.beforeAfterRole ? { beforeAfterRole: item.beforeAfterRole } : {}),
+    ...(item.caseGroup ? { caseGroup: item.caseGroup } : {}),
+    ...(typeof item.tcleAuthorized === 'boolean'
+      ? { tcleAuthorized: item.tcleAuthorized }
+      : {}),
   };
+}
+
+export interface StudioBeforeAfterPair {
+  caseGroup: string;
+  label: string;
+  beforeAsset: StudioMediaAsset;
+  afterAsset: StudioMediaAsset;
+  tcleAuthorized: boolean;
+}
+
+/**
+ * Groups clinic Before/After clinical photos into ready-to-render pairs.
+ * Only pairs real images (never AI-generated images) so clinical authenticity
+ * per CFO-196/2019 is preserved.
+ */
+export function pairBeforeAfterMedia(
+  allAssets: StudioMediaAsset[]
+): StudioBeforeAfterPair[] {
+  const candidates = allAssets.filter(
+    (asset) =>
+      asset.kind === 'image' &&
+      !asset.aiGenerated &&
+      (asset.source !== 'library' || asset.autoUseInAI !== false) &&
+      (asset.category === 'before_after' || Boolean(asset.beforeAfterRole))
+  );
+
+  const byGroup = new Map<
+    string,
+    { before?: StudioMediaAsset; after?: StudioMediaAsset; label?: string }
+  >();
+  const ungroupedBefore: StudioMediaAsset[] = [];
+  const ungroupedAfter: StudioMediaAsset[] = [];
+
+  for (const asset of candidates) {
+    const normalizedName = normalizeSearchText(
+      `${asset.name} ${asset.description || ''} ${(asset.tags || []).join(' ')}`
+    );
+    const inferredRole: 'before' | 'after' | null =
+      asset.beforeAfterRole ||
+      (/\bantes\b/.test(normalizedName)
+        ? 'before'
+        : /\bdepois\b/.test(normalizedName)
+          ? 'after'
+          : null);
+
+    if (!inferredRole) continue;
+
+    if (asset.caseGroup && asset.caseGroup.trim()) {
+      const key = normalizeSearchText(asset.caseGroup);
+      const entry = byGroup.get(key) || { label: asset.caseGroup.trim() };
+      if (inferredRole === 'before' && !entry.before) entry.before = asset;
+      if (inferredRole === 'after' && !entry.after) entry.after = asset;
+      byGroup.set(key, entry);
+    } else if (inferredRole === 'before') {
+      ungroupedBefore.push(asset);
+    } else {
+      ungroupedAfter.push(asset);
+    }
+  }
+
+  const pairs: StudioBeforeAfterPair[] = [];
+  for (const [key, entry] of byGroup.entries()) {
+    if (entry.before && entry.after) {
+      pairs.push({
+        caseGroup: key,
+        label: entry.label || entry.before.name,
+        beforeAsset: entry.before,
+        afterAsset: entry.after,
+        tcleAuthorized: Boolean(
+          entry.before.tcleAuthorized || entry.after.tcleAuthorized
+        ),
+      });
+    }
+  }
+
+  const ungroupedCount = Math.min(ungroupedBefore.length, ungroupedAfter.length);
+  for (let i = 0; i < ungroupedCount; i += 1) {
+    const beforeAsset = ungroupedBefore[i];
+    const afterAsset = ungroupedAfter[i];
+    pairs.push({
+      caseGroup: `caso-${i + 1}`,
+      label: beforeAsset.name.replace(/\bantes\b/gi, '').trim() || `Caso Clínico ${i + 1}`,
+      beforeAsset,
+      afterAsset,
+      tcleAuthorized: Boolean(beforeAsset.tcleAuthorized || afterAsset.tcleAuthorized),
+    });
+  }
+
+  return pairs;
 }
 
 /**

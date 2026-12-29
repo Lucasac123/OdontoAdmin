@@ -38,6 +38,10 @@ import {
 } from '../../../utils/marketingStudioUtils';
 import { buildTrackableWhatsAppUrl } from '../../../utils/marketingAnalytics';
 import { formatShortDateBr } from '../../../utils/studioCalendarUtils';
+import {
+  resolveEditorialStyleVariant,
+  STUDIO_EDITORIAL_STYLE_VARIANTS,
+} from '../../../utils/studioEditorialLayouts';
 
 interface StudioInspectorPanelProps {
   project: StudioProject;
@@ -502,6 +506,31 @@ export const StudioInspectorPanel: React.FC<StudioInspectorPanelProps> = ({
                   </button>
                 );
               })}
+            </div>
+
+            <div className="pt-2">
+              <span className="block text-[11px] font-semibold text-text-secondary mb-1.5">
+                Estilo Gráfico da Arte
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {STUDIO_EDITORIAL_STYLE_VARIANTS.map((v) => {
+                  const active = resolveEditorialStyleVariant(project) === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => onUpdateProjectMeta({ editorialStyleVariant: v.id })}
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'border-accent bg-accent/10 text-accent'
+                          : 'border-border-subtle bg-bg hover:border-text-muted/50 text-text-secondary'
+                      }`}
+                    >
+                      {v.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
