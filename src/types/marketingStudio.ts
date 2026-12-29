@@ -81,6 +81,15 @@ export interface StudioClonedVoiceProfile {
   updatedAt: string;
 }
 
+export interface StudioCustomFont {
+  id: string;
+  family: string;
+  fileName: string;
+  url: string;
+  format: 'truetype' | 'opentype' | 'woff2' | 'woff';
+  uploadedAt: string;
+}
+
 export interface StudioBrandKit {
   enabled: boolean;
   palette: {
@@ -92,6 +101,12 @@ export interface StudioBrandKit {
   };
   headingFont: StudioFontStyle;
   bodyFont: StudioBodyFont;
+  /** Família de fonte exata (Google Fonts ou fonte própria enviada) para títulos */
+  headingFontFamily?: string;
+  /** Família de fonte exata (Google Fonts ou fonte própria enviada) para textos */
+  bodyFontFamily?: string;
+  /** Fontes próprias enviadas pela clínica (.ttf, .otf, .woff2, .woff) */
+  customFonts?: StudioCustomFont[];
   fontPairing?: StudioFontPairingId;
   surfaceStyle?: StudioBrandSurfaceStyle;
   photoDirection?: string;
@@ -139,6 +154,8 @@ export interface StudioExtractedStyle {
   recommendedPaceSec: number;
   fontStyle: StudioFontStyle;
   bodyFont?: StudioBodyFont;
+  headingFontFamily?: string;
+  bodyFontFamily?: string;
   fontPairing?: StudioFontPairingId;
   surfaceStyle?: StudioBrandSurfaceStyle;
   /** Movimento observado nos frames (zoom, cortes, texto sobre vídeo). */

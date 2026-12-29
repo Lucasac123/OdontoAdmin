@@ -16,7 +16,9 @@ import {
 import {
   CanvaPluginStatus,
   connectCanvaPluginPopup,
+  connectInstagramPluginPopup,
   disconnectCanvaPlugin,
+  disconnectInstagramPlugin,
 } from '../../../services/studioPluginsService';
 import {
   STUDIO_PLUGINS_CATALOG,
@@ -31,6 +33,7 @@ interface StudioPluginsModalProps {
   canvaStatus: CanvaPluginStatus | null;
   onRefreshCanvaStatus: () => Promise<void>;
   instagramConnected: boolean;
+  onInstagramStatusChanged?: (connected: boolean) => void;
   onGoToIntegrations: () => void;
 }
 
@@ -42,10 +45,13 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
   canvaStatus,
   onRefreshCanvaStatus,
   instagramConnected,
+  onInstagramStatusChanged,
   onGoToIntegrations,
 }) => {
   const [connectingCanva, setConnectingCanva] = useState(false);
   const [disconnectingCanva, setDisconnectingCanva] = useState(false);
+  const [connectingIg, setConnectingIg] = useState(false);
+  const [disconnectingIg, setDisconnectingIg] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error' | 'info';
     text: string;
@@ -88,6 +94,43 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
       });
     } finally {
       setDisconnectingCanva(false);
+    }
+  };
+
+  const handleConnectInstagram = async () => {
+    setConnectingIg(true);
+    setStatusMessage(null);
+    try {
+      const res = await connectInstagramPluginPopup();
+      if (res.ok) {
+        onInstagramStatusChanged?.(true);
+        setStatusMessage({
+          type: 'success',
+          text: `Instagram Business conectado${res.username ? ` (@${res.username})` : ''}! Publicação automática ativada.`,
+        });
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: res.error || 'Não foi possível conectar sua conta Instagram.',
+        });
+      }
+    } finally {
+      setConnectingIg(false);
+    }
+  };
+
+  const handleDisconnectInstagram = async () => {
+    setDisconnectingIg(true);
+    setStatusMessage(null);
+    try {
+      await disconnectInstagramPlugin();
+      onInstagramStatusChanged?.(false);
+      setStatusMessage({
+        type: 'info',
+        text: 'Conta Instagram Business desconectada.',
+      });
+    } finally {
+      setDisconnectingIg(false);
     }
   };
 
@@ -310,21 +353,62 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                   </div>
                 )}
 
-                {isIg && !instagramConnected && (
-                  <div className="pt-2 border-t border-stone-200/80 flex items-center justify-between gap-2">
+                {isIg && (
+                  <div className="pt-2 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] text-stone-500">
-                      Conecte sua conta Instagram Business para publicar automaticamente.
+                      {instagramConnected
+                        ? 'Conta Instagram Business pronta para publicação direta e agendada.'
+                        : 'Conecte sua conta Instagram Business em 1 clique para publicar automaticamente.'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onGoToIntegrations();
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
-                    >
-                      Configurar Instagram
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {instagramConnected ? (
+                        <button
+                          type="button"
+                          onClick={handleDisconnectInstagram}
+                          disabled={disconnectingIg}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white hover:border-rose-300 hover:text-rose-600 px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+                        >
+                          {disconnectingIg ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Unlink className="w-3.5 h-3.5" />
+                          )}
+                          Desconectar
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleConnectInstagram}
+                            disabled={connectingIg}
+                            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                            style={{ backgroundColor: plugin.accentColor }}
+                          >
+                            {connectingIg ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                Abrindo Meta...
+                              </>
+                            ) : (
+                              <>
+                                <Link2 className="w-3.5 h-3.5" />
+                                Conectar Instagram
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onGoToIntegrations();
+                            }}
+                            className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white hover:bg-stone-100 text-stone-700 px-3 py-2 text-xs font-medium cursor-pointer"
+                          >
+                            Opções
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

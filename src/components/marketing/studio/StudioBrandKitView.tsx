@@ -1,13 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Building2,
   Check,
+  ChevronDown,
+  ChevronUp,
   Image as ImageIcon,
-  Layers,
   Loader2,
   Palette,
   Save,
+  SlidersHorizontal,
   Trash2,
   Type,
   Upload,
@@ -17,15 +19,12 @@ import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
   StudioBrandSurfaceStyle,
-  StudioFontPairingId,
+  StudioCustomFont,
 } from '../../../types/marketingStudio';
 import {
   computeContrastTextColor,
   sanitizeHexColor,
-  STUDIO_BODY_FONT_OPTIONS,
   STUDIO_BRAND_PALETTE_PRESETS,
-  STUDIO_FONT_PAIRINGS,
-  STUDIO_HEADING_FONT_OPTIONS,
   STUDIO_SURFACE_STYLES,
 } from '../../../utils/marketingStudioUtils';
 import {
@@ -33,6 +32,16 @@ import {
   compressLogoImageFile,
   extractBrandSystemWithAI,
 } from '../../../services/marketingStudioAiService';
+import { uploadFileToStudioBlob } from '../../../services/studioAiMediaService';
+import {
+  deriveFontFamilyFromFileName,
+  ensureBrandKitFontsLoaded,
+  inferCustomFontFormat,
+  loadCustomFontFace,
+  loadGoogleFontFamily,
+  sanitizeFontFamilyName,
+  STUDIO_GOOGLE_FONTS,
+} from '../../../utils/studioFonts';
 
 interface StudioBrandKitViewProps {
   brandKit: StudioBrandKit;
@@ -49,10 +58,10 @@ const COLOR_FIELDS: {
   key: 'primary' | 'background' | 'secondary' | 'text';
   label: string;
 }[] = [
-  { key: 'primary', label: 'Cor Principal (Destaque)' },
-  { key: 'background', label: 'Fundo Principal' },
-  { key: 'secondary', label: 'Fundo Secundário' },
-  { key: 'text', label: 'Cor do Texto' },
+  { key: 'primary', label: 'Cor Principal' },
+  { key: 'background', label: 'Fundo' },
+  { key: 'secondary', label: 'Secundário' },
+  { key: 'text', label: 'Texto' },
 ];
 
 export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
@@ -66,16 +75,48 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  // AI extraction collapsible
+  const [showAiExtract, setShowAiExtract] = useState(false);
   const [extractingBrand, setExtractingBrand] = useState(false);
   const [extractNotes, setExtractNotes] = useState('');
   const [extractError, setExtractError] = useState<string | null>(null);
   const [refScreenshots, setRefScreenshots] = useState<string[]>([]);
+
+  // Typography free-text Google Font & custom font upload
+  const [customGoogleHeadingInput, setCustomGoogleHeadingInput] = useState(
+    brandKit.headingFontFamily || ''
+  );
+  const [customGoogleBodyInput, setCustomGoogleBodyInput] = useState(
+    brandKit.bodyFontFamily || ''
+  );
+  const [uploadingFont, setUploadingFont] = useState(false);
+  const [fontError, setFontError] = useState<string | null>(null);
+  const [fontLoadedTick, setFontLoadedTick] = useState(0);
+
+  // Advanced options collapsed by default to keep UI clean
+  const [showAdvanced, setShowAdvanced] = useState(false);
+
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const refShotsInputRef = useRef<HTMLInputElement | null>(null);
+  const fontInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDraft(brandKit);
+    setCustomGoogleHeadingInput(brandKit.headingFontFamily || '');
+    setCustomGoogleBodyInput(brandKit.bodyFontFamily || '');
   }, [brandKit]);
+
+  // Dynamically load active Google Fonts / custom uploaded fonts for live preview
+  useEffect(() => {
+    let active = true;
+    void ensureBrandKitFontsLoaded(draft).then(() => {
+      if (active) setFontLoadedTick((t) => t + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [draft.headingFontFamily, draft.bodyFontFamily, draft.customFonts]);
 
   const effectiveLogoUrl = draft.useClinicLogo
     ? clinicProfile.logoUrl || draft.customLogoDataUrl
@@ -83,7 +124,11 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
 
   const accentTextColor = computeContrastTextColor(draft.palette.primary);
 
-  const handleAddReferenceScreenshots = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const customFonts = useMemo(() => draft.customFonts || [], [draft.customFonts]);
+
+  const handleAddReferenceScreenshots = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const files = Array.from(e.target.files || []).slice(0, 3);
     if (files.length === 0) return;
     setExtractError(null);
@@ -106,7 +151,9 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
     try {
       const extracted = await extractBrandSystemWithAI({
         clinicProfile,
-        logoDataUrl: effectiveLogoUrl?.startsWith('data:image/') ? effectiveLogoUrl : null,
+        logoDataUrl: effectiveLogoUrl?.startsWith('data:image/')
+          ? effectiveLogoUrl
+          : null,
         screenshotDataUrls: refScreenshots,
         notes: extractNotes,
       });
@@ -116,7 +163,9 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
         palette: extracted.palette || prev.palette,
       }));
     } catch (err: any) {
-      setExtractError(err?.message || 'Não foi possível extrair a identidade agora.');
+      setExtractError(
+        err?.message || 'Não foi possível extrair a identidade agora.'
+      );
     } finally {
       setExtractingBrand(false);
     }
@@ -147,7 +196,9 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
     }));
   };
 
-  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingLogo(true);
@@ -167,6 +218,132 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
     }
   };
 
+  const handleSelectFontFamily = async (
+    target: 'heading' | 'body',
+    family: string
+  ) => {
+    const clean = sanitizeFontFamilyName(family);
+    const catalogHit = STUDIO_GOOGLE_FONTS.find(
+      (f) => f.family.toLowerCase() === clean.toLowerCase()
+    );
+    const isCustom = customFonts.some(
+      (cf) => cf.family.toLowerCase() === clean.toLowerCase()
+    );
+    if (clean && !isCustom) {
+      await loadGoogleFontFamily(clean);
+    }
+
+    setDraft((prev) => {
+      if (target === 'heading') {
+        return {
+          ...prev,
+          headingFontFamily: clean || undefined,
+          headingFont:
+            catalogHit?.category === 'serif'
+              ? 'editorial-serif'
+              : catalogHit?.category === 'display'
+                ? 'bold-condensed'
+                : 'modern-sans',
+        };
+      }
+      return {
+        ...prev,
+        bodyFontFamily: clean || undefined,
+        bodyFont: catalogHit?.category === 'serif' ? 'serif' : 'inter',
+      };
+    });
+    if (target === 'heading') setCustomGoogleHeadingInput(clean);
+    else setCustomGoogleBodyInput(clean);
+  };
+
+  const handleCustomFontUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFontError(null);
+
+    const extOk = /\.(ttf|otf|woff2?|TTF|OTF|WOFF2?)$/.test(file.name);
+    if (!extOk) {
+      setFontError('Envie um arquivo de fonte válido (.ttf, .otf, .woff2 ou .woff).');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setFontError('Arquivo de fonte muito grande (máximo 5 MB).');
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingFont(true);
+    try {
+      const family = deriveFontFamilyFromFileName(file.name);
+      const format = inferCustomFontFormat(file.name);
+
+      let url = '';
+      const uploaded = await uploadFileToStudioBlob(file, file.name, 'fonts');
+      if (uploaded.storage === 'blob' && uploaded.url.startsWith('https://')) {
+        url = uploaded.url;
+      } else if (file.size <= 350 * 1024) {
+        url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Falha ao ler arquivo de fonte.'));
+          reader.readAsDataURL(file);
+        });
+      } else {
+        throw new Error(
+          'Armazenamento na nuvem indisponível para fontes acima de 350 KB.'
+        );
+      }
+
+      const newFont: StudioCustomFont = {
+        id: `font-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        family,
+        fileName: file.name,
+        url,
+        format,
+        uploadedAt: new Date().toISOString(),
+      };
+
+      await loadCustomFontFace(newFont);
+
+      setDraft((prev) => ({
+        ...prev,
+        customFonts: [
+          ...(prev.customFonts || []).filter(
+            (f) => f.family.toLowerCase() !== family.toLowerCase()
+          ),
+          newFont,
+        ].slice(0, 8),
+        headingFontFamily: family,
+      }));
+      setCustomGoogleHeadingInput(family);
+      setFontLoadedTick((t) => t + 1);
+    } catch (err: any) {
+      setFontError(err?.message || 'Não foi possível enviar a fonte.');
+    } finally {
+      setUploadingFont(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveCustomFont = (fontId: string) => {
+    const removed = customFonts.find((f) => f.id === fontId);
+    setDraft((prev) => ({
+      ...prev,
+      customFonts: (prev.customFonts || []).filter((f) => f.id !== fontId),
+      headingFontFamily:
+        removed && prev.headingFontFamily === removed.family
+          ? undefined
+          : prev.headingFontFamily,
+      bodyFontFamily:
+        removed && prev.bodyFontFamily === removed.family
+          ? undefined
+          : prev.bodyFontFamily,
+    }));
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     await onSaveBrandKit(draft, true);
@@ -174,23 +351,23 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
     setTimeout(() => setSavedNotice(false), 2500);
   };
 
-  const headingFontStyle =
+  const fallbackHeadingStack =
     draft.headingFont === 'editorial-serif'
-      ? { fontFamily: '"Source Serif 4", Georgia, serif', fontWeight: 600 }
-      : draft.headingFont === 'bold-condensed'
-        ? {
-            fontFamily: '"Outfit", sans-serif',
-            fontWeight: 800,
-            letterSpacing: '-0.02em',
-          }
-        : { fontFamily: '"Outfit", sans-serif', fontWeight: 700 };
+      ? '"Source Serif 4", Georgia, serif'
+      : '"Outfit", sans-serif';
+  const resolvedHeadingFontFamily = draft.headingFontFamily
+    ? `"${draft.headingFontFamily}", ${fallbackHeadingStack}`
+    : fallbackHeadingStack;
 
-  const bodyFontFamily =
+  const fallbackBodyStack =
     draft.bodyFont === 'serif'
       ? '"Source Serif 4", Georgia, serif'
       : draft.bodyFont === 'outfit'
         ? '"Outfit", sans-serif'
         : '"Inter", sans-serif';
+  const resolvedBodyFontFamily = draft.bodyFontFamily
+    ? `"${draft.bodyFontFamily}", ${fallbackBodyStack}`
+    : fallbackBodyStack;
 
   const clinicInitials = (clinicProfile.clinicName || 'CL')
     .split(/\s+/)
@@ -204,9 +381,9 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
       onSubmit={handleSave}
       className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start"
     >
-      {/* Left Column: Persistent Brand Kit Configuration */}
-      <div className="xl:col-span-7 space-y-5">
-        {/* Auto-apply & Save Bar */}
+      {/* Left Column: 3 Essential Blocks + Optional Advanced */}
+      <div className="xl:col-span-7 space-y-4">
+        {/* Compact Enable & Save Header */}
         <div className="bg-surface border border-border-subtle rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <label className="flex items-start gap-2.5 cursor-pointer">
             <input
@@ -219,10 +396,10 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
             />
             <div>
               <p className="text-xs font-semibold text-text-primary">
-                Aplicar identidade visual automaticamente nos novos posts da IA
+                Aplicar identidade visual automaticamente nos posts da IA
               </p>
               <p className="text-[11px] text-text-secondary mt-0.5">
-                Paleta, tipografia e logotipo ficam salvos na nuvem da clínica e são aplicados em cada novo template ou roteiro.
+                Logo, cores e fontes ficam salvos na nuvem da clínica.
               </p>
             </div>
           </label>
@@ -230,113 +407,220 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
           <button
             type="submit"
             disabled={isSaving}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
           >
             {isSaving ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Salvando...
-              </>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : savedNotice ? (
-              <>
-                <Check className="w-3.5 h-3.5" />
-                Identidade salva
-              </>
+              <Check className="w-3.5 h-3.5" />
             ) : (
-              <>
-                <Save className="w-3.5 h-3.5" />
-                Salvar Identidade
-              </>
+              <Save className="w-3.5 h-3.5" />
             )}
+            {savedNotice ? 'Salvo!' : 'Salvar identidade'}
           </button>
         </div>
 
-        {/* 0. Auto-Extract Living Brand System */}
-        <section className="bg-surface border border-border-subtle rounded-xl p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-medium text-text-primary flex items-center gap-1.5">
-                <Wand2 className="w-4 h-4 text-accent" strokeWidth={1.5} />
-                Extrair identidade visual automática
-              </h3>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Analise o logotipo da clínica e até 3 prints de referência para montar paleta, tipografia e estilo fotográfico
-              </p>
-            </div>
+        {/* BLOCK 1: Logo + Optional AI Extraction */}
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => refShotsInputRef.current?.click()}
-                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-                Prints ({refScreenshots.length}/3)
-              </button>
-              <button
-                type="button"
-                disabled={extractingBrand}
-                onClick={handleExtractBrandSystem}
-                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-50 cursor-pointer"
-              >
-                {extractingBrand ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
-                    Analisando...
-                  </>
-                ) : (
-                  'Gerar Brand System'
+              <ImageIcon className="w-4 h-4 text-accent" />
+              <h3 className="text-sm font-semibold text-text-primary">
+                1. Logotipo da clínica
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAiExtract((v) => !v)}
+              className="text-xs font-medium text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              {showAiExtract ? 'Ocultar extração IA' : 'Extrair cores por IA'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="w-16 h-16 rounded-xl border border-border-subtle bg-bg flex items-center justify-center overflow-hidden shrink-0">
+              {effectiveLogoUrl ? (
+                <img
+                  src={effectiveLogoUrl}
+                  alt="Logotipo da clínica"
+                  className="w-full h-full object-contain p-1.5"
+                />
+              ) : (
+                <Building2 className="w-6 h-6 text-text-muted" />
+              )}
+            </div>
+
+            <div className="flex-1 min-w-[200px] space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={() => logoInputRef.current?.click()}
+                  className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {uploadingLogo ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  {effectiveLogoUrl ? 'Trocar logo' : 'Enviar logo'}
+                </button>
+
+                {clinicProfile.logoUrl && !draft.useClinicLogo && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        useClinicLogo: true,
+                        customLogoDataUrl: null,
+                      }))
+                    }
+                    className="h-8 px-2.5 rounded-lg text-xs text-text-secondary hover:text-text-primary cursor-pointer"
+                  >
+                    Usar logo do cadastro
+                  </button>
                 )}
-              </button>
+
+                {draft.customLogoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        customLogoDataUrl: null,
+                        useClinicLogo: true,
+                      }))
+                    }
+                    className="h-8 px-2 rounded-lg text-xs text-red-500 hover:bg-red-500/10 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                <div className="ml-auto flex items-center gap-1 bg-bg p-0.5 rounded-lg border border-border-subtle">
+                  {(['top', 'bottom'] as const).map((pos) => (
+                    <button
+                      key={pos}
+                      type="button"
+                      onClick={() =>
+                        setDraft((prev) => ({ ...prev, logoPosition: pos }))
+                      }
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                        draft.logoPosition === pos
+                          ? 'bg-accent text-white'
+                          : 'text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      {pos === 'top' ? 'Topo' : 'Rodapé'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                onChange={handleLogoFileChange}
+                className="hidden"
+              />
+              {logoError && (
+                <p className="text-[11px] text-red-500 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  {logoError}
+                </p>
+              )}
             </div>
           </div>
 
-          <input
-            ref={refShotsInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            multiple
-            onChange={handleAddReferenceScreenshots}
-            className="hidden"
-          />
-
-          <input
-            type="text"
-            value={extractNotes}
-            onChange={(e) => setExtractNotes(e.target.value)}
-            placeholder="Opcional: descreva o posicionamento desejado (ex: estética editorial acolhedora, clínica boutique clara)"
-            className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-          />
-
-          {refScreenshots.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap">
-              {refScreenshots.map((src, idx) => (
-                <div key={idx} className="relative w-14 h-14 rounded-lg overflow-hidden border border-border-subtle">
-                  <img src={src} alt={`Referência ${idx + 1}`} className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => setRefScreenshots((prev) => prev.filter((_, i) => i !== idx))}
-                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/70 text-white text-[10px] flex items-center justify-center cursor-pointer"
+          {showAiExtract && (
+            <div className="pt-3 border-t border-border-subtle space-y-3">
+              <p className="text-xs text-text-secondary">
+                Envie até 3 prints do Instagram ou manual da marca e a IA preenche paleta e tipografia automaticamente.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => refShotsInputRef.current?.click()}
+                  className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Adicionar prints ({refScreenshots.length}/3)
+                </button>
+                <input
+                  ref={refShotsInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  onChange={handleAddReferenceScreenshots}
+                  className="hidden"
+                />
+                {refScreenshots.map((src, idx) => (
+                  <div
+                    key={idx}
+                    className="relative w-10 h-10 rounded-lg overflow-hidden border border-border-subtle"
                   >
-                    ×
-                  </button>
-                </div>
-              ))}
+                    <img
+                      src={src}
+                      alt={`Ref ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRefScreenshots((prev) =>
+                          prev.filter((_, i) => i !== idx)
+                        )
+                      }
+                      className="absolute inset-0 bg-black/50 text-white text-[10px] opacity-0 hover:opacity-100 flex items-center justify-center cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={extractNotes}
+                  onChange={(e) => setExtractNotes(e.target.value)}
+                  placeholder="Opcional: descreva o estilo (ex: clínica boutique minimalista em tons areia)"
+                  className="flex-1 h-9 px-3 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent"
+                />
+                <button
+                  type="button"
+                  disabled={extractingBrand}
+                  onClick={() => void handleExtractBrandSystem()}
+                  className="h-9 px-3.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {extractingBrand ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Wand2 className="w-3.5 h-3.5" />
+                  )}
+                  Extrair com IA
+                </button>
+              </div>
+              {extractError && (
+                <p className="text-[11px] text-red-500">{extractError}</p>
+              )}
             </div>
           )}
+        </div>
 
-          {extractError && (
-            <p className="text-xs text-red-600 dark:text-red-400">{extractError}</p>
-          )}
-        </section>
-
-        {/* 1. Color Palette */}
-        <section className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h3 className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
+        {/* BLOCK 2: Essential Colors */}
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
               <Palette className="w-4 h-4 text-accent" />
-              Paleta de Cores da Clínica
-            </h3>
-            <label className="inline-flex items-center gap-2 text-xs text-text-secondary cursor-pointer">
+              <h3 className="text-sm font-semibold text-text-primary">
+                2. Cores da marca
+              </h3>
+            </div>
+            <label className="inline-flex items-center gap-1.5 text-xs text-text-secondary cursor-pointer">
               <input
                 type="checkbox"
                 checked={draft.palette.isDark}
@@ -348,704 +632,582 @@ export const StudioBrandKitView: React.FC<StudioBrandKitViewProps> = ({
                 }
                 className="accent-accent"
               />
-              Fundo escuro
+              Tema escuro
             </label>
           </div>
 
-          {/* Curated quick presets */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {STUDIO_BRAND_PALETTE_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    palette: { ...preset.palette },
-                  }))
-                }
-                className="p-2 rounded-xl border border-border-subtle bg-bg hover:bg-surface-raised text-left transition-colors cursor-pointer space-y-1.5"
-              >
-                <div className="flex items-center gap-1">
-                  <span
-                    className="h-4 flex-1 rounded-sm border border-black/10"
-                    style={{ backgroundColor: preset.palette.background }}
-                  />
-                  <span
-                    className="h-4 w-4 rounded-sm border border-black/10"
-                    style={{ backgroundColor: preset.palette.primary }}
-                  />
-                  <span
-                    className="h-4 w-4 rounded-sm border border-black/10"
-                    style={{ backgroundColor: preset.palette.text }}
-                  />
-                </div>
-                <p className="text-[11px] font-semibold text-text-primary truncate">
-                  {preset.label}
-                </p>
-              </button>
-            ))}
-          </div>
-
-          {/* 4 Color Pickers */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {COLOR_FIELDS.map((field) => {
-              const safeVal = sanitizeHexColor(
-                draft.palette[field.key],
-                brandKit.palette[field.key]
-              );
+          {/* Quick Palette Presets */}
+          <div className="flex flex-wrap gap-2">
+            {STUDIO_BRAND_PALETTE_PRESETS.map((preset) => {
+              const isSelected =
+                draft.palette.primary.toUpperCase() ===
+                  preset.palette.primary.toUpperCase() &&
+                draft.palette.background.toUpperCase() ===
+                  preset.palette.background.toUpperCase();
               return (
-                <div
-                  key={field.key}
-                  className="p-2.5 rounded-xl border border-border-subtle bg-bg flex items-center gap-2.5"
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      palette: { ...preset.palette },
+                    }))
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl border text-left transition-all cursor-pointer inline-flex items-center gap-2 ${
+                    isSelected
+                      ? 'border-accent bg-accent/10'
+                      : 'border-border-subtle bg-bg hover:border-border-strong'
+                  }`}
                 >
-                  <input
-                    type="color"
-                    aria-label={field.label}
-                    value={safeVal}
-                    onChange={(e) => handleColorChange(field.key, e.target.value.toUpperCase())}
-                    className="w-9 h-9 rounded-lg border border-border-subtle cursor-pointer bg-transparent shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <label
-                      htmlFor={`brand-color-${field.key}`}
-                      className="block text-[11px] font-semibold text-text-secondary"
-                    >
-                      {field.label}
-                    </label>
-                    <input
-                      id={`brand-color-${field.key}`}
-                      type="text"
-                      maxLength={7}
-                      value={draft.palette[field.key]}
-                      onChange={(e) => handleColorChange(field.key, e.target.value)}
-                      onBlur={() => handleColorBlur(field.key)}
-                      className="w-full mt-0.5 bg-transparent text-xs font-mono text-text-primary focus:outline-none uppercase"
+                  <span className="flex items-center -space-x-1">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/15"
+                      style={{ backgroundColor: preset.palette.background }}
                     />
-                  </div>
-                </div>
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-black/15"
+                      style={{ backgroundColor: preset.palette.primary }}
+                    />
+                  </span>
+                  <span className="text-xs font-medium text-text-primary">
+                    {preset.label}
+                  </span>
+                </button>
               );
             })}
           </div>
-        </section>
 
-        {/* 2. Typography */}
-        <section className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-4">
-          <h3 className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
-            <Type className="w-4 h-4 text-accent" />
-            Tipografia Oficial
-          </h3>
-
-          <div className="space-y-2">
-            <span className="block text-[11px] font-semibold text-text-secondary">
-              Fonte dos Títulos
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {STUDIO_HEADING_FONT_OPTIONS.map((opt) => {
-                const active = draft.headingFont === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, headingFont: opt.id }))
-                    }
-                    className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-1 ${
-                      active
-                        ? 'border-accent bg-accent/10'
-                        : 'border-border-subtle bg-bg hover:bg-surface-raised'
-                    }`}
-                  >
-                    <p className={`text-sm text-text-primary ${opt.sampleClass}`}>
-                      Sorriso Clínico
-                    </p>
-                    <p className="text-xs font-semibold text-text-primary">
-                      {opt.label}
-                    </p>
-                    <p className="text-[11px] text-text-muted leading-snug">
-                      {opt.description}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-border-subtle">
-            <span className="block text-[11px] font-semibold text-text-secondary">
-              Fonte dos Textos e Legendas
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {STUDIO_BODY_FONT_OPTIONS.map((opt) => {
-                const active = draft.bodyFont === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, bodyFont: opt.id }))
-                    }
-                    className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'border-accent bg-accent text-white'
-                        : 'border-border-subtle bg-bg text-text-secondary hover:text-text-primary'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Curated Font Pairings */}
-          <div className="space-y-2 pt-3 border-t border-border-subtle">
-            <span className="block text-[11px] font-medium text-text-secondary">
-              Dupla tipográfica curada (Google Fonts)
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {STUDIO_FONT_PAIRINGS.map((pair) => {
-                const active = draft.fontPairing === pair.id;
-                return (
-                  <button
-                    key={pair.id}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        fontPairing: pair.id as StudioFontPairingId,
-                        headingFont: pair.headingFont,
-                        bodyFont: pair.bodyFont,
-                      }))
-                    }
-                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                      active
-                        ? 'border-accent bg-accent/10'
-                        : 'border-border-subtle bg-bg hover:bg-surface-raised'
-                    }`}
-                  >
-                    <p className="text-xs font-medium text-text-primary">{pair.label}</p>
-                    <p className="text-[11px] text-text-muted mt-0.5">{pair.description}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Component Surface Style */}
-          <div className="space-y-2 pt-3 border-t border-border-subtle">
-            <span className="block text-[11px] font-medium text-text-secondary flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-              Acabamento de cartões e superfícies
-            </span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {STUDIO_SURFACE_STYLES.map((surf) => {
-                const active = (draft.surfaceStyle || 'editorial-clean') === surf.id;
-                return (
-                  <button
-                    key={surf.id}
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        surfaceStyle: surf.id as StudioBrandSurfaceStyle,
-                      }))
-                    }
-                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                      active
-                        ? 'border-accent bg-accent/10'
-                        : 'border-border-subtle bg-bg hover:bg-surface-raised'
-                    }`}
-                  >
-                    <p className="text-xs font-medium text-text-primary">{surf.label}</p>
-                    <p className="text-[11px] text-text-muted leading-snug mt-0.5">
-                      {surf.description}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* 3. Logos & Brand Voice */}
-        <section className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-text-primary flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4 text-accent" />
-              Logotipo da Clínica
-            </h3>
-            <div className="inline-flex p-0.5 rounded-lg bg-bg border border-border-subtle">
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({ ...prev, logoPosition: 'top' }))
-                }
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                  draft.logoPosition === 'top'
-                    ? 'bg-surface text-text-primary shadow-xs'
-                    : 'text-text-secondary'
-                }`}
+          {/* 4 Essential Color Pickers */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {COLOR_FIELDS.map(({ key, label }) => (
+              <div
+                key={key}
+                className="p-2.5 rounded-xl bg-bg border border-border-subtle space-y-1.5"
               >
-                Topo
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setDraft((prev) => ({ ...prev, logoPosition: 'bottom' }))
-                }
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                  draft.logoPosition === 'bottom'
-                    ? 'bg-surface text-text-primary shadow-xs'
-                    : 'text-text-secondary'
-                }`}
-              >
-                Rodapé
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Clinic Profile Default Logo Card */}
-            <div
-              className={`p-3 rounded-xl border space-y-2 ${
-                draft.useClinicLogo
-                  ? 'border-accent bg-accent/5'
-                  : 'border-border-subtle bg-bg'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-text-primary flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-accent" />
-                  Logo do Perfil da Clínica
+                <span className="block text-[11px] font-medium text-text-secondary">
+                  {label}
                 </span>
-                <input
-                  type="radio"
-                  name="studio-logo-source"
-                  checked={draft.useClinicLogo}
-                  onChange={() =>
-                    setDraft((prev) => ({ ...prev, useClinicLogo: true }))
-                  }
-                  aria-label="Usar logo do Perfil da Clínica"
-                  className="accent-accent cursor-pointer"
-                />
-              </div>
-
-              <div className="h-16 rounded-lg border border-border-subtle bg-surface flex items-center justify-center p-2">
-                {clinicProfile.logoUrl ? (
-                  <img
-                    src={clinicProfile.logoUrl}
-                    alt={clinicProfile.clinicName}
-                    referrerPolicy="no-referrer"
-                    className="max-h-12 max-w-full object-contain"
-                  />
-                ) : (
-                  <p className="text-[11px] text-text-muted text-center">
-                    Nenhum logo cadastrado no Perfil da Clínica ainda.
-                  </p>
-                )}
-              </div>
-              <p className="text-[11px] text-text-muted leading-snug">
-                Sincronizado automaticamente com o logotipo salvo no Perfil da Clínica.
-              </p>
-            </div>
-
-            {/* Optional Studio-Specific Logo Variant */}
-            <div
-              className={`p-3 rounded-xl border space-y-2 ${
-                !draft.useClinicLogo && draft.customLogoDataUrl
-                  ? 'border-accent bg-accent/5'
-                  : 'border-border-subtle bg-bg'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-text-primary">
-                  Logo Alternativo (Estúdio)
-                </span>
-                {draft.customLogoDataUrl && (
+                <div className="flex items-center gap-2">
                   <input
-                    type="radio"
-                    name="studio-logo-source"
-                    checked={!draft.useClinicLogo}
-                    onChange={() =>
-                      setDraft((prev) => ({ ...prev, useClinicLogo: false }))
-                    }
-                    aria-label="Usar logo alternativo do Estúdio"
-                    className="accent-accent cursor-pointer"
+                    type="color"
+                    value={sanitizeHexColor(
+                      draft.palette[key],
+                      brandKit.palette[key]
+                    )}
+                    onChange={(e) => handleColorChange(key, e.target.value)}
+                    className="w-7 h-7 rounded-md border border-border-subtle bg-transparent cursor-pointer shrink-0"
                   />
-                )}
-              </div>
-
-              <div className="h-16 rounded-lg border border-border-subtle bg-surface flex items-center justify-center p-2">
-                {draft.customLogoDataUrl ? (
-                  <img
-                    src={draft.customLogoDataUrl}
-                    alt="Logo alternativo do Estúdio"
-                    referrerPolicy="no-referrer"
-                    className="max-h-12 max-w-full object-contain"
+                  <input
+                    type="text"
+                    value={draft.palette[key]}
+                    onChange={(e) => handleColorChange(key, e.target.value)}
+                    onBlur={() => handleColorBlur(key)}
+                    className="w-full min-w-0 h-7 px-1.5 rounded bg-surface border border-border-subtle text-[11px] font-mono text-text-primary uppercase outline-none focus:border-accent"
                   />
-                ) : (
-                  <p className="text-[11px] text-text-muted text-center">
-                    Ideal para versão clara/monocromática do logo
-                  </p>
-                )}
+                </div>
               </div>
+            ))}
+          </div>
+        </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => logoInputRef.current?.click()}
-                  disabled={uploadingLogo}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface hover:bg-surface-raised border border-border-subtle text-[11px] font-semibold text-text-primary whitespace-nowrap cursor-pointer"
-                >
-                  {uploadingLogo ? (
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                  ) : (
-                    <Upload className="w-3 h-3 text-accent" />
-                  )}
-                  {draft.customLogoDataUrl ? 'Trocar logo' : 'Enviar PNG/JPG'}
-                </button>
-                {draft.customLogoDataUrl && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        customLogoDataUrl: null,
-                        useClinicLogo: true,
-                      }))
-                    }
-                    aria-label="Remover logo alternativo"
-                    className="p-1.5 rounded-lg text-text-muted hover:text-red-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              <input
-                ref={logoInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={handleLogoFileChange}
-                className="hidden"
-                aria-label="Enviar logotipo alternativo para o Estúdio"
-              />
+        {/* BLOCK 3: Typography (Google Fonts + Any Google Font + Custom Font Upload) */}
+        <div className="bg-surface border border-border-subtle rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Type className="w-4 h-4 text-accent" />
+              <h3 className="text-sm font-semibold text-text-primary">
+                3. Tipografia (Google Fonts ou fonte própria)
+              </h3>
             </div>
+
+            <button
+              type="button"
+              disabled={uploadingFont}
+              onClick={() => fontInputRef.current?.click()}
+              className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {uploadingFont ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              Subir fonte (.ttf / .otf / .woff2)
+            </button>
+            <input
+              ref={fontInputRef}
+              type="file"
+              accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2"
+              onChange={handleCustomFontUpload}
+              className="hidden"
+            />
           </div>
 
-          {logoError && (
-            <div
-              role="alert"
-              className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-xs text-red-600 dark:text-red-400 flex items-center gap-2"
-            >
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>{logoError}</span>
+          {fontError && (
+            <p className="text-xs text-red-500 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5" />
+              {fontError}
+            </p>
+          )}
+
+          {/* Uploaded custom clinic fonts list */}
+          {customFonts.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {customFonts.map((cf) => (
+                <div
+                  key={cf.id}
+                  className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-accent/10 border border-accent/25 text-xs text-text-primary"
+                >
+                  <span
+                    className="font-semibold"
+                    style={{ fontFamily: `"${cf.family}", sans-serif` }}
+                  >
+                    {cf.family}
+                  </span>
+                  <span className="text-[10px] text-text-muted">própria</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveCustomFont(cf.id)}
+                    className="text-text-muted hover:text-red-500 cursor-pointer"
+                    title="Remover fonte"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
             </div>
           )}
 
-          {/* Brand visual notes & Photo direction + Verbal Identity */}
-          <div className="pt-3 border-t border-border-subtle space-y-3">
-            <div>
-              <label
-                htmlFor="brand-voice-notes"
-                className="block text-[11px] font-medium text-text-secondary mb-1"
-              >
-                Diretrizes visuais para a IA (opcional)
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Heading Font */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-text-primary">
+                Fonte de Títulos
               </label>
-              <input
-                id="brand-voice-notes"
-                type="text"
-                maxLength={200}
-                value={draft.brandVoiceNotes}
+              <select
+                value={draft.headingFontFamily || ''}
                 onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, brandVoiceNotes: e.target.value }))
+                  void handleSelectFontFamily('heading', e.target.value)
                 }
-                placeholder="Ex: Visual minimalista, linguagem acolhedora, foco em prevenção e naturalidade"
-                className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-              />
+                className="w-full h-9 px-3 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent"
+              >
+                <option value="">Padrão do tema (Outfit / Source Serif 4)</option>
+                {customFonts.length > 0 && (
+                  <optgroup label="Fontes próprias da clínica">
+                    {customFonts.map((cf) => (
+                      <option key={cf.id} value={cf.family}>
+                        {cf.family} (enviada)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Editorial / Serifa">
+                  {STUDIO_GOOGLE_FONTS.filter((f) => f.category === 'serif').map(
+                    (f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.label} — {f.vibe}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+                <optgroup label="Moderna / Clean">
+                  {STUDIO_GOOGLE_FONTS.filter((f) => f.category === 'sans').map(
+                    (f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.label} — {f.vibe}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+                <optgroup label="Impacto / Display">
+                  {STUDIO_GOOGLE_FONTS.filter((f) => f.category === 'display').map(
+                    (f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.label} — {f.vibe}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+              </select>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customGoogleHeadingInput}
+                  onChange={(e) => setCustomGoogleHeadingInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSelectFontFamily(
+                        'heading',
+                        customGoogleHeadingInput
+                      );
+                    }
+                  }}
+                  placeholder="Ou digite qualquer Google Font (ex: Cinzel)"
+                  className="flex-1 h-8 px-2.5 rounded-lg bg-bg border border-border-subtle text-[11px] text-text-primary outline-none focus:border-accent"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSelectFontFamily(
+                      'heading',
+                      customGoogleHeadingInput
+                    )
+                  }
+                  className="h-8 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-primary cursor-pointer"
+                >
+                  Aplicar
+                </button>
+              </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="brand-photo-direction"
-                className="block text-[11px] font-medium text-text-secondary mb-1"
-              >
-                Direção fotográfica fixa (aplicada em imagens IA)
+            {/* Body Font */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-text-primary">
+                Fonte de Textos e Legendas
               </label>
-              <input
-                id="brand-photo-direction"
-                type="text"
-                maxLength={260}
-                value={draft.photoDirection || ''}
+              <select
+                value={draft.bodyFontFamily || ''}
                 onChange={(e) =>
-                  setDraft((prev) => ({ ...prev, photoDirection: e.target.value }))
+                  void handleSelectFontFamily('body', e.target.value)
                 }
-                placeholder="Ex: Luz natural suave de consultório, lente 50mm, tons bege e madeira, fotografia realista sem exagero"
-                className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-              />
-            </div>
+                className="w-full h-9 px-3 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent"
+              >
+                <option value="">Padrão do tema (Inter)</option>
+                {customFonts.length > 0 && (
+                  <optgroup label="Fontes próprias da clínica">
+                    {customFonts.map((cf) => (
+                      <option key={cf.id} value={cf.family}>
+                        {cf.family} (enviada)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Clean / Alta legibilidade">
+                  {STUDIO_GOOGLE_FONTS.filter((f) => f.category === 'sans').map(
+                    (f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.label} — {f.vibe}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+                <optgroup label="Editorial / Serifa">
+                  {STUDIO_GOOGLE_FONTS.filter((f) => f.category === 'serif').map(
+                    (f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.label} — {f.vibe}
+                      </option>
+                    )
+                  )}
+                </optgroup>
+              </select>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border-subtle">
-              <div>
-                <label
-                  htmlFor="verbal-ig"
-                  className="block text-[11px] font-medium text-text-secondary mb-1"
-                >
-                  Instagram oficial (@)
-                </label>
+              <div className="flex gap-1.5">
                 <input
-                  id="verbal-ig"
                   type="text"
-                  maxLength={60}
-                  value={draft.verbalIdentity?.instagramHandle || ''}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      verbalIdentity: { ...prev.verbalIdentity, instagramHandle: e.target.value },
-                    }))
-                  }
-                  placeholder="@clinica.exemplo"
-                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                  value={customGoogleBodyInput}
+                  onChange={(e) => setCustomGoogleBodyInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleSelectFontFamily('body', customGoogleBodyInput);
+                    }
+                  }}
+                  placeholder="Ou digite qualquer Google Font (ex: Mulish)"
+                  className="flex-1 h-8 px-2.5 rounded-lg bg-bg border border-border-subtle text-[11px] text-text-primary outline-none focus:border-accent"
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="verbal-city"
-                  className="block text-[11px] font-medium text-text-secondary mb-1"
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSelectFontFamily('body', customGoogleBodyInput)
+                  }
+                  className="h-8 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] font-medium text-text-primary cursor-pointer"
                 >
-                  Bairro / Cidade
-                </label>
-                <input
-                  id="verbal-city"
-                  type="text"
-                  maxLength={80}
-                  value={draft.verbalIdentity?.neighborhoodCity || ''}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      verbalIdentity: { ...prev.verbalIdentity, neighborhoodCity: e.target.value },
-                    }))
-                  }
-                  placeholder="Jardins · São Paulo"
-                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="verbal-diffs"
-                  className="block text-[11px] font-medium text-text-secondary mb-1"
-                >
-                  Diferenciais da clínica (usados no Estúdio, Campanhas e Atendente IA)
-                </label>
-                <input
-                  id="verbal-diffs"
-                  type="text"
-                  maxLength={220}
-                  value={draft.verbalIdentity?.differentials || ''}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      verbalIdentity: { ...prev.verbalIdentity, differentials: e.target.value },
-                    }))
-                  }
-                  placeholder="Ex: Escaneamento digital 3D, atendimento com hora marcada e acolhimento humanizado"
-                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="verbal-signature"
-                  className="block text-[11px] font-medium text-text-secondary mb-1"
-                >
-                  Assinatura padrão de rodapé / legenda
-                </label>
-                <input
-                  id="verbal-signature"
-                  type="text"
-                  maxLength={140}
-                  value={draft.verbalIdentity?.signature || ''}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      verbalIdentity: { ...prev.verbalIdentity, signature: e.target.value },
-                    }))
-                  }
-                  placeholder="Ex: Odontologia preventiva com transparência"
-                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="verbal-avoid"
-                  className="block text-[11px] font-medium text-text-secondary mb-1"
-                >
-                  Palavras a evitar pela IA
-                </label>
-                <input
-                  id="verbal-avoid"
-                  type="text"
-                  maxLength={180}
-                  value={draft.verbalIdentity?.avoidWords || ''}
-                  onChange={(e) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      verbalIdentity: { ...prev.verbalIdentity, avoidWords: e.target.value },
-                    }))
-                  }
-                  placeholder="Ex: barato, imperdível, promoção, sorriso hollywood"
-                  className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-                />
+                  Aplicar
+                </button>
               </div>
             </div>
           </div>
-        </section>
+        </div>
+
+        {/* COLLAPSIBLE ADVANCED SETTINGS */}
+        <div className="bg-surface border border-border-subtle rounded-2xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-bg/60 transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2 text-xs font-semibold text-text-secondary">
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Ajustes avançados (tom de voz, @instagram, estilo de layout)
+            </span>
+            {showAdvanced ? (
+              <ChevronUp className="w-4 h-4 text-text-muted" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-text-muted" />
+            )}
+          </button>
+
+          {showAdvanced && (
+            <div className="px-5 pb-5 pt-2 border-t border-border-subtle space-y-4">
+              {/* Surface Style */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-text-secondary">
+                  Acabamento visual dos cards
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {STUDIO_SURFACE_STYLES.map((style) => {
+                    const active =
+                      (draft.surfaceStyle || 'editorial-clean') === style.id;
+                    return (
+                      <button
+                        key={style.id}
+                        type="button"
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            surfaceStyle: style.id as StudioBrandSurfaceStyle,
+                          }))
+                        }
+                        className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                          active
+                            ? 'border-accent bg-accent/10'
+                            : 'border-border-subtle bg-bg hover:border-border-strong'
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-text-primary">
+                          {style.label}
+                        </div>
+                        <div className="text-[10px] text-text-muted line-clamp-2 mt-0.5">
+                          {style.description}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Verbal Identity */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                    @Instagram da clínica
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.verbalIdentity?.instagramHandle || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        verbalIdentity: {
+                          ...prev.verbalIdentity,
+                          instagramHandle: e.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="@clinica.sorriso"
+                    className="w-full h-9 px-3 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                    Bairro / Cidade
+                  </label>
+                  <input
+                    type="text"
+                    value={draft.verbalIdentity?.neighborhoodCity || ''}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        verbalIdentity: {
+                          ...prev.verbalIdentity,
+                          neighborhoodCity: e.target.value,
+                        },
+                      }))
+                    }
+                    placeholder="Ex: Jardins · São Paulo"
+                    className="w-full h-9 px-3 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                  Tom de voz e diferenciais (usado pela IA nas legendas)
+                </label>
+                <textarea
+                  rows={2}
+                  value={draft.brandVoiceNotes}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      brandVoiceNotes: e.target.value,
+                    }))
+                  }
+                  placeholder="Ex: Comunicação acolhedora, sem termos assustadores, foco em estética natural e prevenção."
+                  className="w-full p-2.5 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent resize-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-text-secondary mb-1">
+                  Direção fotográfica (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={draft.photoDirection || ''}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      photoDirection: e.target.value,
+                    }))
+                  }
+                  placeholder="Ex: Luz natural quente, clínica clara, sorrisos espontâneos"
+                  className="w-full h-9 px-3 rounded-lg bg-bg border border-border-subtle text-xs text-text-primary outline-none focus:border-accent"
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Right Column: Live Visual Identity Preview */}
-      <aside className="xl:col-span-5 xl:sticky xl:top-6 space-y-3">
+      {/* Right Column: Live Editorial Preview */}
+      <div className="xl:col-span-5 xl:sticky xl:top-4 space-y-3">
         <div className="bg-surface border border-border-subtle rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-semibold text-text-primary">
-              Prévia da Identidade da Clínica
-            </h3>
-            <span className="text-[11px] text-text-muted">Post 4:5</span>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-text-primary">
+              Prévia da identidade ao vivo
+            </span>
+            <span className="text-[11px] text-text-muted">
+              {draft.headingFontFamily || 'Padrão'} ·{' '}
+              {draft.bodyFontFamily || 'Inter'}
+            </span>
           </div>
 
-          {/* Live Brand Preview Canvas Card */}
           <div
-            className="w-full aspect-[4/5] rounded-2xl p-6 flex flex-col justify-between border border-black/10 relative overflow-hidden"
+            data-font-tick={fontLoadedTick}
+            className="aspect-[4/5] w-full rounded-2xl p-6 flex flex-col justify-between border border-black/10 overflow-hidden shadow-sm"
             style={{
-              background: `linear-gradient(155deg, ${sanitizeHexColor(
-                draft.palette.background,
-                '#F7F3EC'
-              )} 0%, ${sanitizeHexColor(draft.palette.secondary, '#ECE4D8')} 100%)`,
-              color: sanitizeHexColor(draft.palette.text, '#1C1917'),
+              backgroundColor: draft.palette.background,
+              color: draft.palette.text,
             }}
           >
-            {/* Optional Top Brand Header */}
-            {draft.logoPosition === 'top' ? (
-              <div className="flex items-center gap-2.5">
-                {effectiveLogoUrl ? (
-                  <img
-                    src={effectiveLogoUrl}
-                    alt={clinicProfile.clinicName}
-                    referrerPolicy="no-referrer"
-                    className="w-9 h-9 rounded-lg object-contain bg-white/80 p-1"
-                  />
-                ) : (
-                  <div
-                    className="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold shrink-0"
-                    style={{
-                      backgroundColor: sanitizeHexColor(draft.palette.primary, '#9A4A17'),
-                      color: accentTextColor,
-                    }}
-                  >
-                    {clinicInitials}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="text-xs font-bold truncate">{clinicProfile.clinicName}</p>
-                  {clinicProfile.cro && (
-                    <p className="text-[10px] opacity-75 truncate">{clinicProfile.cro}</p>
+            {/* Top bar */}
+            <div className="flex items-center justify-between gap-2">
+              {draft.logoPosition === 'top' ? (
+                <div className="flex items-center gap-2">
+                  {effectiveLogoUrl ? (
+                    <img
+                      src={effectiveLogoUrl}
+                      alt="Logo"
+                      className="h-7 max-w-[110px] object-contain"
+                    />
+                  ) : (
+                    <span
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-bold"
+                      style={{
+                        backgroundColor: draft.palette.primary,
+                        color: accentTextColor,
+                      }}
+                    >
+                      {clinicInitials}
+                    </span>
                   )}
+                  <span className="text-xs font-semibold opacity-90 truncate">
+                    {clinicProfile.clinicName || 'Sua Clínica'}
+                  </span>
                 </div>
-              </div>
-            ) : (
-              <div />
-            )}
-
-            {/* Central Editorial Sample */}
-            <div className="space-y-3 my-auto py-4">
-              <p
-                className="text-[11px] font-semibold uppercase tracking-wider"
-                style={{ color: sanitizeHexColor(draft.palette.primary, '#9A4A17') }}
-              >
-                Saúde Bucal · 01 / 04
-              </p>
-
-              <h4
-                className="text-2xl leading-tight"
-                style={headingFontStyle}
-              >
-                Cuidado preventivo que protege seu sorriso
-              </h4>
-
-              <div
-                className="w-12 h-1 rounded-full"
-                style={{
-                  backgroundColor: sanitizeHexColor(draft.palette.primary, '#9A4A17'),
-                }}
-              />
-
-              <p
-                className="text-xs leading-relaxed opacity-85"
-                style={{ fontFamily: bodyFontFamily }}
-              >
-                Avaliações periódicas mantêm a gengiva saudável e evitam tratamentos complexos no futuro.
-              </p>
-
-              <div className="pt-2">
+              ) : (
                 <span
-                  className="inline-flex items-center px-3.5 py-2 rounded-xl text-[11px] font-bold"
+                  className="px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider"
                   style={{
-                    backgroundColor: sanitizeHexColor(draft.palette.primary, '#9A4A17'),
-                    color: accentTextColor,
+                    backgroundColor: draft.palette.secondary,
+                    color: draft.palette.primary,
                   }}
                 >
-                  Agendar avaliação clínica
+                  Odontologia estética
                 </span>
-              </div>
+              )}
+              <span className="text-[11px] opacity-65">
+                {draft.verbalIdentity?.instagramHandle || '@suaclinica'}
+              </span>
             </div>
 
-            {/* Bottom Brand Footer */}
-            {draft.logoPosition === 'bottom' ? (
-              <div className="flex items-center gap-2.5 pt-3 border-t border-current/15">
-                {effectiveLogoUrl ? (
+            {/* Editorial Headline & Body */}
+            <div className="space-y-3 my-auto">
+              <div
+                className="w-9 h-1 rounded-full"
+                style={{ backgroundColor: draft.palette.primary }}
+              />
+              <h4
+                className="text-2xl leading-tight"
+                style={{
+                  fontFamily: resolvedHeadingFontFamily,
+                  fontWeight: 700,
+                }}
+              >
+                Por que a profilaxia a cada 6 meses preserva seu sorriso natural
+              </h4>
+              <p
+                className="text-xs leading-relaxed opacity-80"
+                style={{ fontFamily: resolvedBodyFontFamily }}
+              >
+                Cuidado preventivo contínuo evita sensibilidade, protege o esmalte e mantém a gengiva saudável com conforto.
+              </p>
+              <span
+                className="inline-flex items-center px-3.5 py-1.5 rounded-full text-[11px] font-semibold"
+                style={{
+                  backgroundColor: draft.palette.primary,
+                  color: accentTextColor,
+                  fontFamily: resolvedBodyFontFamily,
+                }}
+              >
+                Agende sua avaliação
+              </span>
+            </div>
+
+            {/* Bottom bar */}
+            <div
+              className="pt-3 border-t flex items-center justify-between gap-2 text-[11px] opacity-80"
+              style={{
+                borderColor: draft.palette.isDark
+                  ? 'rgba(255,255,255,0.14)'
+                  : 'rgba(0,0,0,0.08)',
+                fontFamily: resolvedBodyFontFamily,
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {draft.logoPosition === 'bottom' && effectiveLogoUrl && (
                   <img
                     src={effectiveLogoUrl}
-                    alt={clinicProfile.clinicName}
-                    referrerPolicy="no-referrer"
-                    className="w-9 h-9 rounded-lg object-contain bg-white/80 p-1"
+                    alt="Logo"
+                    className="h-5 max-w-[80px] object-contain shrink-0"
                   />
-                ) : (
-                  <div
-                    className="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold shrink-0"
-                    style={{
-                      backgroundColor: sanitizeHexColor(draft.palette.primary, '#9A4A17'),
-                      color: accentTextColor,
-                    }}
-                  >
-                    {clinicInitials}
-                  </div>
                 )}
-                <div className="min-w-0">
-                  <p className="text-xs font-bold truncate">{clinicProfile.clinicName}</p>
-                  <p className="text-[10px] opacity-75 truncate">
-                    {[clinicProfile.cro, clinicProfile.phone].filter(Boolean).join(' · ') ||
-                      clinicProfile.specialty}
-                  </p>
-                </div>
+                <span className="truncate font-medium">
+                  {clinicProfile.dentistName || clinicProfile.clinicName || 'Clínica'}
+                </span>
               </div>
-            ) : (
-              <div />
-            )}
+              {clinicProfile.cro && (
+                <span className="shrink-0 opacity-75">
+                  CRO {clinicProfile.cro}
+                </span>
+              )}
+            </div>
           </div>
 
           <button
             type="button"
             disabled={isSaving}
-            onClick={() => onApplyToCurrentAndEdit(draft)}
-            className="w-full h-9 inline-flex items-center justify-center gap-2 px-4 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            onClick={() => void onApplyToCurrentAndEdit(draft)}
+            className="w-full h-9 rounded-xl bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary cursor-pointer transition-colors"
           >
-            <Check className="w-3.5 h-3.5 text-accent" strokeWidth={1.5} />
-            Salvar e aplicar ao projeto aberto
+            Salvar e aplicar na arte atual
           </button>
         </div>
-      </aside>
+      </div>
     </form>
   );
 };

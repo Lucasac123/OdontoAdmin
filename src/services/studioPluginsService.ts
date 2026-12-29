@@ -268,3 +268,106 @@ export async function syncCanvaDesignExport(
   }
   return Array.isArray(data.exportedUrls) ? data.exportedUrls : [];
 }
+
+/**
+ * Opens Meta / Instagram Business OAuth in a centered popup window (1-click flow like Canva).
+ */
+export async function connectInstagramPluginPopup(): Promise<{
+  ok: boolean;
+  username?: string;
+  error?: string;
+  needsServerConfig?: boolean;
+  callbackUrl?: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/marketing-config?action=instagram_auth_url', {
+    headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.url) {
+    return {
+      ok: false,
+      needsServerConfig: data?.configured === false,
+      callbackUrl: data?.callbackUrl,
+      error:
+        data?.error ||
+        'Configure META_APP_ID e META_APP_SECRET na Vercel para habilitar o login em 1 clique do Instagram.',
+    };
+  }
+
+  return await new Promise((resolve) => {
+    const width = 560;
+    const height = 720;
+    const left = Math.max(0, Math.round((window.screen.width - width) / 2));
+    const top = Math.max(0, Math.round((window.screen.height - height) / 2));
+    const popup = window.open(
+      data.url,
+      'odontoadmin_instagram_oauth',
+      `width=${width},height=${height},left=${left},top=${top},noopener=false`
+    );
+
+    if (!popup) {
+      resolve({
+        ok: false,
+        error:
+          'O navegador bloqueou o popup de login do Instagram. Permita popups para este site e tente novamente.',
+      });
+      return;
+    }
+
+    let settled = false;
+    const finish = (result: { ok: boolean; username?: string; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMessage);
+      clearInterval(pollTimer);
+      clearTimeout(timeoutTimer);
+      resolve(result);
+    };
+
+    const onMessage = (evt: MessageEvent) => {
+      if (evt.data?.type === 'ODONTO_INSTAGRAM_AUTH') {
+        finish({
+          ok: Boolean(evt.data.ok),
+          username: evt.data.username || undefined,
+          error: evt.data.ok
+            ? undefined
+            : evt.data.message || 'Falha ao conectar Instagram Business.',
+        });
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+
+    const pollTimer = window.setInterval(async () => {
+      if (popup.closed) {
+        try {
+          const checkRes = await fetch('/api/marketing-config', { headers });
+          const checkData = await checkRes.json().catch(() => null);
+          const ig = checkData?.providers?.instagramMeta;
+          if (ig?.ready) {
+            finish({ ok: true, username: ig.username || undefined });
+            return;
+          }
+        } catch {
+          // ignore
+        }
+        finish({ ok: false, error: 'Janela de autorização do Instagram fechada.' });
+      }
+    }, 900);
+
+    const timeoutTimer = window.setTimeout(() => {
+      finish({ ok: false, error: 'Tempo esgotado na autenticação com o Instagram.' });
+    }, 3 * 60 * 1000);
+  });
+}
+
+export async function disconnectInstagramPlugin(): Promise<void> {
+  const headers = await getAuthHeaders();
+  await fetch('/api/marketing-config', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'disconnect_instagram' }),
+  });
+}
+

@@ -698,6 +698,38 @@ export function sanitizeStudioBrandKit(raw: unknown): StudioBrandKit {
     bodyFont: VALID_BODY_FONTS.has(obj.bodyFont)
       ? obj.bodyFont
       : DEFAULT_STUDIO_BRAND_KIT.bodyFont,
+    ...(typeof obj.headingFontFamily === 'string' && obj.headingFontFamily.trim()
+      ? { headingFontFamily: obj.headingFontFamily.replace(/["'<>\\;{}]/g, '').trim().slice(0, 64) }
+      : {}),
+    ...(typeof obj.bodyFontFamily === 'string' && obj.bodyFontFamily.trim()
+      ? { bodyFontFamily: obj.bodyFontFamily.replace(/["'<>\\;{}]/g, '').trim().slice(0, 64) }
+      : {}),
+    ...(Array.isArray(obj.customFonts)
+      ? {
+          customFonts: obj.customFonts
+            .filter(
+              (f: any) =>
+                f &&
+                typeof f === 'object' &&
+                typeof f.family === 'string' &&
+                f.family.trim() &&
+                typeof f.url === 'string' &&
+                (f.url.startsWith('https://') || f.url.startsWith('data:'))
+            )
+            .slice(0, 8)
+            .map((f: any) => ({
+              id: typeof f.id === 'string' && f.id.trim() ? f.id.trim().slice(0, 60) : `font-${Math.random().toString(36).slice(2, 8)}`,
+              family: f.family.replace(/["'<>\\;{}]/g, '').trim().slice(0, 64),
+              fileName: typeof f.fileName === 'string' ? f.fileName.trim().slice(0, 100) : 'fonte.ttf',
+              url: f.url.trim(),
+              format:
+                f.format === 'opentype' || f.format === 'woff2' || f.format === 'woff'
+                  ? f.format
+                  : 'truetype',
+              uploadedAt: typeof f.uploadedAt === 'string' ? f.uploadedAt : '',
+            })),
+        }
+      : {}),
     fontPairing,
     surfaceStyle,
     photoDirection:
@@ -752,6 +784,9 @@ export function brandKitToCustomStyle(
     ? STUDIO_FONT_PAIRINGS.find((p) => p.id === safe.fontPairing)
     : undefined;
 
+  const headingLabel = safe.headingFontFamily || headingMeta.label;
+  const bodyLabel = safe.bodyFontFamily || bodyMeta.label;
+
   return {
     sourceUrl: 'brand-kit://clinic',
     platform: 'Identidade da Clínica',
@@ -759,8 +794,8 @@ export function brandKitToCustomStyle(
     styleName: `Identidade · ${clinicName || 'Clínica'}`,
     styleNotes:
       safe.brandVoiceNotes ||
-      `Paleta e tipografia oficiais salvas da clínica (${pairMeta?.description || `${headingMeta.label} + ${bodyMeta.label}`}).`,
-    typographyNotes: `Títulos em ${headingMeta.label} e textos em ${bodyMeta.label}.`,
+      `Paleta e tipografia oficiais salvas da clínica (${pairMeta?.description || `${headingLabel} + ${bodyLabel}`}).`,
+    typographyNotes: `Títulos em ${headingLabel} e textos em ${bodyLabel}.`,
     imageStyle:
       safe.photoDirection ||
       'Visual alinhado à identidade oficial da clínica com logotipo e contraste legível.',
@@ -779,6 +814,8 @@ export function brandKitToCustomStyle(
     recommendedPaceSec: 3.5,
     fontStyle: safe.headingFont,
     bodyFont: safe.bodyFont,
+    ...(safe.headingFontFamily ? { headingFontFamily: safe.headingFontFamily } : {}),
+    ...(safe.bodyFontFamily ? { bodyFontFamily: safe.bodyFontFamily } : {}),
     ...(safe.fontPairing ? { fontPairing: safe.fontPairing } : {}),
     surfaceStyle: safe.surfaceStyle || 'editorial-clean',
   };

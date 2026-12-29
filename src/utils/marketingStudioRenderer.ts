@@ -236,10 +236,13 @@ export function renderStudioFrame(
   const palette = resolveEffectivePalette(project);
   const variant = resolveEditorialStyleVariant(project);
   const activeFontStyle = project.customStyle?.fontStyle || 'modern-sans';
-  const headingFontFamily =
+  const defaultHeadingStack =
     activeFontStyle === 'editorial-serif'
       ? '"Source Serif 4", Georgia, serif'
       : '"Outfit", sans-serif';
+  const headingFontFamily = project.customStyle?.headingFontFamily
+    ? `"${project.customStyle.headingFontFamily.replace(/["'<>\\;{}]/g, '').trim()}", ${defaultHeadingStack}`
+    : defaultHeadingStack;
   const headingWeight =
     activeFontStyle === 'bold-condensed'
       ? '800'
@@ -249,7 +252,9 @@ export function renderStudioFrame(
   const activeBodyFontOption =
     STUDIO_BODY_FONT_OPTIONS.find((f) => f.id === project.customStyle?.bodyFont) ||
     STUDIO_BODY_FONT_OPTIONS[0];
-  const bodyFontFamily = activeBodyFontOption.canvasFont;
+  const bodyFontFamily = project.customStyle?.bodyFontFamily
+    ? `"${project.customStyle.bodyFontFamily.replace(/["'<>\\;{}]/g, '').trim()}", ${activeBodyFontOption.canvasFont}`
+    : activeBodyFontOption.canvasFont;
 
   const activeInfo =
     options.staticSlideIndex !== null &&

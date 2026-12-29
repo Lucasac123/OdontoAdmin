@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   ExternalLink,
+  Film,
   Image as ImageIcon,
   Instagram,
   Layers,
@@ -13,7 +14,6 @@ import {
   Loader2,
   Palette,
   Pencil,
-  Plug,
   Plus,
   RefreshCw,
   Sparkles,
@@ -25,6 +25,7 @@ import {
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
+  StudioClinicMediaItem,
   StudioEditorialStyleVariant,
   StudioExtractedStyle,
   StudioMediaAsset,
@@ -40,6 +41,7 @@ import {
   regenerateSinglePostWithAI,
   regenerateSingleSlideImageWithAI,
 } from '../../../services/studioCampaignPlannerService';
+import { uploadFileToStudioBlob } from '../../../services/studioAiMediaService';
 import {
   CanvaBrandTemplateSummary,
   CanvaPluginStatus,
@@ -63,8 +65,7 @@ import {
   loadProjectMediaMap,
   renderStudioFrame,
 } from '../../../utils/marketingStudioRenderer';
-import { getFormatConfig } from '../../../utils/marketingStudioUtils';
-import { pairBeforeAfterMedia } from '../../../utils/studioMediaUtils';
+import { createStudioId, getFormatConfig } from '../../../utils/marketingStudioUtils';
 
 interface StudioCampaignComposerViewProps {
   clinicProfile: ClinicProfile;
@@ -83,6 +84,7 @@ interface StudioCampaignComposerViewProps {
   ) => void;
   onApproveAndScheduleBatch: (projects: StudioProject[]) => Promise<void>;
   onGoToBrandAndMedia: () => void;
+  onAddClinicMedia?: (item: StudioClinicMediaItem) => Promise<void>;
 }
 
 const QUICK_CAMPAIGN_PRESETS = [
@@ -183,6 +185,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   onEditPostInVisualEditor,
   onApproveAndScheduleBatch,
   onGoToBrandAndMedia,
+  onAddClinicMedia,
 }) => {
   const [prompt, setPrompt] = useState<string>(
     initialPrompt ||
@@ -219,11 +222,14 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   const [draftPosts, setDraftPosts] = useState<StudioProject[]>([]);
   const [slideIndexByPost, setSlideIndexByPost] = useState<Record<string, number>>({});
 
-  // Per-post regeneration state
+  // Per-post regeneration & video picker state
   const [recreateOpenId, setRecreateOpenId] = useState<string | null>(null);
   const [recreateInstruction, setRecreateInstruction] = useState('');
   const [busyPostId, setBusyPostId] = useState<string | null>(null);
   const [addingSinglePost, setAddingSinglePost] = useState(false);
+  const [videoPickerOpenPostId, setVideoPickerOpenPostId] = useState<string | null>(null);
+  const [uploadingVideoForPostId, setUploadingVideoForPostId] = useState<string | null>(null);
+  const [localAttachedVideos, setLocalAttachedVideos] = useState<Record<string, StudioMediaAsset>>({});
 
   // Scheduling & export state
   const [schedulingBatch, setSchedulingBatch] = useState(false);
@@ -280,17 +286,25 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
     });
   };
 
-  const beforeAfterPairs = useMemo(
-    () => pairBeforeAfterMedia(availableAssets),
-    [availableAssets]
-  );
+  // All clinic photos (including Before/After photos) + clinic videos
   const clinicPhotoCount = useMemo(
     () =>
       availableAssets.filter(
-        (a) => a.kind === 'image' && !a.aiGenerated && a.category !== 'before_after'
+        (a) => a.kind === 'image' && !a.aiGenerated
       ).length,
     [availableAssets]
   );
+  const clinicVideos = useMemo(() => {
+    const map = new Map<string, StudioMediaAsset>();
+    for (const a of availableAssets) {
+      if (a.kind === 'video') map.set(a.id, a);
+    }
+    for (const v of Object.values(localAttachedVideos)) {
+      map.set(v.id, v);
+    }
+    return Array.from(map.values());
+  }, [availableAssets, localAttachedVideos]);
+  const clinicVideoCount = clinicVideos.length;
 
   const handleUploadVisualReference = async (file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -604,6 +618,112 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
     }
   };
 
+  const handleAttachVideoToPost = (postId: string, slideIdx: number, video: StudioMediaAsset) => {
+    setDraftPosts((prev) =>
+      prev.map((post) => {
+        if (post.id !== postId) return post;
+        const nextScenes = post.scenes.map((scene, idx) =>
+          idx === slideIdx ? { ...scene, assetId: video.id } : scene
+        );
+        const videoPublicUrl = video.blobUrl || (video.url.startsWith('https://') ? video.url : '');
+        return {
+          ...post,
+          format: post.scenes.length === 1 ? 'reels' : post.format,
+          scenes: nextScenes,
+          ...(videoPublicUrl && post.scenes.length === 1
+            ? { publishedMediaUrls: [videoPublicUrl] }
+            : {}),
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+    setVideoPickerOpenPostId(null);
+  };
+
+  const handleRemoveVideoFromPost = (postId: string, slideIdx: number) => {
+    setDraftPosts((prev) =>
+      prev.map((post) => {
+        if (post.id !== postId) return post;
+        return {
+          ...post,
+          format: post.format === 'reels' ? 'post' : post.format,
+          scenes: post.scenes.map((scene, idx) =>
+            idx === slideIdx ? { ...scene, assetId: null } : scene
+          ),
+          publishedMediaUrls: undefined,
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+  };
+
+  const handleQuickUploadVideoForPost = async (
+    postId: string,
+    slideIdx: number,
+    file: File
+  ) => {
+    if (!file.type.startsWith('video/') && !/\.(mp4|mov|webm|m4v)$/i.test(file.name)) {
+      setErrorText('Selecione um arquivo de vídeo válido (MP4, MOV ou WebM).');
+      return;
+    }
+    if (file.size > 115 * 1024 * 1024) {
+      setErrorText('O vídeo excede o limite de 115 MB.');
+      return;
+    }
+    setUploadingVideoForPostId(postId);
+    setErrorText(null);
+    try {
+      const uploaded = await uploadFileToStudioBlob(file, file.name, 'videos');
+      if (uploaded.storage !== 'blob' || !uploaded.url.startsWith('https://')) {
+        throw new Error('Armazenamento de vídeo na nuvem indisponível neste ambiente.');
+      }
+      const now = new Date().toISOString();
+      const id = createStudioId('vid');
+      const title =
+        file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) ||
+        'Vídeo da Clínica';
+      const newAsset: StudioMediaAsset = {
+        id,
+        name: title,
+        kind: 'video',
+        url: uploaded.url,
+        blobUrl: uploaded.url,
+        thumbnailDataUrl: '',
+        mimeType: file.type || 'video/mp4',
+        width: 1080,
+        height: 1920,
+        source: 'library',
+        category: 'clinic',
+        autoUseInAI: true,
+      };
+      setLocalAttachedVideos((prev) => ({ ...prev, [id]: newAsset }));
+      if (onAddClinicMedia) {
+        await onAddClinicMedia({
+          id,
+          kind: 'video',
+          title,
+          category: 'clinic',
+          description: 'Vídeo enviado direto no post da Campanha IA',
+          tags: ['video', 'reels'],
+          dataUrl: '',
+          blobUrl: uploaded.url,
+          thumbnailDataUrl: '',
+          mimeType: file.type || 'video/mp4',
+          width: 1080,
+          height: 1920,
+          autoUseInAI: true,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      handleAttachVideoToPost(postId, slideIdx, newAsset);
+    } catch (err: any) {
+      setErrorText(err?.message || 'Não foi possível enviar o vídeo.');
+    } finally {
+      setUploadingVideoForPostId(null);
+    }
+  };
+
   const handleApproveAndScheduleAll = async () => {
     if (draftPosts.length === 0) return;
     setSchedulingBatch(true);
@@ -613,9 +733,20 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
       for (let i = 0; i < draftPosts.length; i++) {
         const post = draftPosts[i];
         setScheduleProgressText(
-          `Preparando imagens em alta definição (${i + 1}/${draftPosts.length}): ${post.title}...`
+          `Preparando mídia em alta definição (${i + 1}/${draftPosts.length}): ${post.title}...`
         );
         let mediaUrls: string[] = post.publishedMediaUrls || [];
+
+        // If any slide has an attached clinic video with a public blob URL, preserve it for Reels/video publishing
+        const attachedVideoUrls = post.scenes
+          .map((s) => clinicVideos.find((v) => v.id === s.assetId))
+          .filter((v): v is StudioMediaAsset => Boolean(v && (v.blobUrl || v.url.startsWith('https://'))))
+          .map((v) => v.blobUrl || v.url);
+
+        if (mediaUrls.length === 0 && attachedVideoUrls.length > 0 && post.scenes.length === 1) {
+          mediaUrls = attachedVideoUrls;
+        }
+
         if (mediaUrls.length === 0) {
           try {
             const uploaded = await exportProjectSlidesToBlobUrls({
@@ -677,26 +808,8 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
             </p>
           </div>
 
-          {/* Connected Clinic Resources + Plugins Status Pills */}
+          {/* Connected Clinic Resources Pill (single Plugins button lives in Studio toolbar) */}
           <div className="self-start sm:self-center flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenPluginsModal}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                canvaConnected
-                  ? 'border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100'
-                  : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
-              }`}
-            >
-              <Plug className="w-3.5 h-3.5" />
-              Plugins
-              {canvaConnected && (
-                <span className="rounded-full bg-violet-600 text-white px-1.5 py-0.2 text-[10px]">
-                  @canva
-                </span>
-              )}
-            </button>
-
             <button
               type="button"
               onClick={onGoToBrandAndMedia}
@@ -707,9 +820,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 {brandKit.enabled ? 'Marca ativa' : 'Configurar marca'}
               </span>
               <span className="text-stone-300">·</span>
-              <span>{clinicPhotoCount} fotos</span>
+              <span>
+                {clinicPhotoCount} {clinicPhotoCount === 1 ? 'foto' : 'fotos'}
+              </span>
               <span className="text-stone-300">·</span>
-              <span>{beforeAfterPairs.length} Antes/Depois</span>
+              <span>
+                {clinicVideoCount} {clinicVideoCount === 1 ? 'vídeo' : 'vídeos'}
+              </span>
             </button>
           </div>
         </div>
@@ -1209,13 +1326,17 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               const variantLabel =
                 STUDIO_EDITORIAL_STYLE_VARIANTS.find((v) => v.id === currentVariant)?.label ||
                 'Editorial';
+              const activeScene = post.scenes[Math.min(activeSlide, Math.max(0, post.scenes.length - 1))];
+              const activeVideoAsset = activeScene?.assetId
+                ? clinicVideos.find((v) => v.id === activeScene.assetId)
+                : undefined;
 
               return (
                 <div
                   key={post.id}
                   className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-col gap-3.5 relative"
                 >
-                  {/* Top Header: Order + Category + @canva Badge + Remove */}
+                  {/* Top Header: Order + Category + @canva / Video Badge + Remove */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                       <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-bold shrink-0">
@@ -1224,6 +1345,12 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                       <span className="inline-flex items-center rounded-full bg-accent/10 text-accent px-2.5 py-0.5 text-[11px] font-semibold truncate">
                         {catMeta.shortLabel}
                       </span>
+                      {activeVideoAsset && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-900 text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
+                          <Film className="w-2.5 h-2.5" />
+                          Vídeo
+                        </span>
+                      )}
                       {isCanvaPost && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-[10px] font-bold shrink-0">
                           <Palette className="w-2.5 h-2.5" />
@@ -1244,9 +1371,30 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                     </button>
                   </div>
 
-                  {/* Live Rendered Preview (Canva Exported PNG or Native Editorial Canvas) + Slide Flipper */}
+                  {/* Live Rendered Preview (Video, Canva Exported PNG, or Native Editorial Canvas) + Slide Flipper */}
                   <div className="relative">
-                    {canvaSlides ? (
+                    {activeVideoAsset ? (
+                      <div className="relative w-full rounded-xl overflow-hidden border border-stone-200 bg-black aspect-[4/5] flex items-center justify-center">
+                        <video
+                          src={activeVideoAsset.blobUrl || activeVideoAsset.url}
+                          poster={activeVideoAsset.thumbnailDataUrl || undefined}
+                          controls
+                          playsInline
+                          muted
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="pointer-events-none absolute inset-x-0 top-0 p-3 bg-gradient-to-b from-black/70 via-black/30 to-transparent">
+                          <p className="text-xs font-bold text-white line-clamp-2 drop-shadow-sm">
+                            {activeScene?.title || post.title}
+                          </p>
+                          {clinicProfile.clinicName && (
+                            <span className="text-[10px] text-white/80">
+                              {clinicProfile.clinicName}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : canvaSlides ? (
                       <div className="w-full rounded-xl overflow-hidden border border-violet-200 bg-stone-100 aspect-[4/5] flex items-center justify-center">
                         <img
                           src={canvaSlides[safeSlideIndex]}
@@ -1381,6 +1529,105 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                     </div>
                   )}
 
+                  {/* Inline Video Picker Drawer */}
+                  {videoPickerOpenPostId === post.id && (
+                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-stone-800 inline-flex items-center gap-1">
+                          <Film className="w-3.5 h-3.5 text-accent" />
+                          Inserir vídeo neste slide
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setVideoPickerOpenPostId(null)}
+                          className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {clinicVideos.length > 0 ? (
+                        <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
+                          {clinicVideos.map((vid) => {
+                            const selected = activeScene?.assetId === vid.id;
+                            return (
+                              <button
+                                key={vid.id}
+                                type="button"
+                                onClick={() =>
+                                  handleAttachVideoToPost(post.id, safeSlideIndex, vid)
+                                }
+                                className={`p-1.5 rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-2 ${
+                                  selected
+                                    ? 'border-accent bg-accent/10'
+                                    : 'border-stone-200 bg-white hover:border-stone-400'
+                                }`}
+                              >
+                                <div className="w-8 h-8 rounded bg-stone-900 overflow-hidden flex items-center justify-center shrink-0">
+                                  {vid.thumbnailDataUrl ? (
+                                    <img
+                                      src={vid.thumbnailDataUrl}
+                                      alt={vid.name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <Film className="w-3.5 h-3.5 text-white" />
+                                  )}
+                                </div>
+                                <span className="text-[11px] font-medium text-stone-800 truncate">
+                                  {vid.name}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-stone-500">
+                          Nenhum vídeo na biblioteca ainda. Envie um vídeo abaixo (MP4, MOV ou WebM):
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-semibold cursor-pointer">
+                          {uploadingVideoForPostId === post.id ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Enviando vídeo...
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="w-3 h-3" />
+                              Subir vídeo agora
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="video/mp4,video/quicktime,video/webm"
+                            disabled={uploadingVideoForPostId === post.id}
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                void handleQuickUploadVideoForPost(post.id, safeSlideIndex, file);
+                              }
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+
+                        {activeVideoAsset && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveVideoFromPost(post.id, safeSlideIndex)}
+                            className="text-[11px] font-medium text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Remover vídeo
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Per-Post Action Buttons */}
                   <div className="grid grid-cols-2 gap-1.5 pt-1 mt-auto border-t border-stone-100">
                     {isCanvaPost ? (
@@ -1441,14 +1688,15 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
                         <button
                           type="button"
-                          disabled={isBusy}
                           onClick={() =>
-                            setRecreateOpenId((cur) => (cur === post.id ? null : post.id))
+                            setVideoPickerOpenPostId((cur) =>
+                              cur === post.id ? null : post.id
+                            )
                           }
                           className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
                         >
-                          <RefreshCw className="w-3 h-3 text-accent" />
-                          Recriar IA
+                          <Film className="w-3 h-3 text-accent" />
+                          {activeVideoAsset ? 'Trocar vídeo' : 'Inserir vídeo'}
                         </button>
                       </>
                     ) : (
@@ -1490,25 +1738,34 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           {variantLabel}
                         </button>
 
-                        {cat !== 'antes_depois' ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVideoPickerOpenPostId((cur) =>
+                              cur === post.id ? null : post.id
+                            )
+                          }
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                            activeVideoAsset
+                              ? 'border-stone-900 bg-stone-900/5 text-stone-900'
+                              : 'border-stone-200 hover:bg-stone-50 bg-white text-stone-600'
+                          }`}
+                          title="Inserir um vídeo da clínica neste post"
+                        >
+                          <Film className="w-3 h-3 text-accent" />
+                          {activeVideoAsset ? 'Trocar vídeo' : 'Inserir vídeo'}
+                        </button>
+
+                        {cat !== 'antes_depois' && !activeVideoAsset && (
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleRegeneratePostImage(post)}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
+                            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
                             title="Gerar outra imagem editorial com IA para este slide"
                           >
                             <ImageIcon className="w-3 h-3 text-accent" />
                             Nova imagem IA
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={onGoToBrandAndMedia}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
-                          >
-                            <ImageIcon className="w-3 h-3 text-emerald-600" />
-                            Trocar fotos reais
                           </button>
                         )}
                       </>

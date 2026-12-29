@@ -12,6 +12,7 @@ import {
   isFirestoreAdminConfigured,
 } from './_lib/firestoreRest.js';
 import {
+  decryptSecret,
   encryptSecret,
   isEncryptionConfigured,
   loadClinicIntegrations,
@@ -27,11 +28,30 @@ import { handleStudioReferencePost } from './_lib/studioReference.js';
 
 export const maxDuration = 30;
 
+const META_GRAPH_VERSION = 'v22.0';
+const META_INSTAGRAM_SCOPES = [
+  'instagram_basic',
+  'instagram_content_publish',
+  'pages_show_list',
+  'pages_read_engagement',
+  'business_management',
+].join(',');
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+function htmlResponse(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
     },
   });
@@ -49,6 +69,52 @@ function getRequestOrigin(request: Request): string {
   } catch {
     return 'https://seu-dominio.vercel.app';
   }
+}
+
+function getMetaAppCreds() {
+  const appId = sanitizeEnvValue(process.env.META_APP_ID);
+  const appSecret = sanitizeEnvValue(process.env.META_APP_SECRET);
+  return {
+    appId,
+    appSecret,
+    configured: Boolean(appId && appSecret),
+  };
+}
+
+function resolveInstagramCallbackUrl(request: Request): string {
+  const explicit = sanitizeEnvValue(process.env.META_INSTAGRAM_REDIRECT_URI);
+  if (explicit) return explicit;
+  return `${getRequestOrigin(request)}/api/marketing-config?action=instagram_callback`;
+}
+
+function renderInstagramPopupHtml(
+  ok: boolean,
+  message: string,
+  username?: string
+): string {
+  const safeMsg = JSON.stringify(message);
+  const safeUser = JSON.stringify(username || '');
+  return `<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8" /><title>Instagram · OdontoAdmin</title></head>
+<body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#faf7f2;color:#1c1917;">
+  <div style="max-width:440px;padding:28px;border-radius:16px;background:#fff;border:1px solid #e7e5e4;text-align:center;">
+    <h2 style="margin:0 0 8px;font-size:18px;">${ok ? 'Instagram conectado com sucesso!' : 'Não foi possível conectar o Instagram'}</h2>
+    <p style="margin:0 0 18px;font-size:14px;color:#57534e;line-height:1.5;">${message.replace(/</g, '&lt;')}</p>
+    <button onclick="window.close()" style="padding:10px 18px;border-radius:10px;border:none;background:#1c1917;color:#fff;font-weight:600;cursor:pointer;">Fechar janela</button>
+  </div>
+  <script>
+    try {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'ODONTO_INSTAGRAM_AUTH', ok: ${ok ? 'true' : 'false'}, message: ${safeMsg}, username: ${safeUser} }, '*');
+      }
+      if (${ok ? 'true' : 'false'}) {
+        setTimeout(() => window.close(), 1200);
+      }
+    } catch (e) {}
+  </script>
+</body>
+</html>`;
 }
 
 function buildMissingVercelEnvTemplate(status: {
@@ -89,6 +155,155 @@ function buildMissingVercelEnvTemplate(status: {
 
 export async function GET(request: Request) {
   try {
+    const reqUrl = new URL(request.url);
+    const action = String(reqUrl.searchParams.get('action') || '').trim();
+    const metaApp = getMetaAppCreds();
+    const igCallbackUrl = resolveInstagramCallbackUrl(request);
+
+    // Meta / Instagram Business OAuth callback (browser redirect verified via encrypted state)
+    if (action === 'instagram_callback') {
+      const error = reqUrl.searchParams.get('error');
+      const errorDescription =
+        reqUrl.searchParams.get('error_description') ||
+        reqUrl.searchParams.get('error_message');
+      const code = reqUrl.searchParams.get('code');
+      const state = reqUrl.searchParams.get('state');
+
+      if (error) {
+        const detail = errorDescription ? `${error} (${errorDescription})` : error;
+        return htmlResponse(
+          renderInstagramPopupHtml(false, `Autorização cancelada pela Meta: ${detail}`),
+          400
+        );
+      }
+
+      if (!code || !state || !metaApp.configured) {
+        return htmlResponse(
+          renderInstagramPopupHtml(
+            false,
+            'Parâmetros inválidos ou META_APP_ID / META_APP_SECRET não configurados no servidor.'
+          ),
+          400
+        );
+      }
+
+      const decrypted = decryptSecret(state);
+      let stateData: { uid?: string; redirectUri?: string; ts?: number } | null = null;
+      try {
+        stateData = decrypted ? JSON.parse(decrypted) : null;
+      } catch {
+        stateData = null;
+      }
+
+      if (!stateData?.uid || !stateData?.ts || Date.now() - stateData.ts > 15 * 60 * 1000) {
+        return htmlResponse(
+          renderInstagramPopupHtml(false, 'Sessão de conexão expirada. Tente conectar novamente.'),
+          400
+        );
+      }
+
+      // 1. Exchange code for short-lived user access token
+      const tokenParams = new URLSearchParams({
+        client_id: metaApp.appId,
+        client_secret: metaApp.appSecret,
+        redirect_uri: stateData.redirectUri || igCallbackUrl,
+        code,
+      });
+      const tokenRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?${tokenParams.toString()}`
+      );
+      const tokenJson = (await tokenRes.json().catch(() => ({}))) as {
+        access_token?: string;
+        error?: { message?: string };
+      };
+      if (!tokenRes.ok || !tokenJson.access_token) {
+        return htmlResponse(
+          renderInstagramPopupHtml(
+            false,
+            tokenJson?.error?.message || 'Não foi possível validar o código de login da Meta.'
+          ),
+          400
+        );
+      }
+
+      // 2. Exchange for 60-day long-lived token
+      let longLivedToken = tokenJson.access_token;
+      try {
+        const exchangeParams = new URLSearchParams({
+          grant_type: 'fb_exchange_token',
+          client_id: metaApp.appId,
+          client_secret: metaApp.appSecret,
+          fb_exchange_token: tokenJson.access_token,
+        });
+        const exchangeRes = await fetch(
+          `https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token?${exchangeParams.toString()}`
+        );
+        const exchangeJson = (await exchangeRes.json().catch(() => ({}))) as {
+          access_token?: string;
+        };
+        if (exchangeRes.ok && exchangeJson.access_token) {
+          longLivedToken = exchangeJson.access_token;
+        }
+      } catch {
+        // Keep short-lived token if exchange fails
+      }
+
+      // 3. Auto-discover Facebook Page & linked Instagram Business/Creator Account
+      const pagesParams = new URLSearchParams({
+        fields: 'id,name,access_token,instagram_business_account{id,username,name}',
+        access_token: longLivedToken,
+      });
+      const pagesRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/me/accounts?${pagesParams.toString()}`
+      );
+      const pagesJson = (await pagesRes.json().catch(() => ({}))) as {
+        data?: Array<{
+          id?: string;
+          name?: string;
+          access_token?: string;
+          instagram_business_account?: {
+            id?: string;
+            username?: string;
+            name?: string;
+          };
+        }>;
+        error?: { message?: string };
+      };
+
+      const pages = Array.isArray(pagesJson.data) ? pagesJson.data : [];
+      const linkedPage = pages.find((p) => p?.instagram_business_account?.id);
+      if (!linkedPage?.instagram_business_account?.id) {
+        return htmlResponse(
+          renderInstagramPopupHtml(
+            false,
+            'Nenhuma conta Instagram Profissional (Comercial ou Criador) vinculada a uma Página do Facebook foi encontrada neste login. No app do Instagram, mude para Conta Profissional e vincule à Página da clínica no Facebook, depois tente novamente.'
+          ),
+          400
+        );
+      }
+
+      const igAccount = linkedPage.instagram_business_account;
+      const bestToken = linkedPage.access_token || longLivedToken;
+      const username = igAccount.username || igAccount.name || '';
+
+      await saveClinicIntegrations(stateData.uid, {
+        instagramMeta: {
+          instagramAccountId: igAccount.id,
+          facebookPageId: linkedPage.id || '',
+          username,
+          accessTokenEnc: encryptSecret(bestToken),
+        },
+      });
+
+      return htmlResponse(
+        renderInstagramPopupHtml(
+          true,
+          `Conta ${username ? `@${username}` : igAccount.id} conectada! Agora o Estúdio pode publicar e agendar seus posts automaticamente.`,
+          username
+        )
+      );
+    }
+
     const authCheck = await verifyFirebaseIdToken(
       request.headers.get('authorization')
     );
@@ -97,6 +312,53 @@ export async function GET(request: Request) {
     }
 
     const uid = authCheck.uid;
+
+    if (action === 'instagram_auth_url') {
+      if (!metaApp.configured) {
+        return jsonResponse(
+          {
+            configured: false,
+            callbackUrl: igCallbackUrl,
+            error:
+              'Configure META_APP_ID e META_APP_SECRET nas variáveis de ambiente da Vercel para habilitar o login em 1 clique do Instagram.',
+          },
+          400
+        );
+      }
+      if (!isEncryptionConfigured()) {
+        return jsonResponse(
+          {
+            configured: false,
+            error: 'MARKETING_CONFIG_ENCRYPTION_KEY não configurada no servidor.',
+          },
+          500
+        );
+      }
+
+      const encryptedState = encryptSecret(
+        JSON.stringify({
+          uid,
+          redirectUri: igCallbackUrl,
+          ts: Date.now(),
+        })
+      );
+
+      const authParams = new URLSearchParams({
+        client_id: metaApp.appId,
+        redirect_uri: igCallbackUrl,
+        state: encryptedState,
+        response_type: 'code',
+        scope: META_INSTAGRAM_SCOPES,
+      });
+
+      return jsonResponse({
+        ok: true,
+        configured: true,
+        url: `https://www.facebook.com/${META_GRAPH_VERSION}/dialog/oauth?${authParams.toString()}`,
+        callbackUrl: igCallbackUrl,
+      });
+    }
+
     const origin = getRequestOrigin(request);
     const firestoreAdminReady = isFirestoreAdminConfigured();
 
@@ -236,6 +498,8 @@ export async function GET(request: Request) {
           facebookPageId: socialCreds.facebookPageId,
           username: socialCreds.username || '',
           accessTokenMasked: maskSecret(socialCreds.accessToken),
+          oauthConfigured: metaApp.configured,
+          oauthCallbackUrl: igCallbackUrl,
         },
         fishAudio: {
           ready: fishCreds.ready,
@@ -295,6 +559,11 @@ export async function POST(request: Request) {
         ok: true,
         secret: crypto.randomBytes(24).toString('base64url'),
       });
+    }
+
+    if (action === 'disconnect_instagram') {
+      await saveClinicIntegrations(uid, { instagramMeta: {} });
+      return jsonResponse({ ok: true, connected: false });
     }
 
     if (action === 'save') {

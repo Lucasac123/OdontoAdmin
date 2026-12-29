@@ -35,7 +35,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 export async function uploadFileToStudioBlob(
   file: Blob,
   fileName: string,
-  folder: 'images' | 'videos' | 'audio' | 'exports' | 'html' = 'videos',
+  folder: 'images' | 'videos' | 'audio' | 'exports' | 'html' | 'fonts' = 'videos',
   onProgress?: (pct: number) => void
 ): Promise<{ url: string; storage: 'blob' | 'local' }> {
   await auth.authStateReady().catch(() => {});

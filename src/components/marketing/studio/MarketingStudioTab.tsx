@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CalendarDays,
   Check,
   ImagePlus,
@@ -18,6 +19,7 @@ import {
 import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { auth } from '../../../firebase';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
+import { ensureBrandKitFontsLoaded } from '../../../utils/studioFonts';
 import {
   StudioBrandKit,
   StudioBrandOverlay,
@@ -245,9 +247,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
     text: string;
   } | null>(null);
 
-  // Marketing integrations status (Instagram Business, Fish Audio & Studio Plugins)
+  // Marketing integrations status (Instagram Business & Studio Plugins)
   const [instagramConnected, setInstagramConnected] = useState(false);
-  const [fishAudioReady, setFishAudioReady] = useState(false);
   const [pluginsModalOpen, setPluginsModalOpen] = useState(false);
   const [enabledPlugins, setEnabledPlugins] = useState<StudioPluginId[]>(() =>
     loadEnabledStudioPlugins()
@@ -328,8 +329,13 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         if (configRes && configRes.ok) {
           const data = await configRes.json().catch(() => null);
           if (active && data) {
-            setInstagramConnected(Boolean(data.instagramMeta?.ready || data.diagnostics?.instagramReady));
-            setFishAudioReady(Boolean(data.fishAudio?.ready || data.diagnostics?.fishAudioReady));
+            setInstagramConnected(
+              Boolean(
+                data.providers?.instagramMeta?.ready ||
+                  data.instagramMeta?.ready ||
+                  data.diagnostics?.instagramReady
+              )
+            );
           }
         }
       } catch {
@@ -340,6 +346,10 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    void ensureBrandKitFontsLoaded(brandKit);
+  }, [brandKit.headingFontFamily, brandKit.bodyFontFamily, brandKit.customFonts]);
 
   useEffect(() => {
     if (brandKit.clonedVoice?.voiceId) {
@@ -2097,48 +2107,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           )}
         </div>
 
-        {studioView === 'create' && (
-          <div className="flex flex-wrap items-center gap-2 xl:order-2">
-            <MarketingSegmentedSwitch
-              variant="compact"
-              ariaLabel="Modo de criação do Estúdio"
-              value={studioCreateEngine}
-              onChange={(next) => {
-                if (next === 'campaign' && editingFromCampaign && campaignEditDoneRef.current) {
-                  campaignEditDoneRef.current(projectRef.current);
-                  campaignEditDoneRef.current = null;
-                  setEditingFromCampaign(false);
-                }
-                setStudioCreateEngine(next);
-              }}
-              options={[
-                { id: 'campaign', label: 'Campanha IA' },
-                { id: 'local_editor', label: 'Editor visual' },
-              ]}
-            />
-            {studioCreateEngine === 'local_editor' && (
-              <MarketingSegmentedSwitch
-                variant="compact"
-                mobileGridCols={3}
-                ariaLabel="Formato do conteúdo"
-                value={createMode === 'video_edit' ? 'video_edit' : project.format}
-                onChange={(id) => {
-                  if (id === 'video_edit') handleSwitchCreateMode('video_edit');
-                  else handleChangeFormat(id);
-                }}
-                options={[
-                  { id: 'post', label: 'Post' },
-                  { id: 'carousel', label: 'Carrossel' },
-                  { id: 'reels', label: 'Reels' },
-                  { id: 'story', label: 'Story' },
-                  { id: 'landscape', label: 'Vídeo 16:9' },
-                  { id: 'video_edit', label: 'Vídeo gravado' },
-                ]}
-              />
-            )}
-          </div>
-        )}
-
         <button
           type="button"
           onClick={() => setPluginsModalOpen(true)}
@@ -2227,9 +2195,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             });
           }}
           onUseMediaInActiveScene={handleUseClinicMediaInActiveScene}
-          onConnectionsUpdated={({ instagramReady, fishAudioReady: fishReady }) => {
+          onConnectionsUpdated={({ instagramReady }) => {
             setInstagramConnected(instagramReady);
-            setFishAudioReady(fishReady);
           }}
           onFeedback={setBanner}
         />
@@ -2325,114 +2292,128 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             setStudioView('calendar');
           }}
           onGoToBrandAndMedia={() => setStudioView('brand_media')}
+          onAddClinicMedia={async (item) => {
+            if (onAddClinicMedia) {
+              await onAddClinicMedia(item);
+            }
+          }}
         />
       ) : (
         <>
-          {editingFromCampaign && (
-            <div className="rounded-xl border border-accent/30 bg-accent/5 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-text-primary">
-                Editando arte do lote da campanha: <strong>{project.title}</strong>
-              </span>
+          {/* Unified Integrated Post Editor Header Bar */}
+          <div className="rounded-2xl border border-border-subtle bg-surface px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => {
-                  if (campaignEditDoneRef.current) {
+                  if (editingFromCampaign && campaignEditDoneRef.current) {
                     campaignEditDoneRef.current(projectRef.current);
                     campaignEditDoneRef.current = null;
                   }
                   setEditingFromCampaign(false);
                   setStudioCreateEngine('campaign');
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold px-3 py-1.5 cursor-pointer"
+                className="h-8 px-3 rounded-xl border border-border-subtle bg-bg hover:bg-surface-raised text-xs font-semibold text-text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                <Check className="w-3.5 h-3.5" />
-                Aplicar e voltar para a campanha
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Voltar
               </button>
-            </div>
-          )}
 
-          {/* Compact AI Media & Voice Triggers (on-demand drawers) */}
-          <div className="space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-              <span className="text-xs font-medium text-text-secondary whitespace-nowrap shrink-0">
-                Gerar mídia
-              </span>
-              <div
-                className={
-                  createMode !== 'video_edit'
-                    ? 'grid grid-cols-3 gap-2 w-full sm:w-auto sm:inline-flex sm:items-center'
-                    : 'inline-flex items-center'
-                }
-              >
-                {createMode !== 'video_edit' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setActiveAiDrawer((d) => (d === 'image' ? 'none' : 'image'))
-                      }
-                      className={`h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        activeAiDrawer === 'image'
-                          ? 'bg-surface-raised dark:bg-surface-raised text-text-primary border-black/20 dark:border-white/25 shadow-xs'
-                          : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-secondary hover:text-text-primary'
-                      }`}
-                    >
-                      <ImagePlus
-                        className={`w-4 h-4 shrink-0 ${
-                          activeAiDrawer === 'image' ? 'text-text-primary' : 'text-text-muted'
-                        }`}
-                        strokeWidth={1.5}
-                      />
-                      <span>Imagem IA</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setActiveAiDrawer((d) => (d === 'video' ? 'none' : 'video'))
-                      }
-                      className={`h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                        activeAiDrawer === 'video'
-                          ? 'bg-surface-raised dark:bg-surface-raised text-text-primary border-black/20 dark:border-white/25 shadow-xs'
-                          : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-secondary hover:text-text-primary'
-                      }`}
-                    >
-                      <Video
-                        className={`w-4 h-4 shrink-0 ${
-                          activeAiDrawer === 'video' ? 'text-text-primary' : 'text-text-muted'
-                        }`}
-                        strokeWidth={1.5}
-                      />
-                      <span>Vídeo IA</span>
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setActiveAiDrawer((d) => (d === 'voice' ? 'none' : 'voice'))
-                  }
-                  className={`h-8 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeAiDrawer === 'voice'
-                      ? 'bg-surface-raised dark:bg-surface-raised text-text-primary border-black/20 dark:border-white/25 shadow-xs'
-                      : 'bg-surface hover:bg-surface-raised border-black/10 dark:border-white/10 text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  <Mic
-                    className={`w-4 h-4 shrink-0 ${
-                      activeAiDrawer === 'voice' ? 'text-text-primary' : 'text-text-muted'
-                    }`}
-                    strokeWidth={1.5}
-                  />
-                  <span>Narração IA</span>
-                  {project.voiceoverUrl && (
-                    <span
-                      className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"
-                      title="Narração ativa"
-                    />
-                  )}
-                </button>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-text-primary truncate max-w-[260px] sm:max-w-[360px]">
+                  {project.title || 'Editando arte do post'}
+                </p>
+                <p className="text-[11px] text-text-muted">
+                  Ajuste fino de textos, mídia, layout e legenda
+                </p>
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <MarketingSegmentedSwitch
+                variant="compact"
+                ariaLabel="Formato do post"
+                value={project.format}
+                onChange={(id) => handleChangeFormat(id as StudioFormat)}
+                options={[
+                  { id: 'post', label: 'Post' },
+                  { id: 'carousel', label: 'Carrossel' },
+                  { id: 'reels', label: 'Reels' },
+                  { id: 'story', label: 'Story' },
+                  { id: 'landscape', label: '16:9' },
+                ]}
+              />
+
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveAiDrawer((d) => (d === 'image' ? 'none' : 'image'))
+                }
+                className={`h-8 inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeAiDrawer === 'image'
+                    ? 'bg-surface-raised text-text-primary border-black/20 dark:border-white/25'
+                    : 'bg-bg hover:bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <ImagePlus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <span>Imagem IA</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveAiDrawer((d) => (d === 'video' ? 'none' : 'video'))
+                }
+                className={`h-8 inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeAiDrawer === 'video'
+                    ? 'bg-surface-raised text-text-primary border-black/20 dark:border-white/25'
+                    : 'bg-bg hover:bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Video className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <span>Vídeo IA</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveAiDrawer((d) => (d === 'voice' ? 'none' : 'voice'))
+                }
+                className={`h-8 inline-flex items-center justify-center gap-1 px-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeAiDrawer === 'voice'
+                    ? 'bg-surface-raised text-text-primary border-black/20 dark:border-white/25'
+                    : 'bg-bg hover:bg-surface-raised border-border-subtle text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                <Mic className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <span>Voz IA</span>
+                {project.voiceoverUrl && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  if (editingFromCampaign && campaignEditDoneRef.current) {
+                    campaignEditDoneRef.current(projectRef.current);
+                    campaignEditDoneRef.current = null;
+                    setEditingFromCampaign(false);
+                    setStudioCreateEngine('campaign');
+                  } else {
+                    await handleSaveCurrentProject();
+                    setStudioCreateEngine('campaign');
+                  }
+                }}
+                className="h-8 inline-flex items-center gap-1.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold px-3.5 cursor-pointer shrink-0"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {editingFromCampaign ? 'Aplicar e voltar' : 'Salvar e voltar'}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
 
             {/* Collapsible AI Image Drawer */}
             {activeAiDrawer === 'image' && (
@@ -2595,9 +2576,6 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
                         : 'Minha voz clonada (configure em Marca e mídia)'}
                     </option>
                     <option value="gemini_preset">Voz Studio PT-BR (Gemini)</option>
-                    <option value="fish_audio">
-                      Fish Audio {fishAudioReady ? '(Conectado)' : '(Configure em Marca e mídia)'}
-                    </option>
                   </select>
 
                   {voiceEngine === 'gemini_preset' ? (
@@ -2783,329 +2761,10 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             </div>
           )}
 
-          {/* Main 3-Column Studio Workspace */}
+          {/* Focused 2-Column Integrated Post Editor (Stage + Inspector) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-            {/* LEFT COLUMN: Prompt OR Recorded Video Controls */}
-            <div className="xl:col-span-4">
-              {createMode === 'video_edit' && project.videoEdit ? (
-                <div className="bg-surface border border-border-subtle rounded-xl p-4 space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-medium text-text-primary">
-                        Vídeo pré-gravado
-                      </h3>
-                      <p className="text-xs text-text-secondary mt-0.5">
-                        Envie o vídeo, transcreva o áudio e edite por prompt
-                      </p>
-                    </div>
-                    <input
-                      ref={recordedVideoInputRef}
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleUploadRecordedVideo(f);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      disabled={isUploadingRecordedVideo}
-                      onClick={() => recordedVideoInputRef.current?.click()}
-                      className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium cursor-pointer disabled:opacity-60"
-                    >
-                      {isUploadingRecordedVideo ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
-                      ) : (
-                        <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      )}
-                      {sourceVideoUrl ? 'Trocar vídeo' : 'Enviar vídeo'}
-                    </button>
-                  </div>
-
-                  {/* Keyframes strip + Speech-to-Subtitle Transcription */}
-                  {sourceVideoKeyframes.length > 0 && (
-                    <div className="grid grid-cols-6 gap-1 rounded-lg overflow-hidden border border-border-subtle">
-                      {sourceVideoKeyframes.map((kf, idx) => (
-                        <img
-                          key={idx}
-                          src={kf.dataUrl}
-                          alt={`Frame ${kf.timeSec}s`}
-                          className="w-full h-12 object-cover"
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      disabled={isTranscribingVideo || (!sourceVideoFile && !sourceVideoBlobUrl)}
-                      onClick={handleTranscribeRecordedVideo}
-                      className="flex-1 h-8 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary disabled:opacity-50 cursor-pointer"
-                    >
-                      {isTranscribingVideo ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" strokeWidth={1.5} />
-                      ) : (
-                        <Mic className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-                      )}
-                      {isTranscribingVideo
-                        ? 'Transcrevendo...'
-                        : 'Transcrever e legendar'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => project.videoEdit && downloadSrtFile(project.videoEdit)}
-                      className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-mono text-text-primary cursor-pointer"
-                    >
-                      .SRT
-                    </button>
-                  </div>
-
-                  {/* AI Prompt Editing */}
-                  <div className="space-y-2 pt-2 border-t border-border-subtle">
-                    <label className="text-xs font-medium text-text-primary block">
-                      Editar cortes e legendas por prompt
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={videoEditPrompt}
-                      onChange={(e) => setVideoEditPrompt(e.target.value)}
-                      placeholder="Ex.: Corte silêncios e acelere para 1.1x na explicação"
-                      className="w-full rounded-lg border border-border-subtle bg-bg px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none"
-                    />
-                    <div className="flex flex-wrap gap-1.5">
-                      {VIDEO_EDITOR_QUICK_PROMPTS.slice(0, 4).map((qp) => (
-                        <button
-                          key={qp.label}
-                          type="button"
-                          onClick={() => {
-                            setVideoEditPrompt(qp.prompt);
-                            handleAiEditRecordedVideo(qp.prompt);
-                          }}
-                          className="px-2.5 py-1 rounded-md bg-bg hover:bg-surface-raised border border-border-subtle text-[11px] text-text-secondary hover:text-text-primary cursor-pointer"
-                        >
-                          {qp.label}
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isAiEditingVideo || !videoEditPrompt.trim()}
-                      onClick={() => handleAiEditRecordedVideo()}
-                      className="w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-medium disabled:opacity-60 cursor-pointer"
-                    >
-                      {isAiEditingVideo ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
-                      ) : (
-                        <Wand2 className="w-3.5 h-3.5" strokeWidth={1.5} />
-                      )}
-                      {isAiEditingVideo ? 'Editando vídeo...' : 'Aplicar edição com IA'}
-                    </button>
-                  </div>
-
-                  {/* Visual Filter & Subtitle Style */}
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border-subtle">
-                    <div>
-                      <label className="text-[11px] font-medium text-text-secondary block mb-1">
-                        Estilo da legenda
-                      </label>
-                      <select
-                        value={project.videoEdit.captionStyle}
-                        onChange={(e) =>
-                          updateVideoEdit((ve) => ({
-                            ...ve,
-                            captionStyle: e.target.value as StudioSubtitleStyle,
-                          }))
-                        }
-                        className="w-full h-8 rounded-lg border border-border-subtle bg-bg px-2 text-xs text-text-primary"
-                      >
-                        {STUDIO_SUBTITLE_STYLES.map((st) => (
-                          <option key={st.id} value={st.id}>
-                            {st.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-medium text-text-secondary block mb-1">
-                        Filtro de cor
-                      </label>
-                      <select
-                        value={project.videoEdit.filter}
-                        onChange={(e) =>
-                          updateVideoEdit((ve) => ({
-                            ...ve,
-                            filter: e.target.value as StudioVideoFilter,
-                          }))
-                        }
-                        className="w-full h-8 rounded-lg border border-border-subtle bg-bg px-2 text-xs text-text-primary"
-                      >
-                        {STUDIO_VIDEO_FILTERS.map((fl) => (
-                          <option key={fl.id} value={fl.id}>
-                            {fl.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Clips Trim & Split List */}
-                  <div className="space-y-2 pt-2 border-t border-border-subtle">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-text-primary tabular-nums">
-                        Cortes ({project.videoEdit.clips.length}) ·{' '}
-                        {getEditedVideoDuration(project.videoEdit.clips).toFixed(1)}s
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateVideoEdit((ve) => ({
-                            ...ve,
-                            clips: splitVideoClipAtTime(
-                              ve.clips,
-                              getEditedVideoDuration(ve.clips) / 2
-                            ),
-                          }))
-                        }
-                        className="text-xs font-medium text-accent hover:underline cursor-pointer"
-                      >
-                        + Dividir ao meio
-                      </button>
-                    </div>
-
-                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                      {project.videoEdit.clips.map((clip, cIdx) => (
-                        <div
-                          key={clip.id}
-                          className="p-2.5 rounded-lg bg-bg border border-border-subtle space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-medium text-text-primary truncate tabular-nums">
-                              {cIdx + 1}. {clip.label} ({getClipEditedDuration(clip).toFixed(1)}s)
-                            </span>
-                            {project.videoEdit!.clips.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateVideoEdit((ve) => ({
-                                    ...ve,
-                                    clips: ve.clips.filter((c) => c.id !== clip.id),
-                                  }))
-                                }
-                                className="text-[11px] text-red-500 hover:underline cursor-pointer"
-                              >
-                                Remover
-                              </button>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                            <label className="text-text-secondary">
-                              Início (s)
-                              <input
-                                type="number"
-                                step={0.5}
-                                min={0}
-                                max={Math.max(0, clip.sourceEndSec - 0.5)}
-                                value={clip.sourceStartSec}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
-                                  updateVideoEdit((ve) => ({
-                                    ...ve,
-                                    clips: ve.clips.map((c) =>
-                                      c.id === clip.id ? { ...c, sourceStartSec: val } : c
-                                    ),
-                                  }));
-                                }}
-                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1.5 py-1 text-text-primary font-mono tabular-nums"
-                              />
-                            </label>
-                            <label className="text-text-secondary">
-                              Fim (s)
-                              <input
-                                type="number"
-                                step={0.5}
-                                min={clip.sourceStartSec + 0.5}
-                                max={project.videoEdit!.sourceDurationSec}
-                                value={clip.sourceEndSec}
-                                onChange={(e) => {
-                                  const val = Number(e.target.value);
-                                  updateVideoEdit((ve) => ({
-                                    ...ve,
-                                    clips: ve.clips.map((c) =>
-                                      c.id === clip.id ? { ...c, sourceEndSec: val } : c
-                                    ),
-                                  }));
-                                }}
-                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1.5 py-1 text-text-primary font-mono tabular-nums"
-                              />
-                            </label>
-                            <label className="text-text-secondary">
-                              Velocidade
-                              <select
-                                value={clip.speed}
-                                onChange={(e) => {
-                                  const spd = Number(e.target.value);
-                                  updateVideoEdit((ve) => ({
-                                    ...ve,
-                                    clips: ve.clips.map((c) =>
-                                      c.id === clip.id ? { ...c, speed: spd } : c
-                                    ),
-                                  }));
-                                }}
-                                className="w-full mt-0.5 rounded border border-border-subtle bg-surface px-1 py-1 text-text-primary font-mono tabular-nums"
-                              >
-                                <option value={0.75}>0.75x</option>
-                                <option value={1}>1.0x</option>
-                                <option value={1.25}>1.25x</option>
-                                <option value={1.5}>1.5x</option>
-                                <option value={2}>2.0x</option>
-                              </select>
-                            </label>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <StudioPromptPanel
-                  project={project}
-                  clinicProfile={clinicProfile}
-                  brandKit={brandKit}
-                  assets={sessionAssets}
-                  clinicMediaCount={activeClinicMediaCount}
-                  autoUseClinicMedia={autoUseClinicMedia}
-                  aiLoading={aiLoading}
-                  aiError={aiError}
-                  styleLoading={styleLoading}
-                  styleError={styleError}
-                  extractedStyle={extractedStyle}
-                  applyStyleToNewTemplates={applyStyleToNewTemplates}
-                  canUndo={undoStack.length > 0}
-                  onOpenBrandKit={() => setStudioView('brand_media')}
-                  onOpenMediaLibrary={() => setStudioView('brand_media')}
-                  onToggleAutoUseClinicMedia={setAutoUseClinicMedia}
-                  onUploadFiles={handleUploadFiles}
-                  onRemoveAsset={handleRemoveAsset}
-                  onApplyAssetToActiveScene={handleApplyAssetToActiveScene}
-                  onRunPrompt={handleRunPrompt}
-                  onRunThreeDirections={handleRunThreeDirections}
-                  threeDirsLoading={threeDirsLoading}
-                  initialPromptSeed={initialStudioSeed}
-                  onExtractStyleFromLink={handleExtractStyleFromLink}
-                  onToggleApplyStyleToNewTemplates={setApplyStyleToNewTemplates}
-                  onApplyExtractedStyle={handleApplyExtractedStyle}
-                  onClearCustomStyle={handleClearCustomStyle}
-                  onUndo={handleUndo}
-                  postEngineMode={postEngineMode}
-                  onChangePostEngineMode={setPostEngineMode}
-                />
-              )}
-            </div>
-
-            {/* CENTER COLUMN: HyperFrames Live Stage & Unified Exporters */}
-            <div className="xl:col-span-4 xl:sticky xl:top-6 space-y-3">
+            {/* LEFT COLUMN: Live Stage & Unified Exporters */}
+            <div className="xl:col-span-5 xl:sticky xl:top-6 space-y-3">
               <StudioHyperframesStage
                 project={project}
                 selectedSceneIndex={selectedSceneIndex}
@@ -3126,8 +2785,8 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
               />
             </div>
 
-            {/* RIGHT COLUMN: Inspector (Scene, Caption & Saved Projects) */}
-            <div className="xl:col-span-4">
+            {/* RIGHT COLUMN: Inspector (Scene, Caption, Layout & Media) */}
+            <div className="xl:col-span-7">
               <StudioInspectorPanel
                 project={project}
                 selectedSceneIndex={selectedSceneIndex}
@@ -3149,19 +2808,17 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             </div>
           </div>
 
-          {/* Full-Width Scene Timeline (structured composition mode) */}
-          {createMode !== 'video_edit' && project.mode !== 'hyperframes_code' && (
-            <StudioTimelineBar
-              project={project}
-              assets={assets}
-              selectedSceneIndex={selectedSceneIndex}
-              onSelectScene={setSelectedSceneIndex}
-              onAddScene={handleAddScene}
-              onDuplicateScene={handleDuplicateScene}
-              onDeleteScene={handleDeleteScene}
-              onMoveScene={handleMoveScene}
-            />
-          )}
+          {/* Full-Width Slide / Scene Timeline */}
+          <StudioTimelineBar
+            project={project}
+            assets={assets}
+            selectedSceneIndex={selectedSceneIndex}
+            onSelectScene={setSelectedSceneIndex}
+            onAddScene={handleAddScene}
+            onDuplicateScene={handleDuplicateScene}
+            onDeleteScene={handleDeleteScene}
+            onMoveScene={handleMoveScene}
+          />
         </>
       )}
 
@@ -3173,6 +2830,7 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
         canvaStatus={canvaStatus}
         onRefreshCanvaStatus={refreshCanvaStatus}
         instagramConnected={instagramConnected}
+        onInstagramStatusChanged={setInstagramConnected}
         onGoToIntegrations={() => {
           setPluginsModalOpen(false);
           setStudioView('brand_media');

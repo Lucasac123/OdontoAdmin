@@ -49,13 +49,21 @@ interface StudioBrandAndMediaViewProps {
   onUseMediaInActiveScene: (mediaId: string) => void;
   onConnectionsUpdated?: (status: {
     instagramReady: boolean;
-    fishAudioReady: boolean;
   }) => void;
   onFeedback: (banner: {
     type: 'success' | 'error' | 'info';
     text: string;
   }) => void;
 }
+
+const GEMINI_STUDIO_VOICES = [
+  { id: 'Kore', label: 'Kore · Feminina calma' },
+  { id: 'Aoede', label: 'Aoede · Feminina leve' },
+  { id: 'Leda', label: 'Leda · Feminina cordial' },
+  { id: 'Puck', label: 'Puck · Masculina dinâmica' },
+  { id: 'Charon', label: 'Charon · Masculina grave' },
+  { id: 'Orus', label: 'Orus · Masculina segura' },
+];
 
 export const StudioBrandAndMediaView: React.FC<
   StudioBrandAndMediaViewProps
@@ -77,12 +85,13 @@ export const StudioBrandAndMediaView: React.FC<
 }) => {
   const [section, setSection] = useState<'media' | 'brand' | 'voice' | 'connections'>('media');
 
-  // Voice cloning state (Gemini Voice Replication)
+  // Voice cloning & native Gemini TTS state
   const [voiceName, setVoiceName] = useState(
     brandKit.clonedVoice?.displayName ||
       clinicProfile.dentistName ||
       'Minha Voz Clínica'
   );
+  const [previewPresetVoice, setPreviewPresetVoice] = useState('Kore');
   const [sampleBlob, setSampleBlob] = useState<Blob | null>(null);
   const [consentBlob, setConsentBlob] = useState<Blob | null>(null);
   const [recordingSlot, setRecordingSlot] = useState<'sample' | 'consent' | null>(
@@ -175,8 +184,8 @@ export const StudioBrandAndMediaView: React.FC<
     }
   };
 
-  const handleTestClonedVoice = async (
-    engine: 'gemini_cloned' | 'fish_audio'
+  const handleTestVoice = async (
+    engine: 'gemini_cloned' | 'gemini_preset'
   ) => {
     setIsTestingVoice(true);
     try {
@@ -189,6 +198,7 @@ export const StudioBrandAndMediaView: React.FC<
           engine === 'gemini_cloned'
             ? brandKit.clonedVoice?.voiceId
             : undefined,
+        presetVoice: engine === 'gemini_preset' ? previewPresetVoice : undefined,
         style: 'acolhedor',
       });
       setTestAudioUrl(res.url);
@@ -412,7 +422,7 @@ export const StudioBrandAndMediaView: React.FC<
                 <button
                   type="button"
                   disabled={isTestingVoice}
-                  onClick={() => void handleTestClonedVoice('gemini_cloned')}
+                  onClick={() => void handleTestVoice('gemini_cloned')}
                   className="h-9 px-3.5 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {isTestingVoice ? (
@@ -433,26 +443,42 @@ export const StudioBrandAndMediaView: React.FC<
             )}
           </div>
 
-          {/* Fish Audio Status Card */}
+          {/* Native Gemini Studio Voices Card (zero setup) */}
           <div className="lg:col-span-5 bg-surface border border-border-subtle rounded-xl p-5 space-y-4">
-            <h3 className="text-sm font-medium text-text-primary">
-              Fish Audio (alternativa opcional)
-            </h3>
-            <p className="text-xs text-text-secondary leading-relaxed">
-              Prefere usar sua voz já clonada no Fish Audio? Configure a chave na sub-aba{' '}
-              <button
-                type="button"
-                onClick={() => setSection('connections')}
-                className="text-accent font-medium hover:underline cursor-pointer"
+            <div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mb-1">
+                <CheckCircle2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                Pronto para usar · sem configuração extra
+              </span>
+              <h3 className="text-sm font-medium text-text-primary">
+                Vozes Studio Gemini (PT-BR)
+              </h3>
+              <p className="text-xs text-text-secondary leading-relaxed mt-0.5">
+                Não quer gravar agora? Escolha uma voz natural integrada ao Gemini para narrar seus Reels e vídeos instantaneamente.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Voz para testar
+              </label>
+              <select
+                value={previewPresetVoice}
+                onChange={(e) => setPreviewPresetVoice(e.target.value)}
+                className="w-full h-9 px-3 bg-bg border border-border-subtle rounded-lg text-xs text-text-primary outline-none focus:border-accent"
               >
-                Conexões
-              </button>{' '}
-              para selecioná-la no gerador de narração do Estúdio.
-            </p>
+                {GEMINI_STUDIO_VOICES.map((voice) => (
+                  <option key={voice.id} value={voice.id}>
+                    {voice.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="button"
               disabled={isTestingVoice}
-              onClick={() => void handleTestClonedVoice('fish_audio')}
+              onClick={() => void handleTestVoice('gemini_preset')}
               className="h-9 px-3.5 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised border border-border-subtle text-text-primary inline-flex items-center gap-1.5 cursor-pointer"
             >
               {isTestingVoice ? (
@@ -460,7 +486,7 @@ export const StudioBrandAndMediaView: React.FC<
               ) : (
                 <Play className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
               )}
-              Testar voz Fish Audio
+              Ouvir prévia da voz Gemini
             </button>
           </div>
         </div>

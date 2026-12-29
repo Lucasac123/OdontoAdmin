@@ -17,17 +17,22 @@ const CANVA_MCP_URL = 'https://api.canva.com/connect/v1/mcp';
 const CANVA_OAUTH_AUTHORIZE_URL = 'https://www.canva.com/api/oauth/authorize';
 const CANVA_OAUTH_TOKEN_URL = 'https://api.canva.com/auth/v1/oauth/token';
 
-const CANVA_MCP_SCOPES = [
+const DEFAULT_CANVA_MCP_SCOPES = [
+  'profile:read',
+  'design:meta:read',
   'design:content:read',
   'design:content:write',
-  'design:meta:read',
   'asset:read',
   'asset:write',
   'brandkit:read',
   'brandtemplate:meta:read',
   'brandtemplate:content:read',
-  'profile:read',
 ].join(' ');
+
+function getCanvaMcpScopes(): string {
+  const override = sanitizeEnvValue(process.env.CANVA_MCP_SCOPES);
+  return override || DEFAULT_CANVA_MCP_SCOPES;
+}
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -131,6 +136,7 @@ async function refreshCanvaTokenIfNeeded(uid: string): Promise<{
     body: new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: saved.refreshToken,
+      resource: CANVA_MCP_URL,
     }),
   });
 
@@ -309,10 +315,19 @@ export async function GET(request: Request) {
     // OAuth Callback (browser redirect from Canva — authenticated via encrypted PKCE state)
     if (action === 'callback') {
       const error = reqUrl.searchParams.get('error');
+      const errorDescription = reqUrl.searchParams.get('error_description');
       const code = reqUrl.searchParams.get('code');
       const state = reqUrl.searchParams.get('state');
       if (error) {
-        return htmlResponse(renderPopupResultHtml(false, `Autorização recusada pelo Canva: ${error}`), 400);
+        const detail = errorDescription ? `${error} (${errorDescription})` : error;
+        const hint =
+          error === 'invalid_scope'
+            ? ' Verifique no Canva Developer Portal (Outside Canva → Configuration) se a opção Canva MCP está ligada e os escopos correspondentes estão habilitados.'
+            : '';
+        return htmlResponse(
+          renderPopupResultHtml(false, `Autorização recusada pelo Canva: ${detail}.${hint}`),
+          400
+        );
       }
       if (!code || !state || !configured) {
         return htmlResponse(renderPopupResultHtml(false, 'Parâmetros de autorização inválidos ou credenciais Canva ausentes.'), 400);
@@ -348,6 +363,7 @@ export async function GET(request: Request) {
           code,
           code_verifier: stateData.verifier,
           redirect_uri: stateData.redirectUri || callbackUrl,
+          resource: CANVA_MCP_URL,
         }),
       });
 
@@ -371,15 +387,22 @@ export async function GET(request: Request) {
 
       let displayName = 'Conta Canva Conectada';
       try {
-        const profRes = await fetch('https://api.canva.com/rest/v1/users/me/profile', {
-          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-        });
-        if (profRes.ok) {
-          const prof = (await profRes.json()) as { profile?: { display_name?: string } };
-          if (prof?.profile?.display_name) displayName = prof.profile.display_name;
+        const accountSession: { id?: string } = {};
+        const accountDetails = await runCanvaMcpTool(
+          tokenJson.access_token,
+          'get-logged-in-account-details',
+          { user_intent: 'Identificar o nome da conta Canva conectada ao OdontoAdmin' },
+          accountSession
+        );
+        const mcpName =
+          accountDetails?.name ||
+          accountDetails?.user?.name ||
+          accountDetails?.profile?.display_name;
+        if (typeof mcpName === 'string' && mcpName.trim()) {
+          displayName = mcpName.trim();
         }
       } catch {
-        // Optional profile lookup
+        // Optional MCP account lookup
       }
 
       const expiresAt = tokenJson.expires_in
@@ -440,11 +463,13 @@ export async function GET(request: Request) {
         })
       );
 
+      const scopes = getCanvaMcpScopes();
       const params = new URLSearchParams({
         response_type: 'code',
         client_id: clientId,
         redirect_uri: callbackUrl,
-        scope: CANVA_MCP_SCOPES,
+        scope: scopes,
+        resource: CANVA_MCP_URL,
         state: encryptedState,
         code_challenge: challenge,
         code_challenge_method: 'S256',
@@ -570,7 +595,7 @@ export async function POST(request: Request) {
             },
             sessionRef
           );
-          const assetId = uploaded?.asset?.id || uploaded?.id || uploaded?.asset_id;
+          const assetId = uploaded?.media_id || uploaded?.asset?.id || uploaded?.id || uploaded?.asset_id;
           if (typeof assetId === 'string' && assetId) {
             uploadedAssetIds.push(assetId);
           }

@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Film,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -26,7 +27,10 @@ import {
   STUDIO_MEDIA_CATEGORIES,
 } from '../../../utils/studioMediaUtils';
 import { compressClinicMediaImageFile } from '../../../services/marketingStudioAiService';
-import { enhanceClinicPhotoWithAI } from '../../../services/studioAiMediaService';
+import {
+  enhanceClinicPhotoWithAI,
+  uploadFileToStudioBlob,
+} from '../../../services/studioAiMediaService';
 
 interface StudioMediaLibraryViewProps {
   clinicMedia: StudioClinicMediaItem[];
@@ -50,10 +54,102 @@ interface StudioMediaLibraryViewProps {
 
 function defaultTitleFromFilename(fileName: string): string {
   const withoutExt = fileName.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
-  if (!withoutExt) return 'Foto da Clínica';
+  if (!withoutExt) return 'Mídia da Clínica';
   return (
     withoutExt.charAt(0).toUpperCase() + withoutExt.slice(1)
   ).slice(0, 120);
+}
+
+function isVideoFile(file: File): boolean {
+  if (file.type && file.type.startsWith('video/')) return true;
+  return /\.(mp4|mov|webm|m4v)$/i.test(file.name);
+}
+
+async function extractVideoMetadataAndThumbnail(file: File): Promise<{
+  width: number;
+  height: number;
+  durationSec: number;
+  thumbnailDataUrl: string;
+}> {
+  return await new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+
+    let settled = false;
+    const finish = (res: {
+      width: number;
+      height: number;
+      durationSec: number;
+      thumbnailDataUrl: string;
+    }) => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(objectUrl);
+      resolve(res);
+    };
+
+    const timeout = window.setTimeout(() => {
+      finish({ width: 1080, height: 1920, durationSec: 0, thumbnailDataUrl: '' });
+    }, 8000);
+
+    video.onloadedmetadata = () => {
+      const targetTime = Math.min(0.6, Math.max(0, (video.duration || 0) * 0.15));
+      try {
+        video.currentTime = targetTime;
+      } catch {
+        // Fallback directly to loadeddata
+      }
+    };
+
+    video.onseeked = () => {
+      window.clearTimeout(timeout);
+      const vw = video.videoWidth || 1080;
+      const vh = video.videoHeight || 1920;
+      const maxDim = 480;
+      const scale = Math.min(1, maxDim / Math.max(vw, vh));
+      const cw = Math.max(1, Math.round(vw * scale));
+      const ch = Math.max(1, Math.round(vh * scale));
+      let thumb = '';
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = cw;
+        canvas.height = ch;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, cw, ch);
+          thumb = canvas.toDataURL('image/jpeg', 0.72);
+        }
+      } catch {
+        thumb = '';
+      }
+      finish({
+        width: vw,
+        height: vh,
+        durationSec: Number.isFinite(video.duration)
+          ? Number(video.duration.toFixed(1))
+          : 0,
+        thumbnailDataUrl: thumb,
+      });
+    };
+
+    video.onerror = () => {
+      window.clearTimeout(timeout);
+      finish({ width: 1080, height: 1920, durationSec: 0, thumbnailDataUrl: '' });
+    };
+
+    video.src = objectUrl;
+  });
+}
+
+function formatVideoDuration(sec?: number): string {
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return 'Vídeo';
+  const total = Math.round(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
@@ -249,7 +345,7 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
     const remainingSlots = MAX_STUDIO_CLINIC_MEDIA_ITEMS - clinicMedia.length;
     if (remainingSlots <= 0) {
       setUploadError(
-        `Limite de ${MAX_STUDIO_CLINIC_MEDIA_ITEMS} fotos atingido. Exclua alguma foto antiga para enviar novas.`
+        `Limite de ${MAX_STUDIO_CLINIC_MEDIA_ITEMS} arquivos atingido. Exclua algum item antigo para enviar novos.`
       );
       return;
     }
@@ -260,28 +356,65 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
 
     try {
       for (const file of toUpload) {
-        const compressed = await compressClinicMediaImageFile(file);
         const now = new Date().toISOString();
-        const item: StudioClinicMediaItem = {
-          id: createStudioId('med'),
-          title: defaultTitleFromFilename(file.name),
-          category: uploadCategory,
-          description: '',
-          tags: [getStudioMediaCategoryLabel(uploadCategory).toLowerCase()],
-          dataUrl: compressed.dataUrl,
-          thumbnailDataUrl: compressed.thumbnailDataUrl,
-          mimeType: compressed.mimeType,
-          width: compressed.width,
-          height: compressed.height,
-          autoUseInAI: true,
-          createdAt: now,
-          updatedAt: now,
-        };
-        await onAddClinicMedia(item);
+        if (isVideoFile(file)) {
+          if (file.size > 115 * 1024 * 1024) {
+            throw new Error(
+              `O vídeo "${file.name}" excede o limite de 115 MB.`
+            );
+          }
+          const [meta, uploaded] = await Promise.all([
+            extractVideoMetadataAndThumbnail(file),
+            uploadFileToStudioBlob(file, file.name, 'videos'),
+          ]);
+          if (uploaded.storage !== 'blob' || !uploaded.url.startsWith('https://')) {
+            throw new Error(
+              'O armazenamento de vídeos na nuvem (Vercel Blob) não está disponível neste ambiente.'
+            );
+          }
+          const videoItem: StudioClinicMediaItem = {
+            id: createStudioId('vid'),
+            kind: 'video',
+            title: defaultTitleFromFilename(file.name),
+            category: uploadCategory,
+            description: 'Vídeo real da clínica',
+            tags: ['video', getStudioMediaCategoryLabel(uploadCategory).toLowerCase()],
+            dataUrl: '',
+            blobUrl: uploaded.url,
+            thumbnailDataUrl: meta.thumbnailDataUrl,
+            mimeType: file.type || 'video/mp4',
+            width: meta.width,
+            height: meta.height,
+            durationSec: meta.durationSec,
+            autoUseInAI: true,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await onAddClinicMedia(videoItem);
+        } else {
+          const compressed = await compressClinicMediaImageFile(file);
+          const item: StudioClinicMediaItem = {
+            id: createStudioId('med'),
+            kind: 'image',
+            title: defaultTitleFromFilename(file.name),
+            category: uploadCategory,
+            description: '',
+            tags: [getStudioMediaCategoryLabel(uploadCategory).toLowerCase()],
+            dataUrl: compressed.dataUrl,
+            thumbnailDataUrl: compressed.thumbnailDataUrl,
+            mimeType: compressed.mimeType,
+            width: compressed.width,
+            height: compressed.height,
+            autoUseInAI: true,
+            createdAt: now,
+            updatedAt: now,
+          };
+          await onAddClinicMedia(item);
+        }
       }
     } catch (err: any) {
       setUploadError(
-        err?.message || 'Não foi possível salvar uma ou mais fotos da clínica.'
+        err?.message || 'Não foi possível salvar uma ou mais mídias da clínica.'
       );
     } finally {
       setUploading(false);
@@ -424,10 +557,10 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
               multiple
               onChange={handleFileInputChange}
-              aria-label="Selecionar fotos reais do consultório ou equipe"
+              aria-label="Selecionar fotos ou vídeos reais da clínica"
               className="hidden"
             />
             <button
@@ -452,12 +585,12 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
               {uploading ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Otimizando e salvando...
+                  Enviando mídia...
                 </>
               ) : (
                 <>
                   <Upload className="w-3.5 h-3.5" />
-                  Enviar Fotos da Clínica
+                  Enviar fotos ou vídeos
                 </>
               )}
             </button>
@@ -704,14 +837,44 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
                 key={item.id}
                 className="bg-surface border border-border-subtle rounded-2xl overflow-hidden flex flex-col"
               >
-                {/* Photo Preview */}
+                {/* Photo / Video Preview */}
                 <div className="relative aspect-[4/3] bg-bg overflow-hidden border-b border-border-subtle group">
-                  <img
-                    src={item.thumbnailDataUrl || item.dataUrl}
-                    alt={item.title}
-                    loading="lazy"
-                    className="w-full h-full object-cover"
-                  />
+                  {item.kind === 'video' ? (
+                    <>
+                      {item.blobUrl ? (
+                        <video
+                          src={item.blobUrl}
+                          poster={item.thumbnailDataUrl || undefined}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          onMouseEnter={(e) => {
+                            void e.currentTarget.play().catch(() => {});
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.pause();
+                            e.currentTarget.currentTime = 0;
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-white">
+                          <Film className="w-8 h-8 opacity-70" />
+                        </div>
+                      )}
+                      <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-semibold">
+                        <Film className="w-3 h-3" />
+                        {formatVideoDuration(item.durationSec)}
+                      </span>
+                    </>
+                  ) : (
+                    <img
+                      src={item.thumbnailDataUrl || item.dataUrl || item.blobUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                   <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/75 via-black/30 to-transparent flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-white/95 truncate">
                       {getStudioMediaCategoryLabel(item.category)}
@@ -888,20 +1051,22 @@ export const StudioMediaLibraryView: React.FC<StudioMediaLibraryViewProps> = ({
                         </div>
                       ) : (
                         <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={enhancingId === item.id || clinicMedia.length >= MAX_STUDIO_CLINIC_MEDIA_ITEMS}
-                            onClick={() => handleEnhancePhoto(item)}
-                            title="Melhorar luz e enquadramento com IA (salva cópia)"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-bg hover:border-accent text-[11px] font-medium text-text-primary disabled:opacity-50 cursor-pointer"
-                          >
-                            {enhancingId === item.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin text-accent" />
-                            ) : (
-                              <Wand2 className="w-3 h-3 text-accent" strokeWidth={1.5} />
-                            )}
-                            {enhancingId === item.id ? 'Tratando...' : 'Melhorar IA'}
-                          </button>
+                          {item.kind !== 'video' && (
+                            <button
+                              type="button"
+                              disabled={enhancingId === item.id || clinicMedia.length >= MAX_STUDIO_CLINIC_MEDIA_ITEMS}
+                              onClick={() => handleEnhancePhoto(item)}
+                              title="Melhorar luz e enquadramento com IA (salva cópia)"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border-subtle bg-bg hover:border-accent text-[11px] font-medium text-text-primary disabled:opacity-50 cursor-pointer"
+                            >
+                              {enhancingId === item.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin text-accent" />
+                              ) : (
+                                <Wand2 className="w-3 h-3 text-accent" strokeWidth={1.5} />
+                              )}
+                              {enhancingId === item.id ? 'Tratando...' : 'Melhorar IA'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => startEditing(item)}
