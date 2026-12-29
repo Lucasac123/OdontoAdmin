@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "NODE_ENV=production node dist-server/server.mjs",
-    "build:server": "esbuild server.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist-server/server.mjs",
+    "build:server": "esbuild ./server.ts --bundle --platform=node --target=node22 --format=esm --packages=external --outfile=dist-server/server.mjs",
     "build": "vite build && npm run build:server",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server",
