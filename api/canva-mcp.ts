@@ -24,7 +24,6 @@ const DEFAULT_CANVA_MCP_SCOPES = [
   'design:content:write',
   'asset:read',
   'asset:write',
-  'brandkit:read',
   'brandtemplate:meta:read',
   'brandtemplate:content:read',
 ].join(' ');

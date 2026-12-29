@@ -205,14 +205,14 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                 className="rounded-2xl border border-stone-200 bg-stone-50/50 p-4 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
                     <div
                       className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs"
                       style={{ backgroundColor: plugin.accentColor }}
                     >
                       {renderIcon(plugin.id)}
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-bold text-stone-900">
                           {plugin.name}

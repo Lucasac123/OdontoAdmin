@@ -74,9 +74,13 @@ function getRequestOrigin(request: Request): string {
 function getMetaAppCreds() {
   const appId = sanitizeEnvValue(process.env.META_APP_ID);
   const appSecret = sanitizeEnvValue(process.env.META_APP_SECRET);
+  const loginConfigId = sanitizeEnvValue(process.env.META_LOGIN_CONFIG_ID);
+  const scopesOverride = sanitizeEnvValue(process.env.META_INSTAGRAM_SCOPES);
   return {
     appId,
     appSecret,
+    loginConfigId,
+    scopes: scopesOverride || META_INSTAGRAM_SCOPES,
     configured: Boolean(appId && appSecret),
   };
 }
@@ -272,7 +276,48 @@ export async function GET(request: Request) {
 
       const pages = Array.isArray(pagesJson.data) ? pagesJson.data : [];
       const linkedPage = pages.find((p) => p?.instagram_business_account?.id);
-      if (!linkedPage?.instagram_business_account?.id) {
+
+      let igAccountId = linkedPage?.instagram_business_account?.id || '';
+      let fbPageId = linkedPage?.id || '';
+      let username =
+        linkedPage?.instagram_business_account?.username ||
+        linkedPage?.instagram_business_account?.name ||
+        '';
+      let bestToken = linkedPage?.access_token || longLivedToken;
+
+      // Fallback for Unified Login / Business portfolios where IG account is linked via Business Manager
+      if (!igAccountId) {
+        try {
+          const bizParams = new URLSearchParams({
+            fields: 'id,name,owned_instagram_accounts{id,username,name}',
+            access_token: longLivedToken,
+          });
+          const bizRes = await fetch(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/me/businesses?${bizParams.toString()}`
+          );
+          const bizJson = (await bizRes.json().catch(() => ({}))) as {
+            data?: Array<{
+              owned_instagram_accounts?: {
+                data?: Array<{ id?: string; username?: string; name?: string }>;
+              };
+            }>;
+          };
+          const bizList = Array.isArray(bizJson.data) ? bizJson.data : [];
+          for (const biz of bizList) {
+            const firstIg = biz?.owned_instagram_accounts?.data?.[0];
+            if (firstIg?.id) {
+              igAccountId = firstIg.id;
+              username = firstIg.username || firstIg.name || '';
+              bestToken = longLivedToken;
+              break;
+            }
+          }
+        } catch {
+          // Optional business fallback
+        }
+      }
+
+      if (!igAccountId) {
         return htmlResponse(
           renderInstagramPopupHtml(
             false,
@@ -282,14 +327,10 @@ export async function GET(request: Request) {
         );
       }
 
-      const igAccount = linkedPage.instagram_business_account;
-      const bestToken = linkedPage.access_token || longLivedToken;
-      const username = igAccount.username || igAccount.name || '';
-
       await saveClinicIntegrations(stateData.uid, {
         instagramMeta: {
-          instagramAccountId: igAccount.id,
-          facebookPageId: linkedPage.id || '',
+          instagramAccountId: igAccountId,
+          facebookPageId: fbPageId,
           username,
           accessTokenEnc: encryptSecret(bestToken),
         },
@@ -298,7 +339,7 @@ export async function GET(request: Request) {
       return htmlResponse(
         renderInstagramPopupHtml(
           true,
-          `Conta ${username ? `@${username}` : igAccount.id} conectada! Agora o Estúdio pode publicar e agendar seus posts automaticamente.`,
+          `Conta ${username ? `@${username}` : igAccountId} conectada! Agora o Estúdio pode publicar e agendar seus posts automaticamente.`,
           username
         )
       );
@@ -348,8 +389,14 @@ export async function GET(request: Request) {
         redirect_uri: igCallbackUrl,
         state: encryptedState,
         response_type: 'code',
-        scope: META_INSTAGRAM_SCOPES,
       });
+
+      if (metaApp.loginConfigId) {
+        authParams.set('config_id', metaApp.loginConfigId);
+        authParams.set('override_default_response_type', 'true');
+      } else {
+        authParams.set('scope', metaApp.scopes);
+      }
 
       return jsonResponse({
         ok: true,
