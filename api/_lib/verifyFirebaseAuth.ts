@@ -16,14 +16,14 @@ const CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 let cachedCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
 
-function getFirebaseProjectId(): string | null {
-  const envProject =
-    sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID) ||
-    sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID);
-  if (envProject) return envProject;
-
-  const { projectId } = readFirebaseAppletConfigFile();
-  return projectId || null;
+function getAllowedFirebaseProjectIds(): string[] {
+  const { projectId: appletProjectId } = readFirebaseAppletConfigFile();
+  const candidates = [
+    appletProjectId,
+    sanitizeEnvValue(process.env.FIREBASE_PROJECT_ID),
+    sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID),
+  ].filter((id): id is string => Boolean(id));
+  return Array.from(new Set(candidates));
 }
 
 function getFirebaseApiKey(): string | null {
@@ -72,7 +72,7 @@ async function getGooglePublicCerts(forceRefresh = false): Promise<Record<string
 
 async function verifyJwtWithGoogleCerts(
   idToken: string,
-  projectId: string
+  allowedProjectIds: string[]
 ): Promise<FirebaseTokenCheckResult> {
   const parts = idToken.split('.');
   if (parts.length !== 3) {
@@ -100,11 +100,13 @@ async function verifyJwtWithGoogleCerts(
 
   const nowSec = Math.floor(Date.now() / 1000);
   const CLOCK_SKEW_SEC = 60;
+  const tokenAud = typeof payload?.aud === 'string' ? payload.aud : '';
+  const isAllowedProject = tokenAud.length > 0 && allowedProjectIds.includes(tokenAud);
   if (
     header?.alg !== 'RS256' ||
     !header?.kid ||
-    payload?.aud !== projectId ||
-    payload?.iss !== `https://securetoken.google.com/${projectId}` ||
+    !isAllowedProject ||
+    payload?.iss !== `https://securetoken.google.com/${tokenAud}` ||
     typeof payload?.sub !== 'string' ||
     !payload.sub ||
     typeof payload?.exp !== 'number' ||
@@ -205,12 +207,12 @@ export async function verifyFirebaseIdToken(
     tokenCache.set(idToken, { uid, expiresAt: now + TOKEN_CACHE_TTL_MS });
   };
 
-  const firebaseProjectId = getFirebaseProjectId();
+  const allowedProjectIds = getAllowedFirebaseProjectIds();
 
   // Prefer fast local RS256 JWT verification using cached Google public certs (<1ms warm)
-  if (firebaseProjectId) {
+  if (allowedProjectIds.length > 0) {
     try {
-      const jwtResult = await verifyJwtWithGoogleCerts(idToken, firebaseProjectId);
+      const jwtResult = await verifyJwtWithGoogleCerts(idToken, allowedProjectIds);
       if (jwtResult.ok) {
         cacheValidToken(jwtResult.uid);
         return jwtResult;
@@ -247,7 +249,7 @@ export async function verifyFirebaseIdToken(
           errMsg.includes('USER_DISABLED') ||
           errMsg.includes('USER_NOT_FOUND');
 
-        if (isTokenRejected || !firebaseProjectId) {
+        if (isTokenRejected || allowedProjectIds.length === 0) {
           return {
             ok: false,
             uid: '',

@@ -39,6 +39,8 @@ import {
   handleDentalSpecialistPost,
 } from "./api/dental-specialist.js";
 import { handleWhatsAppQrPost } from "./api/whatsapp-qr.js";
+import { getServerGeminiKeyEntries } from "./api/_lib/envKeys.js";
+import { getConfiguredNativeProviders } from "./api/_lib/freeNativeCatalog.js";
 
 // Force IPv4 priority for DNS resolution to avoid slow/hanging IPv6 routing on some ISP networks
 dns.setDefaultResultOrder('ipv4first');
@@ -98,11 +100,141 @@ process.on('uncaughtException', (err) => {
   console.error('Uncaught Exception in server:', err);
 });
 
+  // Optional server-to-server upstream AI proxy (e.g. Vercel serverless functions holding encrypted API keys)
+  // when running on Cloud Run Starter Tier without local GEMINI_API_KEY / native provider keys.
+  const rawUpstreamAiProxyOrigin = (process.env.UPSTREAM_AI_PROXY_ORIGIN || "").trim().replace(/\/+$/, "");
+  const upstreamAiProxyOrigin =
+    !process.env.VERCEL && /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(rawUpstreamAiProxyOrigin)
+      ? rawUpstreamAiProxyOrigin
+      : "";
+
+  const HOP_BY_HOP_HEADERS = new Set([
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "content-encoding",
+    "content-length",
+  ]);
+
+  async function forwardToUpstreamProxy(
+    req: express.Request,
+    res: express.Response,
+    opts: { stream?: boolean; signal?: AbortSignal; timeoutMs?: number } = {}
+  ): Promise<boolean> {
+    if (!upstreamAiProxyOrigin || req.headers["x-odonto-proxy-hop"]) {
+      return false;
+    }
+    const targetUrl = `${upstreamAiProxyOrigin}${req.originalUrl}`;
+    const headers = new Headers();
+    for (const key of ["authorization", "content-type", "accept", "x-gemini-api-key"]) {
+      const val = req.headers[key];
+      if (typeof val === "string" && val.trim()) {
+        headers.set(key, val);
+      }
+    }
+    headers.set("x-odonto-proxy-hop", "1");
+
+    const hasBody = req.method !== "GET" && req.method !== "HEAD";
+    if (hasBody && !headers.has("content-type")) {
+      headers.set("content-type", "application/json");
+    }
+
+    const timeoutSignal = AbortSignal.timeout(opts.timeoutMs ?? 290_000);
+    const combinedSignal = opts.signal
+      ? AbortSignal.any([opts.signal, timeoutSignal])
+      : timeoutSignal;
+
+    const upstreamRes = await fetch(targetUrl, {
+      method: req.method,
+      headers,
+      body: hasBody ? JSON.stringify(req.body || {}) : undefined,
+      signal: combinedSignal,
+    });
+
+    res.status(upstreamRes.status);
+    upstreamRes.headers.forEach((value, key) => {
+      if (!HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+        res.setHeader(key, value);
+      }
+    });
+
+    if (opts.stream && upstreamRes.body) {
+      const reader = upstreamRes.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!res.writableEnded) {
+            res.write(Buffer.from(value));
+          }
+        }
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {}
+        if (!res.writableEnded) {
+          res.end();
+        }
+      }
+      return true;
+    }
+
+    const buf = Buffer.from(await upstreamRes.arrayBuffer());
+    res.send(buf);
+    return true;
+  }
+
   // API routes FIRST
-  app.get("/api/health", async (_req, res) => {
+  app.get("/api/health", async (req, res) => {
     try {
       const webRes = await healthGet();
       const bodyText = await webRes.text();
+      if (upstreamAiProxyOrigin && !req.headers["x-odonto-proxy-hop"]) {
+        try {
+          const localData = JSON.parse(bodyText);
+          if (!localData?.geminiConfigured || !localData?.nativeConfigured) {
+            const upRes = await fetch(`${upstreamAiProxyOrigin}/api/health`, {
+              headers: { "x-odonto-proxy-hop": "1" },
+              signal: AbortSignal.timeout(5000),
+            });
+            if (upRes.ok) {
+              const upData: any = await upRes.json().catch(() => null);
+              if (upData && typeof upData === "object") {
+                const merged = {
+                  ...localData,
+                  geminiConfigured: Boolean(localData.geminiConfigured || upData.geminiConfigured),
+                  nativeConfigured: Boolean(localData.nativeConfigured || upData.nativeConfigured),
+                  nativeFreeProviders: Array.from(
+                    new Set([
+                      ...(Array.isArray(localData.nativeFreeProviders) ? localData.nativeFreeProviders : []),
+                      ...(Array.isArray(upData.nativeFreeProviders) ? upData.nativeFreeProviders : []),
+                    ])
+                  ),
+                  geminiKeyCount: Math.max(
+                    Number(localData.geminiKeyCount || 0),
+                    Number(upData.geminiKeyCount || 0)
+                  ),
+                  geminiKeySource: localData.geminiKeySource || upData.geminiKeySource || null,
+                  geminiBackend: localData.geminiBackend || upData.geminiBackend || null,
+                  aiProxyMode: "upstream",
+                };
+                res.status(200);
+                res.setHeader("Content-Type", "application/json");
+                res.setHeader("Cache-Control", "no-store, max-age=0");
+                res.send(JSON.stringify(merged));
+                return;
+              }
+            }
+          }
+        } catch {
+          // Fall back gracefully to local health response if upstream check fails
+        }
+      }
       res.status(webRes.status);
       webRes.headers.forEach((value, key) => res.setHeader(key, value));
       res.send(bodyText);
@@ -114,6 +246,10 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/native-ai", async (req, res) => {
     try {
+      if (getConfiguredNativeProviders().length === 0 && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 65_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
       const webReq = new Request(fullUrl, {
         method: "POST",
@@ -139,6 +275,18 @@ process.on('uncaughtException', (err) => {
     });
 
     try {
+      const hasCustomKey =
+        typeof req.headers["x-gemini-api-key"] === "string" &&
+        req.headers["x-gemini-api-key"].trim().length > 0;
+      if (!hasCustomKey && getServerGeminiKeyEntries().length === 0 && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, {
+          stream: true,
+          signal: abortController.signal,
+          timeoutMs: 295_000,
+        });
+        if (proxied) return;
+      }
+
       const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -222,6 +370,10 @@ process.on('uncaughtException', (err) => {
 
   app.get("/api/search", async (req, res) => {
     try {
+      if (getServerGeminiKeyEntries().length === 0 && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 60_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -443,6 +595,10 @@ process.on('uncaughtException', (err) => {
 
   app.get("/api/studio-blob", async (req, res) => {
     try {
+      if (!process.env.BLOB_READ_WRITE_TOKEN && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 30_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -462,6 +618,10 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/studio-blob", async (req, res) => {
     try {
+      if (!process.env.BLOB_READ_WRITE_TOKEN && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 60_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -485,6 +645,13 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/studio-ai-media", async (req, res) => {
     try {
+      const hasCustomKey =
+        typeof req.headers["x-gemini-api-key"] === "string" &&
+        req.headers["x-gemini-api-key"].trim().length > 0;
+      if (!hasCustomKey && getServerGeminiKeyEntries().length === 0 && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 295_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {

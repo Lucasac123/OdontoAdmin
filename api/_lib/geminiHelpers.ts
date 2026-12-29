@@ -733,7 +733,7 @@ export async function handleGeminiPost(
         error: {
           code: 'MISSING_API_KEY',
           message:
-            'Chave da API do Gemini não configurada no servidor. Configure GEMINI_API_KEY nas Environment Variables do Vercel (e faça um novo Redeploy) ou adicione uma chave nos Ajustes da IA.',
+            'Chave da API do Gemini não configurada no servidor. Configure GEMINI_API_KEY no servidor (ou proxy de IA) ou adicione uma chave nos Ajustes da IA.',
         },
       },
       401

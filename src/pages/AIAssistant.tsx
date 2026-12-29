@@ -2523,7 +2523,7 @@ export const AIAssistant: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>
-                    Configure <code className="font-mono tabular-nums">GEMINI_API_KEY</code> no Vercel ou adicione uma chave nos ajustes.
+                    Configure <code className="font-mono tabular-nums">GEMINI_API_KEY</code> no servidor ou adicione uma chave nos ajustes.
                   </span>
                 </div>
                 <button
