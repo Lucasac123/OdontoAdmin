@@ -306,7 +306,9 @@ async function persistRemoteExportToBlob(
 
 export async function GET(request: Request) {
   try {
-    const reqUrl = new URL(request.url);
+    // Canva appends `?code=...` even when redirect_uri already contains `?action=callback`
+    const normalizedRequestUrl = request.url.replace(/(\?action=callback)\?/i, '$1&');
+    const reqUrl = new URL(normalizedRequestUrl);
     const action = String(reqUrl.searchParams.get('action') || 'status').trim();
     const { clientId, clientSecret, configured } = getCanvaClientCreds();
     const callbackUrl = resolveCallbackUrl(request);
@@ -408,12 +410,22 @@ export async function GET(request: Request) {
         ? new Date(Date.now() + tokenJson.expires_in * 1000).toISOString()
         : undefined;
 
-      await saveCanvaMcpCredentials(stateData.uid, {
-        accessToken: tokenJson.access_token,
-        refreshToken: tokenJson.refresh_token,
-        expiresAt,
-        displayName,
-      });
+      try {
+        await saveCanvaMcpCredentials(stateData.uid, {
+          accessToken: tokenJson.access_token,
+          refreshToken: tokenJson.refresh_token,
+          expiresAt,
+          displayName,
+        });
+      } catch (saveErr: any) {
+        return htmlResponse(
+          renderPopupResultHtml(
+            false,
+            `O Canva autorizou, mas falhou ao salvar a conexão: ${saveErr?.message || 'erro interno'}`
+          ),
+          500
+        );
+      }
 
       return htmlResponse(
         renderPopupResultHtml(

@@ -11,10 +11,14 @@ interface ServiceAccountConfig {
 let cachedToken: { accessToken: string; expiresAtMs: number } | null = null;
 
 function resolveDatabaseId(projectId: string): string {
-  const envDbId =
-    sanitizeEnvValue(process.env.FIREBASE_FIRESTORE_DATABASE_ID) ||
-    sanitizeEnvValue(process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID);
-  if (envDbId) return envDbId;
+  const serverEnvDbId = sanitizeEnvValue(process.env.FIREBASE_FIRESTORE_DATABASE_ID);
+  if (serverEnvDbId) return serverEnvDbId;
+
+  const viteProjectId = sanitizeEnvValue(process.env.VITE_FIREBASE_PROJECT_ID);
+  const viteEnvDbId = sanitizeEnvValue(process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID);
+  if (viteEnvDbId && (!viteProjectId || viteProjectId === projectId)) {
+    return viteEnvDbId;
+  }
 
   const config = readFirebaseAppletConfigFile();
   if (config.firestoreDatabaseId && (!config.projectId || config.projectId === projectId)) {

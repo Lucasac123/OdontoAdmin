@@ -159,7 +159,8 @@ function buildMissingVercelEnvTemplate(status: {
 
 export async function GET(request: Request) {
   try {
-    const reqUrl = new URL(request.url);
+    const normalizedRequestUrl = request.url.replace(/(\?action=instagram_callback)\?/i, '$1&');
+    const reqUrl = new URL(normalizedRequestUrl);
     const action = String(reqUrl.searchParams.get('action') || '').trim();
     const metaApp = getMetaAppCreds();
     const igCallbackUrl = resolveInstagramCallbackUrl(request);
@@ -327,14 +328,24 @@ export async function GET(request: Request) {
         );
       }
 
-      await saveClinicIntegrations(stateData.uid, {
-        instagramMeta: {
-          instagramAccountId: igAccountId,
-          facebookPageId: fbPageId,
-          username,
-          accessTokenEnc: encryptSecret(bestToken),
-        },
-      });
+      try {
+        await saveClinicIntegrations(stateData.uid, {
+          instagramMeta: {
+            instagramAccountId: igAccountId,
+            facebookPageId: fbPageId,
+            username,
+            accessTokenEnc: encryptSecret(bestToken),
+          },
+        });
+      } catch (saveErr: any) {
+        return htmlResponse(
+          renderInstagramPopupHtml(
+            false,
+            `A Meta autorizou a conta ${username ? `@${username}` : igAccountId}, mas houve erro ao salvar no servidor: ${saveErr?.message || 'erro interno'}`
+          ),
+          500
+        );
+      }
 
       return htmlResponse(
         renderInstagramPopupHtml(
