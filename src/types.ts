@@ -522,8 +522,10 @@ export interface WhatsAppBotConfig {
 
 export interface WhatsAppConversationMessage {
   id: string;
+  externalId?: string;
   role: 'patient' | 'assistant' | 'human';
   text: string;
+  mediaType?: 'audio' | 'image' | 'document' | 'sticker';
   timestamp: string;
   toolUsed?: string;
 }

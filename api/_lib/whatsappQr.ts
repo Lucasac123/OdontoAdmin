@@ -1,6 +1,13 @@
 import dns from 'node:dns/promises';
 import { isBlockedIpAddress, validateGenericWebReferenceUrl } from './urlSafety.js';
 import { getAppUrl } from './thirdPartyOAuth.js';
+import { verifyFirebaseIdToken } from './verifyFirebaseAuth.js';
+import {
+  encryptSecret,
+  isEncryptionConfigured,
+  resolveWhatsAppCredentials,
+  saveClinicIntegrations,
+} from './marketingSecrets.js';
 
 interface WhatsAppQrRequestBody {
   action?: 'qr' | 'connect' | 'status' | 'disconnect';
@@ -35,31 +42,66 @@ function normalizeQrDataUrl(raw: unknown): string | null {
   return null;
 }
 
+function getRequestOrigin(req: Request): string {
+  try {
+    const forwardedProto = req.headers.get('x-forwarded-proto');
+    const forwardedHost = req.headers.get('x-forwarded-host');
+    if (forwardedHost) {
+      return `${forwardedProto || 'https'}://${forwardedHost}`.replace(/\/+$/, '');
+    }
+    const url = new URL(req.url);
+    if (url.origin && url.origin !== 'null') {
+      return url.origin.replace(/\/+$/, '');
+    }
+  } catch {
+    // Fallback below
+  }
+  return getAppUrl().replace(/\/+$/, '');
+}
+
 export async function handleWhatsAppQrPost(req: Request): Promise<Response> {
   try {
-    const body = (await req.json()) as WhatsAppQrRequestBody;
+    const authCheck = await verifyFirebaseIdToken(req.headers.get('authorization'));
+    if (!authCheck.ok) {
+      return Response.json(
+        { ok: false, error: authCheck.message },
+        { status: authCheck.status }
+      );
+    }
+
+    const uid = authCheck.uid;
+    const body = (await req.json().catch(() => ({}))) as WhatsAppQrRequestBody;
     const action = body.action || 'connect';
 
+    const resolvedCreds = await resolveWhatsAppCredentials(uid);
+
+    const suppliedUrl = (body.apiUrl || body.evolutionBaseUrl || '')
+      .trim()
+      .replace(/\/+$/, '');
+    const suppliedKey = (body.apiKey || body.evolutionApiKey || '').trim();
+    const suppliedInstance = (body.instanceName || '').trim();
+
     const rawUrl = (
-      body.apiUrl ||
-      body.evolutionBaseUrl ||
+      suppliedUrl ||
+      resolvedCreds.evolution.apiUrl ||
       process.env['EVOLUTION_API_URL'] ||
       ''
     )
       .trim()
       .replace(/\/+$/, '');
     const apiKey = (
-      body.apiKey ||
-      body.evolutionApiKey ||
+      suppliedKey ||
+      resolvedCreds.evolution.apiKey ||
       process.env['EVOLUTION_API_KEY'] ||
       ''
     ).trim();
-    const dentistSlug = (body.dentistId || 'clinica')
+    const dentistSlug = uid
       .replace(/[^a-zA-Z0-9_-]/g, '')
       .slice(0, 16)
       .toLowerCase();
     const instanceName = (
-      body.instanceName ||
+      suppliedInstance ||
+      resolvedCreds.evolution.instance ||
       process.env['EVOLUTION_INSTANCE'] ||
       `odontoadmin-${dentistSlug || 'main'}`
     )
@@ -73,7 +115,7 @@ export async function handleWhatsAppQrPost(req: Request): Promise<Response> {
           serverConfigured: false,
           needsServerConfig: true,
           error:
-            'Configure EVOLUTION_API_URL e EVOLUTION_API_KEY nas variáveis do servidor (ou informe a URL/chave do seu servidor Evolution API abaixo) para gerar o QR Code automaticamente.',
+            'Informe a URL e a API Key do seu servidor Evolution API abaixo (ou configure EVOLUTION_API_URL e EVOLUTION_API_KEY na Vercel) para gerar o QR Code automaticamente.',
         },
         { status: 400 }
       );
@@ -86,18 +128,37 @@ export async function handleWhatsAppQrPost(req: Request): Promise<Response> {
     }
     await assertPublicHost(validated.url.hostname);
 
+    // Persist custom Evolution credentials encrypted per clinic when user supplies them
+    if ((suppliedUrl || suppliedKey) && isEncryptionConfigured()) {
+      await saveClinicIntegrations(uid, {
+        evolution: {
+          apiUrl: rawUrl,
+          apiKeyEnc: encryptSecret(apiKey),
+          instance: instanceName,
+        },
+      }).catch((err) => {
+        console.warn('[whatsappQr] Falha não-bloqueante ao persistir credenciais Evolution:', err);
+      });
+    }
+
     const headers: Record<string, string> = {
       apikey: apiKey,
       'Content-Type': 'application/json',
       Accept: 'application/json',
     };
 
-    const webhookBase = getAppUrl();
-    const webhookSecret = (process.env['WHATSAPP_WEBHOOK_SECRET'] || '').trim();
-    const webhookQuery = new URLSearchParams();
-    if (body.dentistId) webhookQuery.set('dentistId', body.dentistId);
+    const webhookBase = getRequestOrigin(req);
+    const webhookSecret = (
+      resolvedCreds.webhookSecret ||
+      process.env['WHATSAPP_WEBHOOK_SECRET'] ||
+      ''
+    ).trim();
+    const webhookQuery = new URLSearchParams({
+      dentistId: uid,
+      provider: 'evolution',
+    });
     if (webhookSecret) webhookQuery.set('secret', webhookSecret);
-    const webhookUrl = `${webhookBase}/api/whatsapp-webhook${webhookQuery.toString() ? `?${webhookQuery.toString()}` : ''}`;
+    const webhookUrl = `${webhookBase}/api/whatsapp-webhook?${webhookQuery.toString()}`;
 
     if (action === 'disconnect') {
       await fetch(`${rawUrl}/instance/logout/${encodeURIComponent(instanceName)}`, {

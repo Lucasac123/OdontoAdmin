@@ -11,6 +11,7 @@ import {
   Smartphone,
   Sparkles,
 } from 'lucide-react';
+import { auth } from '../../firebase';
 
 interface MetaStatusPayload {
   configured: boolean;
@@ -61,21 +62,71 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   const [metaError, setMetaError] = useState<string | null>(null);
   const metaPopupPollRef = useRef<number | null>(null);
 
+  const getAuthToken = useCallback(async (): Promise<string | null> => {
+    await auth.authStateReady().catch(() => {});
+    return (await auth.currentUser?.getIdToken()) || null;
+  }, []);
+
   const loadMetaStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/meta/status', { credentials: 'include' });
+      const idToken = await getAuthToken();
+      if (!idToken) {
+        setMetaLoading(false);
+        return;
+      }
+      const res = await fetch('/api/marketing-config', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
       if (!res.ok) return;
-      const data = (await res.json()) as MetaStatusPayload;
-      setMetaStatus(data);
-      if (data.connected) {
-        onConnectedChannel?.('meta');
+      const data = await res.json().catch(() => null);
+      if (!data?.ok) return;
+
+      const ig = data.providers?.instagramMeta;
+      const metaWa = data.providers?.metaWhatsApp;
+      const evo = data.providers?.evolution;
+
+      if (evo?.apiUrl && !customEvolutionUrl) {
+        setCustomEvolutionUrl(evo.apiUrl);
+      }
+      if (evo?.instance) {
+        setCustomInstanceName(evo.instance);
+      }
+
+      const isMetaConnected = Boolean(ig?.ready || metaWa?.ready);
+      setMetaStatus({
+        configured: Boolean(ig?.oauthConfigured),
+        connected: isMetaConnected,
+        instagramUsername: ig?.username || null,
+        pageName: ig?.facebookPageId ? `Página #${ig.facebookPageId}` : null,
+        whatsappNumber: metaWa?.ready ? metaWa.phoneNumberId || 'Cloud API ativa' : null,
+        callbackUrl: ig?.oauthCallbackUrl,
+      });
+
+      if (evo?.ready) {
+        const statusRes = await fetch('/api/whatsapp-qr', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            action: 'status',
+            dentistId: userId,
+            instanceName: evo.instance || customInstanceName,
+          }),
+        }).catch(() => null);
+        const statusJson = statusRes ? await statusRes.json().catch(() => ({})) : {};
+        if (statusJson?.connected) {
+          setWaConnected(true);
+          setWaStateLabel('Conectado e pronto para responder');
+        }
       }
     } catch {
       // Ignore network errors on initial check
     } finally {
       setMetaLoading(false);
     }
-  }, [onConnectedChannel]);
+  }, [customEvolutionUrl, customInstanceName, getAuthToken, userId]);
 
   useEffect(() => {
     void loadMetaStatus();
@@ -84,10 +135,20 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
-      if (event.data?.type === 'OAUTH_AUTH_SUCCESS' && event.data?.provider === 'meta') {
+      if (event.data?.type === 'ODONTO_INSTAGRAM_AUTH') {
+        setMetaAuthBusy(false);
+        if (event.data?.ok) {
+          setMetaError(null);
+          void loadMetaStatus();
+          onConnectedChannel?.('meta');
+        } else {
+          setMetaError(event.data?.message || 'Não foi possível concluir o login com a Meta.');
+        }
+      } else if (event.data?.type === 'OAUTH_AUTH_SUCCESS' && event.data?.provider === 'meta') {
         setMetaAuthBusy(false);
         setMetaError(null);
         void loadMetaStatus();
+        onConnectedChannel?.('meta');
       } else if (event.data?.type === 'OAUTH_AUTH_ERROR' && event.data?.provider === 'meta') {
         setMetaAuthBusy(false);
         setMetaError(event.data?.message || 'Não foi possível concluir o login com a Meta.');
@@ -99,7 +160,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
       if (qrPollRef.current) window.clearInterval(qrPollRef.current);
       if (metaPopupPollRef.current) window.clearInterval(metaPopupPollRef.current);
     };
-  }, [loadMetaStatus]);
+  }, [loadMetaStatus, onConnectedChannel]);
 
   const stopQrPolling = () => {
     if (qrPollRef.current) {
@@ -110,9 +171,14 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
 
   const checkWhatsAppStatus = useCallback(async () => {
     try {
+      const idToken = await getAuthToken();
+      if (!idToken) return;
       const res = await fetch('/api/whatsapp-qr', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           action: 'status',
           dentistId: userId,
@@ -143,6 +209,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
     customEvolutionKey,
     customEvolutionUrl,
     customInstanceName,
+    getAuthToken,
     onConnectedChannel,
     onToggleBotEnabled,
     userId,
@@ -153,9 +220,17 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
     setWaError(null);
     stopQrPolling();
     try {
+      const idToken = await getAuthToken();
+      if (!idToken) {
+        setWaError('Sessão expirada. Faça login novamente para gerar o QR Code.');
+        return;
+      }
       const res = await fetch('/api/whatsapp-qr', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           action: 'qr',
           dentistId: userId,
@@ -200,17 +275,23 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
     stopQrPolling();
     setQrLoading(true);
     try {
-      await fetch('/api/whatsapp-qr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'disconnect',
-          dentistId: userId,
-          instanceName: customInstanceName,
-          evolutionBaseUrl: customEvolutionUrl || undefined,
-          evolutionApiKey: customEvolutionKey || undefined,
-        }),
-      });
+      const idToken = await getAuthToken();
+      if (idToken) {
+        await fetch('/api/whatsapp-qr', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            action: 'disconnect',
+            dentistId: userId,
+            instanceName: customInstanceName,
+            evolutionBaseUrl: customEvolutionUrl || undefined,
+            evolutionApiKey: customEvolutionKey || undefined,
+          }),
+        });
+      }
     } finally {
       setWaConnected(false);
       setQrCodeImage(null);
@@ -224,12 +305,20 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
     setMetaAuthBusy(true);
     setMetaError(null);
     try {
-      const res = await fetch('/api/meta/auth/url', { credentials: 'include' });
+      const idToken = await getAuthToken();
+      if (!idToken) {
+        setMetaError('Sessão expirada. Faça login novamente para conectar.');
+        setMetaAuthBusy(false);
+        return;
+      }
+      const res = await fetch('/api/marketing-config?action=instagram_auth_url', {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) {
         setMetaError(
           data.error ||
-            'Login com Instagram/Meta requer META_APP_ID e META_APP_SECRET configurados em Settings > Secrets.'
+            'Login com Instagram/Meta requer META_APP_ID e META_APP_SECRET configurados na Vercel.'
         );
         setMetaAuthBusy(false);
         return;
@@ -264,7 +353,16 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   };
 
   const handleDisconnectMeta = async () => {
-    await fetch('/api/meta/logout', { method: 'POST', credentials: 'include' });
+    const idToken = await getAuthToken();
+    if (!idToken) return;
+    await fetch('/api/marketing-config', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ action: 'disconnect_instagram' }),
+    });
     await loadMetaStatus();
   };
 

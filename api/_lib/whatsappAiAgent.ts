@@ -376,7 +376,8 @@ REGRAS ÉTICAS E DE SEGURANÇA (CFO-118/2012):
 5. Para agendar, peça o nome completo (se ainda não tiver) e confirme data + horário antes de chamar agendar_consulta.
 6. Se o paciente confirmar presença de uma consulta já agendada (ex: respondendo "Sim", "Confirmo", "Estarei aí" a um lembrete), chame confirmar_consulta imediatamente para atualizar a agenda.
 7. Escreva respostas curtas, naturais e acolhedoras para WhatsApp em português do Brasil (máximo 3-4 frases por mensagem).
-8. Para CANCELAR, pergunte antes "Posso cancelar sua consulta?" e só chame cancelar_ou_reagendar_consulta com confirmado=true após o sim explícito. Remarcar também pede confirmação do paciente na conversa.`;
+8. Para CANCELAR, pergunte antes "Posso cancelar sua consulta?" e só chame cancelar_ou_reagendar_consulta com confirmado=true após o sim explícito. Remarcar também pede confirmação do paciente na conversa.
+9. Se a mensagem indicar [Áudio enviado pelo paciente no WhatsApp], explique com simpatia que no momento você só lê mensagens de texto e peça para o paciente escrever em poucas palavras ou ofereça transferir para a equipe. Se indicar [Foto/imagem enviada...] ou [Documento/arquivo enviado...], agradeça o envio e avise que a equipe clínica/recepção vai analisar o material (chame transferir_para_humano se parecer urgência ou exame clínico).`;
 
   const contents: any[] = input.history
     .slice(-12)

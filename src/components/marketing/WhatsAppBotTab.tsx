@@ -11,6 +11,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale/pt-BR';
 import {
   AlertCircle,
+  ArrowLeft,
   Bell,
   Bot,
   CalendarCheck,
@@ -187,8 +188,13 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
     'all' | WhatsAppConversationStatus
   >('all');
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const [mobileInboxThreadOpen, setMobileInboxThreadOpen] = useState(false);
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [updatingConvId, setUpdatingConvId] = useState<string | null>(null);
+  const [manualReplyText, setManualReplyText] = useState('');
+  const [isSendingManualReply, setIsSendingManualReply] = useState(false);
+  const [manualReplyError, setManualReplyError] = useState<string | null>(null);
+  const inboxEndRef = useRef<HTMLDivElement>(null);
 
   const activeFreeProvider: WhatsAppProviderType =
     draft.provider === 'meta'
@@ -286,7 +292,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
   const checkWebhookHealth = async () => {
     setServerHealth((prev) => ({ ...prev, loading: true }));
     try {
-      const res = await fetch('/api/whatsapp-webhook?health=1');
+      const queryParams = new URLSearchParams({ health: '1' });
+      if (userId) queryParams.set('dentistId', userId);
+      const res = await fetch(`/api/whatsapp-webhook?${queryParams.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setServerHealth({
@@ -306,7 +314,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
 
   useEffect(() => {
     void checkWebhookHealth();
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
@@ -674,6 +682,58 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
     }
   };
 
+  useEffect(() => {
+    setManualReplyError(null);
+  }, [activeConversation?.id]);
+
+  useEffect(() => {
+    inboxEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [activeConversation?.id, activeConversation?.messages?.length]);
+
+  const handleSendManualReply = async () => {
+    if (!activeConversation || isSendingManualReply) return;
+    const text = manualReplyText.trim();
+    if (!text) return;
+
+    setIsSendingManualReply(true);
+    setManualReplyError(null);
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        setManualReplyError('Sessão expirada. Faça login novamente para enviar.');
+        return;
+      }
+
+      const res = await fetch('/api/whatsapp-reminders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          action: 'manual_reply',
+          conversationId: activeConversation.id,
+          text,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ok) {
+        setManualReplyError(
+          data?.error ||
+            'Não foi possível enviar a mensagem. Verifique a conexão na aba Conexões.'
+        );
+        return;
+      }
+      setManualReplyText('');
+    } catch (err) {
+      setManualReplyError(
+        err instanceof Error ? err.message : 'Erro de rede ao enviar resposta.'
+      );
+    } finally {
+      setIsSendingManualReply(false);
+    }
+  };
+
   const handoffCount = conversations.filter(
     (c) => c.status === 'human_handoff'
   ).length;
@@ -773,8 +833,12 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Conversation List */}
-            <div className="lg:col-span-4 bg-surface rounded-xl border border-border-subtle overflow-hidden flex flex-col max-h-[600px]">
+            {/* Conversation List (hidden on mobile when a thread is open) */}
+            <div
+              className={`${
+                mobileInboxThreadOpen && activeConversation ? 'hidden lg:flex' : 'flex'
+              } lg:col-span-4 bg-surface rounded-xl border border-border-subtle overflow-hidden flex-col max-h-[600px]`}
+            >
               <div className="p-3 border-b border-border-subtle bg-bg/50 flex flex-wrap gap-1.5">
                 {(
                   [
@@ -811,7 +875,10 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                       <button
                         key={conv.id}
                         type="button"
-                        onClick={() => setSelectedConvId(conv.id)}
+                        onClick={() => {
+                          setSelectedConvId(conv.id);
+                          setMobileInboxThreadOpen(true);
+                        }}
                         className={`w-full text-left p-4 transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-accent/8 border-l-2 border-l-accent'
@@ -860,21 +927,37 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
               </div>
             </div>
 
-            {/* Thread View */}
-            <div className="lg:col-span-8 bg-surface rounded-xl border border-border-subtle overflow-hidden flex flex-col h-[600px]">
+            {/* Thread View (full width on mobile when a conversation is opened) */}
+            <div
+              className={`${
+                mobileInboxThreadOpen && activeConversation ? 'flex' : 'hidden lg:flex'
+              } lg:col-span-8 bg-surface rounded-xl border border-border-subtle overflow-hidden flex-col h-[560px] lg:h-[600px]`}
+            >
               {activeConversation ? (
                 <>
-                  <div className="p-4 border-b border-border-subtle bg-bg/50 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="text-sm font-medium text-text-primary">
-                        {activeConversation.patientName}
-                      </h3>
-                      <p className="text-xs text-text-secondary tabular-nums">
-                        +{activeConversation.phone}
-                        {activeConversation.handoffReason
-                          ? ` · ${activeConversation.handoffReason}`
-                          : ''}
-                      </p>
+                  <div className="p-3.5 sm:p-4 border-b border-border-subtle bg-bg/50 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setMobileInboxThreadOpen(false)}
+                        className="lg:hidden p-1.5 -ml-1 rounded-lg bg-surface border border-border-subtle text-text-secondary hover:text-text-primary cursor-pointer shrink-0"
+                        aria-label="Voltar para lista de conversas"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-medium text-text-primary truncate">
+                          {activeConversation.patientName}
+                        </h3>
+                        <p className="text-xs text-text-secondary tabular-nums truncate">
+                          {activeConversation.phone.startsWith('ig_')
+                            ? `Instagram Direct (${activeConversation.phone.slice(3)})`
+                            : `+${activeConversation.phone}`}
+                          {activeConversation.handoffReason
+                            ? ` · ${activeConversation.handoffReason}`
+                            : ''}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -919,9 +1002,10 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-bg/30">
+                  <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-bg/30">
                     {(activeConversation.messages || []).map((msg) => {
                       const isPatient = msg.role === 'patient';
+                      const isHumanStaff = msg.role === 'human';
                       const formattedTime = (() => {
                         try {
                           return format(new Date(msg.timestamp), 'dd/MM HH:mm', {
@@ -939,16 +1023,22 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                           }`}
                         >
                           <div
-                            className={`max-w-[80%] px-4 py-2.5 rounded-xl text-xs md:text-sm ${
+                            className={`max-w-[85%] sm:max-w-[80%] px-4 py-2.5 rounded-xl text-xs md:text-sm ${
                               isPatient
                                 ? 'bg-surface text-text-primary border border-border-subtle'
-                                : 'bg-accent text-white'
+                                : isHumanStaff
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-accent text-white'
                             }`}
                           >
                             <p className="whitespace-pre-wrap">{msg.text}</p>
-                            <div className="flex items-center justify-between gap-3 mt-1 text-[11px] opacity-75 tabular-nums">
+                            <div className="flex items-center justify-between gap-3 mt-1 text-[11px] opacity-80 tabular-nums">
                               <span>
-                                {isPatient ? 'Paciente' : 'Atendente IA'}
+                                {isPatient
+                                  ? 'Paciente'
+                                  : isHumanStaff
+                                    ? 'Equipe (manual)'
+                                    : 'Atendente IA'}
                               </span>
                               <span>{formattedTime}</span>
                             </div>
@@ -956,6 +1046,48 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
                         </div>
                       );
                     })}
+                    <div ref={inboxEndRef} />
+                  </div>
+
+                  {/* Real Manual Reply Composer */}
+                  <div className="p-3 border-t border-border-subtle bg-surface space-y-1.5">
+                    {manualReplyError && (
+                      <p className="text-[11px] text-red-600 dark:text-red-400">
+                        {manualReplyError}
+                      </p>
+                    )}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleSendManualReply();
+                      }}
+                      className="flex items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={manualReplyText}
+                        disabled={isSendingManualReply}
+                        onChange={(e) => setManualReplyText(e.target.value)}
+                        placeholder={
+                          activeConversation.status === 'human_handoff'
+                            ? 'Responder ao paciente agora pelo WhatsApp...'
+                            : 'Enviar resposta manual (pausa a IA nesta conversa)...'
+                        }
+                        className="flex-1 h-9 px-3 bg-bg border border-border-subtle rounded-lg text-xs md:text-sm text-text-primary outline-none focus:border-accent disabled:opacity-50"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isSendingManualReply || !manualReplyText.trim()}
+                        className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
+                      >
+                        {isSendingManualReply ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        )}
+                        <span className="hidden sm:inline">Enviar</span>
+                      </button>
+                    </form>
                   </div>
                 </>
               ) : (
@@ -1856,11 +1988,15 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
             onConnectedChannel={(channel) => {
               const nextProvider: WhatsAppProviderType =
                 channel === 'meta' ? 'meta' : 'evolution';
-              setDraft((prev) => ({
-                ...prev,
+              const next: WhatsAppBotConfig = {
+                ...draft,
                 provider: nextProvider,
                 enabled: true,
-              }));
+                updatedAt: new Date().toISOString(),
+              };
+              setDraft(next);
+              void onSaveConfig(next);
+              void checkWebhookHealth();
             }}
           />
 

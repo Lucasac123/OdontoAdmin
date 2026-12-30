@@ -27,6 +27,7 @@ import {
   sendWhatsAppReply,
 } from './_lib/whatsappProvider.js';
 import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent.js';
+import { handleWhatsAppQrPost } from './_lib/whatsappQr.js';
 import { hasServerGeminiKey, sanitizeEnvValue } from './_lib/envKeys.js';
 import {
   isEncryptionConfigured,
@@ -45,9 +46,27 @@ function jsonResponse(data: unknown, status = 200) {
   });
 }
 
+function detectTrackingOriginFromText(text: string): {
+  origin?: 'studio' | 'campaign';
+  sourceProjectId?: string;
+  sourceLabel?: string;
+} {
+  if (!text) return {};
+  const m = text.match(/\[Ref:\s*(ST|CP)-([A-Za-z0-9_-]{3,40})\]/i);
+  if (!m) return {};
+  const prefix = m[1].toUpperCase();
+  const id = m[2];
+  return {
+    origin: prefix === 'ST' ? 'studio' : 'campaign',
+    sourceProjectId: prefix === 'ST' ? id : undefined,
+    sourceLabel: prefix === 'ST' ? `Estúdio (${id})` : `Campanha (${id})`,
+  };
+}
+
 function parseInstagramDirectWebhook(body: any): {
   senderId: string;
   text: string;
+  messageId?: string;
   isEcho: boolean;
 } | null {
   if (body?.object !== 'instagram' || !Array.isArray(body?.entry)) return null;
@@ -56,9 +75,10 @@ function parseInstagramDirectWebhook(body: any): {
     for (const evt of messaging) {
       const senderId = String(evt?.sender?.id || '').trim();
       const text = String(evt?.message?.text || '').trim();
+      const messageId = evt?.message?.mid ? String(evt.message.mid) : undefined;
       const isEcho = Boolean(evt?.message?.is_echo);
       if (senderId && text) {
-        return { senderId, text, isEcho };
+        return { senderId, text, messageId, isEcho };
       }
     }
   }
@@ -148,8 +168,15 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const url = new URL(request.url);
+  if (
+    url.searchParams.get('route') === 'whatsapp-qr' ||
+    url.pathname.endsWith('/whatsapp-qr')
+  ) {
+    return await handleWhatsAppQrPost(request);
+  }
+
   try {
-    const url = new URL(request.url);
     const body = await request.json().catch(() => null);
     if (!body) {
       return jsonResponse({ error: 'Payload JSON inválido.' }, 400);
@@ -167,6 +194,8 @@ export async function POST(request: Request) {
           fromPhone: `ig_${igDirect.senderId}`,
           senderName: `Instagram ${igDirect.senderId.slice(-4)}`,
           text: igDirect.text,
+          messageId: igDirect.messageId,
+          mediaType: undefined,
           isFromMe: igDirect.isEcho,
         }
       : parseIncomingWebhook(body, providerHint);
@@ -226,28 +255,23 @@ export async function POST(request: Request) {
       return jsonResponse({ error: 'Webhook secret inválido.' }, 401);
     }
 
-function detectTrackingOriginFromText(text: string): {
-  origin?: 'studio' | 'campaign';
-  sourceProjectId?: string;
-  sourceLabel?: string;
-} {
-  if (!text) return {};
-  const m = text.match(/\[Ref:\s*(ST|CP)-([A-Za-z0-9_-]{3,40})\]/i);
-  if (!m) return {};
-  const prefix = m[1].toUpperCase();
-  const id = m[2];
-  return {
-    origin: prefix === 'ST' ? 'studio' : 'campaign',
-    sourceProjectId: prefix === 'ST' ? id : undefined,
-    sourceLabel: prefix === 'ST' ? `Estúdio (${id})` : `Campanha (${id})`,
-  };
-}
-
     const convId = `${dentistId}_${incoming.fromPhone}`;
     const existingConv = await fsGetDoc<WhatsAppConversation>(
       'whatsapp_conversations',
       convId
     );
+    const existingMessages = Array.isArray(existingConv?.messages)
+      ? existingConv.messages
+      : [];
+
+    // Deduplicate webhook retries by external messageId
+    if (
+      incoming.messageId &&
+      existingMessages.some((m) => m.externalId === incoming.messageId)
+    ) {
+      return jsonResponse({ ok: true, ignored: true, reason: 'duplicate_message' });
+    }
+
     const detectedOrigin = detectTrackingOriginFromText(incoming.text);
     const resolvedOrigin =
       detectedOrigin.origin || existingConv?.origin || 'organic';
@@ -259,14 +283,12 @@ function detectTrackingOriginFromText(text: string): {
 
     const patientMsg: WhatsAppConversationMessage = {
       id: `msg_${Date.now()}_in`,
+      ...(incoming.messageId ? { externalId: incoming.messageId } : {}),
       role: 'patient',
       text: incoming.text,
+      ...(incoming.mediaType ? { mediaType: incoming.mediaType } : {}),
       timestamp: nowIso,
     };
-
-    const existingMessages = Array.isArray(existingConv?.messages)
-      ? existingConv.messages
-      : [];
 
     // If bot is disabled or conversation is under human handoff, just record message
     if (!botConfig.enabled || existingConv?.status === 'human_handoff') {
@@ -280,6 +302,9 @@ function detectTrackingOriginFromText(text: string): {
           incoming.senderName ||
           `Paciente ${incoming.fromPhone.slice(-4)}`,
         status: existingConv?.status || 'human_handoff',
+        origin: resolvedOrigin,
+        ...(resolvedSourceProjectId ? { sourceProjectId: resolvedSourceProjectId } : {}),
+        ...(resolvedSourceLabel ? { sourceLabel: resolvedSourceLabel } : {}),
         lastMessageText: incoming.text,
         lastMessageAt: nowIso,
         messages: updatedMessages,
@@ -336,6 +361,9 @@ function detectTrackingOriginFromText(text: string): {
           `Paciente ${incoming.fromPhone.slice(-4)}`,
         status: 'human_handoff',
         handoffReason: `Palavra-chave: "${matchedKeyword}"`,
+        origin: resolvedOrigin,
+        ...(resolvedSourceProjectId ? { sourceProjectId: resolvedSourceProjectId } : {}),
+        ...(resolvedSourceLabel ? { sourceLabel: resolvedSourceLabel } : {}),
         lastMessageText: handoffReply,
         lastMessageAt: botMsg.timestamp,
         messages: updatedMessages,

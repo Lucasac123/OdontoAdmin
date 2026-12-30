@@ -498,6 +498,143 @@ async function handleReminderExecution(request: Request) {
     });
   }
 
+  // 1b. Manual human reply from the OdontoAdmin Inbox (authenticated dentist only)
+  if (request.method === 'POST' && body?.action === 'manual_reply') {
+    const authCheck = await verifyFirebaseIdToken(
+      request.headers.get('authorization')
+    );
+    if (!authCheck.ok) {
+      return jsonResponse({ error: authCheck.message }, authCheck.status);
+    }
+
+    if (!isFirestoreAdminConfigured()) {
+      return jsonResponse(
+        {
+          error:
+            'Firestore Admin não configurado. Adicione FIREBASE_SERVICE_ACCOUNT_JSON nas variáveis de ambiente.',
+        },
+        503
+      );
+    }
+
+    const conversationId = String(body?.conversationId || '').trim();
+    const replyText = String(body?.text || '').trim();
+    if (!conversationId || !replyText) {
+      return jsonResponse(
+        { error: 'conversationId e text são obrigatórios.' },
+        400
+      );
+    }
+    if (replyText.length > 4000) {
+      return jsonResponse(
+        { error: 'Mensagem muito longa (máximo de 4000 caracteres).' },
+        400
+      );
+    }
+
+    const conv = await fsGetDoc<WhatsAppConversation>(
+      'whatsapp_conversations',
+      conversationId
+    );
+    if (!conv || conv.dentistId !== authCheck.uid) {
+      return jsonResponse(
+        { error: 'Conversa não encontrada para esta clínica.' },
+        404
+      );
+    }
+
+    const userDoc = await fsGetDoc<Record<string, any>>('users', authCheck.uid);
+    const botConfig = mergeWhatsAppBotConfig(userDoc?.whatsappBotConfig);
+    const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+      botConfig.provider
+    )
+      ? botConfig.provider
+      : 'evolution';
+    const resolvedCreds = await resolveWhatsAppCredentials(
+      authCheck.uid,
+      botConfig.webhookSecret
+    );
+
+    let sendRes: { ok: boolean; error?: string };
+    if (conv.phone.startsWith('ig_')) {
+      const recipientId = conv.phone.slice(3);
+      const token =
+        resolvedCreds.meta.accessToken ||
+        sanitizeEnvValue(process.env.META_PAGE_ACCESS_TOKEN);
+      if (!token) {
+        sendRes = { ok: false, error: 'Token Meta/Instagram não configurado.' };
+      } else {
+        try {
+          const igRes = await fetch('https://graph.facebook.com/v21.0/me/messages', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              recipient: { id: recipientId },
+              message: { text: replyText },
+            }),
+          });
+          sendRes = igRes.ok
+            ? { ok: true }
+            : { ok: false, error: `Instagram Graph API HTTP ${igRes.status}` };
+        } catch (err: any) {
+          sendRes = {
+            ok: false,
+            error: err?.message || 'Erro ao enviar via Instagram Direct.',
+          };
+        }
+      }
+    } else {
+      sendRes = await sendWhatsAppReply(
+        provider,
+        conv.phone,
+        replyText,
+        resolvedCreds
+      );
+    }
+
+    if (!sendRes.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: sendRes.error || 'Falha ao enviar resposta pelo provedor.',
+        },
+        502
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const humanMsg: WhatsAppConversationMessage = {
+      id: `msg_${Date.now()}_human`,
+      role: 'human',
+      text: replyText,
+      timestamp: nowIso,
+      toolUsed: 'manual_human_reply',
+    };
+    const existingMessages = Array.isArray(conv.messages) ? conv.messages : [];
+    const nextStatus =
+      body?.keepAiActive === true ? conv.status || 'ai_active' : 'human_handoff';
+
+    await fsPatchDoc('whatsapp_conversations', conversationId, {
+      status: nextStatus,
+      ...(nextStatus === 'human_handoff' && !conv.handoffReason
+        ? { handoffReason: 'Atendimento assumido pela equipe' }
+        : {}),
+      lastMessageText: replyText,
+      lastMessageAt: nowIso,
+      messages: [...existingMessages, humanMsg].slice(-40),
+      updatedAt: nowIso,
+    });
+
+    return jsonResponse({
+      ok: true,
+      message: humanMsg,
+      status: nextStatus,
+    });
+  }
+
   // 2. Reminder Dispatch requires Firestore Admin
   if (!isFirestoreAdminConfigured()) {
     return jsonResponse(

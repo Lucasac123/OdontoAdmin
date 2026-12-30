@@ -7,6 +7,7 @@ export interface IncomingWhatsAppMessage {
   fromPhone: string;
   senderName?: string;
   text: string;
+  mediaType?: 'audio' | 'image' | 'document' | 'sticker';
   messageId?: string;
   isFromMe?: boolean;
 }
@@ -17,6 +18,23 @@ function cleanPhone(raw?: string): string {
     .replace(/@s\.whatsapp\.net$/i, '')
     .replace(/@c\.us$/i, '')
     .replace(/\D/g, '');
+}
+
+function formatMediaFallbackText(
+  mediaType: 'audio' | 'image' | 'document' | 'sticker',
+  caption?: string
+): string {
+  const cleanCaption = typeof caption === 'string' ? caption.trim() : '';
+  const labels: Record<'audio' | 'image' | 'document' | 'sticker', string> = {
+    audio: 'Áudio enviado pelo paciente no WhatsApp',
+    image: 'Foto/imagem enviada pelo paciente no WhatsApp',
+    document: 'Documento/arquivo enviado pelo paciente no WhatsApp',
+    sticker: 'Figurinha enviada pelo paciente no WhatsApp',
+  };
+  if (cleanCaption) {
+    return `[${labels[mediaType]}] ${cleanCaption}`;
+  }
+  return `[${labels[mediaType]}]`;
 }
 
 export function parseIncomingWebhook(
@@ -31,14 +49,38 @@ export function parseIncomingWebhook(
     const msg = value?.messages?.[0];
     if (!msg) return null;
 
-    const text =
+    const fromPhone = cleanPhone(msg.from);
+    if (!fromPhone) return null;
+
+    let mediaType: IncomingWhatsAppMessage['mediaType'];
+    let text =
       msg.text?.body ||
       msg.button?.text ||
       msg.interactive?.button_reply?.title ||
       msg.interactive?.list_reply?.title ||
       '';
-    const fromPhone = cleanPhone(msg.from);
-    if (!fromPhone || !text.trim()) return null;
+
+    if (!text.trim()) {
+      const msgType = String(msg.type || '').toLowerCase();
+      if (msgType === 'audio' || msg.audio) {
+        mediaType = 'audio';
+        text = formatMediaFallbackText('audio');
+      } else if (msgType === 'image' || msg.image) {
+        mediaType = 'image';
+        text = formatMediaFallbackText('image', msg.image?.caption);
+      } else if (msgType === 'document' || msg.document) {
+        mediaType = 'document';
+        text = formatMediaFallbackText(
+          'document',
+          msg.document?.caption || msg.document?.filename
+        );
+      } else if (msgType === 'sticker' || msg.sticker) {
+        mediaType = 'sticker';
+        text = formatMediaFallbackText('sticker');
+      }
+    }
+
+    if (!text.trim()) return null;
 
     const senderName = value?.contacts?.[0]?.profile?.name;
     return {
@@ -46,6 +88,7 @@ export function parseIncomingWebhook(
       fromPhone,
       senderName: senderName ? String(senderName) : undefined,
       text: String(text).trim(),
+      ...(mediaType ? { mediaType } : {}),
       messageId: msg.id ? String(msg.id) : undefined,
       isFromMe: false,
     };
@@ -68,21 +111,48 @@ export function parseIncomingWebhook(
       };
     }
 
+    const fromPhone = cleanPhone(remoteJid);
+    if (!fromPhone) return null;
+
     const msgObj = data.message || {};
-    const text =
+    let mediaType: IncomingWhatsAppMessage['mediaType'];
+    let text =
       msgObj.conversation ||
       msgObj.extendedTextMessage?.text ||
       msgObj.buttonsResponseMessage?.selectedDisplayText ||
       msgObj.listResponseMessage?.title ||
       '';
-    const fromPhone = cleanPhone(remoteJid);
-    if (!fromPhone || !text.trim()) return null;
+
+    if (!text.trim()) {
+      if (msgObj.audioMessage) {
+        mediaType = 'audio';
+        text = formatMediaFallbackText('audio');
+      } else if (msgObj.imageMessage) {
+        mediaType = 'image';
+        text = formatMediaFallbackText('image', msgObj.imageMessage?.caption);
+      } else if (msgObj.documentMessage || msgObj.documentWithCaptionMessage?.message?.documentMessage) {
+        mediaType = 'document';
+        const docMsg =
+          msgObj.documentMessage ||
+          msgObj.documentWithCaptionMessage?.message?.documentMessage;
+        text = formatMediaFallbackText(
+          'document',
+          docMsg?.caption || docMsg?.fileName
+        );
+      } else if (msgObj.stickerMessage) {
+        mediaType = 'sticker';
+        text = formatMediaFallbackText('sticker');
+      }
+    }
+
+    if (!text.trim()) return null;
 
     return {
       provider: providerHint || 'evolution',
       fromPhone,
       senderName: data.pushName ? String(data.pushName) : undefined,
       text: String(text).trim(),
+      ...(mediaType ? { mediaType } : {}),
       messageId: key.id ? String(key.id) : undefined,
       isFromMe: false,
     };
@@ -100,20 +170,44 @@ export function parseIncomingWebhook(
       };
     }
 
-    const text =
+    const fromPhone = cleanPhone(body.phone);
+    if (!fromPhone) return null;
+
+    let mediaType: IncomingWhatsAppMessage['mediaType'];
+    let text =
       body.text?.message ||
       body.buttonsResponseMessage?.message ||
       body.listResponseMessage?.title ||
       (typeof body.message === 'string' ? body.message : '') ||
       '';
-    const fromPhone = cleanPhone(body.phone);
-    if (!fromPhone || !text.trim()) return null;
+
+    if (!text.trim()) {
+      if (body.audio || body.audioUrl) {
+        mediaType = 'audio';
+        text = formatMediaFallbackText('audio');
+      } else if (body.image || body.photo) {
+        mediaType = 'image';
+        text = formatMediaFallbackText('image', body.image?.caption || body.caption);
+      } else if (body.document) {
+        mediaType = 'document';
+        text = formatMediaFallbackText(
+          'document',
+          body.document?.caption || body.document?.fileName
+        );
+      } else if (body.sticker) {
+        mediaType = 'sticker';
+        text = formatMediaFallbackText('sticker');
+      }
+    }
+
+    if (!text.trim()) return null;
 
     return {
       provider: providerHint || 'zapi',
       fromPhone,
       senderName: body.senderName || body.chatName || undefined,
       text: String(text).trim(),
+      ...(mediaType ? { mediaType } : {}),
       messageId: body.messageId ? String(body.messageId) : undefined,
       isFromMe: false,
     };
