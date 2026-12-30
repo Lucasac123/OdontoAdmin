@@ -2264,6 +2264,21 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
           onRefreshCanvaStatus={refreshCanvaStatus}
           onOpenPluginsModal={() => setPluginsModalOpen(true)}
           initialPrompt={initialStudioSeed?.prompt}
+          savedProjects={savedProjects}
+          onSyncDraftPosts={async (nextDrafts, removedId) => {
+            const draftIds = new Set(nextDrafts.map((d) => d.id));
+            const keptOthers = savedProjectsRef.current.filter(
+              (p) =>
+                !draftIds.has(p.id) &&
+                p.id !== removedId &&
+                !(nextDrafts.length === 0 && p.publishStatus === 'draft')
+            );
+            const normalizedDrafts = nextDrafts.map((d) => ({
+              ...d,
+              publishStatus: 'draft' as const,
+            }));
+            await onSaveProjects([...normalizedDrafts, ...keptOthers]);
+          }}
           onEditPostInVisualEditor={(targetProj, onDone) => {
             pushUndoSnapshot(project);
             setProject(targetProj);
@@ -2302,10 +2317,18 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
             <div className="flex flex-wrap items-center gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (editingFromCampaign && campaignEditDoneRef.current) {
-                    campaignEditDoneRef.current(projectRef.current);
-                    campaignEditDoneRef.current = null;
+                onClick={async () => {
+                  const edited = { ...projectRef.current, updatedAt: new Date().toISOString() };
+                  if (editingFromCampaign) {
+                    const exists = savedProjectsRef.current.some((p) => p.id === edited.id);
+                    const nextList = exists
+                      ? savedProjectsRef.current.map((p) => (p.id === edited.id ? edited : p))
+                      : [edited, ...savedProjectsRef.current];
+                    await onSaveProjects(nextList);
+                    if (campaignEditDoneRef.current) {
+                      campaignEditDoneRef.current(edited);
+                      campaignEditDoneRef.current = null;
+                    }
                   }
                   setEditingFromCampaign(false);
                   setStudioCreateEngine('campaign');
@@ -2392,9 +2415,17 @@ export const MarketingStudioTab: React.FC<MarketingStudioTabProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  if (editingFromCampaign && campaignEditDoneRef.current) {
-                    campaignEditDoneRef.current(projectRef.current);
-                    campaignEditDoneRef.current = null;
+                  const edited = { ...projectRef.current, updatedAt: new Date().toISOString() };
+                  if (editingFromCampaign) {
+                    const exists = savedProjectsRef.current.some((p) => p.id === edited.id);
+                    const nextList = exists
+                      ? savedProjectsRef.current.map((p) => (p.id === edited.id ? edited : p))
+                      : [edited, ...savedProjectsRef.current];
+                    await onSaveProjects(nextList);
+                    if (campaignEditDoneRef.current) {
+                      campaignEditDoneRef.current(edited);
+                      campaignEditDoneRef.current = null;
+                    }
                     setEditingFromCampaign(false);
                     setStudioCreateEngine('campaign');
                   } else {

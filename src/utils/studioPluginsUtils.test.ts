@@ -67,7 +67,7 @@ test('getActiveMentionAutocomplete opens on bare @ and filters by prefix', () =>
   assert.equal(all.query, '');
   assert.equal(all.startIndex, 11);
   assert.equal(all.endIndex, 12);
-  assert.equal(all.suggestions.length, 3);
+  assert.equal(all.suggestions.length, 6);
 
   const canvaOnly = getActiveMentionAutocomplete('Quero usar @ca', 14);
   assert.ok(canvaOnly);
@@ -77,12 +77,37 @@ test('getActiveMentionAutocomplete opens on bare @ and filters by prefix', () =>
     ['canva']
   );
 
+  const webSkills = getActiveMentionAutocomplete('Usar @web', 9);
+  assert.ok(webSkills);
+  assert.deepEqual(
+    webSkills.suggestions.map((s) => s.id),
+    ['web_info', 'web_image']
+  );
+
+  const grillSkill = getActiveMentionAutocomplete('@me_p', 5);
+  assert.ok(grillSkill);
+  assert.deepEqual(
+    grillSkill.suggestions.map((s) => s.id),
+    ['me_pergunte']
+  );
+
   // Respects enabled plugin filter
   const disabledCanva = getActiveMentionAutocomplete('Quero usar @ca', 14, [
     'instagram',
     'google_calendar',
   ]);
   assert.equal(disabledCanva, null);
+});
+
+test('detectMentionedPlugins detects @me_pergunte, @web_info and @web_image skills and strips them cleanly', () => {
+  const res = detectMentionedPlugins(
+    '@me_pergunte @web_info @web_image Quero 4 posts sobre alinhadores invisíveis'
+  );
+  assert.equal(res.hasMePergunte, true);
+  assert.equal(res.hasWebInfo, true);
+  assert.equal(res.hasWebImage, true);
+  assert.deepEqual(res.skills, ['me_pergunte', 'web_info', 'web_image']);
+  assert.equal(res.cleanedPrompt, 'Quero 4 posts sobre alinhadores invisíveis');
 });
 
 test('getActiveMentionAutocomplete ignores email addresses', () => {

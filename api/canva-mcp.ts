@@ -557,6 +557,108 @@ export async function POST(request: Request) {
 
     const sessionRef: { id?: string } = {};
 
+    if (action === 'list_designs') {
+      const query = typeof body.query === 'string' && body.query.trim() ? body.query.trim() : '';
+      const limit = Math.min(24, Math.max(4, Number(body.limit) || 12));
+      let rawItems: any[] = [];
+
+      const extractItems = (payload: any): any[] => {
+        if (!payload || typeof payload !== 'object') return [];
+        const candidates =
+          payload.items ||
+          payload.designs ||
+          payload.results ||
+          payload.data?.items ||
+          payload.data?.designs ||
+          [];
+        return Array.isArray(candidates) ? candidates : [];
+      };
+
+      try {
+        const searchArgs: Record<string, unknown> = {
+          sort_by: query ? 'relevance' : 'modified_descending',
+          limit,
+          user_intent: query
+            ? `Buscar artes existentes no Canva da clínica por "${query}"`
+            : 'Listar as artes recentes existentes na conta Canva da clínica',
+        };
+        if (query) searchArgs.query = query;
+        const data = await runCanvaMcpTool(
+          tokenInfo.accessToken,
+          'search-designs',
+          searchArgs,
+          sessionRef
+        );
+        rawItems = extractItems(data);
+      } catch (searchErr) {
+        console.warn('[api/canva-mcp] search-designs failed, trying list-folder-items:', searchErr);
+        try {
+          const folderData = await runCanvaMcpTool(
+            tokenInfo.accessToken,
+            'list-folder-items',
+            {
+              folder_id: 'root',
+              item_types: ['design'],
+              sort_by: 'modified_descending',
+              user_intent: 'Listar designs na pasta raiz do Canva da clínica',
+            },
+            sessionRef
+          );
+          rawItems = extractItems(folderData);
+        } catch (folderErr) {
+          console.warn('[api/canva-mcp] list-folder-items also failed:', folderErr);
+          throw searchErr;
+        }
+      }
+
+      const designs = rawItems
+        .map((entry: any) => {
+          const item = entry?.design && typeof entry.design === 'object' ? entry.design : entry;
+          const id = String(item?.id || item?.design_id || '').trim();
+          if (!id) return null;
+          const title = String(item?.title || item?.name || 'Design sem título').trim();
+          const thumbnailUrl =
+            item?.thumbnail?.url ||
+            item?.thumbnail_url ||
+            item?.urls?.thumbnail_url ||
+            undefined;
+          const editUrl =
+            item?.urls?.edit_url ||
+            item?.edit_url ||
+            item?.url ||
+            `https://www.canva.com/design/${id}/edit`;
+          const viewUrl = item?.urls?.view_url || item?.view_url || editUrl;
+          const updatedAt =
+            item?.updated_at ||
+            item?.modified_at ||
+            item?.created_at ||
+            undefined;
+          const pageCount =
+            typeof item?.page_count === 'number'
+              ? item.page_count
+              : typeof item?.pages === 'number'
+                ? item.pages
+                : undefined;
+          const width = typeof item?.thumbnail?.width === 'number' ? item.thumbnail.width : undefined;
+          const height = typeof item?.thumbnail?.height === 'number' ? item.thumbnail.height : undefined;
+          return {
+            id,
+            title,
+            thumbnailUrl,
+            editUrl,
+            viewUrl,
+            updatedAt,
+            pageCount,
+            width,
+            height,
+          };
+        })
+        .filter(Boolean)
+        .slice(0, limit);
+
+      return jsonResponse({ ok: true, designs });
+    }
+
     if (action === 'list_brand_templates') {
       const data = await runCanvaMcpTool(
         tokenInfo.accessToken,

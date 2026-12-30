@@ -7,15 +7,19 @@ import {
   Clock,
   ExternalLink,
   Film,
+  Globe,
   Image as ImageIcon,
   Instagram,
   Layers,
   Link2,
   Loader2,
+  MessageCircleQuestion,
   Palette,
   Pencil,
   Plus,
   RefreshCw,
+  Search,
+  Send,
   Sparkles,
   Trash2,
   Upload,
@@ -32,9 +36,12 @@ import {
   StudioProject,
 } from '../../../types/marketingStudio';
 import {
+  CampaignClarifyingAnswer,
+  CampaignClarifyingQuestion,
   exportProjectSlidesToBlobUrls,
   extractStyleFromReferenceImageWithAI,
   generateWeeklyCampaignWithAI,
+  getNextGrillMeStepWithAI,
   MAX_CAMPAIGN_POSTS,
   MIN_CAMPAIGN_POSTS,
   POST_CATEGORY_META,
@@ -44,16 +51,24 @@ import {
 import { uploadFileToStudioBlob } from '../../../services/studioAiMediaService';
 import {
   CanvaBrandTemplateSummary,
+  CanvaDesignSummary,
   CanvaPluginStatus,
   connectCanvaPluginPopup,
   createCanvaDesignViaMcp,
+  importWebImageToStudioBlob,
   listCanvaBrandTemplates,
+  listCanvaDesigns,
+  searchWebImagesForStudio,
+  searchWebInfoForStudio,
+  StudioWebImageCandidate,
+  StudioWebInfoResult,
   syncCanvaDesignExport,
 } from '../../../services/studioPluginsService';
 import {
   detectMentionedPlugins,
   getActiveMentionAutocomplete,
   insertPluginMentionAtRange,
+  STUDIO_SKILLS_CATALOG,
   StudioPluginId,
 } from '../../../utils/studioPluginsUtils';
 import {
@@ -65,7 +80,14 @@ import {
   loadProjectMediaMap,
   renderStudioFrame,
 } from '../../../utils/marketingStudioRenderer';
-import { createStudioId, getFormatConfig } from '../../../utils/marketingStudioUtils';
+import {
+  createBlankScene,
+  createStudioId,
+  DEFAULT_BRAND_OVERLAY,
+  getFormatConfig,
+  serializeStudioProjectsForStorage,
+  STUDIO_FPS,
+} from '../../../utils/marketingStudioUtils';
 
 interface StudioCampaignComposerViewProps {
   clinicProfile: ClinicProfile;
@@ -78,6 +100,8 @@ interface StudioCampaignComposerViewProps {
   onRefreshCanvaStatus: () => Promise<void>;
   onOpenPluginsModal: () => void;
   initialPrompt?: string;
+  savedProjects?: StudioProject[];
+  onSyncDraftPosts?: (nextDrafts: StudioProject[], removedId?: string) => void | Promise<void>;
   onEditPostInVisualEditor: (
     project: StudioProject,
     onDoneEditing?: (updated: StudioProject) => void
@@ -171,6 +195,48 @@ const CampaignPostCanvasPreview: React.FC<{
   );
 };
 
+const CAMPAIGN_DRAFT_STORAGE_KEY = 'odontoadmin_studio_campaign_draft_v1';
+
+interface StoredCampaignDraftCache {
+  prompt?: string;
+  strategySummary?: string | null;
+  draftPosts?: StudioProject[];
+  updatedAt?: string;
+}
+
+function readLocalCampaignDraftCache(): StoredCampaignDraftCache | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(CAMPAIGN_DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredCampaignDraftCache;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCampaignDraftCache(cache: StoredCampaignDraftCache): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!cache.draftPosts || cache.draftPosts.length === 0) {
+      window.localStorage.removeItem(CAMPAIGN_DRAFT_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      CAMPAIGN_DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        prompt: cache.prompt,
+        strategySummary: cache.strategySummary ?? null,
+        draftPosts: serializeStudioProjectsForStorage(cache.draftPosts),
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProps> = ({
   clinicProfile,
   brandKit,
@@ -182,13 +248,22 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   onRefreshCanvaStatus,
   onOpenPluginsModal,
   initialPrompt,
+  savedProjects = [],
+  onSyncDraftPosts,
   onEditPostInVisualEditor,
   onApproveAndScheduleBatch,
   onGoToBrandAndMedia,
   onAddClinicMedia,
 }) => {
+  const initialCacheRef = useRef<StoredCampaignDraftCache | null>(readLocalCampaignDraftCache());
+  const initialSavedDrafts = useMemo(
+    () => savedProjects.filter((p) => p.publishStatus === 'draft'),
+    [savedProjects]
+  );
+
   const [prompt, setPrompt] = useState<string>(
     initialPrompt ||
+      initialCacheRef.current?.prompt ||
       'Quero 5 posts para postar essa semana: 2 educativos, 2 de antes e depois e 1 mostrando a minha clínica.'
   );
   const [cursorPos, setCursorPos] = useState<number>(0);
@@ -207,6 +282,23 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   const [canvaTemplates, setCanvaTemplates] = useState<CanvaBrandTemplateSummary[]>([]);
   const [selectedCanvaTemplateId, setSelectedCanvaTemplateId] = useState<string>('');
   const [syncingCanvaPostId, setSyncingCanvaPostId] = useState<string | null>(null);
+  const [canvaDesigns, setCanvaDesigns] = useState<CanvaDesignSummary[]>([]);
+  const [loadingCanvaDesigns, setLoadingCanvaDesigns] = useState(false);
+  const [canvaDesignsError, setCanvaDesignsError] = useState<string | null>(null);
+  const [canvaSearchQuery, setCanvaSearchQuery] = useState('');
+  const [importingCanvaDesignId, setImportingCanvaDesignId] = useState<string | null>(null);
+  const draftSectionRef = useRef<HTMLDivElement | null>(null);
+
+  // AI Skills state: @me_pergunte (/grill-me), @web_info, @web_image
+  const [grillActive, setGrillActive] = useState(false);
+  const [grillLoading, setGrillLoading] = useState(false);
+  const [grillCurrentQuestion, setGrillCurrentQuestion] =
+    useState<CampaignClarifyingQuestion | null>(null);
+  const [grillHistory, setGrillHistory] = useState<CampaignClarifyingAnswer[]>([]);
+  const [grillCustomInput, setGrillCustomInput] = useState('');
+  const [grillSummaryNote, setGrillSummaryNote] = useState<string | null>(null);
+  const [webInfoResult, setWebInfoResult] = useState<StudioWebInfoResult | null>(null);
+  const [webImageCandidates, setWebImageCandidates] = useState<StudioWebImageCandidate[]>([]);
 
   // Optional visual reference
   const [referenceImageDataUrl, setReferenceImageDataUrl] = useState<string | null>(null);
@@ -214,13 +306,71 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   const [extractingRef, setExtractingRef] = useState(false);
   const refInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Campaign generation state
+  // Campaign generation state (hydrated from Firestore saved drafts or localStorage cache)
   const [generating, setGenerating] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
-  const [strategySummary, setStrategySummary] = useState<string | null>(null);
-  const [draftPosts, setDraftPosts] = useState<StudioProject[]>([]);
+  const [strategySummary, setStrategySummary] = useState<string | null>(
+    initialCacheRef.current?.strategySummary ?? null
+  );
+  const [draftPosts, setDraftPostsState] = useState<StudioProject[]>(() => {
+    if (initialSavedDrafts.length > 0) return initialSavedDrafts;
+    if (Array.isArray(initialCacheRef.current?.draftPosts)) {
+      return initialCacheRef.current!.draftPosts!;
+    }
+    return [];
+  });
+  const draftPostsRef = useRef<StudioProject[]>(draftPosts);
+  const hasMutatedDraftsRef = useRef(false);
   const [slideIndexByPost, setSlideIndexByPost] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    draftPostsRef.current = draftPosts;
+  }, [draftPosts]);
+
+  // Hydrate drafts once Firestore savedProjects finishes loading after a page refresh
+  useEffect(() => {
+    if (hasMutatedDraftsRef.current) return;
+    if (initialSavedDrafts.length > 0) {
+      draftPostsRef.current = initialSavedDrafts;
+      setDraftPostsState(initialSavedDrafts);
+      writeLocalCampaignDraftCache({
+        prompt,
+        strategySummary,
+        draftPosts: initialSavedDrafts,
+      });
+    }
+  }, [initialSavedDrafts]);
+
+  const updateDraftPosts = (
+    nextOrUpdater: StudioProject[] | ((prev: StudioProject[]) => StudioProject[]),
+    opts?: { removedId?: string; summary?: string | null; skipRemoteSync?: boolean }
+  ) => {
+    hasMutatedDraftsRef.current = true;
+    const prev = draftPostsRef.current;
+    const computed =
+      typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+    const normalized = computed.map((p) => ({
+      ...p,
+      publishStatus: 'draft' as const,
+    }));
+    draftPostsRef.current = normalized;
+    setDraftPostsState(normalized);
+    const nextSummary = opts && 'summary' in opts ? opts.summary ?? null : strategySummary;
+    if (opts && 'summary' in opts) {
+      setStrategySummary(nextSummary);
+    }
+    writeLocalCampaignDraftCache({
+      prompt,
+      strategySummary: nextSummary,
+      draftPosts: normalized,
+    });
+    if (!opts?.skipRemoteSync && onSyncDraftPosts) {
+      void Promise.resolve(onSyncDraftPosts(normalized, opts?.removedId)).catch((err) => {
+        console.warn('[StudioCampaignComposer] Background draft sync failed:', err);
+      });
+    }
+  };
 
   // Per-post regeneration & video picker state
   const [recreateOpenId, setRecreateOpenId] = useState<string | null>(null);
@@ -259,6 +409,117 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
       cancelled = true;
     };
   }, [canvaConnected, detectedPlugins.hasCanva, canvaTemplates.length]);
+
+  const loadUserCanvaDesigns = async (queryText?: string) => {
+    if (!canvaConnected) return;
+    setLoadingCanvaDesigns(true);
+    setCanvaDesignsError(null);
+    try {
+      const items = await listCanvaDesigns(queryText, 12);
+      setCanvaDesigns(items);
+    } catch (err: any) {
+      setCanvaDesignsError(
+        err?.message || 'Não foi possível listar suas artes do Canva agora.'
+      );
+    } finally {
+      setLoadingCanvaDesigns(false);
+    }
+  };
+
+  // Auto-load existing Canva designs whenever Canva plugin is connected
+  useEffect(() => {
+    if (!canvaConnected) {
+      setCanvaDesigns([]);
+      setCanvaDesignsError(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCanvaDesigns(true);
+    setCanvaDesignsError(null);
+    listCanvaDesigns(undefined, 12)
+      .then((items) => {
+        if (!cancelled) setCanvaDesigns(items);
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setCanvaDesignsError(
+            err?.message || 'Não foi possível listar suas artes do Canva agora.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCanvaDesigns(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [canvaConnected]);
+
+  const handleImportCanvaDesignToCampaign = async (design: CanvaDesignSummary) => {
+    if (draftPosts.length >= MAX_CAMPAIGN_POSTS) {
+      setErrorText(`Limite de ${MAX_CAMPAIGN_POSTS} posts por campanha atingido.`);
+      return;
+    }
+    setImportingCanvaDesignId(design.id);
+    setErrorText(null);
+    try {
+      let exportedUrls: string[] = [];
+      try {
+        exportedUrls = await syncCanvaDesignExport(design.id, 'png');
+      } catch {
+        // Fall back to thumbnail if direct PNG export is temporarily unavailable
+      }
+      const mediaUrls =
+        exportedUrls.length > 0
+          ? exportedUrls
+          : design.thumbnailUrl
+            ? [design.thumbnailUrl]
+            : [];
+
+      const now = new Date().toISOString();
+      const inferredFormat: StudioProject['format'] =
+        mediaUrls.length > 1
+          ? 'carousel'
+          : design.height && design.width && design.height > design.width * 1.45
+            ? 'story'
+            : 'post';
+      const baseScene = createBlankScene(0);
+      baseScene.title = design.title;
+
+      const clinicTag = clinicProfile.clinicName
+        ? ` — ${clinicProfile.clinicName}`
+        : '';
+      const importedProject: StudioProject = {
+        id: createStudioId('proj'),
+        title: design.title,
+        format: inferredFormat,
+        theme: 'editorial-warm',
+        fps: STUDIO_FPS,
+        scenes: [baseScene],
+        brandOverlay: { ...DEFAULT_BRAND_OVERLAY },
+        instagramCaption: `${design.title}${clinicTag}\n\nAgende sua avaliação pelo link na bio ou WhatsApp.`,
+        hashtags: ['#odontologia', '#sorriso', '#saudebucal'],
+        promptHistory: [],
+        postCategory: 'clinica',
+        canvaDesignId: design.id,
+        canvaDesignUrl: design.editUrl || design.viewUrl || `https://www.canva.com/design/${design.id}/edit`,
+        ...(mediaUrls.length > 0 ? { publishedMediaUrls: mediaUrls } : {}),
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      updateDraftPosts((prev) => [...prev, importedProject]);
+      requestAnimationFrame(() => {
+        draftSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    } catch (err: any) {
+      setErrorText(
+        err?.message || `Não foi possível importar "${design.title}" do Canva.`
+      );
+    } finally {
+      setImportingCanvaDesignId(null);
+    }
+  };
 
   const activeMention = useMemo(() => {
     if (mentionDismissed) return null;
@@ -334,7 +595,111 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
     }
   };
 
-  const runCampaignGeneration = async (options?: { forceNative?: boolean }) => {
+  const startGrillMeInterview = async () => {
+    const cleanBriefPrompt = detectedPlugins.cleanedPrompt || prompt.trim();
+    if (!cleanBriefPrompt) {
+      setErrorText('Descreva quais posts deseja criar para a semana.');
+      return;
+    }
+
+    setGrillActive(true);
+    setGrillLoading(true);
+    setGrillHistory([]);
+    setGrillCurrentQuestion(null);
+    setGrillCustomInput('');
+    setGrillSummaryNote(null);
+    setErrorText(null);
+
+    try {
+      let cachedWeb: StudioWebInfoResult | null = webInfoResult;
+      if (detectedPlugins.hasWebInfo && !cachedWeb) {
+        setProgressText('Pesquisando informações atualizadas na web (@web_info)...');
+        try {
+          cachedWeb = await searchWebInfoForStudio(cleanBriefPrompt);
+          setWebInfoResult(cachedWeb);
+        } catch {
+          cachedWeb = null;
+        }
+        setProgressText(null);
+      }
+
+      const step = await getNextGrillMeStepWithAI({
+        prompt: cleanBriefPrompt,
+        clinicProfile,
+        brandKit,
+        history: [],
+        webInfoSummary: cachedWeb?.summary,
+      });
+
+      if (step.done || !step.question) {
+        setGrillActive(false);
+        await runCampaignGeneration({
+          skipGrillMe: true,
+          clarifyingAnswers: [],
+          cachedWebInfo: cachedWeb,
+        });
+        return;
+      }
+
+      setGrillCurrentQuestion(step.question);
+    } catch (err: any) {
+      setErrorText(err?.message || 'Não foi possível iniciar as perguntas agora.');
+      setGrillActive(false);
+    } finally {
+      setGrillLoading(false);
+    }
+  };
+
+  const submitGrillMeAnswer = async (answerText: string) => {
+    const cleanAnswer = answerText.trim();
+    if (!cleanAnswer || !grillCurrentQuestion || grillLoading) return;
+
+    const nextHistory: CampaignClarifyingAnswer[] = [
+      ...grillHistory,
+      { question: grillCurrentQuestion.question, answer: cleanAnswer },
+    ];
+    setGrillHistory(nextHistory);
+    setGrillCustomInput('');
+    setGrillLoading(true);
+    setErrorText(null);
+
+    try {
+      const cleanBriefPrompt = detectedPlugins.cleanedPrompt || prompt.trim();
+      const step = await getNextGrillMeStepWithAI({
+        prompt: cleanBriefPrompt,
+        clinicProfile,
+        brandKit,
+        history: nextHistory,
+        webInfoSummary: webInfoResult?.summary,
+      });
+
+      if (step.done || !step.question) {
+        setGrillCurrentQuestion(null);
+        setGrillSummaryNote(step.summary || null);
+        setGrillActive(false);
+        setGrillLoading(false);
+        await runCampaignGeneration({
+          skipGrillMe: true,
+          clarifyingAnswers: nextHistory,
+          cachedWebInfo: webInfoResult,
+        });
+        return;
+      }
+
+      setGrillCurrentQuestion(step.question);
+    } catch (err: any) {
+      setErrorText(err?.message || 'Erro ao avançar para a próxima pergunta.');
+    } finally {
+      setGrillLoading(false);
+    }
+  };
+
+  const runCampaignGeneration = async (options?: {
+    forceNative?: boolean;
+    skipGrillMe?: boolean;
+    clarifyingAnswers?: CampaignClarifyingAnswer[];
+    cachedWebInfo?: StudioWebInfoResult | null;
+  }) => {
     if (!prompt.trim()) {
       setErrorText('Descreva quais posts deseja criar para a semana.');
       return;
@@ -348,7 +713,14 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
       return;
     }
 
+    // If @me_pergunte is active and we haven't interviewed yet, launch Antigravity-style /grill-me!
+    if (detectedPlugins.hasMePergunte && !options?.skipGrillMe) {
+      await startGrillMeInterview();
+      return;
+    }
+
     setShowCanvaConnectCard(false);
+    setGrillActive(false);
     setGenerating(true);
     setErrorText(null);
     setProgressText(
@@ -359,6 +731,46 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
     try {
       const cleanBriefPrompt = detectedPlugins.cleanedPrompt || prompt.trim();
+      const answersToUse = options?.clarifyingAnswers ?? grillHistory;
+
+      // 1. @web_info: real-time web search grounding
+      let activeWebInfo: StudioWebInfoResult | null = options?.cachedWebInfo ?? null;
+      if (detectedPlugins.hasWebInfo && !activeWebInfo) {
+        setProgressText('Pesquisando informações atualizadas na web (@web_info)...');
+        try {
+          activeWebInfo = await searchWebInfoForStudio(cleanBriefPrompt);
+          setWebInfoResult(activeWebInfo);
+        } catch (webErr) {
+          console.warn('[StudioCampaignComposer] @web_info fallback:', webErr);
+        }
+      } else if (!detectedPlugins.hasWebInfo) {
+        setWebInfoResult(null);
+      }
+
+      // 2. @web_image: real web photo search + CORS-safe import to Vercel Blob
+      let importedWebImageUrls: string[] = [];
+      if (detectedPlugins.hasWebImage) {
+        setProgressText('Buscando fotos reais na web (@web_image)...');
+        try {
+          const desiredPhotoCount = Math.min(8, Math.max(4, (postCount || 5) + 1));
+          const candidates = await searchWebImagesForStudio(cleanBriefPrompt, desiredPhotoCount);
+          setWebImageCandidates(candidates);
+          if (candidates.length > 0) {
+            setProgressText(
+              `Importando ${Math.min(candidates.length, 6)} fotos da web para usar nos posts...`
+            );
+            const imported = await Promise.all(
+              candidates.slice(0, 6).map((c) => importWebImageToStudioBlob(c.url))
+            );
+            importedWebImageUrls = imported.filter((u): u is string => Boolean(u));
+          }
+        } catch (imgErr) {
+          console.warn('[StudioCampaignComposer] @web_image fallback:', imgErr);
+        }
+      } else {
+        setWebImageCandidates([]);
+      }
+
       const result = await generateWeeklyCampaignWithAI({
         prompt: cleanBriefPrompt,
         explicitCount: postCount,
@@ -369,6 +781,9 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         availableAssets,
         generateAiVisuals: wantsCanva ? false : generateAiVisuals,
         preferredVariant: styleVariant,
+        clarifyingAnswers: answersToUse.length > 0 ? answersToUse : undefined,
+        webInfoSummary: activeWebInfo?.summary || undefined,
+        webImageUrls: importedWebImageUrls.length > 0 ? importedWebImageUrls : undefined,
         onProgress: (ev) => setProgressText(ev.message),
       });
 
@@ -402,6 +817,9 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
             `Crie um design editorial odontológico moderno em português do Brasil para ${clinicProfile.clinicName || 'Clínica Odontológica'} (${clinicProfile.cro || 'CRO'}).`,
             `Título: ${proj.title}.`,
             `Estrutura de páginas:\n${slidesSummary}`,
+            activeWebInfo?.summary
+              ? `Referência web (@web_info): ${activeWebInfo.summary.slice(0, 360)}`
+              : '',
             brandKit.enabled
               ? `Paleta da clínica: primária ${brandKit.palette.primary}, fundo ${brandKit.palette.background}, texto ${brandKit.palette.text}.`
               : '',
@@ -410,12 +828,15 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
             .filter(Boolean)
             .join('\n');
 
-          // Pass public HTTPS clinic photo URLs so Canva MCP can upload & place them
+          // Pass public HTTPS clinic photo & imported @web_image URLs so Canva MCP can upload & place them
           const refPhotoUrls: string[] = [];
           for (const sc of proj.scenes) {
             if (sc.assetId) {
               const found = availableAssets.find((a) => a.id === sc.assetId);
               if (found?.blobUrl?.startsWith('https://')) refPhotoUrls.push(found.blobUrl);
+            }
+            if (sc.generatedImageUrl?.startsWith('https://')) {
+              refPhotoUrls.push(sc.generatedImageUrl);
             }
             if (sc.blockData?.beforeImageUrl?.startsWith('https://')) {
               refPhotoUrls.push(sc.blockData.beforeImageUrl);
@@ -453,8 +874,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         finalProjects = canvaBuilt;
       }
 
-      setDraftPosts(finalProjects);
-      setStrategySummary(result.strategySummary);
+      updateDraftPosts(finalProjects, { summary: result.strategySummary });
       setSlideIndexByPost({});
     } catch (err: any) {
       setErrorText(err?.message || 'Não foi possível gerar os posts agora. Tente novamente.');
@@ -497,7 +917,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         target.format === 'reels' ? 'mp4' : 'png'
       );
       if (urls.length > 0) {
-        setDraftPosts((prev) =>
+        updateDraftPosts((prev) =>
           prev.map((p) =>
             p.id === target.id
               ? { ...p, publishedMediaUrls: urls, updatedAt: new Date().toISOString() }
@@ -526,7 +946,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         availableAssets,
         regenerateVisual: generateAiVisuals,
       });
-      setDraftPosts((prev) => prev.map((p) => (p.id === target.id ? updated : p)));
+      updateDraftPosts((prev) => prev.map((p) => (p.id === target.id ? updated : p)));
       setSlideIndexByPost((prev) => ({ ...prev, [target.id]: 0 }));
       setRecreateOpenId(null);
       setRecreateInstruction('');
@@ -549,7 +969,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         brandKit,
         referenceImageDataUrl,
       });
-      setDraftPosts((prev) => prev.map((p) => (p.id === target.id ? updated : p)));
+      updateDraftPosts((prev) => prev.map((p) => (p.id === target.id ? updated : p)));
     } catch (err: any) {
       setErrorText(err?.message || 'Não foi possível gerar nova imagem IA para este slide.');
     } finally {
@@ -560,7 +980,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   const handleCycleLayoutVariant = (target: StudioProject) => {
     const current = resolveEditorialStyleVariant(target);
     const next = cycleEditorialStyleVariant(current);
-    setDraftPosts((prev) =>
+    updateDraftPosts((prev) =>
       prev.map((p) =>
         p.id === target.id
           ? { ...p, editorialStyleVariant: next, updatedAt: new Date().toISOString() }
@@ -573,17 +993,26 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
     postId: string,
     patch: { scheduledDate?: string; scheduledTime?: string }
   ) => {
-    setDraftPosts((prev) =>
+    updateDraftPosts((prev) =>
       prev.map((p) => (p.id === postId ? { ...p, ...patch } : p))
     );
   };
 
   const handleRemoveDraftPost = (postId: string) => {
-    setDraftPosts((prev) =>
-      prev
-        .filter((p) => p.id !== postId)
-        .map((p, idx) => ({ ...p, campaignOrder: idx + 1 }))
+    updateDraftPosts(
+      (prev) =>
+        prev
+          .filter((p) => p.id !== postId)
+          .map((p, idx) => ({ ...p, campaignOrder: idx + 1 })),
+      { removedId: postId }
     );
+  };
+
+  const handleClearAllDrafts = () => {
+    updateDraftPosts([], { summary: null });
+    setWebInfoResult(null);
+    setWebImageCandidates([]);
+    setGrillSummaryNote(null);
   };
 
   const handleAddOneMorePost = async () => {
@@ -609,7 +1038,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           ...result.projects[0],
           campaignOrder: draftPosts.length + 1,
         };
-        setDraftPosts((prev) => [...prev, extra]);
+        updateDraftPosts((prev) => [...prev, extra]);
       }
     } catch (err: any) {
       setErrorText(err?.message || 'Falha ao adicionar post extra.');
@@ -619,7 +1048,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   };
 
   const handleAttachVideoToPost = (postId: string, slideIdx: number, video: StudioMediaAsset) => {
-    setDraftPosts((prev) =>
+    updateDraftPosts((prev) =>
       prev.map((post) => {
         if (post.id !== postId) return post;
         const nextScenes = post.scenes.map((scene, idx) =>
@@ -641,7 +1070,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   };
 
   const handleRemoveVideoFromPost = (postId: string, slideIdx: number) => {
-    setDraftPosts((prev) =>
+    updateDraftPosts((prev) =>
       prev.map((post) => {
         if (post.id !== postId) return post;
         return {
@@ -774,8 +1203,10 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
       setScheduleProgressText('Salvando calendário de posts...');
       await onApproveAndScheduleBatch(prepared);
-      setDraftPosts([]);
-      setStrategySummary(null);
+      updateDraftPosts([], { summary: null, skipRemoteSync: true });
+      setWebInfoResult(null);
+      setWebImageCandidates([]);
+      setGrillSummaryNote(null);
     } catch (err: any) {
       setErrorText(err?.message || 'Erro ao agendar lote de posts.');
     } finally {
@@ -864,32 +1295,33 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 }
               }}
               rows={3}
-              placeholder="Ex: Quero 5 posts para postar essa semana: 2 educativos, 2 de antes e depois e 1 mostrando a minha clínica... (digite @ para usar plugins)"
+              placeholder="Ex: Quero 5 posts para postar essa semana... (digite @ para acionar @me_pergunte, @web_info, @web_image ou @canva)"
               className="w-full rounded-xl border border-stone-200 bg-stone-50/70 px-4 py-3 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 resize-none"
             />
 
-            {/* Antigravity/Gemini-style @ Mention Autocomplete Popover */}
+            {/* Antigravity/Gemini-style @ Mention Autocomplete Popover (Plugins + AI Skills) */}
             {activeMention && (
-              <div className="absolute left-0 right-0 sm:right-auto sm:w-96 top-full mt-1.5 z-30 rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden">
+              <div className="absolute left-0 right-0 sm:right-auto sm:w-[420px] top-full mt-1.5 z-30 rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden">
                 <div className="px-3 py-1.5 bg-stone-50 border-b border-stone-100 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                  Plugins disponíveis
+                  Plugins &amp; Skills da IA
                 </div>
-                <div className="divide-y divide-stone-100">
-                  {activeMention.suggestions.map((plugin, idx) => {
+                <div className="divide-y divide-stone-100 max-h-72 overflow-y-auto">
+                  {activeMention.suggestions.map((item, idx) => {
                     const isSelected = idx === mentionActiveIdx;
+                    const isSkill = item.kind === 'skill';
                     const isPlugConnected =
-                      plugin.id === 'canva'
+                      item.id === 'canva'
                         ? canvaConnected
-                        : plugin.id === 'instagram'
+                        : item.id === 'instagram'
                           ? instagramConnected
                           : true;
                     return (
                       <button
-                        key={plugin.id}
+                        key={`${item.kind}-${item.id}`}
                         type="button"
                         onMouseDown={(e) => {
                           e.preventDefault();
-                          handleSelectMentionSuggestion(plugin.mention);
+                          handleSelectMentionSuggestion(item.mention);
                         }}
                         className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                           isSelected ? 'bg-stone-100' : 'hover:bg-stone-50'
@@ -899,27 +1331,29 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           <div className="flex items-center gap-1.5">
                             <span
                               className="w-2 h-2 rounded-full shrink-0"
-                              style={{ backgroundColor: plugin.accentColor }}
+                              style={{ backgroundColor: item.accentColor }}
                             />
                             <span className="text-xs font-bold text-stone-900">
-                              {plugin.mention}
+                              {item.mention}
                             </span>
                             <span className="text-[11px] text-stone-500 truncate">
-                              {plugin.name}
+                              {item.name}
                             </span>
                           </div>
                           <p className="text-[11px] text-stone-500 truncate mt-0.5">
-                            {plugin.shortDescription}
+                            {item.shortDescription}
                           </p>
                         </div>
                         <span
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-                            isPlugConnected
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : 'bg-stone-200 text-stone-600'
+                            isSkill
+                              ? 'bg-amber-100 text-amber-800'
+                              : isPlugConnected
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-stone-200 text-stone-600'
                           }`}
                         >
-                          {isPlugConnected ? 'Conectado' : 'Conectar'}
+                          {isSkill ? 'Skill IA' : isPlugConnected ? 'Conectado' : 'Conectar'}
                         </span>
                       </button>
                     );
@@ -928,6 +1362,30 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               </div>
             )}
           </div>
+
+          {/* Active AI Skills indicators (@me_pergunte, @web_info, @web_image) */}
+          {(detectedPlugins.hasMePergunte || detectedPlugins.hasWebInfo || detectedPlugins.hasWebImage) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-2 text-xs">
+              {detectedPlugins.hasMePergunte && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 font-semibold">
+                  <MessageCircleQuestion className="w-3.5 h-3.5 text-amber-700" />
+                  @me_pergunte ativo · entrevista 1-a-1 antes de criar
+                </span>
+              )}
+              {detectedPlugins.hasWebInfo && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 text-sky-900 px-2.5 py-0.5 font-semibold">
+                  <Globe className="w-3.5 h-3.5 text-sky-700" />
+                  @web_info ativo · pesquisa na web
+                </span>
+              )}
+              {detectedPlugins.hasWebImage && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 text-emerald-900 px-2.5 py-0.5 font-semibold">
+                  <ImageIcon className="w-3.5 h-3.5 text-emerald-700" />
+                  @web_image ativo · fotos reais da web
+                </span>
+              )}
+            </div>
+          )}
 
           {/* Active @canva indicator + Optional Canva Brand Template picker when connected */}
           {detectedPlugins.hasCanva && canvaConnected && (
@@ -1019,14 +1477,51 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
             </div>
           )}
 
-          {/* Quick Suggestion Chips */}
+          {/* Quick Suggestion Chips + 1-click AI Skill Toggles */}
           <div className="flex flex-wrap items-center gap-1.5">
+            {STUDIO_SKILLS_CATALOG.map((skill) => {
+              const active = detectedPlugins.skills.includes(skill.id);
+              return (
+                <button
+                  key={skill.id}
+                  type="button"
+                  onClick={() => {
+                    const rx = new RegExp(`(?:^|\\s)${skill.mention}\\b`, 'gi');
+                    if (active) {
+                      setPrompt((prev) => prev.replace(rx, ' ').replace(/\s+/g, ' ').trim());
+                    } else {
+                      setPrompt((prev) => `${skill.mention} ${prev.trim()}`.trim());
+                    }
+                  }}
+                  title={skill.shortDescription}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'border-stone-900 bg-stone-900 text-white'
+                      : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-400 hover:bg-stone-100'
+                  }`}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{ backgroundColor: active ? '#fff' : skill.accentColor }}
+                  />
+                  {skill.mention}
+                </button>
+              );
+            })}
+            <span className="text-stone-300 px-0.5 hidden sm:inline">|</span>
             {QUICK_CAMPAIGN_PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
                 onClick={() => {
-                  setPrompt(preset.prompt);
+                  const activeSkillMentions = STUDIO_SKILLS_CATALOG.filter((s) =>
+                    detectedPlugins.skills.includes(s.id)
+                  )
+                    .map((s) => s.mention)
+                    .join(' ');
+                  setPrompt(
+                    activeSkillMentions ? `${activeSkillMentions} ${preset.prompt}` : preset.prompt
+                  );
                   setPostCount(preset.count);
                 }}
                 className="rounded-full border border-stone-200 bg-white hover:border-accent/40 hover:bg-accent/5 px-3 py-1 text-xs font-medium text-stone-600 hover:text-accent transition-colors cursor-pointer"
@@ -1206,19 +1701,28 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           </div>
           <button
             type="submit"
-            disabled={generating || !prompt.trim()}
+            disabled={generating || grillLoading || !prompt.trim()}
             className={`inline-flex items-center justify-center gap-2 rounded-xl disabled:opacity-60 text-white font-semibold text-sm px-5 py-2.5 shadow-sm transition-all cursor-pointer ${
-              detectedPlugins.hasCanva && canvaConnected
-                ? 'bg-violet-600 hover:bg-violet-700'
-                : 'bg-accent hover:bg-accent/90'
+              detectedPlugins.hasMePergunte
+                ? 'bg-amber-600 hover:bg-amber-700'
+                : detectedPlugins.hasCanva && canvaConnected
+                  ? 'bg-violet-600 hover:bg-violet-700'
+                  : 'bg-accent hover:bg-accent/90'
             }`}
           >
-            {generating ? (
+            {generating || grillLoading ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                {detectedPlugins.hasCanva && canvaConnected
-                  ? 'Criando no @canva...'
-                  : 'Criando posts...'}
+                {grillLoading
+                  ? 'Preparando pergunta...'
+                  : detectedPlugins.hasCanva && canvaConnected
+                    ? 'Criando no @canva...'
+                    : 'Criando posts...'}
+              </>
+            ) : detectedPlugins.hasMePergunte ? (
+              <>
+                <MessageCircleQuestion className="w-4 h-4" />
+                Alinhar com @me_pergunte
               </>
             ) : detectedPlugins.hasCanva && canvaConnected ? (
               <>
@@ -1241,19 +1745,251 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         )}
       </form>
 
+      {/* 1.5. ANTIGRAVITY /GRILL-ME INTERACTIVE INTERVIEW (@me_pergunte — one question at a time) */}
+      {grillActive && (
+        <section className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-white p-5 sm:p-6 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 text-white px-2.5 py-0.5 text-[11px] font-bold">
+                <MessageCircleQuestion className="w-3.5 h-3.5" />
+                @me_pergunte
+              </span>
+              <span className="text-xs font-semibold text-stone-700">
+                Pergunta {grillHistory.length + 1}
+              </span>
+              <span className="text-[11px] text-stone-400">
+                · a IA avança uma por vez até fechar o direcionamento
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={grillLoading}
+                onClick={() => {
+                  setGrillActive(false);
+                  void runCampaignGeneration({
+                    skipGrillMe: true,
+                    clarifyingAnswers: grillHistory,
+                    cachedWebInfo: webInfoResult,
+                  });
+                }}
+                className="text-xs font-semibold text-amber-800 hover:text-amber-950 underline cursor-pointer disabled:opacity-50"
+              >
+                Pular e gerar agora
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGrillActive(false);
+                  setGrillCurrentQuestion(null);
+                }}
+                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                title="Fechar entrevista"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Compact trail of answered questions */}
+          {grillHistory.length > 0 && (
+            <div className="space-y-1.5 rounded-xl bg-stone-50 border border-stone-200/80 p-3">
+              {grillHistory.map((item, i) => (
+                <div key={i} className="text-xs flex flex-col sm:flex-row sm:items-baseline gap-1">
+                  <span className="font-semibold text-stone-500 shrink-0">P{i + 1}:</span>
+                  <span className="text-stone-600 truncate sm:max-w-[55%]">{item.question}</span>
+                  <span className="hidden sm:inline text-stone-300">→</span>
+                  <span className="font-semibold text-stone-900">{item.answer}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {grillLoading || !grillCurrentQuestion ? (
+            <div className="py-6 flex items-center justify-center gap-2.5 text-sm font-medium text-amber-800">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Analisando sua resposta e preparando o próximo passo...</span>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-stone-900 leading-snug">
+                  {grillCurrentQuestion.question}
+                </h3>
+                {grillCurrentQuestion.helper && (
+                  <p className="text-xs text-stone-500">{grillCurrentQuestion.helper}</p>
+                )}
+              </div>
+
+              {/* Selectable 1-click option cards (A / B / C / D) */}
+              {grillCurrentQuestion.options.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {grillCurrentQuestion.options.map((opt, optIdx) => {
+                    const letter = String.fromCharCode(65 + optIdx);
+                    return (
+                      <button
+                        key={optIdx}
+                        type="button"
+                        disabled={grillLoading}
+                        onClick={() => void submitGrillMeAnswer(opt)}
+                        className="group text-left rounded-xl border border-stone-200 hover:border-amber-500 bg-white hover:bg-amber-50/60 px-3.5 py-2.5 flex items-start gap-2.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
+                      >
+                        <span className="w-5 h-5 rounded-md bg-stone-100 group-hover:bg-amber-600 group-hover:text-white text-stone-700 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 transition-colors">
+                          {letter}
+                        </span>
+                        <span className="text-xs sm:text-sm font-medium text-stone-800 group-hover:text-stone-950 leading-snug">
+                          {opt}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Free-text write-in answer */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitGrillMeAnswer(grillCustomInput);
+                }}
+                className="flex items-center gap-2 pt-1"
+              >
+                <input
+                  type="text"
+                  value={grillCustomInput}
+                  onChange={(e) => setGrillCustomInput(e.target.value)}
+                  placeholder="Ou digite sua própria resposta..."
+                  className="flex-1 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+                />
+                <button
+                  type="submit"
+                  disabled={!grillCustomInput.trim() || grillLoading}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 transition-colors cursor-pointer shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Responder
+                </button>
+              </form>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 1.8. SKILL CONTEXT BARS (@web_info sources & @web_image found photos) */}
+      {(webInfoResult || webImageCandidates.length > 0 || grillSummaryNote) && (
+        <div className="space-y-3">
+          {grillSummaryNote && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs text-amber-950 flex items-center gap-2">
+              <MessageCircleQuestion className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>
+                <strong className="font-semibold">Alinhamento @me_pergunte:</strong> {grillSummaryNote}
+              </span>
+            </div>
+          )}
+
+          {webInfoResult && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
+                  <Globe className="w-3.5 h-3.5 text-sky-600" />
+                  Pesquisa web aplicada (@web_info)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWebInfoResult(null)}
+                  className="text-sky-600 hover:text-sky-900 cursor-pointer"
+                  title="Ocultar resumo da pesquisa"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {webInfoResult.summary && (
+                <p className="text-xs text-stone-700 leading-relaxed line-clamp-3">
+                  {webInfoResult.summary}
+                </p>
+              )}
+              {webInfoResult.results.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  {webInfoResult.results.slice(0, 4).map((src, idx) => (
+                    <a
+                      key={idx}
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-white hover:bg-sky-50 px-2.5 py-0.5 text-[11px] font-medium text-sky-800 max-w-[240px] truncate"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                      <span className="truncate">{src.title}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {webImageCandidates.length > 0 && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                  <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                  Fotos encontradas na web (@web_image · {webImageCandidates.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWebImageCandidates([])}
+                  className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                  title="Ocultar tira de fotos web"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {webImageCandidates.map((img) => (
+                  <a
+                    key={img.id}
+                    href={img.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-24 shrink-0 rounded-lg border border-emerald-200/80 bg-white overflow-hidden hover:border-emerald-500 transition-colors"
+                    title={`${img.title} · ${img.credit}`}
+                  >
+                    <img
+                      src={img.thumbnailUrl}
+                      alt={img.title}
+                      loading="lazy"
+                      className="w-full h-16 object-cover"
+                    />
+                    <p className="px-1.5 py-1 text-[10px] text-stone-600 truncate">
+                      {img.credit}
+                    </p>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 2. GENERATED CAMPAIGN BATCH PREVIEW & APPROVAL WORKBENCH */}
       {draftPosts.length > 0 && (
-        <div className="space-y-4">
+        <div ref={draftSectionRef} className="space-y-4">
           {/* Batch Strategy Summary & Approval Bar */}
           <div className="rounded-2xl border border-accent/25 bg-gradient-to-r from-amber-50/70 via-white to-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 text-accent px-2.5 py-0.5 text-xs font-bold">
-                  {draftPosts.length} {draftPosts.length === 1 ? 'post pronto' : 'posts prontos'}
+                  {draftPosts.length} {draftPosts.length === 1 ? 'post salvo' : 'posts salvos'}
                 </span>
                 <span className="text-xs text-stone-500">
-                  Revise, edite ou recrie qualquer post antes de agendar
+                  Salvo automaticamente · revise, edite ou recrie antes de agendar
                 </span>
+                <button
+                  type="button"
+                  onClick={handleClearAllDrafts}
+                  className="text-[11px] font-medium text-stone-400 hover:text-rose-600 underline cursor-pointer"
+                >
+                  Limpar rascunhos
+                </button>
               </div>
               {strategySummary && (
                 <p className="text-sm text-stone-700 leading-relaxed">{strategySummary}</p>
@@ -1675,7 +2411,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           type="button"
                           onClick={() =>
                             onEditPostInVisualEditor(post, (edited) => {
-                              setDraftPosts((prev) =>
+                              updateDraftPosts((prev) =>
                                 prev.map((p) => (p.id === edited.id ? edited : p))
                               );
                             })
@@ -1705,7 +2441,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           type="button"
                           onClick={() =>
                             onEditPostInVisualEditor(post, (edited) => {
-                              setDraftPosts((prev) =>
+                              updateDraftPosts((prev) =>
                                 prev.map((p) => (p.id === edited.id ? edited : p))
                               );
                             })
@@ -1803,6 +2539,217 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
             )}
           </div>
         </div>
+      )}
+
+      {/* 3. EXISTING CANVA DESIGNS GALLERY (bottom of Campanha IA, only when Canva is connected) */}
+      {canvaConnected && (
+        <section className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Palette className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm sm:text-base font-bold text-stone-900">
+                    Suas artes no Canva
+                  </h3>
+                  {canvaStatus?.displayName && (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 truncate max-w-[180px]">
+                      {canvaStatus.displayName}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-stone-500">
+                  Importe qualquer arte que você já criou no Canva direto para esta campanha ou abra para editar.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void loadUserCanvaDesigns(canvaSearchQuery);
+                }}
+                className="relative flex-1 sm:w-56"
+              >
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={canvaSearchQuery}
+                  onChange={(e) => setCanvaSearchQuery(e.target.value)}
+                  placeholder="Buscar arte no Canva..."
+                  className="w-full rounded-xl border border-stone-200 bg-stone-50 pl-8 pr-7 py-1.5 text-xs text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-violet-400 focus:outline-none"
+                />
+                {canvaSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCanvaSearchQuery('');
+                      void loadUserCanvaDesigns('');
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                    title="Limpar busca"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </form>
+              <button
+                type="button"
+                onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
+                disabled={loadingCanvaDesigns}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors shrink-0 cursor-pointer"
+                title="Atualizar lista de artes do Canva"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingCanvaDesigns ? 'animate-spin' : ''}`} />
+                <span className="hidden sm:inline">Atualizar</span>
+              </button>
+            </div>
+          </div>
+
+          {canvaDesignsError && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 flex items-center justify-between gap-3">
+              <span>{canvaDesignsError}</span>
+              <button
+                type="button"
+                onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
+                className="font-semibold underline shrink-0 cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          )}
+
+          {loadingCanvaDesigns && canvaDesigns.length === 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-stone-200 bg-stone-50 overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-[4/3] bg-stone-200/70" />
+                  <div className="p-3 space-y-2">
+                    <div className="h-3.5 bg-stone-200 rounded w-3/4" />
+                    <div className="h-7 bg-stone-200 rounded-lg w-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : canvaDesigns.length === 0 && !canvaDesignsError ? (
+            <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50/60 px-4 py-8 text-center space-y-1.5">
+              <p className="text-xs font-semibold text-stone-700">
+                {canvaSearchQuery.trim()
+                  ? `Nenhuma arte encontrada para "${canvaSearchQuery.trim()}".`
+                  : 'Nenhuma arte recente encontrada na sua conta Canva.'}
+              </p>
+              <p className="text-[11px] text-stone-500">
+                Crie um post usando <code className="font-semibold text-violet-700">@canva</code> acima ou salve uma arte na sua conta Canva e clique em Atualizar.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              {canvaDesigns.map((design) => {
+                const isImporting = importingCanvaDesignId === design.id;
+                const alreadyInDraft = draftPosts.some((p) => p.canvaDesignId === design.id);
+                const formattedDate = design.updatedAt
+                  ? (() => {
+                      const d = new Date(design.updatedAt);
+                      return Number.isNaN(d.getTime())
+                        ? null
+                        : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+                    })()
+                  : null;
+                return (
+                  <div
+                    key={design.id}
+                    className="group rounded-xl border border-stone-200 hover:border-violet-300 bg-white overflow-hidden flex flex-col transition-all shadow-2xs hover:shadow-sm"
+                  >
+                    <div className="relative aspect-[4/3] bg-stone-100 overflow-hidden flex items-center justify-center">
+                      {design.thumbnailUrl ? (
+                        <img
+                          src={design.thumbnailUrl}
+                          alt={design.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center gap-1 text-stone-400">
+                          <Palette className="w-6 h-6 text-violet-400" />
+                          <span className="text-[10px] font-medium">Arte Canva</span>
+                        </div>
+                      )}
+                      {design.pageCount && design.pageCount > 1 && (
+                        <span className="absolute top-2 right-2 rounded-full bg-stone-900/75 text-white text-[10px] font-semibold px-2 py-0.5 backdrop-blur-xs">
+                          {design.pageCount} págs
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <p
+                          className="text-xs font-semibold text-stone-900 truncate"
+                          title={design.title}
+                        >
+                          {design.title}
+                        </p>
+                        {formattedDate && (
+                          <p className="text-[10px] text-stone-400 mt-0.5">
+                            Atualizado em {formattedDate}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isImporting || Boolean(importingCanvaDesignId)}
+                          onClick={() => void handleImportCanvaDesignToCampaign(design)}
+                          className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                            alreadyInDraft
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-violet-600 hover:bg-violet-700 text-white'
+                          }`}
+                          title="Importar esta arte do Canva para o lote da campanha"
+                        >
+                          {isImporting ? (
+                            <>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              Importando...
+                            </>
+                          ) : alreadyInDraft ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              Na campanha
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-3 h-3" />
+                              Usar na campanha
+                            </>
+                          )}
+                        </button>
+                        {design.editUrl && (
+                          <a
+                            href={design.editUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-stone-200 hover:border-violet-300 hover:bg-violet-50 text-stone-600 hover:text-violet-700 transition-colors shrink-0"
+                            title="Abrir e editar no Canva"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
     </div>
   );

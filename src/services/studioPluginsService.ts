@@ -19,6 +19,18 @@ export interface CanvaBrandTemplateSummary {
   thumbnailUrl?: string;
 }
 
+export interface CanvaDesignSummary {
+  id: string;
+  title: string;
+  thumbnailUrl?: string;
+  editUrl?: string;
+  viewUrl?: string;
+  updatedAt?: string;
+  pageCount?: number;
+  width?: number;
+  height?: number;
+}
+
 export interface CanvaMcpDesignResult {
   designId: string;
   editUrl: string;
@@ -196,6 +208,40 @@ export async function listCanvaBrandTemplates(
   })).filter((t: CanvaBrandTemplateSummary) => Boolean(t.id));
 }
 
+export async function listCanvaDesigns(
+  query?: string,
+  limit = 12
+): Promise<CanvaDesignSummary[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/canva-mcp', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      action: 'list_designs',
+      ...(query?.trim() ? { query: query.trim() } : {}),
+      limit,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || 'Não foi possível carregar suas artes do Canva.');
+  }
+  if (!Array.isArray(data.designs)) return [];
+  return data.designs
+    .map((d: any) => ({
+      id: String(d.id || ''),
+      title: String(d.title || 'Design sem título'),
+      thumbnailUrl: typeof d.thumbnailUrl === 'string' ? d.thumbnailUrl : undefined,
+      editUrl: typeof d.editUrl === 'string' ? d.editUrl : undefined,
+      viewUrl: typeof d.viewUrl === 'string' ? d.viewUrl : undefined,
+      updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+      pageCount: typeof d.pageCount === 'number' ? d.pageCount : undefined,
+      width: typeof d.width === 'number' ? d.width : undefined,
+      height: typeof d.height === 'number' ? d.height : undefined,
+    }))
+    .filter((d: CanvaDesignSummary) => Boolean(d.id));
+}
+
 export function mapStudioFormatToCanvaFormat(format: StudioFormat): string {
   switch (format) {
     case 'story':
@@ -369,5 +415,92 @@ export async function disconnectInstagramPlugin(): Promise<void> {
     headers,
     body: JSON.stringify({ action: 'disconnect_instagram' }),
   });
+}
+
+export interface StudioWebInfoSource {
+  title: string;
+  url: string;
+  snippet: string;
+}
+
+export interface StudioWebInfoResult {
+  summary: string;
+  results: StudioWebInfoSource[];
+}
+
+export interface StudioWebImageCandidate {
+  id: string;
+  url: string;
+  thumbnailUrl: string;
+  title: string;
+  credit: string;
+  sourceUrl: string;
+  width?: number;
+  height?: number;
+}
+
+export async function searchWebInfoForStudio(query: string): Promise<StudioWebInfoResult> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(
+    `/api/search?mode=web_info&q=${encodeURIComponent(query.trim())}`,
+    { headers }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || 'Não foi possível pesquisar informações na web agora.');
+  }
+  const results: StudioWebInfoSource[] = Array.isArray(data?.results)
+    ? data.results
+        .filter((r: any) => r && typeof r.url === 'string')
+        .map((r: any) => ({
+          title: String(r.title || 'Fonte Web'),
+          url: String(r.url),
+          snippet: String(r.snippet || ''),
+        }))
+    : [];
+  const summary =
+    typeof data?.summary === 'string' && data.summary.trim()
+      ? data.summary.trim()
+      : results.map((r) => `${r.title}: ${r.snippet}`).join('\n');
+  return { summary, results };
+}
+
+export async function searchWebImagesForStudio(
+  query: string,
+  limit = 6
+): Promise<StudioWebImageCandidate[]> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(
+    `/api/search?mode=images&q=${encodeURIComponent(query.trim())}&limit=${limit}`,
+    { headers }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !Array.isArray(data?.images)) {
+    return [];
+  }
+  return data.images
+    .filter((img: any) => img && typeof img.url === 'string')
+    .map((img: any) => ({
+      id: String(img.id || Math.random().toString(36).slice(2, 8)),
+      url: String(img.url),
+      thumbnailUrl: String(img.thumbnailUrl || img.url),
+      title: String(img.title || query),
+      credit: String(img.credit || 'Web'),
+      sourceUrl: String(img.sourceUrl || img.url),
+      width: typeof img.width === 'number' ? img.width : undefined,
+      height: typeof img.height === 'number' ? img.height : undefined,
+    }));
+}
+
+export async function importWebImageToStudioBlob(imageUrl: string): Promise<string | null> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/search', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'import_web_image', imageUrl }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.url) return null;
+  return String(data.url);
 }
 

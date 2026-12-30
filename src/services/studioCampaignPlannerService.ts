@@ -348,11 +348,217 @@ export interface CampaignProgressEvent {
   total?: number;
 }
 
+export interface CampaignClarifyingQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  helper?: string;
+}
+
+export interface CampaignClarifyingAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface GrillMeStepResult {
+  done: boolean;
+  summary?: string;
+  question?: CampaignClarifyingQuestion;
+}
+
 export interface GeneratedCampaignResult {
   campaignId: string;
   strategySummary: string;
   projects: StudioProject[];
   usedStyleVariant: StudioEditorialStyleVariant;
+}
+
+const FALLBACK_GRILL_ME_QUESTIONS: Array<{
+  question: string;
+  helper: string;
+  options: string[];
+}> = [
+  {
+    question: 'Qual tratamento ou foco principal você quer priorizar nesses posts?',
+    helper: 'Isso define o ângulo central dos títulos, slides e exemplos clínicos.',
+    options: [
+      'Clareamento & Estética do Sorriso',
+      'Implantes & Reabilitação Oral',
+      'Ortodontia / Alinhadores Invisíveis',
+      'Prevenção, Limpeza e Saúde Bucal',
+    ],
+  },
+  {
+    question: 'Qual perfil de paciente você quer atrair mais agora?',
+    helper: 'Ajuda a calibrar o vocabulário e as dores abordadas nos ganchos.',
+    options: [
+      'Adultos buscando estética natural',
+      'Pacientes com receio ou medo de dentista',
+      'Famílias e atendimento infantil',
+      'Público geral da região',
+    ],
+  },
+  {
+    question: 'Qual tom de voz representa melhor a sua clínica nesta semana?',
+    helper: 'Define se a copy será mais próxima, técnica ou sofisticada.',
+    options: [
+      'Acolhedor e descomplicado',
+      'Autoridade clínica e sofisticado',
+      'Direto, prático e educativo',
+      'Humanizado com bastidores da equipe',
+    ],
+  },
+  {
+    question: 'Qual chamada para ação (CTA) você prefere no final dos posts?',
+    helper: 'Direciona o próximo passo do paciente após ler o conteúdo.',
+    options: [
+      'Agendar avaliação pelo WhatsApp',
+      'Enviar dúvida no Direct',
+      'Salvar o post para consultar depois',
+      'Comentar uma dúvida nos comentários',
+    ],
+  },
+];
+
+/**
+ * Antigravity `/grill-me`-style adaptive interview for `@me_pergunte`.
+ * Asks ONE sharp question at a time based on every previous answer;
+ * prefers converging in 3-5 turns, with no artificial hard limit if
+ * important ambiguities remain. Returns `done: true` as soon as the
+ * creative direction is crisp enough to generate the campaign.
+ */
+export async function getNextGrillMeStepWithAI({
+  prompt,
+  clinicProfile,
+  brandKit,
+  history = [],
+  webInfoSummary,
+}: {
+  prompt: string;
+  clinicProfile: Partial<ClinicProfile>;
+  brandKit?: StudioBrandKit | null;
+  history?: CampaignClarifyingAnswer[];
+  webInfoSummary?: string;
+}): Promise<GrillMeStepResult> {
+  const clinicName = clinicProfile.clinicName || 'Clínica Odontológica';
+  const brandContext = buildBrandContextText(clinicProfile, brandKit, null);
+  const turnNumber = history.length + 1;
+
+  const systemInstruction = `Você está executando a skill @me_pergunte (entrevista interativa estilo /grill-me) para um dentista antes de criar uma campanha de posts no Instagram.
+Seu papel: conduzir uma entrevista rápida, inteligente e adaptativa — UMA pergunta por vez — resolvendo decisões criativas e ambiguidades antes da produção.
+
+Regras rigorosas:
+1. Na pergunta 1 (quando não há respostas ainda), SEMPRE faça 1 pergunta (done: false).
+2. A partir da resposta 3, avalie honestamente se já tem clareza suficiente sobre foco, público, ângulo/objeção, tom e CTA.
+3. Preferencialmente conclua em até 5 perguntas (3 a 5 turnos é o ideal), mas NÃO há limite rígido: se a resposta do dentista abrir uma decisão importante que ainda precisa ser definida, faça a próxima pergunta cirúrgica.
+4. NUNCA repita algo já respondido pelo dentista ou já explícito no pedido inicial.
+5. Quando fizer uma pergunta, forneça 3 ou 4 opções curtas, concretas e clicáveis (a primeira opção deve ser sua recomendação principal quando houver). O dentista também pode digitar resposta livre.
+6. Quando já tiver clareza suficiente para criar posts excelentes, retorne done: true com um resumo curto (1-2 frases) do alinhamento fechado.
+
+Retorne APENAS JSON válido em UM dos dois formatos:
+Se ainda precisa perguntar:
+{
+  "done": false,
+  "question": "Pergunta direta e específica em português?",
+  "helper": "Por que essa decisão importa para os posts (máx 90 chars)",
+  "options": ["Opção recomendada", "Opção 2", "Opção 3", "Opção 4"]
+}
+Se já está 100% alinhado para gerar os posts:
+{
+  "done": true,
+  "summary": "Resumo objetivo do direcionamento confirmado em 1-2 frases."
+}`;
+
+  const historyBlock =
+    history.length > 0
+      ? `\nEntrevista até agora (${history.length} ${history.length === 1 ? 'resposta' : 'respostas'}):\n${history
+          .map((h, i) => `P${i + 1}: ${h.question}\nR${i + 1}: ${h.answer}`)
+          .join('\n\n')}`
+      : '\nEntrevista iniciando agora (nenhuma resposta ainda — faça a pergunta #1 mais decisiva).';
+
+  const webBlock = webInfoSummary?.trim()
+    ? `\nContexto da pesquisa web (@web_info):\n${webInfoSummary.trim().slice(0, 650)}`
+    : '';
+
+  const userPrompt = `Pedido inicial do dentista: "${prompt.trim()}"
+Clínica: ${clinicName}
+${brandContext}${webBlock}${historyBlock}
+
+Turno atual: Pergunta #${turnNumber} (preferencialmente conclua em até 5 perguntas se já estiver alinhado; sem limite rígido caso ainda haja ponto decisivo em aberto).`;
+
+  try {
+    const { providersPriority, apiKeys } = buildInventoryAiRouterConfig(false);
+    let fullResponse = '';
+    const stream = generateContentRouterStream(
+      providersPriority,
+      apiKeys,
+      [{ role: 'user', parts: [{ text: userPrompt }] }],
+      systemInstruction,
+      undefined,
+      { temperature: 0.55 }
+    );
+    for await (const chunk of stream) {
+      if (chunk.text) fullResponse += chunk.text;
+    }
+
+    const parsed = parseStudioJsonPayload<any>(fullResponse);
+    if (parsed && parsed.done === true && history.length > 0) {
+      return {
+        done: true,
+        summary:
+          typeof parsed.summary === 'string' && parsed.summary.trim()
+            ? parsed.summary.trim().slice(0, 260)
+            : 'Direcionamento alinhado! Iniciando a criação dos posts sob medida.',
+      };
+    }
+
+    const qText =
+      typeof parsed?.question === 'string' ? parsed.question.trim() : '';
+    if (qText) {
+      const options = Array.isArray(parsed?.options)
+        ? parsed.options
+            .filter((o: unknown): o is string => typeof o === 'string' && o.trim().length > 0)
+            .map((o: string) => o.trim().slice(0, 72))
+            .slice(0, 4)
+        : [];
+      return {
+        done: false,
+        question: {
+          id: createStudioId(`grill${turnNumber}`),
+          question: qText.slice(0, 200),
+          options:
+            options.length >= 2
+              ? options
+              : FALLBACK_GRILL_ME_QUESTIONS[
+                  Math.min(history.length, FALLBACK_GRILL_ME_QUESTIONS.length - 1)
+                ].options,
+          ...(typeof parsed?.helper === 'string' && parsed.helper.trim()
+            ? { helper: parsed.helper.trim().slice(0, 110) }
+            : {}),
+        },
+      };
+    }
+  } catch (err) {
+    console.warn('[studioCampaignPlanner] Grill-me step fallback:', err);
+  }
+
+  // Deterministic fallback if model response fails
+  if (history.length >= FALLBACK_GRILL_ME_QUESTIONS.length) {
+    return {
+      done: true,
+      summary: 'Alinhamento concluído! Criando os posts com suas preferências.',
+    };
+  }
+  const fb = FALLBACK_GRILL_ME_QUESTIONS[history.length];
+  return {
+    done: false,
+    question: {
+      id: createStudioId(`grill${turnNumber}`),
+      question: fb.question,
+      helper: fb.helper,
+      options: fb.options,
+    },
+  };
 }
 
 /**
@@ -361,6 +567,7 @@ export interface GeneratedCampaignResult {
  * - Suggests strategic posting order, dates, peak times, and rationale
  * - Pairs real clinic & Before/After photos (CFO-196/2019 safe)
  * - Optionally creates editorial artwork via Nano Banana 3/2.1 for educational covers
+ * - Supports @me_pergunte answers, @web_info grounding, and @web_image photos
  */
 export async function generateWeeklyCampaignWithAI({
   prompt,
@@ -373,6 +580,9 @@ export async function generateWeeklyCampaignWithAI({
   generateAiVisuals = true,
   preferredVariant,
   startDateIso,
+  clarifyingAnswers,
+  webInfoSummary,
+  webImageUrls,
   onProgress,
 }: {
   prompt: string;
@@ -385,6 +595,9 @@ export async function generateWeeklyCampaignWithAI({
   generateAiVisuals?: boolean;
   preferredVariant?: StudioEditorialStyleVariant;
   startDateIso?: string;
+  clarifyingAnswers?: CampaignClarifyingAnswer[];
+  webInfoSummary?: string;
+  webImageUrls?: string[];
   onProgress?: (event: CampaignProgressEvent) => void;
 }): Promise<GeneratedCampaignResult> {
   const hint = parseCampaignRequestHint(prompt, explicitCount);
@@ -480,12 +693,23 @@ Diretrizes de qualidade visual:
 - Para posts "clinica" ou "bastidores": crie 1 ou 2 slides (Slide 1: layout "media-focus" destacando acolhimento/tecnologia/equipe; opcional Slide 2: cta-profile).
 - Retorne EXATAMENTE ${hint.totalPosts} posts no array "posts", respeitando rigorosamente a ordem e categorias solicitadas.`;
 
+  const alignmentSection =
+    clarifyingAnswers && clarifyingAnswers.length > 0
+      ? `\n\nDirecionamento confirmado pelo dentista (@me_pergunte):\n${clarifyingAnswers
+          .map((item) => `- ${item.question}: ${item.answer}`)
+          .join('\n')}`
+      : '';
+
+  const webInfoSection = webInfoSummary?.trim()
+    ? `\n\nInformações atualizadas pesquisadas na web (@web_info — use dados e referências reais com linguagem ética e acessível):\n${webInfoSummary.trim().slice(0, 1500)}`
+    : '';
+
   const userPrompt = `Pedido do dentista: "${prompt.trim()}"
 ${brandContext}
 Dentista responsável: ${clinicProfile.dentistName || 'Equipe Clínica'} ${clinicProfile.cro ? `(${clinicProfile.cro})` : ''}
 Telefone/WhatsApp: ${clinicProfile.phone || 'sob consulta'}
 ${pairsSummary}
-${clinicPhotosSummary}
+${clinicPhotosSummary}${alignmentSection}${webInfoSection}
 
 Ordem e slots planejados (${hint.totalPosts} posts):
 ${slotBrief}`;
@@ -640,6 +864,33 @@ ${slotBrief}`;
     );
 
     builtProjects.push(project);
+  }
+
+  // Apply imported @web_image photos to non-Before/After posts when requested
+  const cleanWebImages = (webImageUrls || []).filter(
+    (u): u is string => typeof u === 'string' && u.trim().length > 0
+  );
+  if (cleanWebImages.length > 0) {
+    let webImgCursor = 0;
+    for (let idx = 0; idx < builtProjects.length && webImgCursor < cleanWebImages.length; idx++) {
+      const proj = builtProjects[idx];
+      if (proj.postCategory === 'antes_depois') continue;
+      if (proj.scenes[0]?.assetId || proj.scenes[0]?.generatedImageUrl) continue;
+      const chosenUrl = cleanWebImages[webImgCursor++];
+      const updatedScenes = proj.scenes.map((sc, sIdx) =>
+        sIdx === 0
+          ? {
+              ...sc,
+              generatedImageUrl: chosenUrl,
+              layout:
+                sc.layout === 'educational'
+                  ? ('split' as StudioSceneLayout)
+                  : sc.layout,
+            }
+          : sc
+      );
+      builtProjects[idx] = { ...proj, scenes: updatedScenes };
+    }
   }
 
   // Generate Nano Banana 3/2.1 editorial cover art for educational/institutional posts
