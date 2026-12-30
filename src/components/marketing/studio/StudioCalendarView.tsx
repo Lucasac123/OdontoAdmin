@@ -18,7 +18,6 @@ import {
 import { MarketingSegmentedSwitch } from '../MarketingSegmentedSwitch';
 import { GoogleDualCalendarBar } from '../../GoogleDualCalendarBar';
 import { googleCalendarService } from '../../../services/googleCalendarService';
-import { confirmDialog } from '../../../context/ToastContext';
 import { ClinicProfile } from '../../../hooks/useClinicProfile';
 import {
   StudioBrandKit,
@@ -137,18 +136,12 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
 
   const handleSyncPostToGoogleCalendar = async (post: StudioProject) => {
     if (!post.scheduledDate) return;
-    const confirmed = await confirmDialog({
-      title: 'Enviar post para o Google Calendar',
-      message: `Deseja criar um evento para "${post.title}" em ${formatShortDateBr(post.scheduledDate)} às ${post.scheduledTime || '18:00'} no calendário separado "Calendário de Posts — OdontoAdmin"?`,
-      confirmLabel: 'Enviar para Calendário de Posts',
-      cancelLabel: 'Cancelar',
-    });
-    if (!confirmed) return;
+    const isUpdate = Boolean(post.googleCalendarEventId);
 
     setSyncingGooglePostId(post.id);
     setGoogleSyncBanner(null);
     try {
-      const created = await googleCalendarService.createMarketingPostEvent({
+      const payload = {
         title: post.title,
         format: post.format,
         scheduledDate: post.scheduledDate,
@@ -156,18 +149,32 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
         instagramCaption: post.instagramCaption,
         hashtags: post.hashtags,
         canvaDesignUrl: post.canvaDesignUrl,
-      });
-      if (!created) {
-        setGoogleSyncBanner('Não foi possível sincronizar com o Google Calendar.');
+      };
+      const synced = isUpdate
+        ? await googleCalendarService.updateMarketingPostEvent(
+            post.googleCalendarEventId!,
+            payload
+          )
+        : await googleCalendarService.createMarketingPostEvent(payload);
+
+      if (!synced) {
+        setGoogleSyncBanner(
+          googleCalendarService.getLastError() ||
+            'Não foi possível sincronizar com o Google Agenda.'
+        );
         return;
       }
       if (onProjectGoogleCalendarSynced) {
         await onProjectGoogleCalendarSynced(post.id, {
-          googleCalendarEventId: created.id,
-          googleCalendarLink: created.htmlLink,
+          googleCalendarEventId: synced.id,
+          googleCalendarLink: synced.htmlLink,
         });
       }
-      setGoogleSyncBanner(`Post "${post.title}" sincronizado no Calendário de Posts do Google Calendar.`);
+      setGoogleSyncBanner(
+        isUpdate
+          ? `Evento de "${post.title}" atualizado no Calendário de Posts do Google Agenda.`
+          : `Post "${post.title}" sincronizado no Calendário de Posts do Google Agenda.`
+      );
     } finally {
       setSyncingGooglePostId(null);
     }
@@ -953,15 +960,31 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                         </button>
 
                         {post.googleCalendarLink ? (
-                          <a
-                            href={post.googleCalendarLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
-                          >
-                            <CalendarIcon className="w-3 h-3" />
-                            No Google Calendar
-                          </a>
+                          <div className="inline-flex items-center gap-1">
+                            <a
+                              href={post.googleCalendarLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
+                            >
+                              <CalendarIcon className="w-3 h-3" />
+                              No Google Agenda
+                            </a>
+                            <button
+                              type="button"
+                              disabled={syncingGooglePostId === post.id}
+                              onClick={() => void handleSyncPostToGoogleCalendar(post)}
+                              className="inline-flex items-center justify-center w-6 h-6 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-text-secondary hover:text-text-primary cursor-pointer disabled:opacity-50"
+                              title="Atualizar data/horário deste post no Google Agenda"
+                              aria-label="Atualizar post no Google Agenda"
+                            >
+                              {syncingGooglePostId === post.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -974,7 +997,7 @@ export const StudioCalendarView: React.FC<StudioCalendarViewProps> = ({
                             ) : (
                               <CalendarPlus className="w-3 h-3 text-accent" />
                             )}
-                            Google Calendar
+                            Google Agenda
                           </button>
                         )}
 

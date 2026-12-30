@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
-import { CalendarDays, CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CalendarDays, CheckCircle2, ExternalLink, Loader2, LogOut, RefreshCw } from 'lucide-react';
 import { googleCalendarService } from '../services/googleCalendarService';
 import {
   DualGoogleCalendarIds,
   ODONTO_GOOGLE_CALENDARS,
   OdontoCalendarKind,
 } from '../utils/googleCalendarSync';
-import { confirmDialog } from '../context/ToastContext';
 
 interface GoogleDualCalendarBarProps {
   activeKind: OdontoCalendarKind;
@@ -45,27 +44,32 @@ export const GoogleDualCalendarBar: React.FC<GoogleDualCalendarBarProps> = ({
     googleCalendarService.isConnected()
   );
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    setConnected(googleCalendarService.isConnected());
+    setCalendars(googleCalendarService.getStoredCalendars());
+    return googleCalendarService.subscribe((nextConnected) => {
+      setConnected(nextConnected);
+      setCalendars(googleCalendarService.getStoredCalendars());
+    });
+  }, []);
 
   const hasBothCalendars = Boolean(calendars.clinicalId && calendars.marketingPostsId);
   const activeSpec = ODONTO_GOOGLE_CALENDARS[activeKind];
 
   const handleSetupDualCalendars = async () => {
-    const confirmed = await confirmDialog({
-      title: 'Sincronizar 2 calendários distintos no Google Calendar',
-      message:
-        'O OdontoAdmin vai conectar sua conta Google e localizar (ou criar, se ainda não existirem) dois calendários separados:\n\n• Agenda Clínica — OdontoAdmin (consultas e retornos)\n• Calendário de Posts — OdontoAdmin (postagens do Estúdio)\n\nDeseja continuar?',
-      confirmLabel: 'Autorizar e sincronizar',
-      cancelLabel: 'Cancelar',
-    });
-    if (!confirmed) return;
-
     setBusy(true);
-    setMessage(null);
+    setFeedback(null);
     try {
       const result = await googleCalendarService.ensureDualGoogleCalendars();
       if (!result) {
-        setMessage('Autorização do Google Calendar cancelada ou indisponível.');
+        setFeedback({
+          type: 'error',
+          text:
+            googleCalendarService.getLastError() ||
+            'Autorização do Google Agenda cancelada ou indisponível.',
+        });
         return;
       }
       setCalendars(result.ids);
@@ -76,16 +80,32 @@ export const GoogleDualCalendarBar: React.FC<GoogleDualCalendarBarProps> = ({
       if (result.createdClinical) createdLabels.push('Agenda Clínica');
       if (result.createdMarketing) createdLabels.push('Calendário de Posts');
 
-      setMessage(
-        createdLabels.length > 0
-          ? `Calendários criados e separados no Google Calendar: ${createdLabels.join(' e ')}.`
-          : 'Os 2 calendários distintos já estão vinculados na sua conta Google.'
-      );
+      setFeedback({
+        type: 'success',
+        text:
+          createdLabels.length > 0
+            ? `Calendários criados e separados no Google Agenda: ${createdLabels.join(' e ')}.`
+            : 'Os 2 calendários distintos estão conectados e sincronizados na sua conta Google.',
+      });
     } catch {
-      setMessage('Erro ao sincronizar os calendários no Google Calendar.');
+      setFeedback({
+        type: 'error',
+        text:
+          googleCalendarService.getLastError() ||
+          'Erro ao sincronizar os calendários no Google Agenda.',
+      });
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleDisconnect = () => {
+    googleCalendarService.disconnect();
+    setConnected(false);
+    setFeedback({
+      type: 'info',
+      text: 'Sessão do Google Agenda desconectada neste navegador. Seus calendários continuam salvos na sua conta Google.',
+    });
   };
 
   return (
@@ -94,7 +114,16 @@ export const GoogleDualCalendarBar: React.FC<GoogleDualCalendarBarProps> = ({
         <div className="flex items-center gap-2 flex-wrap">
           <CalendarDays className="w-4 h-4 text-accent shrink-0" strokeWidth={1.75} />
           <span className="text-xs font-semibold text-text-primary">
-            Google Calendar · 2 calendários separados
+            Google Agenda · 2 calendários separados
+          </span>
+          <span
+            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+              connected && hasBothCalendars
+                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                : 'bg-bg text-text-muted border border-border-subtle'
+            }`}
+          >
+            {connected && hasBothCalendars ? 'Conectado' : 'Sessão inativa'}
           </span>
           <span className="text-[11px] text-text-muted">
             (ativo aqui: <strong className="text-text-primary font-medium">{activeSpec.shortLabel}</strong>)
@@ -120,8 +149,18 @@ export const GoogleDualCalendarBar: React.FC<GoogleDualCalendarBarProps> = ({
           </span>
         </div>
 
-        {message && (
-          <p className="text-[11px] text-text-secondary pt-0.5">{message}</p>
+        {feedback && (
+          <p
+            className={`text-[11px] pt-0.5 ${
+              feedback.type === 'error'
+                ? 'text-red-600 dark:text-red-400 font-medium'
+                : feedback.type === 'success'
+                  ? 'text-emerald-700 dark:text-emerald-300 font-medium'
+                  : 'text-text-secondary'
+            }`}
+          >
+            {feedback.text}
+          </p>
         )}
       </div>
 
@@ -140,24 +179,35 @@ export const GoogleDualCalendarBar: React.FC<GoogleDualCalendarBarProps> = ({
             )}
             <span>
               {hasBothCalendars
-                ? 'Reconectar Google Calendar'
-                : 'Conectar e criar os 2 calendários'}
+                ? 'Reconectar Google Agenda'
+                : 'Conectar Google Agenda'}
             </span>
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={() => void handleSetupDualCalendars()}
-            disabled={busy}
-            className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
-          >
-            {busy ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="w-3.5 h-3.5 text-text-muted" />
-            )}
-            <span>Verificar calendários</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void handleSetupDualCalendars()}
+              disabled={busy}
+              className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-primary inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+            >
+              {busy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5 text-text-muted" />
+              )}
+              <span>Verificar calendários</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDisconnect}
+              className="h-8 px-2.5 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              title="Desconectar sessão do Google Agenda"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
+          </>
         )}
 
         <a
@@ -167,7 +217,7 @@ export const GoogleDualCalendarBar: React.FC<GoogleDualCalendarBarProps> = ({
           className="h-8 px-3 rounded-lg bg-bg hover:bg-surface-raised border border-border-subtle text-xs font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 whitespace-nowrap"
         >
           <ExternalLink className="w-3.5 h-3.5" />
-          <span>Abrir Google Calendar</span>
+          <span>Abrir Google Agenda</span>
         </a>
       </div>
     </div>

@@ -5,6 +5,7 @@ import {
   buildMarketingPostEventPayload,
   findMatchingCalendarId,
   ODONTO_GOOGLE_CALENDARS,
+  parseLocalDateAndTime,
 } from './googleCalendarSync';
 
 test('ODONTO_GOOGLE_CALENDARS defines two distinct secondary calendars', () => {
@@ -28,6 +29,22 @@ test('findMatchingCalendarId matches existing calendars without creating duplica
 
   assert.equal(clinical?.id, 'cal-clinical-1');
   assert.equal(posts?.id, 'cal-posts-2');
+});
+
+test('parseLocalDateAndTime preserves local calendar day and time without UTC day shift', () => {
+  const parsed = parseLocalDateAndTime('2026-08-10', '09:30');
+  assert.equal(parsed.getFullYear(), 2026);
+  assert.equal(parsed.getMonth(), 7); // August (0-indexed)
+  assert.equal(parsed.getDate(), 10);
+  assert.equal(parsed.getHours(), 9);
+  assert.equal(parsed.getMinutes(), 30);
+
+  const evening = parseLocalDateAndTime('2026-12-31', '23:45');
+  assert.equal(evening.getFullYear(), 2026);
+  assert.equal(evening.getMonth(), 11);
+  assert.equal(evening.getDate(), 31);
+  assert.equal(evening.getHours(), 23);
+  assert.equal(evening.getMinutes(), 45);
 });
 
 test('buildClinicalEventPayload produces valid ISO start/end and duration', () => {

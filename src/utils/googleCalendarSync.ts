@@ -135,6 +135,43 @@ export function clearStoredDualCalendarIds(): void {
   }
 }
 
+export function clearStoredCalendarId(kind: OdontoCalendarKind): void {
+  const stored = getStoredDualCalendarIds();
+  saveStoredDualCalendarIds({
+    ...stored,
+    ...(kind === 'clinical'
+      ? { clinicalId: null }
+      : { marketingPostsId: null }),
+  });
+}
+
+/**
+ * Parses a local YYYY-MM-DD date string and HH:mm time string safely in local timezone
+ * (avoids UTC midnight shift from `new Date("YYYY-MM-DD")` in negative-offset timezones like America/Sao_Paulo).
+ */
+export function parseLocalDateAndTime(dateYmd: string, timeHm = '09:00'): Date {
+  const safeDate = /^\d{4}-\d{2}-\d{2}$/.test(dateYmd.trim())
+    ? dateYmd.trim()
+    : '';
+  const safeTime = /^\d{2}:\d{2}$/.test(timeHm.trim()) ? timeHm.trim() : '09:00';
+  const [hh, mm] = safeTime.split(':').map(Number);
+
+  if (safeDate) {
+    const [y, m, d] = safeDate.split('-').map(Number);
+    return new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0);
+  }
+
+  const fallback = new Date(dateYmd);
+  if (!Number.isNaN(fallback.getTime())) {
+    fallback.setHours(hh || 0, mm || 0, 0, 0);
+    return fallback;
+  }
+
+  const now = new Date();
+  now.setHours(hh || 0, mm || 0, 0, 0);
+  return now;
+}
+
 export function buildClinicalEventPayload(params: {
   title: string;
   dateIso: string;
@@ -190,9 +227,7 @@ export function buildMarketingPostEventPayload(params: {
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
       : 'America/Sao_Paulo');
   const safeTime = /^\d{2}:\d{2}$/.test(params.scheduledTime || '') ? params.scheduledTime! : '18:00';
-  const [y, m, d] = params.scheduledDate.split('-').map(Number);
-  const [hh, mm] = safeTime.split(':').map(Number);
-  const startDate = new Date(y, (m || 1) - 1, d || 1, hh || 18, mm || 0, 0, 0);
+  const startDate = parseLocalDateAndTime(params.scheduledDate, safeTime);
   const endDate = new Date(startDate.getTime() + 30 * 60_000);
 
   const formatLabel = FORMAT_LABELS[params.format] || params.format;

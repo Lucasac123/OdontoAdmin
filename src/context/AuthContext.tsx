@@ -16,6 +16,10 @@ import {
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { showToast } from './ToastContext';
 import { UserGender, normalizeUserGender } from '../utils/userGender';
+import {
+  GCAL_REDIRECT_PENDING_KEY,
+  setGoogleCalendarAccessToken,
+} from '../services/googleCalendarService';
 
 export interface AuthErrorState {
   code: string;
@@ -63,11 +67,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isBrowserOnline()) {
       getRedirectResult(auth).then(async (result) => {
         if (!active || !result) return;
-        // Extrair o token caso tenha vindo de um SignIn de Google Drive/Calendar
         const credential = GoogleAuthProvider.credentialFromResult(result);
         if (credential && credential.accessToken) {
           sessionStorage.setItem('gdrive_access_token', credential.accessToken);
-          sessionStorage.setItem('gcalendar_access_token', credential.accessToken);
+          try {
+            if (sessionStorage.getItem(GCAL_REDIRECT_PENDING_KEY) === '1') {
+              sessionStorage.removeItem(GCAL_REDIRECT_PENDING_KEY);
+              setGoogleCalendarAccessToken(credential.accessToken);
+            }
+          } catch {
+            // Ignore storage errors
+          }
         }
 
         try {
@@ -215,7 +225,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const credential = GoogleAuthProvider.credentialFromResult(result);
           if (credential && credential.accessToken) {
             sessionStorage.setItem('gdrive_access_token', credential.accessToken);
-            sessionStorage.setItem('gcalendar_access_token', credential.accessToken);
           }
 
           try {
