@@ -339,7 +339,9 @@ export const Layout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const outlet = useOutlet();
-  const [isCollapsed, setIsCollapsed] = React.useState(false);
+  const [isCollapsed, setIsCollapsed] = React.useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 && window.innerWidth < 1024 : false
+  );
   const [isCalculatorOpen, setIsCalculatorOpen] = React.useState(false);
   const [isCalculatorMinimized, setIsCalculatorMinimized] = React.useState(false);
   const calculatorButtonRef = React.useRef<HTMLButtonElement>(null);
@@ -347,6 +349,16 @@ export const Layout: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const { deferredPrompt, install } = usePWAInstall();
   const isFullBleedPage = location.pathname.startsWith('/ai-assistant');
+
+  React.useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mqTablet = window.matchMedia('(min-width: 768px) and (max-width: 1023px)');
+    const handleViewportChange = (e: MediaQueryListEvent) => {
+      setIsCollapsed(e.matches);
+    };
+    mqTablet.addEventListener('change', handleViewportChange);
+    return () => mqTablet.removeEventListener('change', handleViewportChange);
+  }, []);
 
   const handleInstallPWA = async () => {
     await install();
@@ -466,7 +478,7 @@ export const Layout: React.FC = () => {
             className={
               isFullBleedPage
                 ? 'p-0 w-full h-full flex flex-col overflow-hidden mobile-fullbleed-dock-pad'
-                : 'p-4 pt-5 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:p-8 md:pt-8 md:pb-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
+                : 'p-3.5 sm:p-5 pt-4 pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))] md:p-6 lg:p-8 w-full max-w-[1520px] mx-auto min-h-full flex flex-col'
             }
           >
             <motion.div

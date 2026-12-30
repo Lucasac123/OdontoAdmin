@@ -1259,7 +1259,7 @@ export const Financial: React.FC = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
           whileHover={{ y: -6 }}
-          className="premium-card p-8 relative overflow-hidden group border-emerald-500/10"
+          className="premium-card p-5 sm:p-6 lg:p-8 relative overflow-hidden group border-emerald-500/10"
         >
           <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
             <TrendingUp size={120} className="text-emerald-500" />
@@ -1323,7 +1323,7 @@ export const Financial: React.FC = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2 }}
           whileHover={{ y: -6 }}
-          className="premium-card p-8 relative overflow-hidden group border-red-500/10"
+          className="premium-card p-5 sm:p-6 lg:p-8 relative overflow-hidden group border-red-500/10"
         >
           <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
             <TrendingDown size={120} className="text-red-500" />
@@ -1376,7 +1376,7 @@ export const Financial: React.FC = () => {
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
           whileHover={{ y: -6 }}
-          className="premium-card p-8 relative overflow-hidden group border-indigo-500/10"
+          className="premium-card p-5 sm:p-6 lg:p-8 relative overflow-hidden group border-indigo-500/10"
         >
           <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:opacity-10 transition-opacity">
             <DollarSign size={120} className="text-indigo-500" />
@@ -1646,7 +1646,7 @@ export const Financial: React.FC = () => {
           </div>
         </div>
 
-        <div className="premium-card p-8 !translate-y-0 hover:!shadow-premium flex flex-col h-full border-indigo-500/10">
+        <div className="premium-card p-5 sm:p-6 lg:p-8 !translate-y-0 hover:!shadow-premium flex flex-col h-full border-indigo-500/10">
           <div
             className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 ${
               isEditingValuationDate ? 'flex-wrap' : ''
@@ -2245,7 +2245,7 @@ export const Financial: React.FC = () => {
         </div>
 
         <div className="flex flex-col gap-8">
-          <div className="bg-surface rounded-[32px] shadow-sm border border-zinc-200 dark:border-zinc-800 p-8 h-fit w-full overflow-hidden">
+          <div className="bg-surface rounded-[28px] sm:rounded-[32px] shadow-sm border border-zinc-200 dark:border-zinc-800 p-5 sm:p-6 lg:p-8 h-fit w-full overflow-hidden">
             <div className="flex items-center justify-between mb-8">
               <div className="flex items-center gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
@@ -2381,7 +2381,7 @@ export const Financial: React.FC = () => {
                         <div className="space-y-1">
                           <span className="text-xs font-semibold text-text-secondary uppercase tracking-normal flex items-center gap-2">
                             {split.name}
-                            <div className="hidden group-hover:flex items-center gap-1.5 ml-2">
+                            <div className="flex lg:hidden lg:group-hover:flex items-center gap-1 ml-1">
                               <button
                                 onClick={() => startEditSplit(split)}
                                 className="p-1 text-text-secondary hover:text-indigo-600 transition-colors"

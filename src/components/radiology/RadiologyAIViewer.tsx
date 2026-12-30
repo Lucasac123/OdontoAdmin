@@ -1314,98 +1314,37 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
   );
 
   const inspectorPanel = (
-    <div className="w-full lg:w-[380px] xl:w-[420px] bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 flex flex-col h-full shrink-0 overflow-hidden">
+    <div className="w-full lg:w-[380px] xl:w-[420px] bg-white dark:bg-zinc-900 lg:border-l border-zinc-200 dark:border-zinc-800 flex flex-col h-full shrink-0 overflow-hidden">
       {/* Unified Inspector Header */}
-      <div className="p-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 space-y-2.5 shrink-0">
-        <div className="space-y-2">
+      <div className="px-3 py-2.5 lg:p-3.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 space-y-2 shrink-0">
+        {/* Row 1: Modality Title + Specialist Model */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-indigo-500 shrink-0" />
             <div className="min-w-0">
               <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {activeExam ? activeExam.modalityLabel : 'Parecer Diagnóstico IA'}
               </span>
-              <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+              <span className="block text-[10px] lg:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                 IA especialista: {activeSpecialist.model.name}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
+          {activeExam && (
             <button
               type="button"
-              onClick={() => setIsSpecialistHubOpen(true)}
-              className="px-2 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-              title="Configurar IAs especializadas por modalidade (Panorâmica, Periapical, CBCT, 3D STL)"
+              onClick={handleGenerateReport}
+              className="lg:hidden px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              title="Gerar Laudo PDF Estruturado com Imagem Anotada"
             >
-              <Cpu className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-              <span>IAs Especialistas</span>
+              <Printer className="w-3.5 h-3.5" />
+              <span>Laudo PDF</span>
             </button>
-            {activeExam && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleRetryAnalysis(activeExam)}
-                  disabled={isUploading}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  title="Executar diagnóstico completo do exame com IA"
-                >
-                  {isUploading ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
-                  )}
-                  <span>{isUploading ? 'Analisando...' : 'Diagnóstico IA'}</span>
-                </button>
-                {!activeExam.isStl && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleExportExam}
-                      disabled={isExportingImage}
-                      className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Exportar imagem com marcações clínicas"
-                    >
-                      {isExportingImage ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Download className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    {activeExam.isAiAnalyzed && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const ok = downloadYoloTrainingSample(activeExam);
-                          showToast(
-                            ok
-                              ? 'Dataset YOLO anônimo exportado para treino!'
-                              : 'Nenhuma caixa disponível para exportar neste exame.',
-                            ok ? 'success' : 'info'
-                          );
-                        }}
-                        className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-                        title="Exportar dataset YOLO anônimo (para treinar IA da clínica no Colab)"
-                      >
-                        <Database className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={handleGenerateReport}
-                  className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                  title="Gerar Laudo PDF Estruturado com Imagem Anotada"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Laudo PDF</span>
-                </button>
-              </>
-            )}
-          </div>
+          )}
         </div>
 
-        {/* Patient Selector + Communication / Compare Row */}
+        {/* Row 2: Patient Selector + Mode / Compare */}
         <div className="flex items-center gap-1.5">
           <div className="flex-1 flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs min-w-0">
             <User className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
@@ -1451,38 +1390,113 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           )}
         </div>
 
-        {/* Patient Mode Quick WhatsApp Bar */}
-        {activeExam && (
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+        {/* Row 3: Compact Horizontally-Scrollable Action Strip on Mobile/Tablet, Wrapped on Desktop */}
+        <div className="flex flex-nowrap lg:flex-wrap items-center gap-1.5 overflow-x-auto hide-scrollbar -mx-3 px-3 lg:mx-0 lg:px-0 pb-0.5 lg:pb-0">
+          {activeExam && (
+            <button
+              type="button"
+              onClick={() => handleRetryAnalysis(activeExam)}
+              disabled={isUploading}
+              className="px-2.5 py-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              title="Executar diagnóstico completo do exame com IA"
+            >
+              {isUploading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>{isUploading ? 'Analisando...' : 'Diagnóstico IA'}</span>
+            </button>
+          )}
+
+          {activeExam && (
+            <button
+              type="button"
+              onClick={handleGenerateReport}
+              className="hidden lg:flex px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Gerar Laudo PDF Estruturado com Imagem Anotada"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Laudo PDF</span>
+            </button>
+          )}
+
+          {activeExam && (
             <button
               type="button"
               onClick={handleCopyWhatsAppSummary}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-semibold cursor-pointer transition-colors"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             >
               <Share2 className="w-3 h-3" />
-              <span>Copiar Resumo WhatsApp</span>
+              <span>WhatsApp</span>
             </button>
+          )}
 
-            {activeExam.isAiAnalyzed && auth.currentUser && (
+          {activeExam && activeExam.isAiAnalyzed && auth.currentUser && (
+            <button
+              type="button"
+              onClick={() => saveExamToFirestore(activeExam, selectedPatientId, true)}
+              disabled={isSavingExam}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-indigo-400 text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+              title="Salvar ou atualizar exame analisado no histórico"
+            >
+              {isSavingExam ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : activeExam.savedToFirestore ? (
+                <Check className="w-3 h-3 text-emerald-500" />
+              ) : (
+                <History className="w-3 h-3" />
+              )}
+              <span>{activeExam.savedToFirestore ? 'Salvo' : 'Salvar Exame'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsSpecialistHubOpen(true)}
+            className="px-2 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Configurar IAs especializadas por modalidade (Panorâmica, Periapical, CBCT, 3D STL)"
+          >
+            <Cpu className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span>IAs Especialistas</span>
+          </button>
+
+          {activeExam && !activeExam.isStl && (
+            <>
               <button
                 type="button"
-                onClick={() => saveExamToFirestore(activeExam, selectedPatientId, true)}
-                disabled={isSavingExam}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-indigo-400 font-semibold cursor-pointer transition-colors disabled:opacity-50"
-                title="Salvar ou atualizar exame analisado no histórico"
+                onClick={handleExportExam}
+                disabled={isExportingImage}
+                className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                title="Exportar imagem com marcações clínicas"
               >
-                {isSavingExam ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : activeExam.savedToFirestore ? (
-                  <Check className="w-3 h-3 text-emerald-500" />
+                {isExportingImage ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <History className="w-3 h-3" />
+                  <Download className="w-3.5 h-3.5" />
                 )}
-                <span>{activeExam.savedToFirestore ? 'Salvo' : 'Salvar Exame'}</span>
               </button>
-            )}
-          </div>
-        )}
+              {activeExam.isAiAnalyzed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ok = downloadYoloTrainingSample(activeExam);
+                    showToast(
+                      ok
+                        ? 'Dataset YOLO anônimo exportado para treino!'
+                        : 'Nenhuma caixa disponível para exportar neste exame.',
+                      ok ? 'success' : 'info'
+                    );
+                  }}
+                  className="p-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+                  title="Exportar dataset YOLO anônimo (para treinar IA da clínica no Colab)"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Scrollable Clinical Findings + Summary + Contextual Q&A */}
@@ -2061,7 +2075,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
       {/* Toast Feedback */}
       {toastMessage && (
         <div
-          className={`fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+134px)] md:bottom-20 lg:bottom-16 right-4 lg:right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
+          className={`fixed bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+82px)] md:bottom-6 right-4 lg:right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border text-xs font-medium backdrop-blur-md animate-fade-in ${
             toastMessage.type === 'success'
               ? 'bg-emerald-50/95 dark:bg-emerald-950/95 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-500/40'
               : toastMessage.type === 'error'
@@ -2129,7 +2143,7 @@ export const RadiologyAIViewer: React.FC<RadiologyAIViewerProps> = ({
           </AnimatePresence>
         </>
       ) : (
-        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative mobile-subdock-pad">
+        <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
           <div className="flex-1 flex flex-col min-h-0 w-full overflow-hidden relative">
             {mobileTab === 'canvas' ? (
               <RadiographyCanvasStage

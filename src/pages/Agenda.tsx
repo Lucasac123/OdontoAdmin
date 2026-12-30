@@ -790,7 +790,7 @@ export const Agenda: React.FC<AgendaProps> = ({ previewData }) => {
 
       <div className="flex-1 flex flex-col lg:flex-row gap-6 min-h-0">
         <div className="w-full lg:w-1/3 flex flex-col gap-6 shrink-0">
-          <div className="bg-surface rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-6">
+          <div className="bg-surface rounded-2xl shadow-sm border border-zinc-200 dark:border-zinc-800 p-4 sm:p-6">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-medium text-text-primary capitalize">
                 {format(selectedDate, 'MMMM yyyy', { locale: ptBR })}

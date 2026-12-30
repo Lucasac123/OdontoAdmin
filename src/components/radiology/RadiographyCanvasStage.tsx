@@ -552,11 +552,11 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
       )}
 
       {/* Top Floating Pill Toolbar */}
-      <div className="px-3 pt-2.5 pb-1 z-20 flex flex-col gap-1.5 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="px-2.5 sm:px-3 pt-2 sm:pt-2.5 pb-1 z-20 flex flex-col gap-1.5 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2">
           {/* Left: Exam Title + Auto-detected Modality + Single-Row Switcher */}
-          <div className="flex items-center gap-2 min-w-0 max-w-full flex-1">
-            <div className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 flex items-center gap-2 shadow-sm min-w-0 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto sm:flex-1">
+            <div className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 flex items-center gap-2 shadow-sm min-w-0 max-w-full">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
                   exam.aiError
@@ -566,16 +566,16 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                       : 'bg-amber-500 dark:bg-amber-400'
                 }`}
               />
-              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate max-w-[34vw] sm:max-w-[180px]">
+              <span className="text-xs font-bold text-zinc-800 dark:text-zinc-100 truncate min-w-0 sm:max-w-[180px]">
                 {exam.title}
               </span>
-              <span className="hidden min-[430px]:inline-block text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0">
+              <span className="inline-block text-[10px] font-semibold bg-indigo-50 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-500/30 shrink-0 max-w-[130px] truncate">
                 {exam.modalityLabel}
               </span>
             </div>
 
             {exams.length > 1 && onSelectExam && (
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 min-w-0">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 min-w-0 flex-1">
                 {exams.map((item) => {
                   const isActive = item.id === exam.id;
                   return (
@@ -607,24 +607,24 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
           </div>
 
           {/* Right: Core View Controls & Upload */}
-          <div className="flex items-center gap-1 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md p-1 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-sm shrink-0">
+          <div className="flex items-center justify-between sm:justify-start gap-0.5 sm:gap-1 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md p-1 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-sm w-full sm:w-auto max-w-full overflow-x-auto hide-scrollbar shrink-0">
             {!exam.isStl && (
               <>
                 <button
                   type="button"
                   onClick={() => setZoom((prev) => Math.min(prev + 0.25, 4.0))}
-                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
                   title="Aproximar Zoom"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
-                <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center">
+                <span className="text-[10px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 px-1 min-w-[34px] text-center shrink-0">
                   {Math.round(zoom * 100)}%
                 </span>
                 <button
                   type="button"
                   onClick={() => setZoom((prev) => Math.max(prev - 0.25, 0.7))}
-                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
                   title="Afastar Zoom"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
@@ -632,18 +632,18 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 <button
                   type="button"
                   onClick={handleResetView}
-                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-full text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
                   title="Redefinir visualização (0)"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
 
-                <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5" />
+                <div className="w-px h-4 bg-zinc-200 dark:bg-zinc-700/80 mx-0.5 shrink-0" />
 
                 <button
                   type="button"
                   onClick={() => setLoupeEnabled((v) => !v)}
-                  className={`px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-full text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
                     loupeEnabled
                       ? 'bg-cyan-600 text-white shadow-xs'
                       : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -657,7 +657,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowFilterControls(!showFilterControls)}
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
                     showFilterControls
                       ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
                       : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -670,7 +670,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowOdontogramBar((v) => !v)}
-                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
                     showOdontogramBar
                       ? 'bg-emerald-50 dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400'
                       : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -684,7 +684,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowToothMap((v) => !v)}
-                    className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    className={`p-1.5 rounded-full transition-colors cursor-pointer shrink-0 ${
                       showToothMap
                         ? 'bg-indigo-50 dark:bg-zinc-800 text-indigo-600 dark:text-indigo-400'
                         : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -699,7 +699,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsEditMode((v) => !v)}
-                    className={`px-2 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded-full text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
                       isEditMode
                         ? 'bg-amber-500 text-zinc-950 font-bold'
                         : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -718,7 +718,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
                 type="button"
                 onClick={onQuickUpload}
                 disabled={isUploading}
-                className="px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ml-0.5"
+                className="px-2.5 py-1 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ml-0.5 shrink-0"
                 title="Enviar outro exame ou imagem"
               >
                 {isUploading ? (
@@ -734,7 +734,7 @@ export const RadiographyCanvasStage: React.FC<RadiographyCanvasStageProps> = ({
 
         {/* Clinical Workstation Secondary Strip: Presets + Quadrant Zoom + Measurements */}
         {!exam.isStl && (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 py-0.5">
+          <div className="flex flex-nowrap lg:flex-wrap items-center lg:justify-between gap-1.5 overflow-x-auto hide-scrollbar py-0.5 -mx-2.5 px-2.5 sm:mx-0 sm:px-0">
             {/* Presets */}
             <div className="flex items-center gap-1 bg-white/85 dark:bg-zinc-900/85 backdrop-blur-md px-1.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 shadow-xs shrink-0">
               {(Object.keys(RADIOLOGY_PRESETS) as RadiologyPresetId[]).map((pId) => {

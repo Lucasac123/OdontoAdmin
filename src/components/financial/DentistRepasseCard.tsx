@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   Check,
@@ -12,6 +13,7 @@ import {
   User,
   Users,
   Wallet,
+  X,
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -93,13 +95,26 @@ export const DentistRepasseCard: React.FC<DentistRepasseCardProps> = ({
   settlingDentistId,
 }) => {
   const [isModeMenuOpen, setIsModeMenuOpen] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [openUpward, setOpenUpward] = useState(false);
   const [draftInputs, setDraftInputs] = useState<Record<string, string>>({});
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
     if (!isModeMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (!isMobileViewport && menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setIsModeMenuOpen(false);
       }
     };
@@ -112,7 +127,19 @@ export const DentistRepasseCard: React.FC<DentistRepasseCardProps> = ({
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isModeMenuOpen]);
+  }, [isModeMenuOpen, isMobileViewport]);
+
+  const handleToggleModeMenu = () => {
+    setIsModeMenuOpen(prev => {
+      const next = !prev;
+      if (next && !isMobileViewport && menuRef.current) {
+        const rect = menuRef.current.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        setOpenUpward(spaceBelow < 340 && rect.top > 300);
+      }
+      return next;
+    });
+  };
 
   const activeModeMeta = getRepasseModeOption(commissionMode);
   const poolInfo = calculateDentistPoolInfo(totalIncome, splits);
@@ -212,8 +239,62 @@ export const DentistRepasseCard: React.FC<DentistRepasseCardProps> = ({
   );
   const equalSharePercent = dentists.length > 0 ? roundCurrency(100 / dentists.length) : 0;
 
+  const renderModeOptions = () => (
+    <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+      {REPASSE_MODES.map(option => {
+        const isSelected = option.id === commissionMode;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            role="option"
+            aria-selected={isSelected}
+            onClick={() => {
+              onChangeCommissionMode(option.id);
+              setIsModeMenuOpen(false);
+            }}
+            className={`w-full text-left px-4 py-3 md:px-3.5 md:py-2.5 flex items-start gap-3 transition-colors cursor-pointer ${
+              isSelected
+                ? 'bg-indigo-50/70 dark:bg-indigo-500/10'
+                : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+            }`}
+          >
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                isSelected
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-zinc-100 dark:bg-zinc-800 text-text-secondary'
+              }`}
+            >
+              {getModeIcon(option.id)}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-xs font-semibold ${
+                    isSelected
+                      ? 'text-indigo-700 dark:text-indigo-300'
+                      : 'text-text-primary'
+                  }`}
+                >
+                  {option.label}
+                </span>
+                {isSelected && (
+                  <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                )}
+              </div>
+              <p className="text-[11px] text-text-secondary leading-snug mt-0.5">
+                {option.description}
+              </p>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <div className="bg-surface rounded-[32px] shadow-sm border border-zinc-200 dark:border-zinc-800 p-8 h-fit w-full overflow-visible">
+    <div className="bg-surface rounded-[28px] sm:rounded-[32px] shadow-sm border border-zinc-200 dark:border-zinc-800 p-5 sm:p-6 lg:p-8 h-fit w-full overflow-visible">
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shrink-0">
@@ -230,14 +311,14 @@ export const DentistRepasseCard: React.FC<DentistRepasseCardProps> = ({
         </div>
       </div>
 
-      {/* Mode Switcher Button + Dropdown Menu */}
+      {/* Mode Switcher Button + Dropdown / Mobile Bottom Sheet */}
       <div className="relative mb-6" ref={menuRef}>
         <button
           type="button"
-          onClick={() => setIsModeMenuOpen(prev => !prev)}
+          onClick={handleToggleModeMenu}
           aria-haspopup="listbox"
           aria-expanded={isModeMenuOpen}
-          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-zinc-100/90 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-800 transition-colors text-left"
+          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-zinc-100/90 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-800 transition-colors text-left cursor-pointer"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
@@ -259,68 +340,59 @@ export const DentistRepasseCard: React.FC<DentistRepasseCardProps> = ({
           />
         </button>
 
-        {isModeMenuOpen && (
+        {isModeMenuOpen && !isMobileViewport && (
           <div
             role="listbox"
             aria-label="Selecionar modelo de repasse"
-            className="absolute left-0 right-0 mt-2 bg-surface border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-xl z-40 py-2 overflow-hidden"
+            className={`absolute left-0 right-0 ${
+              openUpward ? 'bottom-full mb-2' : 'top-full mt-2'
+            } bg-surface border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-xl z-[80] py-2 max-h-[380px] overflow-y-auto`}
           >
             <div className="px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-text-secondary border-b border-zinc-100 dark:border-zinc-800">
               Escolha como calcular o repasse
             </div>
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-              {REPASSE_MODES.map(option => {
-                const isSelected = option.id === commissionMode;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onClick={() => {
-                      onChangeCommissionMode(option.id);
-                      setIsModeMenuOpen(false);
-                    }}
-                    className={`w-full text-left px-3.5 py-2.5 flex items-start gap-3 transition-colors ${
-                      isSelected
-                        ? 'bg-indigo-50/70 dark:bg-indigo-500/10'
-                        : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
-                    }`}
-                  >
-                    <div
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                        isSelected
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-zinc-100 dark:bg-zinc-800 text-text-secondary'
-                      }`}
-                    >
-                      {getModeIcon(option.id)}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`text-xs font-semibold ${
-                            isSelected
-                              ? 'text-indigo-700 dark:text-indigo-300'
-                              : 'text-text-primary'
-                          }`}
-                        >
-                          {option.label}
-                        </span>
-                        {isSelected && (
-                          <Check className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                        )}
-                      </div>
-                      <p className="text-[11px] text-text-secondary leading-snug mt-0.5">
-                        {option.description}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {renderModeOptions()}
           </div>
         )}
+
+        {isModeMenuOpen &&
+          isMobileViewport &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              className="fixed inset-0 z-[110] flex items-end justify-center bg-black/45 backdrop-blur-xs"
+              onClick={() => setIsModeMenuOpen(false)}
+            >
+              <div
+                role="listbox"
+                aria-label="Selecionar modelo de repasse"
+                onClick={e => e.stopPropagation()}
+                className="w-full max-w-lg bg-surface border-t border-zinc-200 dark:border-zinc-800 rounded-t-3xl shadow-2xl overflow-hidden max-h-[82dvh] flex flex-col pb-[max(1rem,env(safe-area-inset-bottom))]"
+              >
+                <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700 mx-auto mt-2.5 mb-1 shrink-0" />
+                <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 shrink-0">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-text-secondary block">
+                      Modelo de Repasse
+                    </span>
+                    <span className="text-sm font-semibold text-text-primary">
+                      Escolha como calcular o repasse
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsModeMenuOpen(false)}
+                    className="p-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-text-secondary hover:text-text-primary cursor-pointer"
+                    aria-label="Fechar"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="overflow-y-auto flex-1">{renderModeOptions()}</div>
+              </div>
+            </div>,
+            document.body
+          )}
       </div>
 
       {/* Pool info banner for Global & Percentage distributions */}

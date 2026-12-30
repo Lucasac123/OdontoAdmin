@@ -750,8 +750,8 @@ const Laboratory = () => {
 
         {/* MODO KANBAN */}
         {viewMode === 'kanban' ? (
-          <div className="p-4 overflow-x-auto">
-            <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 min-w-[980px] xl:min-w-0">
+          <div className="p-3 sm:p-4 overflow-x-auto">
+            <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4 md:min-w-[780px] lg:min-w-[920px] xl:min-w-0">
               {LAB_STATUS_ORDER.map((colStatus) => {
                 const colJobs = filteredJobs.filter((j) => j.status === colStatus);
                 const colStyle = getKanbanColumnStyle(colStatus);

@@ -573,7 +573,7 @@ body {
   }
 
   .mobile-subdock-pad {
-    padding-bottom: 60px;
+    padding-bottom: 0px;
   }
 
   :root:has(input:focus, textarea:focus, [contenteditable="true"]:focus) .mobile-floating-dock:not([data-keep-visible="true"]) {
