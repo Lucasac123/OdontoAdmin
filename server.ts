@@ -451,6 +451,10 @@ process.on('uncaughtException', (err) => {
 
   app.get("/api/whatsapp-webhook", async (req, res) => {
     try {
+      if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 30_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const webReq = new Request(fullUrl, { method: 'GET' });
       const webRes = await whatsappWebhookGet(webReq);
@@ -466,6 +470,10 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/whatsapp-webhook", async (req, res) => {
     try {
+      if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 115_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -489,6 +497,10 @@ process.on('uncaughtException', (err) => {
 
   app.get("/api/whatsapp-reminders", async (req, res) => {
     try {
+      if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 60_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -508,6 +520,10 @@ process.on('uncaughtException', (err) => {
 
   app.post("/api/whatsapp-reminders", async (req, res) => {
     try {
+      if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 60_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get('host')}${req.originalUrl}`;
       const headers = new Headers();
       Object.entries(req.headers).forEach(([k, v]) => {
@@ -1286,10 +1302,21 @@ process.on('uncaughtException', (err) => {
   // =========================================================================
   app.post("/api/whatsapp-qr", async (req, res) => {
     try {
+      if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON && upstreamAiProxyOrigin) {
+        const proxied = await forwardToUpstreamProxy(req, res, { stream: false, timeoutMs: 45_000 });
+        if (proxied) return;
+      }
       const fullUrl = `${req.protocol}://${req.get("host")}${req.originalUrl}`;
+      const headers = new Headers();
+      Object.entries(req.headers).forEach(([k, v]) => {
+        if (typeof v === "string") headers.set(k, v);
+      });
+      if (!headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
       const webReq = new Request(fullUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(req.body || {}),
       });
       const webRes = await handleWhatsAppQrPost(webReq);
