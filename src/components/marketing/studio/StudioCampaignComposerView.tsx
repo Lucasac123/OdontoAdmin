@@ -147,7 +147,8 @@ const CampaignPostCanvasPreview: React.FC<{
   clinicProfile: ClinicProfile;
   availableAssets: StudioMediaAsset[];
   logoImage: HTMLImageElement | null;
-}> = ({ project, slideIndex, clinicProfile, availableAssets, logoImage }) => {
+  compact?: boolean;
+}> = ({ project, slideIndex, clinicProfile, availableAssets, logoImage, compact = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const formatCfg = useMemo(() => getFormatConfig(project.format), [project.format]);
 
@@ -177,6 +178,15 @@ const CampaignPostCanvasPreview: React.FC<{
       cancelled = true;
     };
   }, [project, slideIndex, clinicProfile, availableAssets, logoImage, formatCfg.width, formatCfg.height]);
+
+  if (compact) {
+    return (
+      <canvas
+        ref={canvasRef}
+        className="w-full h-full object-cover block"
+      />
+    );
+  }
 
   const aspectClass =
     project.format === 'story' || project.format === 'reels'
@@ -287,7 +297,35 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   const [canvaDesignsError, setCanvaDesignsError] = useState<string | null>(null);
   const [canvaSearchQuery, setCanvaSearchQuery] = useState('');
   const [importingCanvaDesignId, setImportingCanvaDesignId] = useState<string | null>(null);
+  const [canvaFetchLimit, setCanvaFetchLimit] = useState<number>(24);
+  const [canvaVisibleRows, setCanvaVisibleRows] = useState<number>(2);
+  const [canvaShowAll, setCanvaShowAll] = useState<boolean>(false);
+  const [odontoShowAll, setOdontoShowAll] = useState<boolean>(false);
+  const [odontoPage, setOdontoPage] = useState<number>(0);
+  const [shelfCols, setShelfCols] = useState<number>(() => {
+    if (typeof window === 'undefined') return 6;
+    const w = window.innerWidth;
+    if (w >= 1280) return 6;
+    if (w >= 1024) return 5;
+    if (w >= 768) return 4;
+    if (w >= 640) return 3;
+    return 2;
+  });
   const draftSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const computeCols = () => {
+      const w = window.innerWidth;
+      if (w >= 1280) return 6;
+      if (w >= 1024) return 5;
+      if (w >= 768) return 4;
+      if (w >= 640) return 3;
+      return 2;
+    };
+    const handleResize = () => setShelfCols(computeCols());
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // AI Skills state: @me_pergunte (/grill-me), @web_info, @web_image
   const [grillActive, setGrillActive] = useState(false);
@@ -395,6 +433,36 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
   const canvaPluginEnabled = enabledPlugins.includes('canva');
   const canvaConnected = Boolean(canvaStatus?.connected);
 
+  // Native OdontoAdmin arts (newest first, deduplicated across savedProjects + current drafts)
+  const odontoArts = useMemo(() => {
+    const byId = new Map<string, StudioProject>();
+    for (const p of savedProjects) {
+      if (!p.canvaDesignId) byId.set(p.id, p);
+    }
+    for (const p of draftPosts) {
+      if (!p.canvaDesignId) byId.set(p.id, p);
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      const aTs = new Date(a.updatedAt || a.createdAt || 0).getTime() || 0;
+      const bTs = new Date(b.updatedAt || b.createdAt || 0).getTime() || 0;
+      return bTs - aTs;
+    });
+  }, [savedProjects, draftPosts]);
+
+  const odontoTotalPages = Math.max(1, Math.ceil(odontoArts.length / shelfCols));
+
+  useEffect(() => {
+    if (odontoPage >= odontoTotalPages) {
+      setOdontoPage(Math.max(0, odontoTotalPages - 1));
+    }
+  }, [odontoPage, odontoTotalPages]);
+
+  const visibleOdontoArts = useMemo(() => {
+    if (odontoShowAll) return odontoArts;
+    const start = odontoPage * shelfCols;
+    return odontoArts.slice(start, start + shelfCols);
+  }, [odontoArts, odontoShowAll, odontoPage, shelfCols]);
+
   // Load user's Canva Brand Templates (Pro+) when Canva is connected & requested
   useEffect(() => {
     let cancelled = false;
@@ -410,13 +478,15 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
     };
   }, [canvaConnected, detectedPlugins.hasCanva, canvaTemplates.length]);
 
-  const loadUserCanvaDesigns = async (queryText?: string) => {
+  const loadUserCanvaDesigns = async (queryText?: string, limitOverride?: number) => {
     if (!canvaConnected) return;
+    const nextLimit = limitOverride ?? canvaFetchLimit;
     setLoadingCanvaDesigns(true);
     setCanvaDesignsError(null);
     try {
-      const items = await listCanvaDesigns(queryText, 12);
+      const items = await listCanvaDesigns(queryText, nextLimit);
       setCanvaDesigns(items);
+      setCanvaFetchLimit(nextLimit);
     } catch (err: any) {
       setCanvaDesignsError(
         err?.message || 'Não foi possível listar suas artes do Canva agora.'
@@ -431,14 +501,19 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
     if (!canvaConnected) {
       setCanvaDesigns([]);
       setCanvaDesignsError(null);
+      setCanvaVisibleRows(2);
+      setCanvaShowAll(false);
       return;
     }
     let cancelled = false;
     setLoadingCanvaDesigns(true);
     setCanvaDesignsError(null);
-    listCanvaDesigns(undefined, 12)
+    listCanvaDesigns(undefined, 24)
       .then((items) => {
-        if (!cancelled) setCanvaDesigns(items);
+        if (!cancelled) {
+          setCanvaDesigns(items);
+          setCanvaFetchLimit(24);
+        }
       })
       .catch((err: any) => {
         if (!cancelled) {
@@ -1974,7 +2049,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
       {draftPosts.length > 0 && (
         <div ref={draftSectionRef} className="space-y-4">
           {/* Batch Strategy Summary & Approval Bar */}
-          <div className="rounded-2xl border border-accent/25 bg-gradient-to-r from-amber-50/70 via-white to-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="rounded-2xl border border-accent/25 bg-gradient-to-r from-amber-50/70 via-surface to-surface dark:from-amber-950/25 dark:via-surface dark:to-surface p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 text-accent px-2.5 py-0.5 text-xs font-bold">
@@ -2541,216 +2616,531 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         </div>
       )}
 
-      {/* 3. EXISTING CANVA DESIGNS GALLERY (bottom of Campanha IA, only when Canva is connected) */}
-      {canvaConnected && (
-        <section className="rounded-2xl border border-border-subtle bg-surface p-4 sm:p-5 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                <Palette className="w-4 h-4" />
+      {/* 3A. ODONTOADMIN NATIVE ARTS GALLERY (1 compact shelf + prev/next arrows + Ver tudo) */}
+      {odontoArts.length > 0 && (
+        <section className="rounded-2xl border border-border-subtle bg-surface p-3.5 sm:p-4 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-accent/12 text-accent flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm sm:text-base font-bold text-text-primary">
-                    Suas artes no Canva
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-text-primary truncate">
+                    Artes criadas no OdontoAdmin
                   </h3>
-                  {canvaStatus?.displayName && (
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 truncate max-w-[180px]">
-                      {canvaStatus.displayName}
-                    </span>
-                  )}
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-bg text-text-secondary border border-border-subtle tabular-nums shrink-0">
+                    {odontoArts.length}
+                  </span>
                 </div>
-                <p className="text-xs text-text-secondary">
-                  Importe qualquer arte que você já criou no Canva direto para esta campanha ou abra para editar.
+                <p className="text-[11px] text-text-secondary hidden sm:block">
+                  Suas artes criadas diretamente no Estúdio — navegue pelas mais antigas ou abra para editar.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void loadUserCanvaDesigns(canvaSearchQuery);
-                }}
-                className="relative flex-1 sm:w-56"
-              >
-                <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={canvaSearchQuery}
-                  onChange={(e) => setCanvaSearchQuery(e.target.value)}
-                  placeholder="Buscar arte no Canva..."
-                  className="w-full rounded-xl border border-border-subtle bg-bg pl-8 pr-7 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:bg-surface focus:border-violet-400 focus:outline-none"
-                />
-                {canvaSearchQuery && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!odontoShowAll && (
+                <>
+                  {odontoTotalPages > 1 && (
+                    <span className="text-[11px] text-text-muted tabular-nums mr-1 hidden sm:inline">
+                      {odontoPage * shelfCols + 1}–{Math.min((odontoPage + 1) * shelfCols, odontoArts.length)} de {odontoArts.length}
+                    </span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => {
-                      setCanvaSearchQuery('');
-                      void loadUserCanvaDesigns('');
-                    }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
-                    title="Limpar busca"
+                    disabled={odontoPage <= 0}
+                    onClick={() => setOdontoPage((p) => Math.max(0, p - 1))}
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border-subtle bg-bg hover:bg-surface-raised text-text-primary disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    title="Voltar para artes mais recentes"
+                    aria-label="Voltar para artes mais recentes"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <ChevronLeft className="w-4 h-4" />
                   </button>
-                )}
-              </form>
+                  <button
+                    type="button"
+                    disabled={odontoPage >= odontoTotalPages - 1}
+                    onClick={() => setOdontoPage((p) => Math.min(odontoTotalPages - 1, p + 1))}
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border-subtle bg-bg hover:bg-surface-raised text-text-primary disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    title="Ver artes mais antigas"
+                    aria-label="Ver artes mais antigas"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+
               <button
                 type="button"
-                onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
-                disabled={loadingCanvaDesigns}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle bg-surface hover:bg-bg disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors shrink-0 cursor-pointer"
-                title="Atualizar lista de artes do Canva"
+                onClick={() => {
+                  setOdontoShowAll((prev) => !prev);
+                  setOdontoPage(0);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-accent hover:bg-accent/10 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingCanvaDesigns ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Atualizar</span>
+                {odontoShowAll ? 'Mostrar 1 prateleira' : 'Ver tudo'}
               </button>
             </div>
           </div>
 
-          {canvaDesignsError && (
-            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-3">
-              <span>{canvaDesignsError}</span>
-              <button
-                type="button"
-                onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
-                className="font-semibold underline shrink-0 cursor-pointer"
-              >
-                Tentar novamente
-              </button>
-            </div>
-          )}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
+            {visibleOdontoArts.map((art) => {
+              const inCurrentDraft = draftPosts.some((p) => p.id === art.id);
+              const exportedThumb =
+                Array.isArray(art.publishedMediaUrls) && art.publishedMediaUrls.length > 0
+                  ? art.publishedMediaUrls[0]
+                  : null;
+              const formattedDate = (() => {
+                const raw = art.updatedAt || art.createdAt;
+                if (!raw) return null;
+                const d = new Date(raw);
+                return Number.isNaN(d.getTime())
+                  ? null
+                  : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+              })();
+              const statusLabel =
+                art.publishStatus === 'published'
+                  ? 'Publicado'
+                  : art.publishStatus === 'scheduled'
+                    ? 'Agendado'
+                    : 'Rascunho';
+              const statusBadgeClass =
+                art.publishStatus === 'published'
+                  ? 'bg-emerald-600/85 text-white'
+                  : art.publishStatus === 'scheduled'
+                    ? 'bg-amber-600/85 text-white'
+                    : 'bg-stone-900/75 text-white';
 
-          {loadingCanvaDesigns && canvaDesigns.length === 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-              {Array.from({ length: 4 }).map((_, idx) => (
+              return (
                 <div
-                  key={idx}
-                  className="rounded-xl border border-border-subtle bg-bg overflow-hidden animate-pulse"
+                  key={art.id}
+                  className="group rounded-xl border border-border-subtle hover:border-accent/50 bg-surface overflow-hidden flex flex-col transition-all shadow-2xs hover:shadow-sm"
                 >
-                  <div className="aspect-[4/3] bg-surface-raised/70" />
-                  <div className="p-3 space-y-2">
-                    <div className="h-3.5 bg-surface-raised rounded w-3/4" />
-                    <div className="h-7 bg-surface-raised rounded-lg w-full" />
+                  <div
+                    onClick={() =>
+                      onEditPostInVisualEditor(art, (edited) => {
+                        updateDraftPosts((prev) =>
+                          prev.some((p) => p.id === edited.id)
+                            ? prev.map((p) => (p.id === edited.id ? edited : p))
+                            : prev
+                        );
+                      })
+                    }
+                    className="relative aspect-[4/3] bg-bg overflow-hidden flex items-center justify-center cursor-pointer"
+                  >
+                    {exportedThumb ? (
+                      <img
+                        src={exportedThumb}
+                        alt={art.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                      />
+                    ) : (
+                      <CampaignPostCanvasPreview
+                        project={art}
+                        slideIndex={0}
+                        clinicProfile={clinicProfile}
+                        availableAssets={availableAssets}
+                        logoImage={logoImage}
+                        compact
+                      />
+                    )}
+                    <span
+                      className={`absolute top-1.5 left-1.5 rounded-full text-[9px] font-semibold px-1.5 py-0.5 backdrop-blur-xs ${statusBadgeClass}`}
+                    >
+                      {statusLabel}
+                    </span>
+                    {art.scenes.length > 1 && (
+                      <span className="absolute top-1.5 right-1.5 rounded-full bg-stone-900/75 text-white text-[9px] font-semibold px-1.5 py-0.5 backdrop-blur-xs">
+                        {art.scenes.length} slides
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
+                    <div className="min-w-0">
+                      <p
+                        className="text-[11px] font-semibold text-text-primary truncate"
+                        title={art.title}
+                      >
+                        {art.title}
+                      </p>
+                      {formattedDate && (
+                        <p className="text-[10px] text-text-muted truncate">
+                          Editado em {formattedDate}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onEditPostInVisualEditor(art, (edited) => {
+                            updateDraftPosts((prev) =>
+                              prev.some((p) => p.id === edited.id)
+                                ? prev.map((p) => (p.id === edited.id ? edited : p))
+                                : prev
+                            );
+                          })
+                        }
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-border-subtle bg-bg hover:bg-surface-raised px-2 py-1 text-[10px] font-semibold text-text-primary transition-colors cursor-pointer"
+                        title="Abrir e editar esta arte no Estúdio"
+                      >
+                        <Pencil className="w-2.5 h-2.5" />
+                        Editar
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (inCurrentDraft) {
+                            draftSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            return;
+                          }
+                          if (draftPosts.length >= MAX_CAMPAIGN_POSTS) {
+                            setErrorText(`Limite de ${MAX_CAMPAIGN_POSTS} posts por campanha atingido.`);
+                            return;
+                          }
+                          const cloned: StudioProject = {
+                            ...art,
+                            id: createStudioId('camp'),
+                            publishStatus: 'draft',
+                            scheduledDate: undefined,
+                            updatedAt: new Date().toISOString(),
+                          };
+                          updateDraftPosts((prev) => [...prev, cloned]);
+                          draftSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className={`inline-flex items-center justify-center gap-0.5 rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                          inCurrentDraft
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30'
+                            : 'bg-accent hover:bg-accent-hover text-white'
+                        }`}
+                        title={
+                          inCurrentDraft
+                            ? 'Já está no lote atual'
+                            : 'Adicionar cópia desta arte ao lote atual'
+                        }
+                      >
+                        {inCurrentDraft ? (
+                          <>
+                            <Check className="w-2.5 h-2.5" />
+                            Lote
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-2.5 h-2.5" />
+                            Usar
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : canvaDesigns.length === 0 && !canvaDesignsError ? (
-            <div className="rounded-xl border border-dashed border-border-subtle bg-bg/60 px-4 py-8 text-center space-y-1.5">
-              <p className="text-xs font-semibold text-text-primary">
-                {canvaSearchQuery.trim()
-                  ? `Nenhuma arte encontrada para "${canvaSearchQuery.trim()}".`
-                  : 'Nenhuma arte recente encontrada na sua conta Canva.'}
-              </p>
-              <p className="text-[11px] text-text-secondary">
-                Crie um post usando <code className="font-semibold text-violet-700 dark:text-violet-300">@canva</code> acima ou salve uma arte na sua conta Canva e clique em Atualizar.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
-              {canvaDesigns.map((design) => {
-                const isImporting = importingCanvaDesignId === design.id;
-                const alreadyInDraft = draftPosts.some((p) => p.canvaDesignId === design.id);
-                const formattedDate = design.updatedAt
-                  ? (() => {
-                      const d = new Date(design.updatedAt);
-                      return Number.isNaN(d.getTime())
-                        ? null
-                        : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-                    })()
-                  : null;
-                return (
-                  <div
-                    key={design.id}
-                    className="group rounded-xl border border-border-subtle hover:border-violet-300 bg-surface overflow-hidden flex flex-col transition-all shadow-2xs hover:shadow-sm"
-                  >
-                    <div className="relative aspect-[4/3] bg-surface-raised overflow-hidden flex items-center justify-center">
-                      {design.thumbnailUrl ? (
-                        <img
-                          src={design.thumbnailUrl}
-                          alt={design.title}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-                        />
-                      ) : (
-                        <div className="flex flex-col items-center justify-center gap-1 text-text-muted">
-                          <Palette className="w-6 h-6 text-violet-400" />
-                          <span className="text-[10px] font-medium">Arte Canva</span>
-                        </div>
-                      )}
-                      {design.pageCount && design.pageCount > 1 && (
-                        <span className="absolute top-2 right-2 rounded-full bg-stone-900/75 text-white text-[10px] font-semibold px-2 py-0.5 backdrop-blur-xs">
-                          {design.pageCount} págs
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
-                      <div className="min-w-0">
-                        <p
-                          className="text-xs font-semibold text-text-primary truncate"
-                          title={design.title}
-                        >
-                          {design.title}
-                        </p>
-                        {formattedDate && (
-                          <p className="text-[10px] text-text-muted mt-0.5">
-                            Atualizado em {formattedDate}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={isImporting || Boolean(importingCanvaDesignId)}
-                          onClick={() => void handleImportCanvaDesignToCampaign(design)}
-                          className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
-                            alreadyInDraft
-                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
-                              : 'bg-violet-600 hover:bg-violet-700 text-white'
-                          }`}
-                          title="Importar esta arte do Canva para o lote da campanha"
-                        >
-                          {isImporting ? (
-                            <>
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                              Importando...
-                            </>
-                          ) : alreadyInDraft ? (
-                            <>
-                              <Check className="w-3 h-3" />
-                              Na campanha
-                            </>
-                          ) : (
-                            <>
-                              <Plus className="w-3 h-3" />
-                              Usar na campanha
-                            </>
-                          )}
-                        </button>
-                        {design.editUrl && (
-                          <a
-                            href={design.editUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border-subtle hover:border-violet-300 hover:bg-violet-50 text-text-secondary hover:text-violet-700 dark:text-violet-300 transition-colors shrink-0"
-                            title="Abrir e editar no Canva"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+              );
+            })}
+          </div>
         </section>
       )}
+
+      {/* 3B. EXISTING CANVA DESIGNS GALLERY (2 compact shelves + Ver tudo + Mostrar mais, Canva-style) */}
+      {canvaConnected && (() => {
+        const canvaDisplayLimit = canvaShowAll
+          ? canvaDesigns.length
+          : canvaVisibleRows * shelfCols;
+        const visibleCanvaDesigns = canvaDesigns.slice(0, canvaDisplayLimit);
+        const canExpandCanva =
+          !canvaShowAll &&
+          (canvaDesigns.length > canvaDisplayLimit ||
+            (canvaDesigns.length >= canvaFetchLimit && canvaFetchLimit < 50));
+        const isCanvaExpanded = canvaShowAll || canvaVisibleRows > 2;
+
+        const handleCanvaShowMore = async () => {
+          const nextRows = canvaVisibleRows + 2;
+          setCanvaVisibleRows(nextRows);
+          if (
+            nextRows * shelfCols > canvaDesigns.length &&
+            canvaDesigns.length >= canvaFetchLimit &&
+            canvaFetchLimit < 50
+          ) {
+            await loadUserCanvaDesigns(canvaSearchQuery, 50);
+          }
+        };
+
+        const handleCanvaToggleShowAll = async () => {
+          if (canvaShowAll) {
+            setCanvaShowAll(false);
+            setCanvaVisibleRows(2);
+            return;
+          }
+          setCanvaShowAll(true);
+          if (canvaDesigns.length >= canvaFetchLimit && canvaFetchLimit < 50) {
+            await loadUserCanvaDesigns(canvaSearchQuery, 50);
+          }
+        };
+
+        return (
+          <section className="rounded-2xl border border-border-subtle bg-surface p-3.5 sm:p-4 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Palette className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-text-primary">
+                      Suas artes no Canva
+                    </h3>
+                    {canvaStatus?.displayName && (
+                      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 truncate max-w-[160px]">
+                        {canvaStatus.displayName}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-text-secondary hidden sm:block">
+                    Importe qualquer arte do Canva direto para a campanha ou abra para editar.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setCanvaShowAll(false);
+                    setCanvaVisibleRows(2);
+                    void loadUserCanvaDesigns(canvaSearchQuery, 24);
+                  }}
+                  className="relative flex-1 sm:w-48"
+                >
+                  <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={canvaSearchQuery}
+                    onChange={(e) => setCanvaSearchQuery(e.target.value)}
+                    placeholder="Buscar no Canva..."
+                    className="w-full rounded-lg border border-border-subtle bg-bg pl-8 pr-7 py-1 text-xs text-text-primary placeholder:text-text-muted focus:bg-surface focus:border-violet-400 focus:outline-none"
+                  />
+                  {canvaSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCanvaSearchQuery('');
+                        setCanvaShowAll(false);
+                        setCanvaVisibleRows(2);
+                        void loadUserCanvaDesigns('', 24);
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
+                      title="Limpar busca"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </form>
+                <button
+                  type="button"
+                  onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
+                  disabled={loadingCanvaDesigns}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border-subtle bg-surface hover:bg-bg disabled:opacity-60 text-text-primary transition-colors shrink-0 cursor-pointer"
+                  title="Atualizar lista de artes do Canva"
+                  aria-label="Atualizar lista de artes do Canva"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingCanvaDesigns ? 'animate-spin' : ''}`} />
+                </button>
+                {canvaDesigns.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCanvaToggleShowAll()}
+                    disabled={loadingCanvaDesigns}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/15 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    {canvaShowAll ? 'Recolher' : 'Ver tudo'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {canvaDesignsError && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/35 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-3">
+                <span>{canvaDesignsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
+                  className="font-semibold underline shrink-0 cursor-pointer"
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            )}
+
+            {loadingCanvaDesigns && canvaDesigns.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
+                {Array.from({ length: shelfCols * 2 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-xl border border-border-subtle bg-bg overflow-hidden animate-pulse"
+                  >
+                    <div className="aspect-[4/3] bg-surface-raised/70" />
+                    <div className="p-2 space-y-1.5">
+                      <div className="h-3 bg-surface-raised rounded w-3/4" />
+                      <div className="h-6 bg-surface-raised rounded-lg w-full" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : canvaDesigns.length === 0 && !canvaDesignsError ? (
+              <div className="rounded-xl border border-dashed border-border-subtle bg-bg/60 px-4 py-6 text-center space-y-1">
+                <p className="text-xs font-semibold text-text-primary">
+                  {canvaSearchQuery.trim()
+                    ? `Nenhuma arte encontrada para "${canvaSearchQuery.trim()}".`
+                    : 'Nenhuma arte recente encontrada na sua conta Canva.'}
+                </p>
+                <p className="text-[11px] text-text-secondary">
+                  Crie um post usando <code className="font-semibold text-violet-700 dark:text-violet-300">@canva</code> acima ou salve uma arte na sua conta Canva e clique em Atualizar.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5">
+                  {visibleCanvaDesigns.map((design) => {
+                    const isImporting = importingCanvaDesignId === design.id;
+                    const alreadyInDraft = draftPosts.some((p) => p.canvaDesignId === design.id);
+                    const formattedDate = design.updatedAt
+                      ? (() => {
+                          const d = new Date(design.updatedAt);
+                          return Number.isNaN(d.getTime())
+                            ? null
+                            : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+                        })()
+                      : null;
+                    return (
+                      <div
+                        key={design.id}
+                        className="group rounded-xl border border-border-subtle hover:border-violet-300 dark:hover:border-violet-500/60 bg-surface overflow-hidden flex flex-col transition-all shadow-2xs hover:shadow-sm"
+                      >
+                        <div className="relative aspect-[4/3] bg-bg overflow-hidden flex items-center justify-center">
+                          {design.thumbnailUrl ? (
+                            <img
+                              src={design.thumbnailUrl}
+                              alt={design.title}
+                              loading="lazy"
+                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center justify-center gap-1 text-text-muted">
+                              <Palette className="w-5 h-5 text-violet-400" />
+                              <span className="text-[9px] font-medium">Arte Canva</span>
+                            </div>
+                          )}
+                          {design.pageCount && design.pageCount > 1 && (
+                            <span className="absolute top-1.5 right-1.5 rounded-full bg-stone-900/75 text-white text-[9px] font-semibold px-1.5 py-0.5 backdrop-blur-xs">
+                              {design.pageCount} págs
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-2 flex-1 flex flex-col justify-between gap-1.5">
+                          <div className="min-w-0">
+                            <p
+                              className="text-[11px] font-semibold text-text-primary truncate"
+                              title={design.title}
+                            >
+                              {design.title}
+                            </p>
+                            {formattedDate && (
+                              <p className="text-[10px] text-text-muted truncate">
+                                Editado em {formattedDate}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isImporting || Boolean(importingCanvaDesignId)}
+                              onClick={() => void handleImportCanvaDesignToCampaign(design)}
+                              className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                                alreadyInDraft
+                                  ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
+                                  : 'bg-violet-600 hover:bg-violet-700 text-white'
+                              }`}
+                              title="Importar esta arte do Canva para o lote da campanha"
+                            >
+                              {isImporting ? (
+                                <>
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                  Importando...
+                                </>
+                              ) : alreadyInDraft ? (
+                                <>
+                                  <Check className="w-2.5 h-2.5" />
+                                  Na campanha
+                                </>
+                              ) : (
+                                <>
+                                  <Plus className="w-2.5 h-2.5" />
+                                  Usar
+                                </>
+                              )}
+                            </button>
+                            {design.editUrl && (
+                              <a
+                                href={design.editUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center w-6 h-6 rounded-lg border border-border-subtle hover:border-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/15 text-text-secondary hover:text-violet-700 dark:hover:text-violet-300 transition-colors shrink-0"
+                                title="Abrir e editar no Canva"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Canva-style bottom "Mostrar mais" / "Mostrar menos" controls */}
+                {(canExpandCanva || (isCanvaExpanded && canvaDesigns.length > 2 * shelfCols)) && (
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    {canExpandCanva && (
+                      <button
+                        type="button"
+                        disabled={loadingCanvaDesigns}
+                        onClick={() => void handleCanvaShowMore()}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border-subtle bg-surface hover:bg-bg px-5 py-1.5 text-xs font-semibold text-text-primary shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {loadingCanvaDesigns ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Carregando...
+                          </>
+                        ) : (
+                          'Mostrar mais'
+                        )}
+                      </button>
+                    )}
+                    {isCanvaExpanded && canvaDesigns.length > 2 * shelfCols && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCanvaShowAll(false);
+                          setCanvaVisibleRows(2);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-bg transition-colors cursor-pointer"
+                      >
+                        Mostrar menos
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 };

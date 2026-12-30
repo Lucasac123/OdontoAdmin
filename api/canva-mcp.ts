@@ -559,7 +559,7 @@ export async function POST(request: Request) {
 
     if (action === 'list_designs') {
       const query = typeof body.query === 'string' && body.query.trim() ? body.query.trim() : '';
-      const limit = Math.min(24, Math.max(4, Number(body.limit) || 12));
+      const limit = Math.min(50, Math.max(4, Number(body.limit) || 24));
       let rawItems: any[] = [];
 
       const extractItems = (payload: any): any[] => {

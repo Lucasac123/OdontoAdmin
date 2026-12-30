@@ -35,6 +35,8 @@ const META_INSTAGRAM_SCOPES = [
   'pages_show_list',
   'pages_read_engagement',
   'business_management',
+  'whatsapp_business_management',
+  'whatsapp_business_messaging',
 ].join(',');
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -94,31 +96,218 @@ function resolveInstagramCallbackUrl(request: Request): string {
 function renderInstagramPopupHtml(
   ok: boolean,
   message: string,
-  username?: string
+  extra?: {
+    username?: string;
+    whatsappNumber?: string;
+    hasInstagram?: boolean;
+    hasWhatsApp?: boolean;
+  }
 ): string {
   const safeMsg = JSON.stringify(message);
-  const safeUser = JSON.stringify(username || '');
+  const safeUser = JSON.stringify(extra?.username || '');
+  const safeWa = JSON.stringify(extra?.whatsappNumber || '');
+  const hasInstagram = Boolean(extra?.hasInstagram);
+  const hasWhatsApp = Boolean(extra?.hasWhatsApp);
+  const heading = ok
+    ? hasWhatsApp && hasInstagram
+      ? 'Instagram e WhatsApp Oficial conectados!'
+      : hasWhatsApp
+        ? 'WhatsApp Oficial conectado com sucesso!'
+        : 'Instagram conectado com sucesso!'
+    : 'Não foi possível conectar a conta Meta';
   return `<!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8" /><title>Instagram · OdontoAdmin</title></head>
+<head><meta charset="utf-8" /><title>Meta · OdontoAdmin</title></head>
 <body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#faf7f2;color:#1c1917;">
-  <div style="max-width:440px;padding:28px;border-radius:16px;background:#fff;border:1px solid #e7e5e4;text-align:center;">
-    <h2 style="margin:0 0 8px;font-size:18px;">${ok ? 'Instagram conectado com sucesso!' : 'Não foi possível conectar o Instagram'}</h2>
+  <div style="max-width:460px;padding:28px;border-radius:16px;background:#fff;border:1px solid #e7e5e4;text-align:center;">
+    <h2 style="margin:0 0 8px;font-size:18px;">${heading}</h2>
     <p style="margin:0 0 18px;font-size:14px;color:#57534e;line-height:1.5;">${message.replace(/</g, '&lt;')}</p>
     <button onclick="window.close()" style="padding:10px 18px;border-radius:10px;border:none;background:#1c1917;color:#fff;font-weight:600;cursor:pointer;">Fechar janela</button>
   </div>
   <script>
     try {
       if (window.opener) {
-        window.opener.postMessage({ type: 'ODONTO_INSTAGRAM_AUTH', ok: ${ok ? 'true' : 'false'}, message: ${safeMsg}, username: ${safeUser} }, '*');
+        window.opener.postMessage({
+          type: 'ODONTO_INSTAGRAM_AUTH',
+          ok: ${ok ? 'true' : 'false'},
+          message: ${safeMsg},
+          username: ${safeUser},
+          whatsappNumber: ${safeWa},
+          hasInstagram: ${hasInstagram ? 'true' : 'false'},
+          hasWhatsApp: ${hasWhatsApp ? 'true' : 'false'}
+        }, '*');
       }
       if (${ok ? 'true' : 'false'}) {
-        setTimeout(() => window.close(), 1200);
+        setTimeout(() => window.close(), 1400);
       }
     } catch (e) {}
   </script>
 </body>
 </html>`;
+}
+
+interface DiscoveredMetaWhatsApp {
+  wabaId: string;
+  wabaName: string;
+  phoneNumberId: string;
+  displayPhoneNumber: string;
+  verifiedName: string;
+  webhookSubscribed: boolean;
+}
+
+async function discoverMetaWhatsAppAccount(
+  accessToken: string,
+  appId: string,
+  appSecret: string
+): Promise<DiscoveredMetaWhatsApp | null> {
+  type RawPhone = {
+    id?: string;
+    display_phone_number?: string;
+    verified_name?: string;
+  };
+  type RawWaba = {
+    id?: string;
+    name?: string;
+    phone_numbers?: { data?: RawPhone[] };
+  };
+
+  let pickedWabaId = '';
+  let pickedWabaName = '';
+  let pickedPhone: RawPhone | null = null;
+
+  const inspectWabas = (wabas?: RawWaba[]) => {
+    if (!Array.isArray(wabas)) return;
+    for (const waba of wabas) {
+      const phones = Array.isArray(waba?.phone_numbers?.data)
+        ? waba.phone_numbers.data
+        : [];
+      const firstPhone = phones.find((p) => p?.id);
+      if (waba?.id && firstPhone?.id) {
+        pickedWabaId = String(waba.id);
+        pickedWabaName = String(waba.name || '');
+        pickedPhone = firstPhone;
+        return;
+      }
+    }
+  };
+
+  // Strategy 1: Query user's Business Portfolios (owned + client WABAs)
+  try {
+    const bizParams = new URLSearchParams({
+      fields:
+        'id,name,owned_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name}},client_whatsapp_business_accounts{id,name,phone_numbers{id,display_phone_number,verified_name}}',
+      access_token: accessToken,
+    });
+    const bizRes = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/me/businesses?${bizParams.toString()}`
+    );
+    if (bizRes.ok) {
+      const bizJson = (await bizRes.json().catch(() => ({}))) as {
+        data?: Array<{
+          owned_whatsapp_business_accounts?: { data?: RawWaba[] };
+          client_whatsapp_business_accounts?: { data?: RawWaba[] };
+        }>;
+      };
+      const bizList = Array.isArray(bizJson.data) ? bizJson.data : [];
+      for (const biz of bizList) {
+        inspectWabas(biz?.owned_whatsapp_business_accounts?.data);
+        if (pickedPhone) break;
+        inspectWabas(biz?.client_whatsapp_business_accounts?.data);
+        if (pickedPhone) break;
+      }
+    }
+  } catch {
+    // Fall through to granular_scopes discovery
+  }
+
+  // Strategy 2: Inspect debug_token granular_scopes (critical for Facebook Login for Business)
+  if (!pickedPhone && appId && appSecret) {
+    try {
+      const debugParams = new URLSearchParams({
+        input_token: accessToken,
+        access_token: `${appId}|${appSecret}`,
+      });
+      const debugRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/debug_token?${debugParams.toString()}`
+      );
+      if (debugRes.ok) {
+        const debugJson = (await debugRes.json().catch(() => ({}))) as {
+          data?: {
+            granular_scopes?: Array<{
+              scope?: string;
+              target_ids?: string[];
+            }>;
+          };
+        };
+        const scopes = Array.isArray(debugJson?.data?.granular_scopes)
+          ? debugJson.data.granular_scopes
+          : [];
+        const wabaIds = new Set<string>();
+        for (const s of scopes) {
+          if (
+            (s?.scope === 'whatsapp_business_management' ||
+              s?.scope === 'whatsapp_business_messaging') &&
+            Array.isArray(s?.target_ids)
+          ) {
+            for (const tid of s.target_ids) {
+              if (tid) wabaIds.add(String(tid));
+            }
+          }
+        }
+        for (const wabaId of wabaIds) {
+          const wabaParams = new URLSearchParams({
+            fields: 'id,name,phone_numbers{id,display_phone_number,verified_name}',
+            access_token: accessToken,
+          });
+          const wabaRes = await fetch(
+            `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(wabaId)}?${wabaParams.toString()}`
+          );
+          if (wabaRes.ok) {
+            const wabaJson = (await wabaRes.json().catch(() => ({}))) as RawWaba;
+            inspectWabas([wabaJson]);
+            if (pickedPhone) break;
+          }
+        }
+      }
+    } catch {
+      // Optional fallback
+    }
+  }
+
+  if (!pickedWabaId || !pickedPhone?.id) {
+    return null;
+  }
+
+  // Subscribe app to this WABA's webhooks automatically
+  let webhookSubscribed = false;
+  try {
+    const subRes = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(pickedWabaId)}/subscribed_apps`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      }
+    );
+    if (subRes.ok) {
+      const subJson = (await subRes.json().catch(() => ({}))) as {
+        success?: boolean;
+      };
+      webhookSubscribed = subJson?.success !== false;
+    }
+  } catch {
+    webhookSubscribed = false;
+  }
+
+  return {
+    wabaId: pickedWabaId,
+    wabaName: pickedWabaName,
+    phoneNumberId: String(pickedPhone.id),
+    displayPhoneNumber: String(pickedPhone.display_phone_number || '').trim(),
+    verifiedName: String(pickedPhone.verified_name || '').trim(),
+    webhookSubscribed,
+  };
 }
 
 function buildMissingVercelEnvTemplate(status: {
@@ -330,40 +519,84 @@ export async function GET(request: Request) {
         }
       }
 
-      if (!igAccountId) {
+      // 4. Auto-discover WhatsApp Business Account (WABA) + Phone Number ID & subscribe webhooks
+      const discoveredWa = await discoverMetaWhatsAppAccount(
+        longLivedToken,
+        metaApp.appId,
+        metaApp.appSecret
+      );
+
+      if (!igAccountId && !discoveredWa) {
         return htmlResponse(
           renderInstagramPopupHtml(
             false,
-            'Nenhuma conta Instagram Profissional (Comercial ou Criador) vinculada a uma Página do Facebook foi encontrada neste login. No app do Instagram, mude para Conta Profissional e vincule à Página da clínica no Facebook, depois tente novamente.'
+            'Nenhuma conta comercial do Instagram ou conta do WhatsApp Business (Cloud API) foi encontrada neste login da Meta. Verifique se o Portfólio Empresarial e as permissões de Instagram/WhatsApp foram selecionados na tela da Meta e tente novamente.'
           ),
           400
         );
       }
 
+      const existingIntegrations = await loadClinicIntegrations(stateData.uid).catch(
+        () => null
+      );
+      const savePatch: Partial<MarketingIntegrationDoc> = {};
+
+      if (igAccountId) {
+        savePatch.instagramMeta = {
+          instagramAccountId: igAccountId,
+          facebookPageId: fbPageId,
+          username,
+          accessTokenEnc: encryptSecret(bestToken),
+        };
+      }
+
+      if (discoveredWa) {
+        const prevMetaWa = existingIntegrations?.metaWhatsApp || {};
+        savePatch.metaWhatsApp = {
+          ...prevMetaWa,
+          phoneNumberId: discoveredWa.phoneNumberId,
+          wabaId: discoveredWa.wabaId,
+          wabaName: discoveredWa.wabaName,
+          displayPhoneNumber: discoveredWa.displayPhoneNumber,
+          verifiedName: discoveredWa.verifiedName,
+          webhookSubscribed: discoveredWa.webhookSubscribed,
+          accessTokenEnc: encryptSecret(longLivedToken),
+        };
+      }
+
       try {
-        await saveClinicIntegrations(stateData.uid, {
-          instagramMeta: {
-            instagramAccountId: igAccountId,
-            facebookPageId: fbPageId,
-            username,
-            accessTokenEnc: encryptSecret(bestToken),
-          },
-        });
+        await saveClinicIntegrations(stateData.uid, savePatch);
       } catch (saveErr: any) {
         return htmlResponse(
           renderInstagramPopupHtml(
             false,
-            `A Meta autorizou a conta ${username ? `@${username}` : igAccountId}, mas houve erro ao salvar no servidor: ${saveErr?.message || 'erro interno'}`
+            `A Meta autorizou a conta, mas houve erro ao salvar no servidor: ${saveErr?.message || 'erro interno'}`
           ),
           500
         );
       }
 
+      const connectedParts: string[] = [];
+      if (igAccountId) {
+        connectedParts.push(`Instagram ${username ? `@${username}` : igAccountId}`);
+      }
+      if (discoveredWa) {
+        const waLabel =
+          discoveredWa.displayPhoneNumber || discoveredWa.phoneNumberId;
+        connectedParts.push(`WhatsApp Oficial (${waLabel})`);
+      }
+
       return htmlResponse(
         renderInstagramPopupHtml(
           true,
-          `Conta ${username ? `@${username}` : igAccountId} conectada! Agora o Estúdio pode publicar e agendar seus posts automaticamente.`,
-          username
+          `${connectedParts.join(' e ')} conectado${connectedParts.length > 1 ? 's' : ''}! A clínica já está pronta para usar ${discoveredWa ? 'o Atendente IA e ' : ''}o Estúdio de Marketing.`,
+          {
+            username,
+            whatsappNumber:
+              discoveredWa?.displayPhoneNumber || discoveredWa?.phoneNumberId || '',
+            hasInstagram: Boolean(igAccountId),
+            hasWhatsApp: Boolean(discoveredWa),
+          }
         )
       );
     }
@@ -470,6 +703,7 @@ export async function GET(request: Request) {
     const webhookUrls = {
       evolution: `${origin}/api/whatsapp-webhook?dentistId=${encodeURIComponent(uid)}&provider=evolution${secretQuery}`,
       meta: `${origin}/api/whatsapp-webhook?dentistId=${encodeURIComponent(uid)}&provider=meta${secretQuery}`,
+      metaGlobal: `${origin}/api/whatsapp-webhook`,
       zapi: `${origin}/api/whatsapp-webhook?dentistId=${encodeURIComponent(uid)}&provider=zapi${secretQuery}`,
     };
     const cronSecretForUrl =
@@ -551,6 +785,11 @@ export async function GET(request: Request) {
           ready: waCreds.meta.ready,
           source: waCreds.meta.source,
           phoneNumberId: waCreds.meta.phoneNumberId,
+          wabaId: waCreds.meta.wabaId,
+          wabaName: waCreds.meta.wabaName,
+          displayPhoneNumber: waCreds.meta.displayPhoneNumber,
+          verifiedName: waCreds.meta.verifiedName,
+          webhookSubscribed: waCreds.meta.webhookSubscribed,
           accessTokenMasked: maskSecret(waCreds.meta.accessToken),
           verifyTokenMasked: maskSecret(waCreds.meta.verifyToken),
         },
@@ -636,6 +875,19 @@ export async function POST(request: Request) {
       return jsonResponse({ ok: true, connected: false });
     }
 
+    if (action === 'disconnect_meta_whatsapp') {
+      await saveClinicIntegrations(uid, { metaWhatsApp: {} });
+      return jsonResponse({ ok: true, connected: false });
+    }
+
+    if (action === 'disconnect_meta_all') {
+      await saveClinicIntegrations(uid, {
+        instagramMeta: {},
+        metaWhatsApp: {},
+      });
+      return jsonResponse({ ok: true, connected: false });
+    }
+
     if (action === 'save') {
       if (!isFirestoreAdminConfigured()) {
         return jsonResponse(
@@ -698,6 +950,7 @@ export async function POST(request: Request) {
               ? body.metaWhatsApp.verifyToken.trim()
               : '';
           patch.metaWhatsApp = {
+            ...prev,
             phoneNumberId: nextPhoneId || '',
             accessTokenEnc: rawToken
               ? encryptSecret(rawToken)

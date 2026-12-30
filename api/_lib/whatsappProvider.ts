@@ -9,6 +9,7 @@ export interface IncomingWhatsAppMessage {
   text: string;
   mediaType?: 'audio' | 'image' | 'document' | 'sticker';
   messageId?: string;
+  phoneNumberId?: string;
   isFromMe?: boolean;
 }
 
@@ -83,6 +84,9 @@ export function parseIncomingWebhook(
     if (!text.trim()) return null;
 
     const senderName = value?.contacts?.[0]?.profile?.name;
+    const phoneNumberId = value?.metadata?.phone_number_id
+      ? String(value.metadata.phone_number_id).trim()
+      : undefined;
     return {
       provider: 'meta',
       fromPhone,
@@ -90,6 +94,7 @@ export function parseIncomingWebhook(
       text: String(text).trim(),
       ...(mediaType ? { mediaType } : {}),
       messageId: msg.id ? String(msg.id) : undefined,
+      ...(phoneNumberId ? { phoneNumberId } : {}),
       isFromMe: false,
     };
   }

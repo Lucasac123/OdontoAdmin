@@ -10,6 +10,7 @@ test('parseIncomingWebhook parses Meta Cloud API text, audio, and image with cap
         changes: [
           {
             value: {
+              metadata: { phone_number_id: '1508712558996439' },
               contacts: [{ profile: { name: 'Ana Paula' } }],
               messages: [
                 {
@@ -30,6 +31,7 @@ test('parseIncomingWebhook parses Meta Cloud API text, audio, and image with cap
   assert.equal(textMsg?.senderName, 'Ana Paula');
   assert.equal(textMsg?.text, 'Quero agendar limpeza');
   assert.equal(textMsg?.messageId, 'wamid.123');
+  assert.equal(textMsg?.phoneNumberId, '1508712558996439');
   assert.equal(textMsg?.mediaType, undefined);
 
   const audioMsg = parseIncomingWebhook({

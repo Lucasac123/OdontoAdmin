@@ -2,6 +2,7 @@ import * as crypto from 'node:crypto';
 import { sanitizeEnvValue } from './envKeys.js';
 import {
   fsGetDoc,
+  fsQueryByField,
   fsSetDoc,
   isFirestoreAdminConfigured,
 } from './firestoreRest.js';
@@ -17,9 +18,18 @@ export interface MarketingIntegrationDoc {
   };
   metaWhatsApp?: {
     phoneNumberId?: string;
+    wabaId?: string;
+    wabaName?: string;
+    displayPhoneNumber?: string;
+    verifiedName?: string;
+    webhookSubscribed?: boolean;
     accessTokenEnc?: string;
     verifyTokenEnc?: string;
   };
+  /** Top-level indexed fields for zero-config global Meta webhook routing */
+  metaWhatsAppPhoneNumberId?: string;
+  metaInstagramAccountId?: string;
+  metaFacebookPageId?: string;
   zapi?: {
     instanceId?: string;
     tokenEnc?: string;
@@ -62,6 +72,11 @@ export interface ResolvedWhatsAppCredentials {
   };
   meta: {
     phoneNumberId: string;
+    wabaId: string;
+    wabaName: string;
+    displayPhoneNumber: string;
+    verifiedName: string;
+    webhookSubscribed: boolean;
     accessToken: string;
     verifyToken: string;
     ready: boolean;
@@ -199,16 +214,113 @@ export async function saveClinicIntegrations(
       'FIREBASE_SERVICE_ACCOUNT_JSON não configurado na Vercel. Adicione a conta de serviço para salvar credenciais no app.'
     );
   }
+  const normalizedPatch: Partial<MarketingIntegrationDoc> = { ...patch };
+  if (patch.metaWhatsApp !== undefined) {
+    normalizedPatch.metaWhatsAppPhoneNumberId = (
+      patch.metaWhatsApp?.phoneNumberId || ''
+    ).trim();
+  }
+  if (patch.instagramMeta !== undefined) {
+    normalizedPatch.metaInstagramAccountId = (
+      patch.instagramMeta?.instagramAccountId || ''
+    ).trim();
+    normalizedPatch.metaFacebookPageId = (
+      patch.instagramMeta?.facebookPageId || ''
+    ).trim();
+  }
+
   await fsSetDoc(
     COLLECTION,
     cleanId,
     {
-      ...patch,
+      ...normalizedPatch,
       dentistId: cleanId,
       updatedAt: new Date().toISOString(),
     },
     true
   );
+}
+
+export async function findDentistIdByMetaIdentifiers(params: {
+  phoneNumberId?: string;
+  instagramAccountId?: string;
+  facebookPageId?: string;
+}): Promise<string> {
+  if (!isFirestoreAdminConfigured()) return '';
+
+  const cleanPhoneId = (params.phoneNumberId || '').trim();
+  if (cleanPhoneId) {
+    try {
+      const byTopLevel = await fsQueryByField<MarketingIntegrationDoc>(
+        COLLECTION,
+        'metaWhatsAppPhoneNumberId',
+        cleanPhoneId
+      );
+      if (byTopLevel[0]?.dentistId || byTopLevel[0]?.id) {
+        return byTopLevel[0].dentistId || byTopLevel[0].id;
+      }
+      const byNested = await fsQueryByField<MarketingIntegrationDoc>(
+        COLLECTION,
+        'metaWhatsApp.phoneNumberId',
+        cleanPhoneId
+      );
+      if (byNested[0]?.dentistId || byNested[0]?.id) {
+        return byNested[0].dentistId || byNested[0].id;
+      }
+    } catch (err) {
+      console.warn('[marketingSecrets] Failed phoneNumberId lookup:', err);
+    }
+  }
+
+  const cleanIgId = (params.instagramAccountId || '').trim();
+  if (cleanIgId) {
+    try {
+      const byIgTop = await fsQueryByField<MarketingIntegrationDoc>(
+        COLLECTION,
+        'metaInstagramAccountId',
+        cleanIgId
+      );
+      if (byIgTop[0]?.dentistId || byIgTop[0]?.id) {
+        return byIgTop[0].dentistId || byIgTop[0].id;
+      }
+      const byIgNested = await fsQueryByField<MarketingIntegrationDoc>(
+        COLLECTION,
+        'instagramMeta.instagramAccountId',
+        cleanIgId
+      );
+      if (byIgNested[0]?.dentistId || byIgNested[0]?.id) {
+        return byIgNested[0].dentistId || byIgNested[0].id;
+      }
+    } catch (err) {
+      console.warn('[marketingSecrets] Failed instagramAccountId lookup:', err);
+    }
+  }
+
+  const cleanFbId = (params.facebookPageId || '').trim();
+  if (cleanFbId) {
+    try {
+      const byFbTop = await fsQueryByField<MarketingIntegrationDoc>(
+        COLLECTION,
+        'metaFacebookPageId',
+        cleanFbId
+      );
+      if (byFbTop[0]?.dentistId || byFbTop[0]?.id) {
+        return byFbTop[0].dentistId || byFbTop[0].id;
+      }
+      const byFbNested = await fsQueryByField<MarketingIntegrationDoc>(
+        COLLECTION,
+        'instagramMeta.facebookPageId',
+        cleanFbId
+      );
+      if (byFbNested[0]?.dentistId || byFbNested[0]?.id) {
+        return byFbNested[0].dentistId || byFbNested[0].id;
+      }
+    } catch (err) {
+      console.warn('[marketingSecrets] Failed facebookPageId lookup:', err);
+    }
+  }
+
+  return '';
 }
 
 export function resolveWhatsAppCredentialsFromDoc(
@@ -241,6 +353,11 @@ export function resolveWhatsAppCredentialsFromDoc(
 
   // Meta WhatsApp Cloud API
   const appMetaPhone = (doc?.metaWhatsApp?.phoneNumberId || '').trim();
+  const appMetaWabaId = (doc?.metaWhatsApp?.wabaId || '').trim();
+  const appMetaWabaName = (doc?.metaWhatsApp?.wabaName || '').trim();
+  const appMetaDisplayPhone = (doc?.metaWhatsApp?.displayPhoneNumber || '').trim();
+  const appMetaVerifiedName = (doc?.metaWhatsApp?.verifiedName || '').trim();
+  const appMetaWebhookSubscribed = Boolean(doc?.metaWhatsApp?.webhookSubscribed);
   const appMetaToken = decryptSecret(doc?.metaWhatsApp?.accessTokenEnc, env);
   const appMetaVerify = decryptSecret(doc?.metaWhatsApp?.verifyTokenEnc, env);
 
@@ -307,6 +424,11 @@ export function resolveWhatsAppCredentialsFromDoc(
     },
     meta: {
       phoneNumberId: metaPhone,
+      wabaId: appMetaWabaId,
+      wabaName: appMetaWabaName,
+      displayPhoneNumber: appMetaDisplayPhone,
+      verifiedName: appMetaVerifiedName,
+      webhookSubscribed: appMetaWebhookSubscribed,
       accessToken: metaToken,
       verifyToken: metaVerify,
       ready: metaReady,

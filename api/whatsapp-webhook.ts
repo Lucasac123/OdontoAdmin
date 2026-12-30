@@ -1,3 +1,4 @@
+import * as crypto from 'node:crypto';
 import type {
   Appointment,
   Patient,
@@ -30,8 +31,12 @@ import { runWhatsAppAiAgent } from './_lib/whatsappAiAgent.js';
 import { handleWhatsAppQrPost } from './_lib/whatsappQr.js';
 import { hasServerGeminiKey, sanitizeEnvValue } from './_lib/envKeys.js';
 import {
+  findDentistIdByMetaIdentifiers,
   isEncryptionConfigured,
+  loadClinicIntegrations,
+  resolveSocialCredentialsFromDoc,
   resolveWhatsAppCredentials,
+  resolveWhatsAppCredentialsFromDoc,
 } from './_lib/marketingSecrets.js';
 
 export const maxDuration = 120;
@@ -44,6 +49,31 @@ function jsonResponse(data: unknown, status = 200) {
       'Cache-Control': 'no-store',
     },
   });
+}
+
+function verifyMetaHubSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  appSecret: string
+): 'valid' | 'invalid' | 'missing' {
+  const sig = (signatureHeader || '').trim();
+  if (!sig) return 'missing';
+  if (!appSecret || !sig.startsWith('sha256=')) return 'invalid';
+  const expectedHex = crypto
+    .createHmac('sha256', appSecret)
+    .update(rawBody, 'utf8')
+    .digest('hex');
+  const receivedHex = sig.slice('sha256='.length).trim().toLowerCase();
+  if (expectedHex.length !== receivedHex.length) return 'invalid';
+  try {
+    const ok = crypto.timingSafeEqual(
+      Buffer.from(expectedHex, 'hex'),
+      Buffer.from(receivedHex, 'hex')
+    );
+    return ok ? 'valid' : 'invalid';
+  } catch {
+    return 'invalid';
+  }
 }
 
 function detectTrackingOriginFromText(text: string): {
@@ -65,20 +95,31 @@ function detectTrackingOriginFromText(text: string): {
 
 function parseInstagramDirectWebhook(body: any): {
   senderId: string;
+  recipientAccountId?: string;
   text: string;
   messageId?: string;
   isEcho: boolean;
 } | null {
   if (body?.object !== 'instagram' || !Array.isArray(body?.entry)) return null;
   for (const entry of body.entry) {
+    const entryId = entry?.id ? String(entry.id).trim() : undefined;
     const messaging = Array.isArray(entry?.messaging) ? entry.messaging : [];
     for (const evt of messaging) {
       const senderId = String(evt?.sender?.id || '').trim();
+      const recipientId = evt?.recipient?.id
+        ? String(evt.recipient.id).trim()
+        : entryId;
       const text = String(evt?.message?.text || '').trim();
       const messageId = evt?.message?.mid ? String(evt.message.mid) : undefined;
       const isEcho = Boolean(evt?.message?.is_echo);
       if (senderId && text) {
-        return { senderId, text, messageId, isEcho };
+        return {
+          senderId,
+          recipientAccountId: recipientId || entryId,
+          text,
+          messageId,
+          isEcho,
+        };
       }
     }
   }
@@ -94,7 +135,7 @@ async function sendInstagramDirectReply(
     return { ok: false, error: 'Token Meta/Instagram não configurado.' };
   }
   try {
-    const res = await fetch('https://graph.facebook.com/v21.0/me/messages', {
+    const res = await fetch('https://graph.facebook.com/v22.0/me/messages', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -177,9 +218,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const body = await request.json().catch(() => null);
+    const rawBody = await request.text();
+    let body: any = null;
+    try {
+      body = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      body = null;
+    }
     if (!body) {
       return jsonResponse({ error: 'Payload JSON inválido.' }, 400);
+    }
+
+    const metaAppSecret = sanitizeEnvValue(process.env.META_APP_SECRET);
+    const metaSigStatus = verifyMetaHubSignature(
+      rawBody,
+      request.headers.get('x-hub-signature-256'),
+      metaAppSecret
+    );
+    if (metaSigStatus === 'invalid' && metaAppSecret) {
+      return jsonResponse({ error: 'Assinatura Meta inválida.' }, 401);
     }
 
     const providerHint = (url.searchParams.get('provider') || undefined) as
@@ -195,6 +252,7 @@ export async function POST(request: Request) {
           senderName: `Instagram ${igDirect.senderId.slice(-4)}`,
           text: igDirect.text,
           messageId: igDirect.messageId,
+          phoneNumberId: undefined,
           mediaType: undefined,
           isFromMe: igDirect.isEcho,
         }
@@ -213,23 +271,32 @@ export async function POST(request: Request) {
       );
     }
 
-    const dentistId = (
-      url.searchParams.get('dentistId') ||
-      process.env.WHATSAPP_DEFAULT_DENTIST_ID ||
-      ''
-    ).trim();
+    let dentistId = (url.searchParams.get('dentistId') || '').trim();
+    if (!dentistId && (incoming.phoneNumberId || igDirect?.recipientAccountId)) {
+      dentistId = await findDentistIdByMetaIdentifiers({
+        phoneNumberId: incoming.phoneNumberId,
+        instagramAccountId: igDirect?.recipientAccountId,
+        facebookPageId: igDirect?.recipientAccountId,
+      });
+    }
+    if (!dentistId) {
+      dentistId = sanitizeEnvValue(process.env.WHATSAPP_DEFAULT_DENTIST_ID);
+    }
 
     if (!dentistId) {
       return jsonResponse(
         {
           error:
-            'Parâmetro dentistId ausente na URL do webhook e WHATSAPP_DEFAULT_DENTIST_ID não definido.',
+            'Nenhuma clínica encontrada para este webhook (informe dentistId na URL ou conecte o número via Meta Cloud API no painel).',
         },
         400
       );
     }
 
-    const userDoc = await fsGetDoc<Record<string, any>>('users', dentistId);
+    const [userDoc, integrationDoc] = await Promise.all([
+      fsGetDoc<Record<string, any>>('users', dentistId),
+      loadClinicIntegrations(dentistId),
+    ]);
     const mergedBotConfig: WhatsAppBotConfig = mergeWhatsAppBotConfig(
       userDoc?.whatsappBotConfig
     );
@@ -239,19 +306,25 @@ export async function POST(request: Request) {
       mergedBotConfig,
       buildCentralAiConfig({ clinicProfile: userDoc as any, whatsAppConfig: mergedBotConfig })
     );
-    const resolvedCreds = await resolveWhatsAppCredentials(
-      dentistId,
+    const resolvedCreds = resolveWhatsAppCredentialsFromDoc(
+      integrationDoc,
+      process.env,
       botConfig.webhookSecret
     );
+    const socialCreds = resolveSocialCredentialsFromDoc(integrationDoc, process.env);
 
-    // Optional shared secret validation
+    // Validate shared secret unless request was cryptographically signed by Meta
     const suppliedSecret = (
       url.searchParams.get('secret') ||
       request.headers.get('x-webhook-secret') ||
       ''
     ).trim();
     const expectedSecret = resolvedCreds.webhookSecret;
-    if (expectedSecret && suppliedSecret !== expectedSecret) {
+    if (
+      metaSigStatus !== 'valid' &&
+      expectedSecret &&
+      suppliedSecret !== expectedSecret
+    ) {
       return jsonResponse({ error: 'Webhook secret inválido.' }, 401);
     }
 
@@ -318,6 +391,17 @@ export async function POST(request: Request) {
       });
     }
 
+    const resolveOutboundProvider = (): WhatsAppProviderType => {
+      if (incoming.provider === 'meta' && resolvedCreds.meta.ready) return 'meta';
+      if (incoming.provider === 'evolution' && resolvedCreds.evolution.ready) return 'evolution';
+      if (incoming.provider === 'zapi' && resolvedCreds.zapi.ready) return 'zapi';
+      return botConfig.provider || incoming.provider;
+    };
+    const instagramReplyToken =
+      socialCreds.accessToken ||
+      resolvedCreds.meta.accessToken ||
+      sanitizeEnvValue(process.env.META_PAGE_ACCESS_TOKEN);
+
     // Check explicit handoff keywords before calling AI
     const matchedKeyword = matchesHandoffKeyword(
       incoming.text,
@@ -326,12 +410,12 @@ export async function POST(request: Request) {
     if (matchedKeyword) {
       const handoffReply =
         'Entendi! Para cuidar disso com toda atenção, encaminhei sua mensagem para nossa equipe de atendimento. Em instantes alguém da clínica continuará por aqui.';
-      const activeProvider = botConfig.provider || incoming.provider;
+      const activeProvider = resolveOutboundProvider();
       const sendRes = isInstagramChannel && igDirect
         ? await sendInstagramDirectReply(
             igDirect.senderId,
             handoffReply,
-            resolvedCreds.meta.accessToken || sanitizeEnvValue(process.env.META_PAGE_ACCESS_TOKEN)
+            instagramReplyToken
           )
         : await sendWhatsAppReply(
             activeProvider,
@@ -407,12 +491,12 @@ export async function POST(request: Request) {
       verbalIdentity: userDoc?.marketingStudioBrandKit?.verbalIdentity,
     });
 
-    const activeProvider = botConfig.provider || incoming.provider;
+    const activeProvider = resolveOutboundProvider();
     const sendRes = isInstagramChannel && igDirect
       ? await sendInstagramDirectReply(
           igDirect.senderId,
           agentResult.replyText,
-          resolvedCreds.meta.accessToken || sanitizeEnvValue(process.env.META_PAGE_ACCESS_TOKEN)
+          instagramReplyToken
         )
       : await sendWhatsAppReply(
           activeProvider,

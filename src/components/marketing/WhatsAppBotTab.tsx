@@ -15,12 +15,8 @@ import {
   Bell,
   Bot,
   CalendarCheck,
-  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Clock,
-  Copy,
   Inbox,
   KeyRound,
   Loader2,
@@ -65,7 +61,6 @@ import {
   WeekdayKey,
 } from '../../utils/whatsappScheduling';
 import { runWhatsAppBotSimulationTurn } from '../../services/whatsappBotSimulator';
-import { MarketingIntegrationsWizard } from './MarketingIntegrationsWizard';
 import { QuickChannelConnectCard } from './QuickChannelConnectCard';
 
 interface WhatsAppBotTabProps {
@@ -129,8 +124,6 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-  const [copiedCronUrl, setCopiedCronUrl] = useState(false);
-  const [showCronPanel, setShowCronPanel] = useState(false);
 
   // Live connection test state
   const [testPhone, setTestPhone] = useState('');
@@ -201,7 +194,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
       ? 'meta'
       : draft.provider === 'zapi'
         ? 'zapi'
-        : 'evolution';
+        : serverHealth.providers?.metaReady && !serverHealth.providers?.evolutionReady
+          ? 'meta'
+          : 'evolution';
   const remindersDraft = draft.reminders || DEFAULT_WHATSAPP_REMINDERS_CONFIG;
   const automationsDraft = draft.automations || DEFAULT_WHATSAPP_AUTOMATIONS_CONFIG;
 
@@ -345,27 +340,6 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
     );
     return () => unsubscribe();
   }, [userId]);
-
-  const cronReminderUrl = useMemo(() => {
-    const origin =
-      typeof window !== 'undefined'
-        ? window.location.origin
-        : 'https://seu-dominio.vercel.app';
-    const secretValue = draft.webhookSecret?.trim() || 'SEU_SEGREDO_AQUI';
-    return `${origin}/api/whatsapp-reminders?dentistId=${encodeURIComponent(
-      userId
-    )}&secret=${encodeURIComponent(secretValue)}`;
-  }, [userId, draft.webhookSecret]);
-
-  const handleCopyCronUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(cronReminderUrl);
-      setCopiedCronUrl(true);
-      setTimeout(() => setCopiedCronUrl(false), 2000);
-    } catch {
-      // Ignore clipboard failures
-    }
-  };
 
   const handleSendLiveTest = async () => {
     const digits = testPhone.replace(/\D/g, '');
@@ -1965,7 +1939,7 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
         </div>
       )}
 
-      {/* VIEW 4: CONNECTIONS & TECHNICAL DIAGNOSTICS */}
+      {/* VIEW 4: CONNECTIONS */}
       {subView === 'connections' && (
         <div className="space-y-5">
           <QuickChannelConnectCard
@@ -2000,148 +1974,56 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
             }}
           />
 
-          <details className="bg-surface border border-border-subtle rounded-xl">
-            <summary className="px-4 py-3 text-xs font-medium text-text-secondary hover:text-text-primary cursor-pointer select-none flex items-center justify-between">
-              <span>Configuração técnica / manual (webhooks, tokens e provedores avançados)</span>
-              <span className="text-[11px] text-text-muted">Expandir</span>
-            </summary>
-            <div className="p-4 pt-0 border-t border-border-subtle">
-              <div className="pt-4">
-                <MarketingIntegrationsWizard
-                  userId={userId}
-                  activeProvider={activeFreeProvider}
-                  enabled={draft.enabled}
-                  webhookSecretDraft={draft.webhookSecret || ''}
-                  onChangeProvider={(provider) =>
-                    setDraft((prev) => ({ ...prev, provider }))
-                  }
-                  onToggleEnabled={(enabled) =>
-                    setDraft((prev) => ({ ...prev, enabled }))
-                  }
-                  onChangeWebhookSecret={(webhookSecret) =>
-                    setDraft((prev) => ({ ...prev, webhookSecret }))
-                  }
-                  onHealthUpdate={(h) =>
-                    setServerHealth({
-                      loading: false,
-                      firestoreAdminReady: h.firestoreAdminReady,
-                      geminiReady: h.geminiReady,
-                      providers: {
-                        evolutionReady: h.evolutionReady,
-                        metaReady: h.metaReady,
-                        zapiReady: h.zapiReady,
-                      },
-                      cronSecretConfigured: h.cronSecretConfigured,
-                    })
-                  }
-                />
-              </div>
+          {/* LIVE WHATSAPP SEND TEST */}
+          <section className="bg-surface p-5 rounded-xl border border-border-subtle space-y-3">
+            <div>
+              <h3 className="text-sm font-medium text-text-primary">
+                Teste de envio real no celular
+              </h3>
+              <p className="text-xs text-text-secondary mt-0.5">
+                Valide a entrega via{' '}
+                {activeFreeProvider === 'meta'
+                  ? 'Meta Cloud API (WhatsApp Oficial)'
+                  : activeFreeProvider === 'zapi'
+                    ? 'Z-API'
+                    : 'Evolution API'}
+              </p>
             </div>
-          </details>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* LIVE WHATSAPP SEND TEST */}
-            <section className="bg-surface p-5 rounded-xl border border-border-subtle space-y-3">
-              <div>
-                <h3 className="text-sm font-medium text-text-primary">
-                  Teste de envio real no celular
-                </h3>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Valide a entrega via{' '}
-                  {activeFreeProvider === 'meta'
-                    ? 'Meta Cloud API'
-                    : activeFreeProvider === 'zapi'
-                      ? 'Z-API'
-                      : 'Evolution API'}
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="tel"
-                  value={testPhone}
-                  onChange={(e) => setTestPhone(e.target.value)}
-                  placeholder="DDD + número (ex: 11999887766)"
-                  className="flex-1 h-9 px-3 bg-bg border border-border-subtle rounded-lg text-xs font-mono tabular-nums text-text-primary outline-none focus:border-accent"
-                />
-                <button
-                  type="button"
-                  disabled={isSendingTest}
-                  onClick={() => void handleSendLiveTest()}
-                  className="h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  {isSendingTest ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
-                  ) : (
-                    <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
-                  )}
-                  {isSendingTest ? 'Enviando...' : 'Testar envio'}
-                </button>
-              </div>
-
-              {testFeedback && (
-                <p
-                  className={`text-xs font-medium ${
-                    testFeedback.type === 'success'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-red-600 dark:text-red-400'
-                  }`}
-                >
-                  {testFeedback.text}
-                </p>
-              )}
-            </section>
-
-            {/* Collapsible Cron Automation Card */}
-            <section className="bg-surface p-5 rounded-xl border border-border-subtle space-y-3">
+            <div className="flex flex-col sm:flex-row gap-2 max-w-xl">
+              <input
+                type="tel"
+                value={testPhone}
+                onChange={(e) => setTestPhone(e.target.value)}
+                placeholder="DDD + número (ex: 11999887766)"
+                className="flex-1 h-9 px-3 bg-bg border border-border-subtle rounded-lg text-xs font-mono tabular-nums text-text-primary outline-none focus:border-accent"
+              />
               <button
                 type="button"
-                onClick={() => setShowCronPanel((s) => !s)}
-                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                disabled={isSendingTest}
+                onClick={() => void handleSendLiveTest()}
+                className="h-9 px-4 rounded-lg text-xs font-medium bg-accent hover:bg-accent-hover text-white disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
-                <div>
-                  <h3 className="text-sm font-medium text-text-primary">
-                    Automação externa de lembretes (Cron)
-                  </h3>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    Opcional para disparo de hora em hora via cron-job.org além do disparo diário da Vercel
-                  </p>
-                </div>
-                {showCronPanel ? (
-                  <ChevronUp className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
+                {isSendingTest ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-text-muted shrink-0" strokeWidth={1.5} />
+                  <Send className="w-3.5 h-3.5" strokeWidth={1.5} />
                 )}
+                {isSendingTest ? 'Enviando...' : 'Testar envio'}
               </button>
+            </div>
 
-              {showCronPanel && (
-                <div className="pt-2 border-t border-border-subtle flex gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={cronReminderUrl}
-                    className="flex-1 h-9 px-3 bg-bg border border-border-subtle rounded-lg text-xs font-mono tabular-nums text-text-secondary outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyCronUrl}
-                    className="h-9 px-3 rounded-lg text-xs font-medium bg-bg hover:bg-surface-raised text-text-primary border border-border-subtle flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                  >
-                    {copiedCronUrl ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.5} />
-                        Copiado
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5 text-text-muted" strokeWidth={1.5} />
-                        Copiar URL
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-            </section>
-          </div>
+            {testFeedback && (
+              <p
+                className={`text-xs font-medium ${
+                  testFeedback.type === 'success'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {testFeedback.text}
+              </p>
+            )}
+          </section>
         </div>
       )}
     </div>

@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Instagram,
+  Link2,
   Loader2,
   LogOut,
   MessageCircle,
@@ -16,10 +19,16 @@ import { auth } from '../../firebase';
 interface MetaStatusPayload {
   configured: boolean;
   connected: boolean;
-  userName?: string | null;
-  pageName?: string | null;
+  instagramConnected: boolean;
+  whatsappConnected: boolean;
   instagramUsername?: string | null;
+  pageName?: string | null;
   whatsappNumber?: string | null;
+  whatsappPhoneId?: string | null;
+  whatsappVerifiedName?: string | null;
+  whatsappWebhookSubscribed?: boolean;
+  globalWebhookUrl?: string;
+  verifyTokenReady?: boolean;
   callbackUrl?: string;
 }
 
@@ -55,11 +64,14 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   );
   const qrPollRef = useRef<number | null>(null);
 
-  // Meta (Instagram + WhatsApp Business) 1-click OAuth state
+  // Meta (WhatsApp Business Oficial + Instagram Direct) 1-click OAuth state
   const [metaStatus, setMetaStatus] = useState<MetaStatusPayload | null>(null);
   const [metaLoading, setMetaLoading] = useState(true);
   const [metaAuthBusy, setMetaAuthBusy] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
+  const [metaSuccessNote, setMetaSuccessNote] = useState<string | null>(null);
+  const [showMetaWebhookGuide, setShowMetaWebhookGuide] = useState(false);
+  const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const metaPopupPollRef = useRef<number | null>(null);
 
   const getAuthToken = useCallback(async (): Promise<string | null> => {
@@ -92,13 +104,24 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
         setCustomInstanceName(evo.instance);
       }
 
-      const isMetaConnected = Boolean(ig?.ready || metaWa?.ready);
+      const instagramConnected = Boolean(ig?.ready);
+      const whatsappConnected = Boolean(metaWa?.ready);
       setMetaStatus({
         configured: Boolean(ig?.oauthConfigured),
-        connected: isMetaConnected,
+        connected: instagramConnected || whatsappConnected,
+        instagramConnected,
+        whatsappConnected,
         instagramUsername: ig?.username || null,
         pageName: ig?.facebookPageId ? `Página #${ig.facebookPageId}` : null,
-        whatsappNumber: metaWa?.ready ? metaWa.phoneNumberId || 'Cloud API ativa' : null,
+        whatsappNumber: whatsappConnected
+          ? metaWa.displayPhoneNumber || metaWa.phoneNumberId || 'Cloud API ativa'
+          : null,
+        whatsappPhoneId: metaWa?.phoneNumberId || null,
+        whatsappVerifiedName: metaWa?.verifiedName || metaWa?.wabaName || null,
+        whatsappWebhookSubscribed: Boolean(metaWa?.webhookSubscribed),
+        globalWebhookUrl:
+          data.webhookUrls?.metaGlobal || `${window.location.origin}/api/whatsapp-webhook`,
+        verifyTokenReady: Boolean(data.serverChecklist?.verifyToken?.ready),
         callbackUrl: ig?.oauthCallbackUrl,
       });
 
@@ -139,18 +162,26 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
         setMetaAuthBusy(false);
         if (event.data?.ok) {
           setMetaError(null);
+          setMetaSuccessNote(
+            event.data?.message || 'Conta Meta conectada com sucesso!'
+          );
           void loadMetaStatus();
           onConnectedChannel?.('meta');
         } else {
-          setMetaError(event.data?.message || 'Não foi possível concluir o login com a Meta.');
+          setMetaSuccessNote(null);
+          setMetaError(
+            event.data?.message || 'Não foi possível concluir o login com a Meta.'
+          );
         }
       } else if (event.data?.type === 'OAUTH_AUTH_SUCCESS' && event.data?.provider === 'meta') {
         setMetaAuthBusy(false);
         setMetaError(null);
+        setMetaSuccessNote('Conta Meta conectada com sucesso!');
         void loadMetaStatus();
         onConnectedChannel?.('meta');
       } else if (event.data?.type === 'OAUTH_AUTH_ERROR' && event.data?.provider === 'meta') {
         setMetaAuthBusy(false);
+        setMetaSuccessNote(null);
         setMetaError(event.data?.message || 'Não foi possível concluir o login com a Meta.');
       }
     };
@@ -304,6 +335,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   const handleConnectMeta = async () => {
     setMetaAuthBusy(true);
     setMetaError(null);
+    setMetaSuccessNote(null);
     try {
       const idToken = await getAuthToken();
       if (!idToken) {
@@ -355,15 +387,25 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   const handleDisconnectMeta = async () => {
     const idToken = await getAuthToken();
     if (!idToken) return;
+    setMetaSuccessNote(null);
     await fetch('/api/marketing-config', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ action: 'disconnect_instagram' }),
+      body: JSON.stringify({ action: 'disconnect_meta_all' }),
     });
     await loadMetaStatus();
+  };
+
+  const handleCopyGlobalWebhook = () => {
+    const targetUrl =
+      metaStatus?.globalWebhookUrl ||
+      `${window.location.origin}/api/whatsapp-webhook`;
+    void navigator.clipboard?.writeText(targetUrl);
+    setCopiedWebhookUrl(true);
+    window.setTimeout(() => setCopiedWebhookUrl(false), 2000);
   };
 
   return (
@@ -378,7 +420,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
             </h3>
           </div>
           <p className="text-xs text-text-secondary">
-            Conecte pelo QR Code do WhatsApp ou com 1 clique no Instagram/Meta para responder pacientes e enviar lembretes automaticamente.
+            Conecte seu WhatsApp Business oficial e Instagram Direct em 1 clique com a Meta para atender pacientes e enviar lembretes automaticamente.
           </p>
         </div>
 
@@ -404,22 +446,240 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
         </div>
       </div>
 
-      {/* 2-Column Direct Connection Cards */}
+      {/* 2-Column Direct Connection Cards (Meta Official Primary + Evolution QR Alternative) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* CARD 1: WhatsApp QR Code */}
+        {/* CARD 1 (PRIMARY): 1-Click Official Meta (WhatsApp Business Cloud API + Instagram Direct) */}
+        <div className="bg-surface border border-accent/35 rounded-xl p-5 flex flex-col justify-between gap-4 shadow-2xs">
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-accent/12 text-accent flex items-center justify-center shrink-0">
+                  <MessageCircle className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h4 className="text-sm font-semibold text-text-primary">
+                      WhatsApp Oficial & Instagram Direct
+                    </h4>
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-accent/12 text-accent">
+                      Recomendado
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-text-secondary">
+                    Conexão oficial Meta em 1 clique — sem servidor externo e sem copiar tokens.
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`text-[11px] font-medium whitespace-nowrap ${
+                  metaStatus?.whatsappConnected
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : metaStatus?.instagramConnected
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-text-muted'
+                }`}
+              >
+                {metaLoading
+                  ? 'Verificando...'
+                  : metaStatus?.whatsappConnected
+                    ? 'Conectado'
+                    : metaStatus?.instagramConnected
+                      ? 'Só Instagram'
+                      : 'Desconectado'}
+              </span>
+            </div>
+
+            {metaStatus?.connected ? (
+              <div className="p-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/8 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-200">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    WhatsApp Business Oficial
+                  </span>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      metaStatus.whatsappConnected
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {metaStatus.whatsappConnected
+                      ? metaStatus.whatsappWebhookSubscribed
+                        ? 'Webhook inscrito'
+                        : 'Ativo'
+                      : 'Atualizar permissões'}
+                  </span>
+                </div>
+
+                {metaStatus.whatsappConnected ? (
+                  <div className="pl-5 space-y-0.5">
+                    <p className="text-text-primary font-mono tabular-nums font-medium">
+                      {metaStatus.whatsappNumber}
+                      {metaStatus.whatsappVerifiedName
+                        ? ` · ${metaStatus.whatsappVerifiedName}`
+                        : ''}
+                    </p>
+                    {metaStatus.whatsappPhoneId &&
+                      metaStatus.whatsappNumber !== metaStatus.whatsappPhoneId && (
+                        <p className="text-[10px] text-text-muted font-mono">
+                          Phone ID: {metaStatus.whatsappPhoneId}
+                        </p>
+                      )}
+                  </div>
+                ) : (
+                  <p className="pl-5 text-[11px] text-text-secondary">
+                    Clique em <strong>Atualizar contas</strong> abaixo para puxar automaticamente o seu número do WhatsApp Business.
+                  </p>
+                )}
+
+                <div className="pt-2 border-t border-emerald-500/20 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-text-primary">
+                    <Instagram className="w-3.5 h-3.5 text-pink-600 dark:text-pink-400 shrink-0" />
+                    {metaStatus.instagramUsername ? (
+                      <span>
+                        Instagram: <strong>@{metaStatus.instagramUsername}</strong>
+                      </span>
+                    ) : (
+                      <span className="text-text-secondary">Instagram Direct não vinculado</span>
+                    )}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-text-secondary leading-relaxed">
+                Faça login com sua conta Meta Business para conectar automaticamente o <strong>WhatsApp Business Oficial (Cloud API)</strong> e o <strong>Instagram Direct</strong> da clínica — a IA recebe e responde pacientes grátis na janela de 24h.
+              </p>
+            )}
+
+            {metaSuccessNote && (
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-2">
+                {metaSuccessNote}
+              </p>
+            )}
+
+            {metaError && (
+              <p className="text-xs text-red-600 dark:text-red-400 bg-red-500/8 border border-red-500/20 rounded-lg px-3 py-2">
+                {metaError}
+              </p>
+            )}
+
+            {showMetaWebhookGuide && (
+              <div className="p-3 rounded-xl border border-border-subtle bg-bg space-y-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-text-primary">
+                    URL global do Webhook (cole 1 vez no painel Meta)
+                  </span>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      metaStatus?.verifyTokenReady
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {metaStatus?.verifyTokenReady
+                      ? 'Verify Token pronto'
+                      : 'Verify Token pendente'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={
+                      metaStatus?.globalWebhookUrl ||
+                      `${window.location.origin}/api/whatsapp-webhook`
+                    }
+                    className="flex-1 h-8 px-2.5 rounded-lg border border-border-subtle bg-surface text-[11px] font-mono text-text-primary outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCopyGlobalWebhook}
+                    className="h-8 px-2.5 rounded-lg border border-border-subtle bg-surface hover:bg-surface-raised text-xs font-medium text-text-primary inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedWebhookUrl ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Copiado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-text-muted" />
+                        <span>Copiar</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <p className="text-text-secondary leading-relaxed">
+                  No painel da Meta (<strong>WhatsApp → Configuração</strong>), cole essa URL, informe seu <code className="font-mono text-text-primary">WHATSAPP_VERIFY_TOKEN</code> e assine o campo <strong>messages</strong>. O OdontoAdmin roteia cada clínica automaticamente pelo <code className="font-mono text-text-primary">Phone Number ID</code>.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleConnectMeta()}
+                disabled={metaAuthBusy}
+                className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                {metaAuthBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : metaStatus?.connected ? (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                ) : (
+                  <Instagram className="w-4 h-4" />
+                )}
+                <span>
+                  {metaStatus?.connected
+                    ? 'Atualizar contas Meta'
+                    : 'Entrar com WhatsApp / Meta'}
+                </span>
+              </button>
+
+              {metaStatus?.connected && (
+                <button
+                  type="button"
+                  onClick={() => void handleDisconnectMeta()}
+                  className="h-9 px-3 rounded-lg border border-border-subtle bg-bg hover:bg-surface-raised text-xs font-medium text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Desconectar</span>
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowMetaWebhookGuide((v) => !v)}
+              className="h-8 px-2.5 rounded-lg text-[11px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Webhook Meta</span>
+            </button>
+          </div>
+        </div>
+
+        {/* CARD 2 (OPTIONAL ALTERNATIVE): WhatsApp QR Code (Evolution API) */}
         <div className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                  <MessageCircle className="w-5 h-5" strokeWidth={1.75} />
+                  <QrCode className="w-5 h-5" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <h4 className="text-sm font-semibold text-text-primary">
-                    WhatsApp por QR Code
-                  </h4>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h4 className="text-sm font-semibold text-text-primary">
+                      WhatsApp por QR Code
+                    </h4>
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-bg text-text-muted border border-border-subtle">
+                      Alternativo
+                    </span>
+                  </div>
                   <p className="text-[11px] text-text-secondary">
-                    Igual ao WhatsApp Web: aponte a câmera e comece a responder.
+                    Via Evolution API próprio (útil se preferir número pessoal/WhatsApp Web).
                   </p>
                 </div>
               </div>
@@ -430,7 +690,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
                     : 'text-text-muted'
                 }`}
               >
-                {waConnected ? 'Conectado' : 'Aguardando'}
+                {waConnected ? 'Conectado' : 'Opcional'}
               </span>
             </div>
 
@@ -473,7 +733,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
               </div>
             ) : (
               <p className="text-xs text-text-secondary leading-relaxed">
-                O sistema cria a conexão e configura automaticamente o webhook da sua clínica para a IA atender pacientes e agendar consultas direto na Agenda.
+                Caso você já tenha um servidor <strong>Evolution API</strong> rodando, informe os dados em <strong>Servidor QR</strong> e escaneie o QR Code como no WhatsApp Web.
               </p>
             )}
 
@@ -486,7 +746,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
             {showCustomEvolution && (
               <div className="p-3 rounded-xl border border-border-subtle bg-bg space-y-2.5">
                 <p className="text-[11px] font-medium text-text-primary">
-                  Servidor Evolution API (opcional se não estiver no ambiente do servidor)
+                  Servidor Evolution API (opcional)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input
@@ -520,7 +780,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
               type="button"
               onClick={() => void handleGenerateQrCode()}
               disabled={qrLoading}
-              className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+              className="h-9 px-4 rounded-lg border border-emerald-600/40 bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
             >
               {qrLoading ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -529,7 +789,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
               ) : (
                 <QrCode className="w-4 h-4" />
               )}
-              <span>{qrCodeImage ? 'Atualizar QR Code' : 'Gerar QR Code do WhatsApp'}</span>
+              <span>{qrCodeImage ? 'Atualizar QR Code' : 'Gerar QR Code'}</span>
             </button>
 
             <button
@@ -540,105 +800,6 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
               <Settings2 className="w-3.5 h-3.5" />
               <span>Servidor QR</span>
             </button>
-          </div>
-        </div>
-
-        {/* CARD 2: 1-Click Login with Instagram & Official WhatsApp (Meta OAuth) */}
-        <div className="bg-surface border border-border-subtle rounded-xl p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-lg bg-accent/10 text-accent flex items-center justify-center shrink-0">
-                  <Instagram className="w-5 h-5" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <h4 className="text-sm font-semibold text-text-primary">
-                    Instagram Direct & WhatsApp Oficial
-                  </h4>
-                  <p className="text-[11px] text-text-secondary">
-                    Login direto com sua conta Meta para responder Direct e WhatsApp Business.
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`text-[11px] font-medium whitespace-nowrap ${
-                  metaStatus?.connected
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-text-muted'
-                }`}
-              >
-                {metaLoading
-                  ? 'Verificando...'
-                  : metaStatus?.connected
-                    ? 'Conectado'
-                    : 'Desconectado'}
-              </span>
-            </div>
-
-            {metaStatus?.connected ? (
-              <div className="p-3.5 rounded-xl border border-emerald-500/25 bg-emerald-500/8 space-y-1.5 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-200">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Conta Meta conectada</span>
-                </div>
-                {metaStatus.instagramUsername && (
-                  <p className="text-text-primary">
-                    Instagram Direct: <strong>@{metaStatus.instagramUsername}</strong>
-                  </p>
-                )}
-                {metaStatus.pageName && (
-                  <p className="text-text-secondary">Página: {metaStatus.pageName}</p>
-                )}
-                {metaStatus.whatsappNumber && (
-                  <p className="text-text-primary font-mono tabular-nums">
-                    WhatsApp Oficial: {metaStatus.whatsappNumber}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-text-secondary leading-relaxed">
-                Autorize em 1 clique com sua conta comercial do Instagram / Facebook Business — sem precisar copiar tokens manuais. A IA passa a responder mensagens no Direct e no WhatsApp Business oficial.
-              </p>
-            )}
-
-            {metaError && (
-              <p className="text-xs text-red-600 dark:text-red-400 bg-red-500/8 border border-red-500/20 rounded-lg px-3 py-2">
-                {metaError}
-              </p>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-subtle">
-            {metaStatus?.connected ? (
-              <button
-                type="button"
-                onClick={() => void handleDisconnectMeta()}
-                className="h-9 px-3.5 rounded-lg border border-border-subtle bg-bg hover:bg-surface-raised text-xs font-medium text-text-primary inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Desconectar conta Meta</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void handleConnectMeta()}
-                disabled={metaAuthBusy}
-                className="h-9 px-4 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
-              >
-                {metaAuthBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Instagram className="w-4 h-4" />
-                )}
-                <span>Entrar com Instagram / Meta</span>
-              </button>
-            )}
-
-            {metaStatus?.callbackUrl && !metaStatus.configured && (
-              <span className="text-[10px] text-text-muted truncate max-w-[180px]" title={metaStatus.callbackUrl}>
-                Requer META_APP_ID / SECRET
-              </span>
-            )}
           </div>
         </div>
       </div>
