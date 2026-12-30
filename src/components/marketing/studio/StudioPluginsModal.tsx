@@ -140,31 +140,31 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Plugins do Estúdio de Marketing"
     >
-      <div className="w-full max-w-2xl rounded-2xl bg-white border border-stone-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="w-full max-w-2xl rounded-2xl bg-surface border border-border-subtle shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-stone-900 text-white flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-accent text-white flex items-center justify-center">
               <Plug className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-stone-900">
+              <h2 className="text-base font-bold text-text-primary">
                 Plugins do Estúdio
               </h2>
-              <p className="text-xs text-stone-500">
-                Conecte extensões oficiais e mencione com <code className="px-1 py-0.5 rounded bg-stone-100 font-semibold text-stone-800">@canva</code> no seu pedido
+              <p className="text-xs text-text-secondary">
+                Conecte extensões oficiais e mencione com <code className="px-1 py-0.5 rounded bg-bg font-semibold text-text-primary border border-border-subtle">@canva</code> no seu pedido
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-bg transition-colors cursor-pointer"
             aria-label="Fechar janela de plugins"
           >
             <X className="w-4 h-4" />
@@ -177,10 +177,10 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
             <div
               className={`rounded-xl px-3.5 py-2.5 text-xs border ${
                 statusMessage.type === 'success'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
                   : statusMessage.type === 'error'
-                    ? 'bg-rose-50 border-rose-200 text-rose-800'
-                    : 'bg-stone-50 border-stone-200 text-stone-700'
+                    ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                    : 'bg-bg border-border-subtle text-text-secondary'
               }`}
             >
               {statusMessage.text}
@@ -200,7 +200,7 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
             return (
               <div
                 key={plugin.id}
-                className="rounded-2xl border border-stone-200 bg-stone-50/50 p-4 space-y-3"
+                className="rounded-2xl border border-border-subtle bg-bg/60 p-4 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -212,26 +212,26 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-sm font-bold text-stone-900">
+                        <h3 className="text-sm font-bold text-text-primary">
                           {plugin.name}
                         </h3>
-                        <code className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-white border border-stone-200 text-stone-700">
+                        <code className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-surface border border-border-subtle text-text-primary">
                           {plugin.mention}
                         </code>
                         {connected ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[11px] font-semibold">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 text-[11px] font-semibold">
                             <Check className="w-3 h-3" />
                             {isCanva && canvaStatus?.displayName
                               ? `Conectado · ${canvaStatus.displayName}`
                               : 'Conectado'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center rounded-full bg-stone-200/80 text-stone-600 px-2 py-0.5 text-[11px] font-semibold">
+                          <span className="inline-flex items-center rounded-full bg-surface-raised text-text-secondary px-2 py-0.5 text-[11px] font-semibold">
                             Desconectado
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-stone-600 mt-1 leading-relaxed">
+                      <p className="text-xs text-text-secondary mt-1 leading-relaxed">
                         {plugin.longDescription}
                       </p>
                     </div>
@@ -243,8 +243,8 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                     onClick={() => onTogglePluginEnabled(plugin.id)}
                     className={`self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shrink-0 cursor-pointer ${
                       isEnabled
-                        ? 'bg-stone-900 text-white border-stone-900'
-                        : 'bg-white text-stone-500 border-stone-200 hover:border-stone-300'
+                        ? 'bg-text-primary text-surface border-text-primary'
+                        : 'bg-surface text-text-secondary border-border-subtle hover:border-text-muted'
                     }`}
                   >
                     <Power className="w-3.5 h-3.5" />
@@ -257,7 +257,7 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                   {plugin.capabilities.map((cap) => (
                     <span
                       key={cap}
-                      className="rounded-lg bg-white border border-stone-200 px-2 py-1 text-[11px] text-stone-600"
+                      className="rounded-lg bg-surface border border-border-subtle px-2 py-1 text-[11px] text-text-secondary"
                     >
                       {cap}
                     </span>
@@ -266,9 +266,9 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
 
                 {/* Plugin-specific connection bar */}
                 {isCanva && (
-                  <div className="pt-2 border-t border-stone-200/80 space-y-2.5">
+                  <div className="pt-2 border-t border-border-subtle space-y-2.5">
                     {canvaStatus && !canvaStatus.configured && (
-                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 space-y-1.5">
+                      <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/35 p-3 text-[11px] text-amber-900 dark:text-amber-200 space-y-1.5">
                         <p className="font-semibold">
                           Configuração única do servidor (Canva Developer Portal):
                         </p>
@@ -286,8 +286,8 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                           <code>CANVA_CLIENT_ID</code> e <code>CANVA_CLIENT_SECRET</code> nas
                           variáveis da Vercel e cadastre esta URL de callback:
                         </p>
-                        <div className="flex items-center gap-1.5 bg-white border border-amber-200 rounded-lg px-2.5 py-1.5">
-                          <code className="text-[10px] text-stone-700 truncate flex-1">
+                        <div className="flex items-center gap-1.5 bg-surface border border-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5">
+                          <code className="text-[10px] text-text-primary truncate flex-1">
                             {canvaStatus.callbackUrl}
                           </code>
                           <button
@@ -297,7 +297,7 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                               setCopiedCallback(true);
                               setTimeout(() => setCopiedCallback(false), 2000);
                             }}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900 hover:underline shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 dark:text-amber-300 hover:underline shrink-0 cursor-pointer"
                           >
                             {copiedCallback ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                             {copiedCallback ? 'Copiada' : 'Copiar'}
@@ -307,7 +307,7 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] text-stone-500">
+                      <span className="text-[11px] text-text-secondary">
                         {connected
                           ? 'Pronto! Sempre que você digitar @canva ou pedir "faça no Canva", a IA usará sua conta.'
                           : 'Cada dentista conecta sua própria conta Canva (Free, Pro ou Enterprise).'}
@@ -317,7 +317,7 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                           type="button"
                           onClick={handleDisconnectCanva}
                           disabled={disconnectingCanva}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white hover:border-rose-300 hover:text-rose-600 px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle bg-surface hover:border-rose-400 hover:text-rose-500 px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors cursor-pointer"
                         >
                           {disconnectingCanva ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -352,8 +352,8 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                 )}
 
                 {isIg && (
-                  <div className="pt-2 border-t border-stone-200/80 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] text-stone-500">
+                  <div className="pt-2 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-text-secondary">
                       {instagramConnected
                         ? 'Conta Instagram Business pronta para publicação direta e agendada.'
                         : 'Conecte sua conta Instagram Business em 1 clique para publicar automaticamente.'}
@@ -364,7 +364,7 @@ export const StudioPluginsModal: React.FC<StudioPluginsModalProps> = ({
                           type="button"
                           onClick={handleDisconnectInstagram}
                           disabled={disconnectingIg}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white hover:border-rose-300 hover:text-rose-600 px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle bg-surface hover:border-rose-400 hover:text-rose-500 px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors cursor-pointer"
                         >
                           {disconnectingIg ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />

@@ -3,9 +3,9 @@
  * WhatsApp, Atendente IA e lembretes. A tela do WhatsApp e o perfil da
  * clínica leem daqui em vez de redigitar horário, duração e textos.
  */
-import type { WhatsAppBotConfig } from '../types';
-import { DEFAULT_WHATSAPP_BOT_CONFIG } from './whatsappScheduling';
-import type { ClinicProfile } from '../hooks/useClinicProfile';
+import type { WhatsAppBotConfig } from '../types.js';
+import { DEFAULT_WHATSAPP_BOT_CONFIG } from './whatsappScheduling.js';
+import type { ClinicProfile } from '../hooks/useClinicProfile.js';
 
 export interface CentralAiConfig {
   clinicName: string;

@@ -210,7 +210,7 @@ export const StudioBrandAndMediaView: React.FC<
     <div className="space-y-5">
       <MarketingSegmentedSwitch
         variant="segmented"
-        mobileGrid2
+        mobileGridCols={3}
         ariaLabel="Seções de Marca e mídia"
         value={section}
         onChange={setSection}
@@ -218,13 +218,20 @@ export const StudioBrandAndMediaView: React.FC<
           {
             id: 'media',
             label: 'Mídia da clínica',
+            shortLabel: 'Mídia',
             icon: Images,
             badge: clinicMedia.length,
           },
-          { id: 'brand', label: 'Identidade visual', icon: Palette },
+          {
+            id: 'brand',
+            label: 'Identidade visual',
+            shortLabel: 'Identidade',
+            icon: Palette,
+          },
           {
             id: 'voice',
             label: 'Minha voz IA',
+            shortLabel: 'Voz IA',
             icon: Mic,
             statusDot: Boolean(brandKit.clonedVoice?.voiceId),
             statusTitle: 'Voz clonada ativa',

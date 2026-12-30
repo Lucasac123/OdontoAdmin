@@ -186,7 +186,7 @@ const CampaignPostCanvasPreview: React.FC<{
         : 'aspect-[4/5]';
 
   return (
-    <div className={`relative w-full overflow-hidden rounded-xl bg-stone-100 border border-stone-200 ${aspectClass}`}>
+    <div className={`relative w-full overflow-hidden rounded-xl bg-bg border border-border-subtle ${aspectClass}`}>
       <canvas
         ref={canvasRef}
         className="w-full h-full object-contain block"
@@ -1220,7 +1220,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
       {/* 1. HERO CAMPAIGN COMPOSER CARD */}
       <form
         onSubmit={handleGenerateCampaign}
-        className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 shadow-sm space-y-5"
+        className="rounded-2xl border border-border-subtle bg-surface p-5 sm:p-6 shadow-sm space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
@@ -1228,13 +1228,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               <Sparkles className="w-3.5 h-3.5" />
               Diretor Criativo de Posts com IA
             </div>
-            <h2 className="text-lg sm:text-xl font-bold text-stone-900 mt-0.5">
+            <h2 className="text-lg sm:text-xl font-bold text-text-primary mt-0.5">
               Peça os posts da semana em um só comando
             </h2>
-            <p className="text-xs sm:text-sm text-stone-500 mt-1">
+            <p className="text-xs sm:text-sm text-text-secondary mt-1">
               A IA combina sua identidade visual, fotos reais da clínica e casos de Antes e Depois
               para montar as artes, sugerir a melhor ordem e agendar no calendário. Digite{' '}
-              <code className="px-1 py-0.5 rounded bg-stone-100 text-stone-700 font-semibold">@</code>{' '}
+              <code className="px-1 py-0.5 rounded bg-surface-raised text-text-primary font-semibold">@</code>{' '}
               para acionar plugins conectados.
             </p>
           </div>
@@ -1244,17 +1244,17 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
             <button
               type="button"
               onClick={onGoToBrandAndMedia}
-              className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 px-3 py-2 text-xs text-stone-700 transition-colors cursor-pointer"
+              className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-bg hover:bg-surface-raised px-3 py-2 text-xs text-text-primary transition-colors cursor-pointer"
             >
               <span className="inline-flex items-center gap-1 font-medium">
                 <Palette className="w-3.5 h-3.5 text-accent" />
                 {brandKit.enabled ? 'Marca ativa' : 'Configurar marca'}
               </span>
-              <span className="text-stone-300">·</span>
+              <span className="text-text-muted/50">·</span>
               <span>
                 {clinicPhotoCount} {clinicPhotoCount === 1 ? 'foto' : 'fotos'}
               </span>
-              <span className="text-stone-300">·</span>
+              <span className="text-text-muted/50">·</span>
               <span>
                 {clinicVideoCount} {clinicVideoCount === 1 ? 'vídeo' : 'vídeos'}
               </span>
@@ -1296,13 +1296,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               }}
               rows={3}
               placeholder="Ex: Quero 5 posts para postar essa semana... (digite @ para acionar @me_pergunte, @web_info, @web_image ou @canva)"
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/70 px-4 py-3 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 resize-none"
+              className="w-full rounded-xl border border-border-subtle bg-bg/70 px-4 py-3 text-sm text-text-primary placeholder:text-text-muted focus:bg-surface focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 resize-none"
             />
 
             {/* Antigravity/Gemini-style @ Mention Autocomplete Popover (Plugins + AI Skills) */}
             {activeMention && (
-              <div className="absolute left-0 right-0 sm:right-auto sm:w-[420px] top-full mt-1.5 z-30 rounded-xl border border-stone-200 bg-white shadow-xl overflow-hidden">
-                <div className="px-3 py-1.5 bg-stone-50 border-b border-stone-100 text-[10px] font-bold uppercase tracking-wider text-stone-400">
+              <div className="absolute left-0 right-0 sm:right-auto sm:w-[420px] top-full mt-1.5 z-30 rounded-xl border border-border-subtle bg-surface shadow-xl overflow-hidden">
+                <div className="px-3 py-1.5 bg-bg border-b border-border-subtle text-[10px] font-bold uppercase tracking-wider text-text-muted">
                   Plugins &amp; Skills da IA
                 </div>
                 <div className="divide-y divide-stone-100 max-h-72 overflow-y-auto">
@@ -1324,7 +1324,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           handleSelectMentionSuggestion(item.mention);
                         }}
                         className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                          isSelected ? 'bg-stone-100' : 'hover:bg-stone-50'
+                          isSelected ? 'bg-surface-raised' : 'hover:bg-bg'
                         }`}
                       >
                         <div className="min-w-0">
@@ -1333,14 +1333,14 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                               className="w-2 h-2 rounded-full shrink-0"
                               style={{ backgroundColor: item.accentColor }}
                             />
-                            <span className="text-xs font-bold text-stone-900">
+                            <span className="text-xs font-bold text-text-primary">
                               {item.mention}
                             </span>
-                            <span className="text-[11px] text-stone-500 truncate">
+                            <span className="text-[11px] text-text-secondary truncate">
                               {item.name}
                             </span>
                           </div>
-                          <p className="text-[11px] text-stone-500 truncate mt-0.5">
+                          <p className="text-[11px] text-text-secondary truncate mt-0.5">
                             {item.shortDescription}
                           </p>
                         </div>
@@ -1349,8 +1349,8 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             isSkill
                               ? 'bg-amber-100 text-amber-800'
                               : isPlugConnected
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-stone-200 text-stone-600'
+                                ? 'bg-emerald-100 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-surface-raised text-text-secondary'
                           }`}
                         >
                           {isSkill ? 'Skill IA' : isPlugConnected ? 'Conectado' : 'Conectar'}
@@ -1365,7 +1365,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
           {/* Active AI Skills indicators (@me_pergunte, @web_info, @web_image) */}
           {(detectedPlugins.hasMePergunte || detectedPlugins.hasWebInfo || detectedPlugins.hasWebImage) && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-stone-50/80 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border-subtle bg-bg/80 px-3 py-2 text-xs">
               {detectedPlugins.hasMePergunte && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 text-amber-900 px-2.5 py-0.5 font-semibold">
                   <MessageCircleQuestion className="w-3.5 h-3.5 text-amber-700" />
@@ -1374,13 +1374,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               )}
               {detectedPlugins.hasWebInfo && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 text-sky-900 px-2.5 py-0.5 font-semibold">
-                  <Globe className="w-3.5 h-3.5 text-sky-700" />
+                  <Globe className="w-3.5 h-3.5 text-sky-700 dark:text-sky-300" />
                   @web_info ativo · pesquisa na web
                 </span>
               )}
               {detectedPlugins.hasWebImage && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 text-emerald-900 px-2.5 py-0.5 font-semibold">
-                  <ImageIcon className="w-3.5 h-3.5 text-emerald-700" />
+                  <ImageIcon className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-300" />
                   @web_image ativo · fotos reais da web
                 </span>
               )}
@@ -1389,7 +1389,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
           {/* Active @canva indicator + Optional Canva Brand Template picker when connected */}
           {detectedPlugins.hasCanva && canvaConnected && (
-            <div className="rounded-xl border border-violet-200 bg-violet-50/70 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="rounded-xl border border-violet-200 dark:border-violet-800/60 bg-violet-50/70 dark:bg-violet-950/35 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-center gap-2 text-xs text-violet-900">
                 <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 text-white px-2 py-0.5 text-[11px] font-bold">
                   @canva
@@ -1403,7 +1403,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 <select
                   value={selectedCanvaTemplateId}
                   onChange={(e) => setSelectedCanvaTemplateId(e.target.value)}
-                  className="rounded-lg border border-violet-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:border-violet-500 focus:outline-none"
+                  className="rounded-lg border border-violet-200 dark:border-violet-800/60 bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary focus:border-violet-500 focus:outline-none"
                 >
                   <option value="">Canva AI (criar design novo)</option>
                   {canvaTemplates.map((t) => (
@@ -1418,21 +1418,21 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
           {/* Antigravity-style inline Plugin Connect Card when user asks for Canva before connecting */}
           {(showCanvaConnectCard || (detectedPlugins.hasCanva && !canvaConnected)) && (
-            <div className="rounded-2xl border border-violet-200 bg-gradient-to-r from-violet-50/90 via-white to-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="rounded-2xl border border-violet-200 dark:border-violet-800/60 bg-gradient-to-r from-violet-50/90 via-white to-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Palette className="w-5 h-5" />
                 </div>
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-stone-900">
+                    <h3 className="text-sm font-bold text-text-primary">
                       Conectar plugin Canva AI &amp; Templates
                     </h3>
-                    <code className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">
+                    <code className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-500/20 text-violet-800 dark:text-violet-200">
                       @canva
                     </code>
                   </div>
-                  <p className="text-xs text-stone-600 leading-relaxed">
+                  <p className="text-xs text-text-secondary leading-relaxed">
                     Para criar e editar os posts diretamente no Canva usando seus templates,
                     conecte sua conta Canva em 1 clique.
                   </p>
@@ -1460,7 +1460,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 <button
                   type="button"
                   onClick={onOpenPluginsModal}
-                  className="rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold px-3 py-2 cursor-pointer"
+                  className="rounded-xl border border-border-subtle bg-surface hover:bg-bg text-text-primary text-xs font-semibold px-3 py-2 cursor-pointer"
                 >
                   Configurar
                 </button>
@@ -1468,7 +1468,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   <button
                     type="button"
                     onClick={() => void runCampaignGeneration({ forceNative: true })}
-                    className="rounded-xl text-stone-500 hover:text-stone-800 text-xs font-medium px-2 py-2 cursor-pointer"
+                    className="rounded-xl text-text-secondary hover:text-text-primary text-xs font-medium px-2 py-2 cursor-pointer"
                   >
                     Usar Estúdio nativo
                   </button>
@@ -1496,8 +1496,8 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   title={skill.shortDescription}
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     active
-                      ? 'border-stone-900 bg-stone-900 text-white'
-                      : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-400 hover:bg-stone-100'
+                      ? 'border-accent bg-accent text-white'
+                      : 'border-border-subtle bg-bg text-text-primary hover:border-text-muted hover:bg-surface-raised'
                   }`}
                 >
                   <span
@@ -1508,7 +1508,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 </button>
               );
             })}
-            <span className="text-stone-300 px-0.5 hidden sm:inline">|</span>
+            <span className="text-text-muted/50 px-0.5 hidden sm:inline">|</span>
             {QUICK_CAMPAIGN_PRESETS.map((preset) => (
               <button
                 key={preset.label}
@@ -1524,7 +1524,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   );
                   setPostCount(preset.count);
                 }}
-                className="rounded-full border border-stone-200 bg-white hover:border-accent/40 hover:bg-accent/5 px-3 py-1 text-xs font-medium text-stone-600 hover:text-accent transition-colors cursor-pointer"
+                className="rounded-full border border-border-subtle bg-surface hover:border-accent/40 hover:bg-accent/5 px-3 py-1 text-xs font-medium text-text-secondary hover:text-accent transition-colors cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -1535,10 +1535,10 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         {/* Controls Grid: Quantity + Editorial Style + Optional Visual Reference */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
           {/* Quantity Selector (1..12) */}
-          <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5 space-y-2">
+          <div className="rounded-xl border border-border-subtle bg-bg/60 p-3.5 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-stone-700">Quantidade de posts</span>
-              <span className="text-[11px] text-stone-500">
+              <span className="text-xs font-semibold text-text-primary">Quantidade de posts</span>
+              <span className="text-[11px] text-text-secondary">
                 {postCount ? `${postCount} ${postCount === 1 ? 'post' : 'posts'}` : 'Automático pelo pedido'}
               </span>
             </div>
@@ -1552,8 +1552,8 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                     onClick={() => setPostCount(val)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
                       active
-                        ? 'bg-stone-900 text-white'
-                        : 'bg-white border border-stone-200 text-stone-600 hover:border-stone-300'
+                        ? 'bg-accent text-white'
+                        : 'bg-surface border border-border-subtle text-text-secondary hover:border-border-subtle'
                     }`}
                   >
                     {val === null ? 'Auto' : val}
@@ -1574,21 +1574,21 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                       : null
                   );
                 }}
-                className="w-16 rounded-lg border border-stone-200 bg-white px-2 py-1 text-xs font-semibold text-stone-800 text-center focus:border-accent focus:outline-none"
+                className="w-16 rounded-lg border border-border-subtle bg-surface px-2 py-1 text-xs font-semibold text-text-primary text-center focus:border-accent focus:outline-none"
                 aria-label="Quantidade personalizada de posts (1 a 12)"
               />
             </div>
           </div>
 
           {/* Editorial Style Variant Selector */}
-          <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5 space-y-2">
-            <span className="text-xs font-semibold text-stone-700 block">
+          <div className="rounded-xl border border-border-subtle bg-bg/60 p-3.5 space-y-2">
+            <span className="text-xs font-semibold text-text-primary block">
               Estilo gráfico das artes
             </span>
             <select
               value={styleVariant}
               onChange={(e) => setStyleVariant(e.target.value as StudioEditorialStyleVariant)}
-              className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 focus:border-accent focus:outline-none"
+              className="w-full rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-text-primary focus:border-accent focus:outline-none"
             >
               {STUDIO_EDITORIAL_STYLE_VARIANTS.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -1596,21 +1596,21 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 </option>
               ))}
             </select>
-            <label className="flex items-center gap-2 text-[11px] text-stone-600 cursor-pointer pt-0.5">
+            <label className="flex items-center gap-2 text-[11px] text-text-secondary cursor-pointer pt-0.5">
               <input
                 type="checkbox"
                 checked={generateAiVisuals}
                 onChange={(e) => setGenerateAiVisuals(e.target.checked)}
-                className="rounded border-stone-300 text-accent focus:ring-accent"
+                className="rounded border-border-subtle text-accent focus:ring-accent"
               />
               Gerar imagens editoriais IA nos posts educativos
             </label>
           </div>
 
           {/* Optional Visual Reference Upload (Clean Native Copy) */}
-          <div className="rounded-xl border border-stone-200 bg-stone-50/60 p-3.5 flex flex-col justify-between gap-2">
+          <div className="rounded-xl border border-border-subtle bg-bg/60 p-3.5 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-stone-700">
+              <span className="text-xs font-semibold text-text-primary">
                 Referência visual (opcional)
               </span>
               {referenceImageDataUrl && (
@@ -1620,7 +1620,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                     setReferenceImageDataUrl(null);
                     setReferenceStyle(null);
                   }}
-                  className="text-[11px] text-stone-400 hover:text-rose-600 inline-flex items-center gap-0.5"
+                  className="text-[11px] text-text-muted hover:text-rose-600 inline-flex items-center gap-0.5"
                 >
                   <X className="w-3 h-3" /> Remover
                 </button>
@@ -1644,10 +1644,10 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 <img
                   src={referenceImageDataUrl}
                   alt="Referência visual"
-                  className="w-11 h-11 rounded-lg object-cover border border-stone-200 shrink-0"
+                  className="w-11 h-11 rounded-lg object-cover border border-border-subtle shrink-0"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-stone-800 truncate">
+                  <p className="text-xs font-semibold text-text-primary truncate">
                     {extractingRef ? 'Analisando estilo...' : referenceStyle?.styleName || 'Estilo capturado'}
                   </p>
                   {referenceStyle && (
@@ -1672,7 +1672,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 type="button"
                 onClick={() => refInputRef.current?.click()}
                 disabled={extractingRef}
-                className="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-stone-300 bg-white hover:border-accent hover:text-accent px-3 py-2 text-xs font-medium text-stone-600 transition-colors"
+                className="w-full flex items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle bg-surface hover:border-accent hover:text-accent px-3 py-2 text-xs font-medium text-text-secondary transition-colors"
               >
                 {extractingRef ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1687,7 +1687,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
         {/* Submit Row */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-          <div className="text-xs text-stone-500">
+          <div className="text-xs text-text-secondary">
             {progressText ? (
               <span className="inline-flex items-center gap-2 text-accent font-medium">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1739,7 +1739,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
         </div>
 
         {errorText && (
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+          <div className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/35 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200">
             {errorText}
           </div>
         )}
@@ -1747,17 +1747,17 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
       {/* 1.5. ANTIGRAVITY /GRILL-ME INTERACTIVE INTERVIEW (@me_pergunte — one question at a time) */}
       {grillActive && (
-        <section className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/70 via-white to-white p-5 sm:p-6 shadow-sm space-y-4">
+        <section className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-gradient-to-br from-amber-50/70 via-white to-white p-5 sm:p-6 shadow-sm space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 text-white px-2.5 py-0.5 text-[11px] font-bold">
                 <MessageCircleQuestion className="w-3.5 h-3.5" />
                 @me_pergunte
               </span>
-              <span className="text-xs font-semibold text-stone-700">
+              <span className="text-xs font-semibold text-text-primary">
                 Pergunta {grillHistory.length + 1}
               </span>
-              <span className="text-[11px] text-stone-400">
+              <span className="text-[11px] text-text-muted">
                 · a IA avança uma por vez até fechar o direcionamento
               </span>
             </div>
@@ -1783,7 +1783,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   setGrillActive(false);
                   setGrillCurrentQuestion(null);
                 }}
-                className="p-1 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer"
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-raised cursor-pointer"
                 title="Fechar entrevista"
               >
                 <X className="w-4 h-4" />
@@ -1793,13 +1793,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
           {/* Compact trail of answered questions */}
           {grillHistory.length > 0 && (
-            <div className="space-y-1.5 rounded-xl bg-stone-50 border border-stone-200/80 p-3">
+            <div className="space-y-1.5 rounded-xl bg-bg border border-border-subtle p-3">
               {grillHistory.map((item, i) => (
                 <div key={i} className="text-xs flex flex-col sm:flex-row sm:items-baseline gap-1">
-                  <span className="font-semibold text-stone-500 shrink-0">P{i + 1}:</span>
-                  <span className="text-stone-600 truncate sm:max-w-[55%]">{item.question}</span>
-                  <span className="hidden sm:inline text-stone-300">→</span>
-                  <span className="font-semibold text-stone-900">{item.answer}</span>
+                  <span className="font-semibold text-text-secondary shrink-0">P{i + 1}:</span>
+                  <span className="text-text-secondary truncate sm:max-w-[55%]">{item.question}</span>
+                  <span className="hidden sm:inline text-text-muted/50">→</span>
+                  <span className="font-semibold text-text-primary">{item.answer}</span>
                 </div>
               ))}
             </div>
@@ -1813,11 +1813,11 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           ) : (
             <div className="space-y-3.5">
               <div className="space-y-1">
-                <h3 className="text-base font-bold text-stone-900 leading-snug">
+                <h3 className="text-base font-bold text-text-primary leading-snug">
                   {grillCurrentQuestion.question}
                 </h3>
                 {grillCurrentQuestion.helper && (
-                  <p className="text-xs text-stone-500">{grillCurrentQuestion.helper}</p>
+                  <p className="text-xs text-text-secondary">{grillCurrentQuestion.helper}</p>
                 )}
               </div>
 
@@ -1832,12 +1832,12 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                         type="button"
                         disabled={grillLoading}
                         onClick={() => void submitGrillMeAnswer(opt)}
-                        className="group text-left rounded-xl border border-stone-200 hover:border-amber-500 bg-white hover:bg-amber-50/60 px-3.5 py-2.5 flex items-start gap-2.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
+                        className="group text-left rounded-xl border border-border-subtle hover:border-amber-500 bg-surface hover:bg-amber-50/60 dark:hover:bg-amber-950/35 px-3.5 py-2.5 flex items-start gap-2.5 transition-all shadow-2xs cursor-pointer disabled:opacity-50"
                       >
-                        <span className="w-5 h-5 rounded-md bg-stone-100 group-hover:bg-amber-600 group-hover:text-white text-stone-700 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 transition-colors">
+                        <span className="w-5 h-5 rounded-md bg-surface-raised group-hover:bg-amber-600 group-hover:text-white text-text-primary text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 transition-colors">
                           {letter}
                         </span>
-                        <span className="text-xs sm:text-sm font-medium text-stone-800 group-hover:text-stone-950 leading-snug">
+                        <span className="text-xs sm:text-sm font-medium text-text-primary group-hover:text-text-primary leading-snug">
                           {opt}
                         </span>
                       </button>
@@ -1859,12 +1859,12 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   value={grillCustomInput}
                   onChange={(e) => setGrillCustomInput(e.target.value)}
                   placeholder="Ou digite sua própria resposta..."
-                  className="flex-1 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+                  className="flex-1 rounded-xl border border-border-subtle bg-surface px-3.5 py-2 text-xs sm:text-sm text-text-primary placeholder:text-text-muted focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
                 />
                 <button
                   type="submit"
                   disabled={!grillCustomInput.trim() || grillLoading}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold px-4 py-2 transition-colors cursor-pointer shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Responder
@@ -1879,7 +1879,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
       {(webInfoResult || webImageCandidates.length > 0 || grillSummaryNote) && (
         <div className="space-y-3">
           {grillSummaryNote && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs text-amber-950 flex items-center gap-2">
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-950/35 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-200 flex items-center gap-2">
               <MessageCircleQuestion className="w-4 h-4 text-amber-700 shrink-0" />
               <span>
                 <strong className="font-semibold">Alinhamento @me_pergunte:</strong> {grillSummaryNote}
@@ -1888,7 +1888,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           )}
 
           {webInfoResult && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 space-y-2">
+            <div className="rounded-xl border border-sky-200 dark:border-sky-800/60 bg-sky-50/60 dark:bg-sky-950/30 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-sky-900">
                   <Globe className="w-3.5 h-3.5 text-sky-600" />
@@ -1904,7 +1904,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 </button>
               </div>
               {webInfoResult.summary && (
-                <p className="text-xs text-stone-700 leading-relaxed line-clamp-3">
+                <p className="text-xs text-text-primary leading-relaxed line-clamp-3">
                   {webInfoResult.summary}
                 </p>
               )}
@@ -1916,7 +1916,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                       href={src.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-white hover:bg-sky-50 px-2.5 py-0.5 text-[11px] font-medium text-sky-800 max-w-[240px] truncate"
+                      className="inline-flex items-center gap-1 rounded-full border border-sky-200 dark:border-sky-800/60 bg-surface hover:bg-sky-50 dark:hover:bg-sky-950/40 px-2.5 py-0.5 text-[11px] font-medium text-sky-800 dark:text-sky-200 max-w-[240px] truncate"
                     >
                       <ExternalLink className="w-2.5 h-2.5 shrink-0" />
                       <span className="truncate">{src.title}</span>
@@ -1928,7 +1928,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           )}
 
           {webImageCandidates.length > 0 && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-2">
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
                   <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
@@ -1937,7 +1937,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 <button
                   type="button"
                   onClick={() => setWebImageCandidates([])}
-                  className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                  className="text-emerald-700 dark:text-emerald-300 hover:text-emerald-950 cursor-pointer"
                   title="Ocultar tira de fotos web"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1950,7 +1950,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                     href={img.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-24 shrink-0 rounded-lg border border-emerald-200/80 bg-white overflow-hidden hover:border-emerald-500 transition-colors"
+                    className="w-24 shrink-0 rounded-lg border border-emerald-200/80 dark:border-emerald-800/60 bg-surface overflow-hidden hover:border-emerald-500 transition-colors"
                     title={`${img.title} · ${img.credit}`}
                   >
                     <img
@@ -1959,7 +1959,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                       loading="lazy"
                       className="w-full h-16 object-cover"
                     />
-                    <p className="px-1.5 py-1 text-[10px] text-stone-600 truncate">
+                    <p className="px-1.5 py-1 text-[10px] text-text-secondary truncate">
                       {img.credit}
                     </p>
                   </a>
@@ -1980,29 +1980,29 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 <span className="inline-flex items-center gap-1 rounded-full bg-accent/10 text-accent px-2.5 py-0.5 text-xs font-bold">
                   {draftPosts.length} {draftPosts.length === 1 ? 'post salvo' : 'posts salvos'}
                 </span>
-                <span className="text-xs text-stone-500">
+                <span className="text-xs text-text-secondary">
                   Salvo automaticamente · revise, edite ou recrie antes de agendar
                 </span>
                 <button
                   type="button"
                   onClick={handleClearAllDrafts}
-                  className="text-[11px] font-medium text-stone-400 hover:text-rose-600 underline cursor-pointer"
+                  className="text-[11px] font-medium text-text-muted hover:text-rose-600 underline cursor-pointer"
                 >
                   Limpar rascunhos
                 </button>
               </div>
               {strategySummary && (
-                <p className="text-sm text-stone-700 leading-relaxed">{strategySummary}</p>
+                <p className="text-sm text-text-primary leading-relaxed">{strategySummary}</p>
               )}
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0">
-              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-stone-700 cursor-pointer">
+              <label className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary cursor-pointer">
                 <input
                   type="checkbox"
                   checked={autoPublishEnabled}
                   onChange={(e) => setAutoPublishEnabled(e.target.checked)}
-                  className="rounded border-stone-300 text-accent focus:ring-accent"
+                  className="rounded border-border-subtle text-accent focus:ring-accent"
                 />
                 <Instagram className="w-3.5 h-3.5 text-pink-600" />
                 <span>
@@ -2035,7 +2035,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           </div>
 
           {scheduleProgressText && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center gap-2">
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/35 px-4 py-2.5 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               {scheduleProgressText}
             </div>
@@ -2070,37 +2070,37 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               return (
                 <div
                   key={post.id}
-                  className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm flex flex-col gap-3.5 relative"
+                  className="rounded-2xl border border-border-subtle bg-surface p-4 shadow-sm flex flex-col gap-3.5 relative"
                 >
                   {/* Top Header: Order + Category + @canva / Video Badge + Remove */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-bold shrink-0">
+                      <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-accent text-white text-xs font-bold shrink-0">
                         {idx + 1}
                       </span>
                       <span className="inline-flex items-center rounded-full bg-accent/10 text-accent px-2.5 py-0.5 text-[11px] font-semibold truncate">
                         {catMeta.shortLabel}
                       </span>
                       {activeVideoAsset && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-900 text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-accent text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
                           <Film className="w-2.5 h-2.5" />
                           Vídeo
                         </span>
                       )}
                       {isCanvaPost && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 dark:bg-violet-500/20 text-violet-800 dark:text-violet-200 px-2 py-0.5 text-[10px] font-bold shrink-0">
                           <Palette className="w-2.5 h-2.5" />
                           @canva
                         </span>
                       )}
-                      <span className="text-[11px] text-stone-400">
+                      <span className="text-[11px] text-text-muted">
                         {totalSlides} {totalSlides === 1 ? 'slide' : 'slides'}
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleRemoveDraftPost(post.id)}
-                      className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-text-muted hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
                       title="Remover este post do lote"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -2110,7 +2110,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   {/* Live Rendered Preview (Video, Canva Exported PNG, or Native Editorial Canvas) + Slide Flipper */}
                   <div className="relative">
                     {activeVideoAsset ? (
-                      <div className="relative w-full rounded-xl overflow-hidden border border-stone-200 bg-black aspect-[4/5] flex items-center justify-center">
+                      <div className="relative w-full rounded-xl overflow-hidden border border-border-subtle bg-black aspect-[4/5] flex items-center justify-center">
                         <video
                           src={activeVideoAsset.blobUrl || activeVideoAsset.url}
                           poster={activeVideoAsset.thumbnailDataUrl || undefined}
@@ -2131,7 +2131,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                         </div>
                       </div>
                     ) : canvaSlides ? (
-                      <div className="w-full rounded-xl overflow-hidden border border-violet-200 bg-stone-100 aspect-[4/5] flex items-center justify-center">
+                      <div className="w-full rounded-xl overflow-hidden border border-violet-200 dark:border-violet-800/60 bg-surface-raised aspect-[4/5] flex items-center justify-center">
                         <img
                           src={canvaSlides[safeSlideIndex]}
                           alt={`${post.title} - Slide ${safeSlideIndex + 1}`}
@@ -2148,7 +2148,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                       />
                     )}
                     {(isBusy || isSyncingCanva) && (
-                      <div className="absolute inset-0 rounded-xl bg-white/80 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-xs font-semibold text-stone-800">
+                      <div className="absolute inset-0 rounded-xl bg-surface/85 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-xs font-semibold text-text-primary">
                         <Loader2 className="w-5 h-5 animate-spin text-accent" />
                         {isSyncingCanva
                           ? 'Sincronizando arte do Canva...'
@@ -2166,11 +2166,11 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             }))
                           }
                           disabled={safeSlideIndex === 0}
-                          className="p-1 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-30 cursor-pointer"
+                          className="p-1 rounded-lg border border-border-subtle text-text-secondary hover:bg-bg disabled:opacity-30 cursor-pointer"
                         >
                           <ChevronLeft className="w-3.5 h-3.5" />
                         </button>
-                        <span className="text-[11px] font-medium text-stone-500">
+                        <span className="text-[11px] font-medium text-text-secondary">
                           Slide {safeSlideIndex + 1} de {totalSlides}
                         </span>
                         <button
@@ -2182,7 +2182,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             }))
                           }
                           disabled={safeSlideIndex >= totalSlides - 1}
-                          className="p-1 rounded-lg border border-stone-200 text-stone-600 hover:bg-stone-50 disabled:opacity-30 cursor-pointer"
+                          className="p-1 rounded-lg border border-border-subtle text-text-secondary hover:bg-bg disabled:opacity-30 cursor-pointer"
                         >
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
@@ -2192,11 +2192,11 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
                   {/* Title & Strategic Rationale */}
                   <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-stone-900 line-clamp-2">
+                    <h3 className="text-sm font-bold text-text-primary line-clamp-2">
                       {post.title}
                     </h3>
                     {post.campaignRationale && (
-                      <p className="text-xs text-stone-500 line-clamp-2">
+                      <p className="text-xs text-text-secondary line-clamp-2">
                         {post.campaignRationale}
                       </p>
                     )}
@@ -2205,7 +2205,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   {/* Editable Schedule Date & Time */}
                   <div className="grid grid-cols-2 gap-2">
                     <label className="block">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">
                         Data
                       </span>
                       <input
@@ -2214,11 +2214,11 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                         onChange={(e) =>
                           handleUpdatePostSchedule(post.id, { scheduledDate: e.target.value })
                         }
-                        className="mt-0.5 w-full rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-xs font-medium text-stone-800 focus:bg-white focus:border-accent focus:outline-none"
+                        className="mt-0.5 w-full rounded-lg border border-border-subtle bg-bg px-2 py-1.5 text-xs font-medium text-text-primary focus:bg-surface focus:border-accent focus:outline-none"
                       />
                     </label>
                     <label className="block">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-stone-400 flex items-center gap-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted flex items-center gap-1">
                         <Clock className="w-2.5 h-2.5" /> Horário
                       </span>
                       <input
@@ -2227,20 +2227,20 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                         onChange={(e) =>
                           handleUpdatePostSchedule(post.id, { scheduledTime: e.target.value })
                         }
-                        className="mt-0.5 w-full rounded-lg border border-stone-200 bg-stone-50 px-2 py-1.5 text-xs font-medium text-stone-800 focus:bg-white focus:border-accent focus:outline-none"
+                        className="mt-0.5 w-full rounded-lg border border-border-subtle bg-bg px-2 py-1.5 text-xs font-medium text-text-primary focus:bg-surface focus:border-accent focus:outline-none"
                       />
                     </label>
                   </div>
 
                   {/* Inline Recreate Instruction Drawer */}
                   {recreateOpenId === post.id && (
-                    <div className="rounded-xl border border-accent/30 bg-amber-50/50 p-2.5 space-y-2">
+                    <div className="rounded-xl border border-accent/30 bg-amber-50/50 dark:bg-amber-950/30 p-2.5 space-y-2">
                       <input
                         type="text"
                         value={recreateInstruction}
                         onChange={(e) => setRecreateInstruction(e.target.value)}
                         placeholder="Opcional: ex. deixe mais curto, foque em lentes..."
-                        className="w-full rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-xs text-stone-800 focus:border-accent focus:outline-none"
+                        className="w-full rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
                       />
                       <div className="flex items-center justify-end gap-1.5">
                         <button
@@ -2249,7 +2249,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             setRecreateOpenId(null);
                             setRecreateInstruction('');
                           }}
-                          className="px-2.5 py-1 rounded-lg text-xs text-stone-500 hover:bg-stone-100 cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg text-xs text-text-secondary hover:bg-surface-raised cursor-pointer"
                         >
                           Cancelar
                         </button>
@@ -2267,16 +2267,16 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
                   {/* Inline Video Picker Drawer */}
                   {videoPickerOpenPostId === post.id && (
-                    <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-2.5">
+                    <div className="rounded-xl border border-border-subtle bg-bg p-3 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-stone-800 inline-flex items-center gap-1">
+                        <span className="text-[11px] font-bold text-text-primary inline-flex items-center gap-1">
                           <Film className="w-3.5 h-3.5 text-accent" />
                           Inserir vídeo neste slide
                         </span>
                         <button
                           type="button"
                           onClick={() => setVideoPickerOpenPostId(null)}
-                          className="text-stone-400 hover:text-stone-700 cursor-pointer"
+                          className="text-text-muted hover:text-text-primary cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -2296,7 +2296,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                                 className={`p-1.5 rounded-lg border text-left transition-colors cursor-pointer flex items-center gap-2 ${
                                   selected
                                     ? 'border-accent bg-accent/10'
-                                    : 'border-stone-200 bg-white hover:border-stone-400'
+                                    : 'border-border-subtle bg-surface hover:border-text-muted'
                                 }`}
                               >
                                 <div className="w-8 h-8 rounded bg-stone-900 overflow-hidden flex items-center justify-center shrink-0">
@@ -2310,7 +2310,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                                     <Film className="w-3.5 h-3.5 text-white" />
                                   )}
                                 </div>
-                                <span className="text-[11px] font-medium text-stone-800 truncate">
+                                <span className="text-[11px] font-medium text-text-primary truncate">
                                   {vid.name}
                                 </span>
                               </button>
@@ -2318,13 +2318,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           })}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-stone-500">
+                        <p className="text-[11px] text-text-secondary">
                           Nenhum vídeo na biblioteca ainda. Envie um vídeo abaixo (MP4, MOV ou WebM):
                         </p>
                       )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-semibold cursor-pointer">
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[11px] font-semibold cursor-pointer">
                           {uploadingVideoForPostId === post.id ? (
                             <>
                               <Loader2 className="w-3 h-3 animate-spin" />
@@ -2365,7 +2365,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   )}
 
                   {/* Per-Post Action Buttons */}
-                  <div className="grid grid-cols-2 gap-1.5 pt-1 mt-auto border-t border-stone-100">
+                  <div className="grid grid-cols-2 gap-1.5 pt-1 mt-auto border-t border-border-subtle">
                     {isCanvaPost ? (
                       <>
                         <a
@@ -2383,7 +2383,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             type="button"
                             disabled={isSyncingCanva || isBusy}
                             onClick={() => void handleSyncCanvaPost(post)}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-violet-200 hover:bg-violet-50 bg-white px-2.5 py-2 text-xs font-semibold text-violet-700 transition-colors cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-violet-200 dark:border-violet-700/60 hover:bg-violet-50 dark:hover:bg-violet-950/40 bg-surface px-2.5 py-2 text-xs font-semibold text-violet-700 dark:text-violet-300 transition-colors cursor-pointer disabled:opacity-60"
                             title="Reimportar imagem atualizada após editar no Canva"
                           >
                             {isSyncingCanva ? (
@@ -2400,7 +2400,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             onClick={() =>
                               setRecreateOpenId((cur) => (cur === post.id ? null : post.id))
                             }
-                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:border-accent hover:text-accent bg-white px-2.5 py-2 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle hover:border-accent hover:text-accent bg-surface px-2.5 py-2 text-xs font-semibold text-text-primary transition-colors cursor-pointer"
                           >
                             <RefreshCw className="w-3.5 h-3.5" />
                             Recriar post
@@ -2416,9 +2416,9 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                               );
                             })
                           }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle hover:bg-bg bg-surface px-2.5 py-1.5 text-[11px] font-medium text-text-secondary transition-colors cursor-pointer"
                         >
-                          <Pencil className="w-3 h-3 text-stone-500" />
+                          <Pencil className="w-3 h-3 text-text-secondary" />
                           Legenda / Editor
                         </button>
 
@@ -2429,7 +2429,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                               cur === post.id ? null : post.id
                             )
                           }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle hover:bg-bg bg-surface px-2.5 py-1.5 text-[11px] font-medium text-text-secondary transition-colors cursor-pointer"
                         >
                           <Film className="w-3 h-3 text-accent" />
                           {activeVideoAsset ? 'Trocar vídeo' : 'Inserir vídeo'}
@@ -2446,7 +2446,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                               );
                             })
                           }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                           Editar arte
@@ -2458,7 +2458,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           onClick={() =>
                             setRecreateOpenId((cur) => (cur === post.id ? null : post.id))
                           }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:border-accent hover:text-accent bg-white px-2.5 py-2 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle hover:border-accent hover:text-accent bg-surface px-2.5 py-2 text-xs font-semibold text-text-primary transition-colors cursor-pointer"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                           Recriar post
@@ -2467,7 +2467,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                         <button
                           type="button"
                           onClick={() => handleCycleLayoutVariant(post)}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle hover:bg-bg bg-surface px-2.5 py-1.5 text-[11px] font-medium text-text-secondary transition-colors cursor-pointer"
                           title="Alternar estilo gráfico deste post"
                         >
                           <Layers className="w-3 h-3 text-accent" />
@@ -2483,8 +2483,8 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           }
                           className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
                             activeVideoAsset
-                              ? 'border-stone-900 bg-stone-900/5 text-stone-900'
-                              : 'border-stone-200 hover:bg-stone-50 bg-white text-stone-600'
+                              ? 'border-accent bg-accent/10 text-accent'
+                              : 'border-border-subtle hover:bg-bg bg-surface text-text-secondary'
                           }`}
                           title="Inserir um vídeo da clínica neste post"
                         >
@@ -2497,7 +2497,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleRegeneratePostImage(post)}
-                            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 hover:bg-stone-50 bg-white px-2.5 py-1.5 text-[11px] font-medium text-stone-600 transition-colors cursor-pointer"
+                            className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-subtle hover:bg-bg bg-surface px-2.5 py-1.5 text-[11px] font-medium text-text-secondary transition-colors cursor-pointer"
                             title="Gerar outra imagem editorial com IA para este slide"
                           >
                             <ImageIcon className="w-3 h-3 text-accent" />
@@ -2517,7 +2517,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 type="button"
                 onClick={handleAddOneMorePost}
                 disabled={addingSinglePost}
-                className="rounded-2xl border-2 border-dashed border-stone-200 hover:border-accent hover:bg-accent/5 p-6 flex flex-col items-center justify-center gap-2 text-stone-500 hover:text-accent transition-colors min-h-[260px]"
+                className="rounded-2xl border-2 border-dashed border-border-subtle hover:border-accent hover:bg-accent/5 p-6 flex flex-col items-center justify-center gap-2 text-text-secondary hover:text-accent transition-colors min-h-[260px]"
               >
                 {addingSinglePost ? (
                   <>
@@ -2526,11 +2526,11 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                   </>
                 ) : (
                   <>
-                    <div className="w-11 h-11 rounded-full bg-stone-100 flex items-center justify-center">
+                    <div className="w-11 h-11 rounded-full bg-surface-raised flex items-center justify-center">
                       <Plus className="w-5 h-5" />
                     </div>
                     <span className="text-sm font-semibold">Adicionar +1 post ao lote</span>
-                    <span className="text-xs text-stone-400">
+                    <span className="text-xs text-text-muted">
                       Até {MAX_CAMPAIGN_POSTS} posts por campanha
                     </span>
                   </>
@@ -2543,7 +2543,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
 
       {/* 3. EXISTING CANVA DESIGNS GALLERY (bottom of Campanha IA, only when Canva is connected) */}
       {canvaConnected && (
-        <section className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-xs space-y-4">
+        <section className="rounded-2xl border border-border-subtle bg-surface p-4 sm:p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-violet-600 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -2551,16 +2551,16 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm sm:text-base font-bold text-stone-900">
+                  <h3 className="text-sm sm:text-base font-bold text-text-primary">
                     Suas artes no Canva
                   </h3>
                   {canvaStatus?.displayName && (
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 truncate max-w-[180px]">
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-500/30 truncate max-w-[180px]">
                       {canvaStatus.displayName}
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-stone-500">
+                <p className="text-xs text-text-secondary">
                   Importe qualquer arte que você já criou no Canva direto para esta campanha ou abra para editar.
                 </p>
               </div>
@@ -2574,13 +2574,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 }}
                 className="relative flex-1 sm:w-56"
               >
-                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={canvaSearchQuery}
                   onChange={(e) => setCanvaSearchQuery(e.target.value)}
                   placeholder="Buscar arte no Canva..."
-                  className="w-full rounded-xl border border-stone-200 bg-stone-50 pl-8 pr-7 py-1.5 text-xs text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-violet-400 focus:outline-none"
+                  className="w-full rounded-xl border border-border-subtle bg-bg pl-8 pr-7 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:bg-surface focus:border-violet-400 focus:outline-none"
                 />
                 {canvaSearchQuery && (
                   <button
@@ -2589,7 +2589,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                       setCanvaSearchQuery('');
                       void loadUserCanvaDesigns('');
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer"
                     title="Limpar busca"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -2600,7 +2600,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 type="button"
                 onClick={() => void loadUserCanvaDesigns(canvaSearchQuery)}
                 disabled={loadingCanvaDesigns}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border-subtle bg-surface hover:bg-bg disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors shrink-0 cursor-pointer"
                 title="Atualizar lista de artes do Canva"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingCanvaDesigns ? 'animate-spin' : ''}`} />
@@ -2610,7 +2610,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
           </div>
 
           {canvaDesignsError && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/35 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-3">
               <span>{canvaDesignsError}</span>
               <button
                 type="button"
@@ -2627,25 +2627,25 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
               {Array.from({ length: 4 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="rounded-xl border border-stone-200 bg-stone-50 overflow-hidden animate-pulse"
+                  className="rounded-xl border border-border-subtle bg-bg overflow-hidden animate-pulse"
                 >
-                  <div className="aspect-[4/3] bg-stone-200/70" />
+                  <div className="aspect-[4/3] bg-surface-raised/70" />
                   <div className="p-3 space-y-2">
-                    <div className="h-3.5 bg-stone-200 rounded w-3/4" />
-                    <div className="h-7 bg-stone-200 rounded-lg w-full" />
+                    <div className="h-3.5 bg-surface-raised rounded w-3/4" />
+                    <div className="h-7 bg-surface-raised rounded-lg w-full" />
                   </div>
                 </div>
               ))}
             </div>
           ) : canvaDesigns.length === 0 && !canvaDesignsError ? (
-            <div className="rounded-xl border border-dashed border-stone-200 bg-stone-50/60 px-4 py-8 text-center space-y-1.5">
-              <p className="text-xs font-semibold text-stone-700">
+            <div className="rounded-xl border border-dashed border-border-subtle bg-bg/60 px-4 py-8 text-center space-y-1.5">
+              <p className="text-xs font-semibold text-text-primary">
                 {canvaSearchQuery.trim()
                   ? `Nenhuma arte encontrada para "${canvaSearchQuery.trim()}".`
                   : 'Nenhuma arte recente encontrada na sua conta Canva.'}
               </p>
-              <p className="text-[11px] text-stone-500">
-                Crie um post usando <code className="font-semibold text-violet-700">@canva</code> acima ou salve uma arte na sua conta Canva e clique em Atualizar.
+              <p className="text-[11px] text-text-secondary">
+                Crie um post usando <code className="font-semibold text-violet-700 dark:text-violet-300">@canva</code> acima ou salve uma arte na sua conta Canva e clique em Atualizar.
               </p>
             </div>
           ) : (
@@ -2664,9 +2664,9 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                 return (
                   <div
                     key={design.id}
-                    className="group rounded-xl border border-stone-200 hover:border-violet-300 bg-white overflow-hidden flex flex-col transition-all shadow-2xs hover:shadow-sm"
+                    className="group rounded-xl border border-border-subtle hover:border-violet-300 bg-surface overflow-hidden flex flex-col transition-all shadow-2xs hover:shadow-sm"
                   >
-                    <div className="relative aspect-[4/3] bg-stone-100 overflow-hidden flex items-center justify-center">
+                    <div className="relative aspect-[4/3] bg-surface-raised overflow-hidden flex items-center justify-center">
                       {design.thumbnailUrl ? (
                         <img
                           src={design.thumbnailUrl}
@@ -2675,7 +2675,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                         />
                       ) : (
-                        <div className="flex flex-col items-center justify-center gap-1 text-stone-400">
+                        <div className="flex flex-col items-center justify-center gap-1 text-text-muted">
                           <Palette className="w-6 h-6 text-violet-400" />
                           <span className="text-[10px] font-medium">Arte Canva</span>
                         </div>
@@ -2690,13 +2690,13 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                     <div className="p-3 flex-1 flex flex-col justify-between gap-2.5">
                       <div className="min-w-0">
                         <p
-                          className="text-xs font-semibold text-stone-900 truncate"
+                          className="text-xs font-semibold text-text-primary truncate"
                           title={design.title}
                         >
                           {design.title}
                         </p>
                         {formattedDate && (
-                          <p className="text-[10px] text-stone-400 mt-0.5">
+                          <p className="text-[10px] text-text-muted mt-0.5">
                             Atualizado em {formattedDate}
                           </p>
                         )}
@@ -2709,7 +2709,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                           onClick={() => void handleImportCanvaDesignToCampaign(design)}
                           className={`flex-1 inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
                             alreadyInDraft
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
                               : 'bg-violet-600 hover:bg-violet-700 text-white'
                           }`}
                           title="Importar esta arte do Canva para o lote da campanha"
@@ -2736,7 +2736,7 @@ export const StudioCampaignComposerView: React.FC<StudioCampaignComposerViewProp
                             href={design.editUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-stone-200 hover:border-violet-300 hover:bg-violet-50 text-stone-600 hover:text-violet-700 transition-colors shrink-0"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-lg border border-border-subtle hover:border-violet-300 hover:bg-violet-50 text-text-secondary hover:text-violet-700 dark:text-violet-300 transition-colors shrink-0"
                             title="Abrir e editar no Canva"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />

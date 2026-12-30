@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 export interface MarketingSwitchOption<T extends string> {
   id: T;
   label: string;
+  shortLabel?: string;
   icon?: LucideIcon;
   badge?: number | string;
   badgeTone?: 'default' | 'warning';
@@ -157,7 +158,14 @@ export function MarketingSegmentedSwitch<T extends string>({
                   strokeWidth={1.5}
                 />
               )}
-              <span className="truncate">{opt.label}</span>
+              {opt.shortLabel ? (
+                <>
+                  <span className="truncate sm:hidden">{opt.shortLabel}</span>
+                  <span className="truncate hidden sm:inline">{opt.label}</span>
+                </>
+              ) : (
+                <span className="truncate">{opt.label}</span>
+              )}
               {opt.statusDot && (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
