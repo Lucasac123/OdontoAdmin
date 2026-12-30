@@ -379,7 +379,9 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
       if (res.ok && data?.ok) {
         setTestFeedback({
           type: 'success',
-          text: 'Mensagem de teste entregue. Confira o WhatsApp no número informado',
+          text:
+            data?.message ||
+            'Mensagem de teste entregue. Confira o WhatsApp no número informado',
         });
       } else {
         setTestFeedback({
@@ -1971,6 +1973,18 @@ export const WhatsAppBotTab: React.FC<WhatsAppBotTabProps> = ({
               setDraft(next);
               void onSaveConfig(next);
               void checkWebhookHealth();
+            }}
+            onStatusLoaded={(st) => {
+              setServerHealth((prev) => ({
+                ...prev,
+                loading: false,
+                firestoreAdminReady: st.firestoreAdminReady || prev.firestoreAdminReady,
+                providers: {
+                  evolutionReady: st.evolutionReady,
+                  metaReady: st.metaReady,
+                  zapiReady: st.zapiReady,
+                },
+              }));
             }}
           />
 

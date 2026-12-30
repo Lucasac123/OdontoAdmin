@@ -133,15 +133,30 @@ async function processDentistReminders(
     String(userDoc?.clinicName || '').trim() || 'Clínica Odontológica';
   const defaultDentistName =
     String(userDoc?.name || '').trim() || 'seu dentista';
-  const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
-    botConfig.provider
-  )
-    ? botConfig.provider
-    : 'evolution';
   const resolvedCreds = await resolveWhatsAppCredentials(
     dentistId,
     botConfig.webhookSecret
   );
+  const configuredProvider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+    botConfig.provider
+  )
+    ? botConfig.provider
+    : 'evolution';
+  const isProviderReady = (p: WhatsAppProviderType) =>
+    p === 'meta'
+      ? resolvedCreds.meta.ready
+      : p === 'zapi'
+        ? resolvedCreds.zapi.ready
+        : resolvedCreds.evolution.ready;
+  const provider: WhatsAppProviderType = isProviderReady(configuredProvider)
+    ? configuredProvider
+    : resolvedCreds.meta.ready
+      ? 'meta'
+      : resolvedCreds.evolution.ready
+        ? 'evolution'
+        : resolvedCreds.zapi.ready
+          ? 'zapi'
+          : configuredProvider;
 
   let sentCount = 0;
   let skippedCount = 0;
@@ -457,12 +472,28 @@ async function handleReminderExecution(request: Request) {
       );
     }
 
+    const resolvedCreds = await resolveWhatsAppCredentials(authCheck.uid);
     const requestedProvider = String(body?.provider || 'evolution').trim() as WhatsAppProviderType;
-    const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+    const baseProvider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
       requestedProvider
     )
       ? requestedProvider
       : 'evolution';
+    const isReady = (p: WhatsAppProviderType) =>
+      p === 'meta'
+        ? resolvedCreds.meta.ready
+        : p === 'zapi'
+          ? resolvedCreds.zapi.ready
+          : resolvedCreds.evolution.ready;
+    const provider: WhatsAppProviderType = isReady(baseProvider)
+      ? baseProvider
+      : resolvedCreds.meta.ready
+        ? 'meta'
+        : resolvedCreds.evolution.ready
+          ? 'evolution'
+          : resolvedCreds.zapi.ready
+            ? 'zapi'
+            : baseProvider;
 
     const clinicName = String(body?.clinicName || 'OdontoAdmin').trim().slice(0, 80);
     const providerLabel =
@@ -473,13 +504,70 @@ async function handleReminderExecution(request: Request) {
           : 'Evolution API';
     const testMessage = `✅ Teste de conexão realizado com sucesso! A Atendente IA da ${clinicName} está conectada via ${providerLabel} e pronta para atender e confirmar consultas.`;
 
-    const resolvedCreds = await resolveWhatsAppCredentials(authCheck.uid);
-    const sendRes = await sendWhatsAppReply(
-      provider,
-      phoneDigits,
-      testMessage,
-      resolvedCreds
-    );
+    let sendRes: { ok: boolean; error?: string };
+    if (provider === 'meta') {
+      // Meta Cloud API requires an approved template (like built-in hello_world) to initiate
+      // a conversation outside the 24h customer-service window.
+      const targetPhone =
+        phoneDigits.length === 10 || phoneDigits.length === 11
+          ? `55${phoneDigits}`
+          : phoneDigits;
+      const tplRes = await fetch(
+        `https://graph.facebook.com/v22.0/${encodeURIComponent(
+          resolvedCreds.meta.phoneNumberId
+        )}/messages`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resolvedCreds.meta.accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: targetPhone,
+            type: 'template',
+            template: {
+              name: 'hello_world',
+              language: { code: 'en_US' },
+            },
+          }),
+        }
+      );
+
+      if (tplRes.ok) {
+        sendRes = { ok: true };
+      } else {
+        const errText = await tplRes.text().catch(() => '');
+        if (errText.includes('131030')) {
+          sendRes = {
+            ok: false,
+            error:
+              'Número ainda não autorizado na lista de teste da Meta. No painel da Meta (WhatsApp → Etapa 1. Experimente → Destinatário), adicione esse celular na lista de teste e tente novamente.',
+          };
+        } else if (errText.includes('132001')) {
+          // Template hello_world not present on custom WABA — fall back to free-form text
+          sendRes = await sendWhatsAppReply(
+            provider,
+            phoneDigits,
+            testMessage,
+            resolvedCreds
+          );
+        } else {
+          sendRes = {
+            ok: false,
+            error: `Meta Cloud API HTTP ${tplRes.status}: ${errText}`,
+          };
+        }
+      }
+    } else {
+      sendRes = await sendWhatsAppReply(
+        provider,
+        phoneDigits,
+        testMessage,
+        resolvedCreds
+      );
+    }
+
     if (!sendRes.ok) {
       return jsonResponse(
         {
@@ -494,7 +582,10 @@ async function handleReminderExecution(request: Request) {
     return jsonResponse({
       ok: true,
       provider,
-      message: 'Mensagem de teste entregue com sucesso!',
+      message:
+        provider === 'meta'
+          ? 'Mensagem de teste (template oficial Meta) enviada! Confira seu WhatsApp.'
+          : 'Mensagem de teste entregue com sucesso!',
     });
   }
 
@@ -545,15 +636,30 @@ async function handleReminderExecution(request: Request) {
 
     const userDoc = await fsGetDoc<Record<string, any>>('users', authCheck.uid);
     const botConfig = mergeWhatsAppBotConfig(userDoc?.whatsappBotConfig);
-    const provider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
-      botConfig.provider
-    )
-      ? botConfig.provider
-      : 'evolution';
     const resolvedCreds = await resolveWhatsAppCredentials(
       authCheck.uid,
       botConfig.webhookSecret
     );
+    const configuredProvider: WhatsAppProviderType = ALLOWED_PROVIDERS.includes(
+      botConfig.provider
+    )
+      ? botConfig.provider
+      : 'evolution';
+    const isProviderReady = (p: WhatsAppProviderType) =>
+      p === 'meta'
+        ? resolvedCreds.meta.ready
+        : p === 'zapi'
+          ? resolvedCreds.zapi.ready
+          : resolvedCreds.evolution.ready;
+    const provider: WhatsAppProviderType = isProviderReady(configuredProvider)
+      ? configuredProvider
+      : resolvedCreds.meta.ready
+        ? 'meta'
+        : resolvedCreds.evolution.ready
+          ? 'evolution'
+          : resolvedCreds.zapi.ready
+            ? 'zapi'
+            : configuredProvider;
 
     let sendRes: { ok: boolean; error?: string };
     if (conv.phone.startsWith('ig_')) {

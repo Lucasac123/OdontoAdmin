@@ -39,6 +39,12 @@ interface QuickChannelConnectCardProps {
   onToggleBotEnabled: (enabled: boolean) => void;
   onToggleRemindersEnabled: (enabled: boolean) => void;
   onConnectedChannel?: (channel: 'whatsapp_qr' | 'meta') => void;
+  onStatusLoaded?: (status: {
+    metaReady: boolean;
+    evolutionReady: boolean;
+    zapiReady: boolean;
+    firestoreAdminReady: boolean;
+  }) => void;
 }
 
 export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = ({
@@ -48,6 +54,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   onToggleBotEnabled,
   onToggleRemindersEnabled,
   onConnectedChannel,
+  onStatusLoaded,
 }) => {
   // WhatsApp QR Code state
   const [qrLoading, setQrLoading] = useState(false);
@@ -73,6 +80,10 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
   const [showMetaWebhookGuide, setShowMetaWebhookGuide] = useState(false);
   const [copiedWebhookUrl, setCopiedWebhookUrl] = useState(false);
   const metaPopupPollRef = useRef<number | null>(null);
+  const onStatusLoadedRef = useRef(onStatusLoaded);
+  useEffect(() => {
+    onStatusLoadedRef.current = onStatusLoaded;
+  }, [onStatusLoaded]);
 
   const getAuthToken = useCallback(async (): Promise<string | null> => {
     await auth.authStateReady().catch(() => {});
@@ -96,6 +107,7 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
       const ig = data.providers?.instagramMeta;
       const metaWa = data.providers?.metaWhatsApp;
       const evo = data.providers?.evolution;
+      const zapi = data.providers?.zapi;
 
       if (evo?.apiUrl && !customEvolutionUrl) {
         setCustomEvolutionUrl(evo.apiUrl);
@@ -123,6 +135,13 @@ export const QuickChannelConnectCard: React.FC<QuickChannelConnectCardProps> = (
           data.webhookUrls?.metaGlobal || `${window.location.origin}/api/whatsapp-webhook`,
         verifyTokenReady: Boolean(data.serverChecklist?.verifyToken?.ready),
         callbackUrl: ig?.oauthCallbackUrl,
+      });
+
+      onStatusLoadedRef.current?.({
+        metaReady: whatsappConnected,
+        evolutionReady: Boolean(evo?.ready),
+        zapiReady: Boolean(zapi?.ready),
+        firestoreAdminReady: Boolean(data.serverChecklist?.firebaseAdmin?.ready),
       });
 
       if (evo?.ready) {
