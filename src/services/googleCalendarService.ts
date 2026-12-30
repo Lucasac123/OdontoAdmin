@@ -37,7 +37,80 @@ export const GOOGLE_REMINDER_EXTRA_SCOPES = [
 ] as const;
 
 const TOKEN_TTL_MS = 55 * 60 * 1000; // 55 min safety window (Google tokens expire in 60 min)
+const GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
+const GSI_WAIT_TIMEOUT_MS = 5000;
+const GSI_TOKEN_TIMEOUT_MS = 60_000;
 export const GCAL_REDIRECT_PENDING_KEY = 'odonto_gcal_redirect_pending';
+
+interface GsiTokenResponse {
+  access_token?: string;
+  expires_in?: number | string;
+  scope?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GsiTokenClientError {
+  type?: 'popup_closed' | 'popup_failed_to_open' | 'unknown' | string;
+  message?: string;
+}
+
+interface GsiTokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string; scope?: string }) => void;
+}
+
+interface GsiOAuth2Api {
+  initTokenClient: (config: {
+    client_id: string;
+    scope: string;
+    callback: (response: GsiTokenResponse) => void;
+    error_callback?: (error: GsiTokenClientError) => void;
+    include_granted_scopes?: boolean;
+    hint?: string;
+  }) => GsiTokenClient;
+  revoke?: (accessToken: string, done?: () => void) => void;
+}
+
+function getGsiOAuth2Api(): GsiOAuth2Api | null {
+  if (typeof window === 'undefined') return null;
+  const g = (window as unknown as { google?: { accounts?: { oauth2?: GsiOAuth2Api } } }).google;
+  return g?.accounts?.oauth2?.initTokenClient ? g.accounts.oauth2 : null;
+}
+
+export function getConfiguredGoogleClientId(): string | null {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const raw = (env?.VITE_GOOGLE_CLIENT_ID || env?.VITE_GOOGLE_OAUTH_CLIENT_ID || '').trim();
+  return raw || null;
+}
+
+export function isGsiCalendarOAuthConfigured(): boolean {
+  return Boolean(getConfiguredGoogleClientId());
+}
+
+async function waitForGsiOAuth2Api(timeoutMs = GSI_WAIT_TIMEOUT_MS): Promise<GsiOAuth2Api | null> {
+  const existing = getGsiOAuth2Api();
+  if (existing) return existing;
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+
+  const hasScript = Array.from(document.scripts).some((s) =>
+    s.src.includes('accounts.google.com/gsi/client')
+  );
+  if (!hasScript) {
+    const script = document.createElement('script');
+    script.src = GSI_SCRIPT_SRC;
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const api = getGsiOAuth2Api();
+    if (api) return api;
+  }
+  return getGsiOAuth2Api();
+}
 
 /**
  * In-memory ONLY OAuth access token cache (never persisted to localStorage/sessionStorage).
@@ -48,6 +121,8 @@ let inMemoryTokenExpiresAtMs = 0;
 let inMemoryGrantedExtras = new Set<string>();
 let lastCalendarError: string | null = null;
 let authListenerBound = false;
+let inFlightGsiRequest: Promise<string | null> | null = null;
+let lastAuthHadPermissionError = false;
 
 type ConnectionListener = (connected: boolean) => void;
 const connectionListeners = new Set<ConnectionListener>();
@@ -98,6 +173,8 @@ function formatCalendarHttpError(status: number, bodyText: string): string {
       return 'A Google Calendar API precisa estar ativada no projeto Google Cloud.';
     }
     if (bodyText.includes('insufficientPermissions') || bodyText.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) {
+      lastAuthHadPermissionError = true;
+      clearGoogleCalendarToken();
       return 'Permissões insuficientes no Google Agenda. Reconecte e marque as caixas de permissão do Google Agenda na tela do Google.';
     }
     return 'Acesso negado pelo Google Agenda (403). Verifique as permissões concedidas na conta Google.';
@@ -137,12 +214,13 @@ export function isGoogleCalendarConnected(): boolean {
 
 export function setGoogleCalendarAccessToken(
   token: string,
-  extraScopes: readonly string[] = []
+  extraScopes: readonly string[] = [],
+  ttlMs: number = TOKEN_TTL_MS
 ): void {
   const clean = token.trim();
   if (!clean) return;
   inMemoryAccessToken = clean;
-  inMemoryTokenExpiresAtMs = Date.now() + TOKEN_TTL_MS;
+  inMemoryTokenExpiresAtMs = Date.now() + Math.max(60_000, ttlMs);
   for (const s of extraScopes) {
     inMemoryGrantedExtras.add(s);
   }
@@ -169,6 +247,107 @@ export function subscribeGoogleCalendarStatus(listener: ConnectionListener): () 
   return () => {
     connectionListeners.delete(listener);
   };
+}
+
+async function requestTokenViaGsi(
+  clientId: string,
+  extraScopes: readonly string[] = []
+): Promise<string | null> {
+  if (inFlightGsiRequest) return inFlightGsiRequest;
+
+  const requestPromise = (async (): Promise<string | null> => {
+    const oauth2 = await waitForGsiOAuth2Api();
+    if (!oauth2) {
+      setLastError(
+        'A biblioteca de autorização do Google não carregou neste navegador. Verifique sua conexão ou bloqueadores de script e tente novamente.'
+      );
+      return null;
+    }
+
+    const scopes = Array.from(new Set([...GOOGLE_CALENDAR_SCOPES, ...extraScopes]));
+    const loginHint = auth.currentUser?.email || undefined;
+    const promptMode = lastAuthHadPermissionError || extraScopes.length > 0 ? 'consent' : '';
+
+    return await new Promise<string | null>((resolve) => {
+      let settled = false;
+      const finish = (token: string | null) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(token);
+      };
+
+      const timer = window.setTimeout(() => {
+        setLastError('Tempo esgotado aguardando a autorização do Google Agenda. Tente novamente.');
+        finish(null);
+      }, GSI_TOKEN_TIMEOUT_MS);
+
+      try {
+        const tokenClient = oauth2.initTokenClient({
+          client_id: clientId,
+          scope: scopes.join(' '),
+          include_granted_scopes: true,
+          hint: loginHint,
+          callback: (resp) => {
+            if (resp.error) {
+              const errCode = String(resp.error);
+              if (errCode === 'access_denied') {
+                lastAuthHadPermissionError = true;
+                setLastError(
+                  'Permissão do Google Agenda recusada ou e-mail ainda não adicionado como Usuário de Teste no Google Cloud.'
+                );
+              } else {
+                setLastError(
+                  `Não foi possível autorizar o Google Agenda (${errCode}). Tente novamente.`
+                );
+              }
+              finish(null);
+              return;
+            }
+
+            if (resp.access_token) {
+              lastAuthHadPermissionError = false;
+              const expiresInSec = Number(resp.expires_in) || 3600;
+              const safeTtlMs = Math.max(60_000, (expiresInSec - 300) * 1000);
+              setGoogleCalendarAccessToken(resp.access_token, extraScopes, safeTtlMs);
+              finish(inMemoryAccessToken);
+              return;
+            }
+
+            setLastError('O Google não retornou um token de acesso válido para o Google Agenda.');
+            finish(null);
+          },
+          error_callback: (err) => {
+            if (err?.type === 'popup_closed') {
+              setLastError('A janela de login do Google foi fechada antes da autorização.');
+            } else if (err?.type === 'popup_failed_to_open') {
+              setLastError(
+                'O navegador bloqueou o pop-up do Google. Permita pop-ups para este site e tente novamente.'
+              );
+            } else {
+              setLastError('Não foi possível abrir a autorização do Google Agenda. Tente novamente.');
+            }
+            finish(null);
+          },
+        });
+
+        tokenClient.requestAccessToken({ prompt: promptMode });
+      } catch (err) {
+        console.error('Error requesting Google Calendar token via GSI:', err);
+        setLastError(formatGoogleAuthError(err));
+        finish(null);
+      }
+    });
+  })();
+
+  inFlightGsiRequest = requestPromise;
+  try {
+    return await requestPromise;
+  } finally {
+    if (inFlightGsiRequest === requestPromise) {
+      inFlightGsiRequest = null;
+    }
+  }
 }
 
 export const getCalendarAccessToken = async (
@@ -202,6 +381,12 @@ export const getCalendarAccessToken = async (
       setLastError(formatGoogleAuthError(error));
       return null;
     }
+  }
+
+  // Prefer dedicated Google Identity Services (GSI) OAuth Client ID when configured
+  const gsiClientId = getConfiguredGoogleClientId();
+  if (gsiClientId) {
+    return await requestTokenViaGsi(gsiClientId, extraScopes);
   }
 
   try {
@@ -366,8 +551,16 @@ export const googleCalendarService = {
   },
 
   disconnect: (): void => {
+    const tokenToRevoke = inMemoryAccessToken;
     clearGoogleCalendarToken();
     setLastError(null);
+    if (tokenToRevoke) {
+      try {
+        getGsiOAuth2Api()?.revoke?.(tokenToRevoke, () => {});
+      } catch {
+        // Ignore revoke errors on disconnect
+      }
+    }
   },
 
   getStoredCalendars: (): DualGoogleCalendarIds => getStoredDualCalendarIds(),
